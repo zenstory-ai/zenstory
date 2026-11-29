@@ -426,11 +426,21 @@ def _first_str_value(mapping: Mapping[str, Any], keys: tuple[str, ...]) -> str |
     return None
 
 
+def _join_str_list(value: Any) -> str | None:
+    """Join a non-empty list whose elements are all ``str`` with newlines; otherwise return None."""
+    if isinstance(value, list) and value and all(isinstance(elem, str) for elem in value):
+        return "\n".join(value)
+    return None
+
+
 def _normalize_edit_item(item: Any) -> Any:
     """Apply bounded structural alias normalization to a single edit item dict.
 
     - Supports camelCase aliases ``oldText`` -> ``old`` and ``newText`` -> ``new``
       when the canonical key ``is None`` (preserving explicit ``new=""`` deletions).
+    - Unwraps exact 2-key XML-to-JSON nested wrappers ``new: {"$text": str, "old": str}``
+      (when ``old is None``) or ``old: {"$text": str, "new": str}`` (when ``new is None``).
+    - Joins non-empty ``list[str]`` values for ``new`` / ``text`` with ``"\\n"``.
     - After resolving ``op`` aliases (without touching omitted ``op`` so ``{old, new}``
       replace inference stays intact), maps ``anchor`` from ``old`` / ``old_text`` /
       ``oldText`` / ``target`` for ``insert_after`` and ``insert_before`` when
@@ -444,11 +454,46 @@ def _normalize_edit_item(item: Any) -> Any:
     if updated.get("new") is None and isinstance(updated.get("newText"), str):
         updated["new"] = updated["newText"]
 
+    # Exact 2-key XML-to-JSON gateway glitch recovery:
+    # e.g. {"op": "replace", "new": {"$text": "<new>", "old": "<old>"}}
+    raw_new = updated.get("new")
+    if (
+        updated.get("old") is None
+        and isinstance(raw_new, Mapping)
+        and set(raw_new.keys()) == {"$text", "old"}
+        and isinstance(raw_new.get("$text"), str)
+        and isinstance(raw_new.get("old"), str)
+    ):
+        updated["old"] = raw_new["old"]
+        updated["new"] = raw_new["$text"]
+    else:
+        raw_old = updated.get("old")
+        if (
+            updated.get("new") is None
+            and isinstance(raw_old, Mapping)
+            and set(raw_old.keys()) == {"$text", "new"}
+            and isinstance(raw_old.get("$text"), str)
+            and isinstance(raw_old.get("new"), str)
+        ):
+            updated["new"] = raw_old["new"]
+            updated["old"] = raw_old["$text"]
+
     op_raw = updated.get("op")
     if op_raw is None:
         op_raw = updated.get("operation") or updated.get("action") or updated.get("type")
     norm_op = op_raw.strip().lower().replace("-", "_") if isinstance(op_raw, str) else ""
     norm_op = _EDIT_OP_INSERT_ALIASES.get(norm_op, norm_op)
+
+    # Losslessly join non-empty list[str] paragraphs passed for new/text.
+    if norm_op in ("", "replace"):
+        joined_new = _join_str_list(updated.get("new"))
+        if joined_new is not None:
+            updated["new"] = joined_new
+    if norm_op in ("append", "prepend", "insert_after", "insert_before"):
+        joined_text = _join_str_list(updated.get("text"))
+        if joined_text is not None:
+            updated["text"] = joined_text
+
     if norm_op in ("insert_after", "insert_before") and updated.get("anchor") is None:
         anchor_val = _first_str_value(updated, ("old", "old_text", "oldText", "target"))
         if anchor_val is not None:
@@ -1227,12 +1272,6 @@ class BatchReplaceFilesInput(_ToolInputModel):
         if not cleaned:
             raise ValueError("batch_replace_files 的 file_ids 不能为空列表；省略此参数可扫描整个项目")
         return cleaned
-
-    @model_validator(mode="after")
-    def _check_old_differs_from_new(self) -> BatchReplaceFilesInput:
-        if self.old_text == self.new_text:
-            raise ValueError("batch_replace_files 的 old_text 与 new_text 相同，无需替换")
-        return self
 
 
 TOOL_INPUT_MODELS: dict[str, type[BaseModel]] = {

@@ -2056,6 +2056,16 @@ def _delete_file_sync(
                 {"status": "success", "mutation_applied": True, "data": data},
                 tool_name=tool_name,
             )
+        except ValueError as e:
+            if "文件不存在或已删除" in str(e):
+                return _make_structured_error(
+                    f"文件不存在或已删除。{format_malformed_uuid_hint([file_id])}",
+                    error_type=EDIT_ERROR_FILE_NOT_FOUND,
+                    user_message=edit_error_user_message(EDIT_ERROR_FILE_NOT_FOUND),
+                    tool_name=tool_name,
+                    id=file_id,
+                )
+            return _make_error(str(e), tool_name=tool_name)
         except Exception as e:
             return _make_error(str(e), tool_name=tool_name)
 
@@ -2102,7 +2112,13 @@ def _rename_file_sync(
 
             current = session.get(File, file_id)
             if current is None or current.is_deleted or current.project_id != project_id:
-                return _make_error("文件不存在或已删除", tool_name=tool_name)
+                return _make_structured_error(
+                    f"文件不存在或已删除。{format_malformed_uuid_hint([file_id])}",
+                    error_type=EDIT_ERROR_FILE_NOT_FOUND,
+                    user_message=edit_error_user_message(EDIT_ERROR_FILE_NOT_FOUND),
+                    tool_name=tool_name,
+                    id=file_id,
+                )
             previous_title = current.title
             if title == previous_title:
                 data = {"id": file_id, "title": title, "previous_title": previous_title, "mutation_applied": False}
@@ -3074,6 +3090,8 @@ def _batch_replace_files_sync(
                         f"单次最多修改 {BATCH_REPLACE_MAX_FILES} 个文件，已处理前 {BATCH_REPLACE_MAX_FILES} 个；"
                         f"还有 {remaining_count} 个匹配文件列在 remaining_files 中，继续处理时请将这些 ID 传给 file_ids（避免重复替换已处理文件）。"
                     )
+            elif isinstance(result.get("note"), str) and result["note"]:
+                payload["note"] = result["note"]
             return _make_result(payload, tool_name=tool_name)
         except EditFileError as exc:
             return _make_structured_error(
