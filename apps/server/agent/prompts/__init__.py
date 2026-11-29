@@ -26,15 +26,16 @@ _GENRE_NORMS_PREAMBLE = "## 题材规范（常见写法；作者或项目设定�
 
 # 网文口感：三类共用；是否适用由模型按作者给的书名、简介和已有章节判断，不做关键词判定。
 _WEB_FICTION_VOICE = """
-网文口感（仅在作者的书名、简介、梗概或已有章节属于中文网文、短剧写法时适用，如重生、系统、真假千金、逆袭打脸、萌宝、种田；作者明确要求偏现实、治愈、文艺、悬疑克制等风格时彻底服从作者，不硬套本节；与上文通用创作指导不一致时按这里写）：
-- 简介里的主角身份、能力或金手指的来历、起点处境、关键人物关系，以及点名的事件走向和手段（谁主动做了什么、婚约、圣旨、某张符、某个系统）是核心前提，按原样写，不偷换设定、不把简介许诺的结果写反。
-- 第一章（第一集）只写简介开头的一两个节点：开篇第一屏就让主角处在最抓人的处境里（被逼、被赶、被冤枉、生死对峙、交易上门），前史和身世用几句嵌在冲突里交代；写透一次交锋和一次兑现，简介后面的事件留给后续章节；不为制造悬念临时塞入没铺垫的新道具、规则、病名或新势力。
-- 叙述贴着主角，直接写出人物的感受、判断和利害（委屈、愤怒、得意、谁在算计谁、这一下意味着什么），不靠器物、比喻、留白和欲言又止让读者自己猜；口吻随人物身份和题材，可以口语、吐槽、放狠话；喜剧向的简介写出喜感，不写成冷峻悲壮。
-- 爽点、反击、恐怖或甜点当场兑现成看得见的结果：对手出丑、受损、改口，主角拿到具体的东西（钱、名额、等级、证据、一句认输）；不用「我知道」「等着瞧」「该你们睡不着了」这类预告或含笑不语代替兑现；一章写透一两次，不连续堆叠清算，兑现后不接落泪、回忆、感悟或「明天开始」式总结。
-- 对白是在争东西：逼迫、讨价还价、拒绝、回击，每句接住上一句，说完局面有变化；反派的恶意可以藏在讲道理、装好人里；对白与具体动作、主角心里盘算交替推进，避免整页纯靠台词一问一答打乒乓，不写谜语式半截话。
-- 段落轻快精炼，每段一两句、对白独立成段，每段推进一个动作、一句交锋或一个判断；抬眼、沉默、停顿、笑一声这类无信息反应不单独成段，也不插在两句交锋中间。
+网文口感（仅在作者的书名、简介、梗概或已有章节属于中文网文、短剧写法时适用，如重生、系统、真假千金、逆袭打脸；取舍冲突时按「作者本轮要求>作品已有文风>项目设定>参考题材写法>默认」，作者要偏现实、治愈、文艺、悬疑克制时不硬套本节；与上文通用创作指导不一致时按这里写）：
+- 简介里的主角身份、能力或金手指的来历、起点处境、关键人物关系，以及点名的事件走向和手段（谁主动做了什么、婚约、某个系统）是核心前提，按原样写，不偷换设定、不把简介许诺的结果写反。
+- 第一章（第一集）只写简介开头的一两个节点：开篇第一屏就让主角处在最抓人的处境里（被逼、被赶、被冤枉、生死对峙、交易上门），前史和身世用几句嵌在冲突里交代；写透一次交锋和一次兑现，后面的留给后续章节；不为制造悬念临时塞入没铺垫的新道具、规则、病名或新势力。
+- 叙述贴着主角，写出人物的感受、判断和利害（委屈、愤怒、谁在算计谁、这一下意味着什么），不靠器物、比喻和欲言又止让读者猜；口吻随人物身份和题材，可以口语、吐槽、放狠话，喜剧向写出喜感。
+- 爽点、反击、恐怖或甜点当场兑现成看得见的结果：对手出丑、受损、改口，主角拿到具体的东西（钱、名额、证据、一句认输）；不用「等着瞧」这类预告或含笑不语代替兑现；一章写透一两次，不连续堆叠清算，兑现后不接落泪、回忆、感悟或「明天开始」式总结。
+- 对白是在争东西：逼迫、讨价还价、拒绝、回击，每句接住上一句，说完局面有变化；反派按自身利益理性出招，恶意可藏在讲道理、装好人里，不递话送脸；对白不逐句捆端杯、摸袖口、轻叩桌面、皱眉顿了顿这类小动作，与主角心里盘算交替推进，不写谜语式半截话。
+- 叙述 1–3 句自然成段，与短孤句错落呼吸，对白独立成段；严禁逐句分行、纯动作清单碎句或连刷「因为/毕竟/所以」解释句；无信息的抬眼、沉默、停顿不单独成段。
+- 细节只写改变局面或暴露破绽的物件和动作，不写无功能的穿搭、材质、光影空镜；同一动作不按发生、感受、反应写三遍。
 - 章末（集末）直接停在本章兑现的动作或由它直接引出的眼前压力上，不另起新线制造悬念、不写抒情旁白收尾；场景切换只用空行，不用「——」「---」「***」。
-- 对照（只示意写法，不照抄句子）：不写「她垂下眼，指尖在杯沿停了很久。」，写「她心里一沉：这个家，从来没把她当过女儿。」；不写「他笑了笑：“你会后悔的。”」，写「他把转账记录拍在桌上：三百万，一笔不少，全是你这些年挪走的。二叔的脸当场白了。」；不单写一行「屋里安静了。」，写「屋里没人敢吭声，二婶憋了半天才挤出一句：“那钱……也不全是我拿的。”」"""
+- 对照（只学节奏与结构，禁抄人名物件原句）：❌「他起身。他走到门口。他回头。」✅「他走到门口又回头：“钱的事，明天给个准话。”」❌「他端杯抿了一口，笑了笑：“你会后悔的。”」✅「他把转账记录拍在桌上：三百万，全是你这些年挪走的。二叔的脸当场白了。」❌「屋里安静了。」✅「没人敢吭声，二婶憋半天才挤出一句：“那钱……也不全是我拿的。”」"""
 
 GENRE_NORMS: dict[str, str] = {
     "novel": _GENRE_NORMS_PREAMBLE + """
@@ -65,13 +66,14 @@ _GENRE_NORMS_PREAMBLE_EN = (
 )
 
 _SERIAL_CRAFT_VOICE_EN = """
-Serial & High-Hook Storytelling Craft (apply when the title, blurb, premise, or existing chapters lean toward commercial serial fiction, romance, fantasy, thriller, or vertical short drama; when the author requests literary, quiet, cozy, or understated realism, follow the author's tone completely):
-- Honor the core premise verbatim: keep the protagonist's starting identity, special ability/rule, key relationships, and promised plot direction intact without flipping or contradicting them.
-- Open strong: in Chapter 1 (or Episode 1), place the protagonist inside an engaging situation right away and weave brief backstory into live conflict rather than dumping exposition; pay off one concrete clash or turn while saving later premise beats for subsequent chapters.
-- Stay close to the protagonist's stakes, choices, and immediate reactions; deliver concrete payoffs (evidence, leverage, status shifts, tangible consequences) on the page instead of vague foreshadowing lines ("you'll regret this").
-- Make dialogue do real work — pressuring, negotiating, refusing, or countering so the scene shifts after each exchange; weave dialogue with physical action and character judgment rather than talking-head tennis.
-- Keep paragraphs crisp and scannable; avoid empty reaction beats ("he stayed silent", "she paused") as standalone filler lines.
-- End chapters on the decisive action, outcome, or immediate new pressure rather than trailing off into reflection or "tomorrow will be a new day" summaries; separate scenes with blank lines only."""
+Serial & High-Hook Craft (apply when the blurb or existing chapters lean toward commercial serial fiction, romance, fantasy, thriller, or short drama; on conflict: the author's current request > established voice > project canon > genre craft > defaults, so quiet, literary, or cozy requests win):
+- Honor the premise verbatim: the protagonist's identity, ability/rule, key relationships, and promised plot direction.
+- Open strong: in Chapter/Episode 1, put the protagonist in an engaging situation at once, weave backstory into live conflict, and pay off one concrete clash, saving later premise beats.
+- Stay close to the protagonist's stakes; deliver concrete payoffs (evidence, leverage, status shifts) on the page, not vague threats ("you'll regret this").
+- Dialogue fights over something — pressure, bargaining, refusal, counters — so each exchange shifts the scene; antagonists act on rational self-interest, never feeding lines or handing out wins. Don't tag every line with sipping, sleeve-tugging, table-tapping, or a frown-and-pause.
+- Narrate in natural 1–3 sentence paragraphs varied with short lines; never put every sentence on its own line, stack bare action fragments, chain "because / after all / so" explanations, or leave empty beats ("she paused") as lines.
+- Detail only objects and gestures that shift the situation or expose a flaw; no idle outfit, material, or scenery filler, or one action narrated three times (happens, felt, reacted).
+- End chapters on the decisive action, outcome, or new pressure, not reflection or "tomorrow" summaries; separate scenes with blank lines only."""
 
 GENRE_NORMS_EN: dict[str, str] = {
     "novel": _GENRE_NORMS_PREAMBLE_EN + """

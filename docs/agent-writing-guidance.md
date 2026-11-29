@@ -10,7 +10,7 @@
 
 ## Content-only official maintenance
 
-Use `apps/server/scripts/update_official_skill_content.py` with a separately reviewed JSON array. Each item has only `id`, `name`, `expected_description`, `expected_instructions`, `description`, and `instructions`. Expected values come from the current database snapshot, not from old source files.
+Use `apps/server/scripts/update_official_skill_content.py` with a separately reviewed JSON array. Each item has `id`, `name`, `expected_description`, `expected_instructions`, `description`, and `instructions`, plus optional pairs `expected_resources`/`resources` (`{path: content}` maps for the skill's `SkillResource` files), `expected_tags`/`tags` (string lists) and `expected_skill_metadata`/`skill_metadata` (the stored JSON object string). Expected values come from the current database snapshot, not from old source files.
 
 ```sh
 cd apps/server
@@ -19,7 +19,17 @@ python scripts/update_official_skill_content.py /private/reviewed-patch.json \
   --apply --backup /private/new-before-snapshot.json
 ```
 
-The default is a rollback-only validation. Apply requires an exclusive, mode-0600 backup, validates every item, and compares ID/name/source/status/old text atomically before changing description/instructions only. The complete patch commits in one transaction; stale or non-official rows abort. Restrict database access to operators. Review/read back the changed rows and verify already-added skill loading; never use this tool to reseed identities or community content. Patch artifacts are one-time change records, not another runtime catalog.
+The default is a rollback-only validation. Apply requires an exclusive, mode-0600 backup, validates every item, and compares ID/name/source/status/old text atomically before changing `description`/`instructions`, plus `resources`, `tags` or `skill_metadata` only when the item supplies them with a matching `expected_*` snapshot. `expected_resources` (use `{}` for none) must equal the skill's current resource files exactly; `resources`, which requires it, is the complete new set: paths follow skill-package rules (`references/`, `assets/`, `examples/` or `templates/`, text extensions, at most 20 files, 64 KiB each, 256 KiB total), missing paths are deleted and the change commits in the same transaction. Every backup row carries the previous `resources`. The skill row is locked `FOR UPDATE`, but resource rows are not; do not run the script while an admin edits the same skill.
+
+`--create <spec.json>` inserts new approved official skills from items with `name`, `description`, `instructions`, optional `category` (`writing`, `character`, `worldbuilding`, `plot` or `style`), `tags`, `skill_metadata` and `resources`; a name already used by an official row aborts the batch. It is also dry-run by default, and its output lists names still missing from the English table:
+
+```sh
+python scripts/update_official_skill_content.py --create /private/new-skill.json
+python scripts/update_official_skill_content.py --create /private/new-skill.json \
+  --apply --backup /private/created-skill-record.json
+```
+
+The complete patch commits in one transaction; stale or non-official rows abort. Restrict database access to operators. Review/read back the changed rows and verify already-added skill loading; never use this tool to reseed identities or community content. Patch artifacts are one-time change records, not another runtime catalog.
 
 English readers see official skills through `apps/server/config/official_skill_translations.py` (keyed by the stored Chinese name). A patch or admin change that adds, renames, unpublishes or rewrites the description of an official skill ships with the matching table update in the same batch.
 
@@ -35,6 +45,7 @@ References are pinned repository sources, not instructions to invoke their CLI p
 | oh-story `a06c3c5ff39209ef8dcba6e8c4ac1d9920e11e32` | `.claude/skills/story-long-write/SKILL.md`, `references/emotional-methods.md`, `style-resolution.md` | Discussion/outline/prose scope; emotional carrier, obstruction, active choice and meaning change; canon/POV before style |
 | same | `.claude/skills/story-short-write/SKILL.md`, `.claude/agent-references/quality-checklist.md` | Emotional spine; information/relationship/risk/resource/decision/action/understanding changes rather than padding |
 | same | `.claude/skills/story-deslop/SKILL.md` | Preserve hooks, clues, character voice and causal anchors; bounded local polish |
+| oh-story-claudecode v0.13.0 `848d48f3` | `.agents/notes/implemented/feature/2026-11-26-corpus-driven-skills-and-genre-packs.md`, `skills/story-deslop/scripts/check-ai-patterns.js` | No one-sentence-per-line telegraph or per-line dialogue micro-actions (all projects); natural 1–3 sentence paragraphs and props only when they change the situation (web-fiction/serial voice only); rational self-interested antagonists, author > established voice > canon > genre > default priority, six real AI-tone categories without punishing genre conventions |
 
 Do not transplant host paths, adapters, production/video scaffolding, whole analysis pipelines, universal hook/turn frequencies, word blacklists, deletion percentages or fixed camera/dialogue ratios. Learn mechanisms, not copied story material. Long-form, short-form and screenplay keep distinct guidance; a quiet literary scene is not failed short-video drama.
 

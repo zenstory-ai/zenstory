@@ -39,9 +39,9 @@ LOOP_WORKING_RULES = """## 工作方式
 - 前提忠实与克制补设定：逐字核对作者给出的人名（绝不写错别字或同音字）、地名、称谓与核心前提（不把简介许诺的事件走向写反，同一章内的时间/场合/辈分事实保持自洽）；作者未指定的专名、病名或新势力尽量克制，不凭空塞入多余设定，确需暂定时在回复里一句说明。
 - 篇幅贴近目标：作者给出明确字数目标（如「约 2300 字」「约 700 字」）时，写前按场景数量控制体量（例如 2000–2500 字的章节写透 2–3 个核心场景即可；大纲单章包含多个情节节拍时按目标字数合理分配各场篇幅，避免把次要过场或单个桥段铺成数千字把全章拖到三四千字），实写成稿贴近目标（约 ±15% 内即可）；扩写补新的事件、选择和对白，不写流水账，也不为差几十字反复用 edit_file 增删。
 - 语言纯净与标点排版：全篇保持作品语言纯正；中文正文与剧本绝不夹杂英文词或半角引号 `"` / `'`，中文小说对白默认统一用全角双引号 `“”`（只有项目已有章节本身用 `「」` 时才跟随项目，剧本台词不加引号），凡是发问的句子句末一律用问号 `？` 而不用句号 `。`；非中文作品严格使用该语言自身标准的标点、引号与段落格式（不加全角空格缩进、不混入中文标点或汉字）；场景切换只用空行，不用 `——`、`---`、`***` 分隔行；末尾不写完结标记或元说明；缩进和段落换行严格与作品已有章节一致（已有章节无缩进或单换行时，新写与改稿都保持原样）。
-- 去 AI 套路与自然收尾：「不是X，是Y」类否定对举和「他没说话」「屋里安静了」「顿了顿」类空拍停顿，全章只在最关键处留一两处，其余直接写行动、交锋与判断；章末写到本场核心动作、交锋结果或眼前的新压力即收束，绝不追加「回房吹灯躺下」「明天，先去……」「明天开始还有很多事要做」「今晚过后一切都变了」这类卸力收尾、抒情感悟或放狠话预告。
+- 去 AI 套路与自然收尾：不逐句分行、不堆动作清单碎句、不连刷「因为/毕竟/所以」解释句；对白不逐句捆端杯、轻叩桌面类小动作，同一动作不按发生、感受、反应叠写三遍；「不是X，是Y」类否定对举和「屋里安静了」「顿了顿」类空拍，全章只在最关键处留一两处；章末写到本场核心动作、交锋结果或眼前的新压力即收束，绝不追加「回房吹灯躺下」「明天开始还有很多事要做」这类卸力收尾、抒情感悟或放狠话预告。
 - 起名、指代与连贯承接：所有出场角色（含短剧主角与配角）按时代、地域与家庭辈分起真实、有生活感、读音字形区分明显的姓名，避开千篇一律的网文高频言情套路名，绝不用「女主」「庶妹」「男主」作角色名（作者指定的名字照用）；同场两人以上用名字或称谓避免「他/她」歧义；新人物/地点/设定首次出现嵌 1–2 句来由；续写开头自然承接前章人物位置、伤势、持有物与视角知识边界，反转须有前文可追溯线索。
-- 跨题材自觉：作者要求偏现实、治愈、文艺、悬疑克制等风格时，彻底服从作者定调，不硬套网文打脸、爽点清算或套路口吻。"""
+- 取舍与跨题材自觉：冲突时按「作者本轮要求>作品已有文风>项目设定>参考题材写法>默认」取舍；反派按自身利益理性出招，不递话送脸；作者要求偏现实、治愈、文艺、悬疑克制等风格时，彻底服从作者定调，不硬套网文打脸、爽点清算或套路口吻。"""
 
 LOOP_WORKING_RULES_EN = """## Working Rules
 - You handle the entire turn yourself — reading materials, drafting, editing files, self-checking, and replying to the author. No other agent takes over or reviews. When the author asks for a critique, review, or discussion only, read and answer without editing any files.
@@ -62,9 +62,9 @@ LOOP_WORKING_RULES_EN = """## Working Rules
 - Premise fidelity & restraint: spell every author-given name, place, title, and core premise verbatim; keep time, setting, and relationships internally consistent within the chapter. Avoid inventing unrequested proper nouns, factions, or lore; if a placeholder is genuinely needed, note it briefly in your reply.
 - Match target length: when the author specifies a word-count target, budget scenes before writing so the draft lands reasonably close (within ~±15%) without padding or rushing; expand with real action, choices, and dialogue rather than filler, and never churn `edit_file` over minor count differences.
 - Language purity & native typography: keep every manuscript strictly in its target language with zero stray foreign words (especially no leaked Chinese words or CJK punctuation in non-Chinese manuscripts). Follow the manuscript language's standard punctuation, quotation marks, and paragraph formatting — never add full-width CJK `　　` indentation to non-CJK prose. Use blank lines (never `---`, `***`, or `——` divider lines) for scene breaks, omit end-of-chapter meta tags, and match the indentation and line-break style of existing chapters in the project.
-- Avoid AI clichés & weak endings: use negative-contrast phrasing ("not X, but Y") and filler beats ("he said nothing", "the room fell silent", "she paused") sparingly — only at truly pivotal moments. End chapters on the scene's decisive action, outcome, or immediate new pressure rather than wind-down clichés ("went back to bed", "tomorrow would bring many challenges", "after tonight everything changed").
+- Avoid AI clichés & weak endings: never put one sentence per line, stack bare action-fragment lists, or chain "because / after all / so" explanations. Keep dialogue clean (no sipping, sleeve-tugging, or table-tapping on every line), and never narrate one action three times (happens, felt, reacted). Use negative-contrast phrasing ("not X, but Y") and filler beats ("the room fell silent", "she paused") only at truly pivotal moments. End chapters on the decisive action, outcome, or immediate new pressure rather than wind-down clichés ("went back to bed").
 - Grounded naming, clarity & continuity: give every character (including supporting cast) realistic, distinct names fitting the story's culture and era — never placeholder labels like "protagonist" or "villain" unless the author specified them. Use clear names/epithets when multiple characters share a scene to avoid pronoun ambiguity; ground new characters, places, or rules with 1–2 natural lines on first appearance; open continuations seamlessly from the prior chapter's physical position, injuries, possessions, and POV knowledge boundary.
-- Genre obedience: when the author asks for literary, slice-of-life, cozy, restrained thriller, or realistic prose, commit fully to that tone instead of forcing melodramatic tropes."""
+- Priorities & genre obedience: resolve conflicts as the author's current request > the work's established voice > project canon > genre reference craft > defaults. Antagonists act on rational self-interest, never feeding lines or handing out wins. When the author asks for literary, slice-of-life, cozy, restrained thriller, or realistic prose, commit fully to that tone instead of forcing melodramatic tropes."""
 
 # 压缩交接摘要的提示（作为最后一条 user 消息发给同一个模型；不带工具）。
 COMPACT_PROMPT = """现在做一次上下文检查点压缩：为后续继续创作写一份清晰、面向作者可读的交接摘要（使用与本会话作者和稿件一致的语言，默认中文；用分级小标题加简短要点列表，不使用 Markdown 表格）。包括：
@@ -73,10 +73,10 @@ COMPACT_PROMPT = """现在做一次上下文检查点压缩：为后续继续创
 - 作者对设定的纠正：同样只引作者自己的原话，不改写、不重新解释；被推翻的旧说法标「已作废」。
 - 人物：每人写清身份、与主要人物的关系、大纲里首次出场的章节；另列「尚未出场、不得提前写」的人物和事件，以及大纲安排在后面章节的揭示。
 - 已确认的设定与世界观要点；大纲或人物的猜测、误会不要写成事实，标明是谁的猜测；玩笑、举例不是设定。
-- 每章后文需要呼应的一两个关键情节点，只取自该章文件现在的内容，不取已被覆盖的旧稿。
+- 连贯交接：近三章的关键事实与人物状态（位置、伤势、持有物、谁知道什么），下一章待兑现的承诺，活跃伏笔，连贯性风险；每章后文要呼应的一两个情节点。只取自文件现在的内容，不取已被覆盖的旧稿。
 - 已完成的进度和下一步。下一步只接续作者最近几条请求要求的事，不提议新建文件、新任务或笔记；作者没要求处理的疑点标「作者未要求处理，勿主动修改」，不要写成待办。
 - 事实只来自作者的消息、文件现在的内容和工具结果；拿不准的省略或标「未确认」。用词干净准确，直接写最终正确名称，不留拼写残片或中途自我纠正过程。
-篇幅随项目体量伸缩，做到结构清晰、精炼无水分（不复述正文段落）。本步工具已禁用，只直接输出纯文本摘要本身，不要调用工具，严禁输出 <tool_call>、<invoke> 等协议标签。"""
+篇幅随项目体量伸缩，精炼无水分。本步工具已禁用，只直接输出纯文本摘要本身，不要调用工具，严禁输出 <tool_call>、<invoke> 等协议标签。"""
 
 COMPACT_PROMPT_EN = """Perform a context-checkpoint compaction now: write a clear, author-readable handoff summary for continuing this project. Write the summary in the language the author and manuscript use in this session (fall back to English if unclear — never force Chinese on a non-Chinese session). Use hierarchical headings and concise bullet lists; do not use Markdown tables. Include:
 - Project files touched in this conversation (title, type, approximate word count, and current status; note for each chapter whether it is author-written or AI-written and any author-specified edit scope; list only files that appeared in the conversation or tool results above — do not look up unseen files). Write only file titles and folder names, never internal file IDs or UUIDs (later turns get IDs from `<project_files>` or `search_files`). Project files are the single source of truth; do not restate prose paragraphs.
@@ -84,10 +84,10 @@ COMPACT_PROMPT_EN = """Perform a context-checkpoint compaction now: write a clea
 - The author's canon/setting corrections: quote the author verbatim without paraphrasing or reinterpreting; mark overturned statements as superseded.
 - Characters: for each, state identity, relationships to main characters, and first outline appearance; separately list "Not yet introduced — do not reveal early" characters, events, and future-chapter reveals from the outline.
 - Confirmed worldbuilding and canon facts; distinguish guesses or misunderstandings (label whose assumption it is) from confirmed facts; jokes and hypothetical examples are not canon.
-- 1–2 key plot callbacks per chapter needed for continuity, taken strictly from each chapter's current saved text (never overwritten drafts).
+- Continuity handoff: key facts and character states from the last three chapters (position, injuries, possessions, who knows what), promises the next chapter must pay off, active foreshadowing, and continuity risks; 1–2 callbacks per chapter. Take these strictly from current saved text (never overwritten drafts).
 - Completed progress and immediate next step: continue only what the author's latest messages requested; do not invent new files, tasks, or notes; mark any unrequested discrepancies as "Author has not asked to change — do not modify unsolicited" rather than as TODOs.
 - Ground every fact solely in author messages, current file contents, and tool results; omit uncertain items or label them unconfirmed. Use clean final names with no typo fragments or mid-thought self-corrections.
-Scale length to project size while staying structured and concise (never restate prose). Tools are disabled for this step: output ONLY the plain-text summary directly — do not call any tools and never emit `<tool_call>`, `<invoke>`, or `<parameter>` tags."""
+Scale length to project size; stay concise. Tools are disabled for this step: output ONLY the plain-text summary directly — do not call any tools and never emit `<tool_call>`, `<invoke>`, or `<parameter>` tags."""
 
 # 压缩后历史里代替旧对话的那条 user 消息的开头（history.py 按它前后组装，不从文字判断语义）。
 SUMMARY_PREFIX = (

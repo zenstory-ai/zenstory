@@ -2,8 +2,8 @@
 
 Official skill rows live in the database in Chinese and are matched by name so ids, counters and
 user collections stay untouched. Only the name and description shown to English readers change;
-the instructions the model loads are not translated. The table follows the live catalog (14 skills
-after the 2026-10-21 revision) and must change in the same batch as any catalog change (AGENTS.md);
+the instructions the model loads are not translated. The table follows the live catalog (15 skills
+after the 2026-11-29 chapter-review addition) and must change in the same batch as any catalog change (AGENTS.md);
 an official skill missing here falls back to its stored text.
 """
 
@@ -11,9 +11,10 @@ OFFICIAL_SKILL_EN: dict[str, tuple[str, str]] = {
     "续写正文": (
         "Continue the Draft",
         "Write long-form prose: a new chapter from the detailed outline, the next stretch after the last "
-        "chapter, or an expanded passage or scene. It checks the characters' state and earlier text first and "
-        "looks over its own work for AI tone afterwards. Use it when you ask to write chapter 5, keep going, "
-        "expand this part, or write out a scene or a stretch of dialogue.",
+        "chapter, or an expanded passage or scene. It checks the characters' state, earlier text and any genre "
+        "prose notes first, writes in natural paragraphs with clean dialogue and details that matter, and checks "
+        "its own work for AI tone afterwards. Use it when you ask to write chapter 5, keep going, expand this "
+        "part, or write out a scene or a stretch of dialogue.",
     ),
     "世界观设定": (
         "Build the World",
@@ -25,9 +26,10 @@ OFFICIAL_SKILL_EN: dict[str, tuple[str, str]] = {
     "创建大纲": (
         "Create an Outline",
         "Plan the overall outline, volume outlines and chapter-by-chapter outlines, linking goals, obstacles, the "
-        "protagonist's choices, costs and consequences into a causal chain, with conflicts and twists. It plans "
-        "only the span you ask for and writes no prose. Use it when you ask for an outline, what happens next, "
-        "how to arrange a run of chapters, or more conflict or a twist.",
+        "protagonist's choices, costs and consequences into a causal chain, with antagonists who act in their own "
+        "interest and twists the earlier text supports. It can draw on genre plot notes, plans only the span you "
+        "ask for and writes no prose. Use it when you ask for an outline, what happens next, how to arrange a run "
+        "of chapters, or more conflict or a twist.",
     ),
     "创建角色": (
         "Create a Character",
@@ -66,16 +68,25 @@ OFFICIAL_SKILL_EN: dict[str, tuple[str, str]] = {
     "短篇写作": (
         "Write a Short Story",
         "Take a short story from idea to finished draft: settle the feeling and appeal readers should leave "
-        "with, build the core frame and a section outline, then write in batches and check the result, saving "
-        "each step to project files and waiting for your go-ahead. Use it when you want a short story, a piece "
-        "to submit, an outline for one, or a check of a finished short.",
+        "with, build the core frame and a section outline, then write in batches with natural rhythm and "
+        "concrete payoffs and check the result, saving each step to project files and waiting for your go-ahead. "
+        "Use it when you want a short story, a piece to submit, an outline for one, or a check of a finished short.",
     ),
     "去AI味": (
         "Remove AI Tone",
-        "Find and remove AI tone and template feel in your prose at three levels: story logic, narration and "
-        "language. Checking only gives a report without touching the text; asking for changes makes targeted "
-        "replacements. Works for novels, short stories and short-drama scripts. Use it when text feels "
-        "AI-written, formulaic or fake, or when you paste an AI-detection report.",
+        "Find and remove real AI tone in your prose at three levels (story logic, narration and language): "
+        "bureaucratic phrasing, hollow closing lines, action-list fragments, filler props and scenery, "
+        "outline-copying and meta words, while keeping genre conventions and honest emotion. Checking only gives "
+        "a report; asking for changes makes targeted replacements. Works for novels, short stories and short-drama "
+        "scripts. Use it when text feels AI-written or formulaic, or when you paste an AI-detection report.",
+    ),
+    "章节审稿": (
+        "Chapter Continuity Review",
+        "Read-only fault-finding review of a chapter or passage: it looks for problems instead of praising, "
+        "checking characters acting out of character, continuity of timeline, injuries, items and point of view, "
+        "outline beats copied flatly or passed without resistance, twists the earlier text doesn't support, and "
+        "real AI tone. Each issue comes with its location and a minimal fix; files change only when you ask. Use "
+        "it when you want a chapter reviewed, checked for continuity, or critiqued before moving on.",
     ),
     "短剧改编分析": (
         "Short-Drama Adaptation Analysis",
