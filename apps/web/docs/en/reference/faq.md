@@ -10,7 +10,7 @@ Click **Forgot password?** on the sign-in page, enter your registered email to r
 
 ### What is included on the Free plan?
 
-Free accounts get **3 AI messages per day** (resetting at 00:00 Beijing time, UTC+8), **3 active projects**, **3 custom skills**, **10 manual history versions per file**, and full TXT export. Reference novel breakdowns are a Pro feature, though eligible Free accounts can run **1 one-time free trial** on the first 3 chapters (up to 15,000 characters) of a `.txt` novel. See [Plans and benefits](../user-guide/billing-benefits.md).
+Free accounts get **12 free AI messages total**, up to **3 per day** (the daily cap resets at 00:00 Beijing time, UTC+8, and stops resetting once all 12 messages are used), **3 active projects**, **3 custom skills**, **10 manual history versions per file**, and full TXT export. Reference novel breakdowns are a Pro feature, though eligible Free accounts can run **1 one-time free trial** on the first 3 chapters (up to 15,000 characters) of a `.txt` novel. See [Plans and benefits](../user-guide/billing-benefits.md).
 
 ### I completed payment—why hasn't Pro activated yet?
 

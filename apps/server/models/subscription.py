@@ -118,6 +118,10 @@ class UsageQuota(SQLModel, table=True):
     period_start: datetime
     period_end: datetime
     ai_conversations_used: int = 0
+    # 免费版 AI 消息终身累计已用条数（不随北京时间每日重置；Pro 期间不递增）
+    ai_conversations_lifetime_used: int = Field(
+        default=0, sa_column=Column(Integer, nullable=False, server_default=text("0"))
+    )
     last_reset_at: datetime = Field(default_factory=datetime.utcnow)
     # 月度功能使用量
     material_uploads_used: int = Field(default=0)

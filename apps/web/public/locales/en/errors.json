@@ -77,6 +77,7 @@
 
   "ERR_QUOTA_EXPORT_FORMAT_RESTRICTED": "Your current plan doesn’t include this export format. Upgrade to use it.",
   "ERR_QUOTA_AI_CONVERSATIONS_EXCEEDED": "You've used today's free AI messages. They reset tomorrow at 00:00 Beijing time (UTC+8). Want to keep going? Pro has no daily message limit.",
+  "ERR_QUOTA_AI_LIFETIME_EXCEEDED": "You've used all 12 free AI messages for this account. Upgrade to Pro for unlimited AI writing—your drafts and exports remain available.",
   "ERR_QUOTA_PROJECTS_EXCEEDED": "You’ve reached your plan’s project limit. Upgrade to create more.",
   "ERR_QUOTA_FILE_VERSIONS_EXCEEDED": "You’ve reached your plan’s file version limit. Upgrade to keep more versions.",
   "ERR_VOICE_CREDENTIALS_NOT_CONFIGURED": "Voice input is unavailable right now. Please type instead.",

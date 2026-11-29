@@ -142,6 +142,8 @@
     "featuresTitle": "Plan Benefits",
     "unlimited": "Unlimited",
     "aiUsageCount": "AI messages today {{used}}/{{limit}}",
+    "aiUsageCountWithLifetime": "AI messages today {{used}}/{{limit}} · {{lifetimeUsed}}/{{lifetimeLimit}} total",
+    "aiUsageLifetimeExhausted": "All {{used}}/{{limit}} free AI messages used",
     "aiUsageUnlimited": "Unlimited AI messages",
     "upgradeNow": "Get Pro",
     "upgradeSuggestion": "Get Pro for unlimited AI messages",

@@ -142,6 +142,8 @@
     "featuresTitle": "套餐权益",
     "unlimited": "不限",
     "aiUsageCount": "今日 AI 消息 {{used}}/{{limit}} 条",
+    "aiUsageCountWithLifetime": "今日 AI 消息 {{used}}/{{limit}} 条 · 共 {{lifetimeUsed}}/{{lifetimeLimit}} 条",
+    "aiUsageLifetimeExhausted": "免费 AI 消息已用完 {{used}}/{{limit}} 条",
     "aiUsageUnlimited": "AI 消息不限条数",
     "upgradeNow": "开通 Pro",
     "upgradeSuggestion": "开通 Pro，AI 消息不限条数",

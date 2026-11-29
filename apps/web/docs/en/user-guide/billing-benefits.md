@@ -6,7 +6,7 @@ Open **Plans & Benefits** in the top dashboard navigation (or click the **Manage
 
 | Benefit | Free | Pro |
 | --- | --- | --- |
-| **Daily AI messages** | **3 per day** | **Unlimited** |
+| **AI messages** | **3 per day** (**12 free total**) | **Unlimited** |
 | **Active projects** | **3** | **Unlimited** |
 | **Owned custom skills** | **3** | **20** |
 | **Reference novel breakdowns** | Not included in monthly plan (**1 one-time 3-chapter trial** per account) | **5 per month** (up to 300,000 characters per book) |
@@ -14,7 +14,7 @@ Open **Plans & Benefits** in the top dashboard navigation (or click the **Manage
 | **Whole-work TXT export** | Included | Included |
 
 **Quota and reset rules**:
-- **Daily AI messages**: Free accounts reset to 3 messages at **00:00 Beijing time (UTC+8)** each day (free accounts on the same network also share a daily free network allowance). Only when a request ends before model processing begins, or an unrecovered model service error terminates the turn, and the message allowance is actually refunded does the interface note that the turn was not counted toward today's allowance; read-only checks, manual stops, or timeouts after model processing has begun all count toward today's messages. When your daily messages are used up, save your current draft and either continue after 00:00 Beijing time or upgrade to Pro.
+- **AI messages**: Free accounts include **12 free AI messages total**, up to **3 per day** (the daily allowance resets at **00:00 Beijing time, UTC+8**, and free accounts on the same network also share a daily free network allowance; once all 12 free messages are used, they do not reset daily, while existing drafts and exports stay available). Only when a request ends before model processing begins, or an unrecovered model service error terminates the turn, and the message allowance is actually refunded does the interface note that the turn was not counted; read-only checks, manual stops, or timeouts after model processing has begun all count toward your allowance. When your daily allowance is used up, save your draft and either continue after 00:00 Beijing time (while free messages remain) or upgrade to Pro.
 - **Reference novel breakdowns**: Pro's 5 monthly breakdowns reset at **00:00 Beijing time on the 1st of each month**. Free accounts get 1 one-time trial (**Try the first 3 chapters free**, up to 15,000 characters), which is separate from the Pro monthly allowance.
 - **Projects and custom skills**: Counted by the active projects and custom skills you currently own; deleting an unused project or custom skill frees a slot.
 

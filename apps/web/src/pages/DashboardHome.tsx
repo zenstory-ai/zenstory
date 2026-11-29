@@ -614,6 +614,8 @@ export default function DashboardHome() {
         open={showIdeaQuotaModal}
         onClose={() => setShowIdeaQuotaModal(false)}
         resetAt={aiMessageQuota.resetAt}
+        lifetimeExhausted={aiMessageQuota.lifetimeExhausted}
+        lifetimeLimit={aiMessageQuota.lifetimeLimit}
       />
 
       <UpgradePromptModal

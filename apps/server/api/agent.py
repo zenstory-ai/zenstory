@@ -86,7 +86,7 @@ from models import (
 )
 from services.core.auth_service import get_current_active_user
 from services.features.activation_event_service import activation_event_service
-from services.quota_service import quota_service
+from services.quota_service import LifetimeAiQuotaExceeded, quota_service
 from services.usage.admin_stage_latency_service import (
     build_agent_round_metric,
     record_agent_round_metric,
@@ -237,6 +237,12 @@ def _check_ai_conversation_quota_sync(user_id: str) -> tuple[bool, int, int]:
     """Check quota using a fresh sync DB session."""
     with create_session() as quota_session:
         return quota_service.check_ai_conversation_quota(quota_session, user_id)
+
+
+def _is_ai_lifetime_quota_exhausted_sync(user_id: str) -> tuple[bool, int, int]:
+    """Check whether the user's lifetime free AI allowance is exhausted."""
+    with create_session() as quota_session:
+        return quota_service.is_ai_lifetime_quota_exhausted(quota_session, user_id)
 
 
 def _record_first_work_ai_sync(user_id: str, project_id: str) -> None:
@@ -1403,6 +1409,21 @@ async def stream_request(
     else:
         allowed, used, limit = quota_service.check_ai_conversation_quota(session, current_user.id)
     if not allowed:
+        if should_offload_session_work(session):
+            lifetime_exhausted, lifetime_used, lifetime_limit = await asyncio.to_thread(
+                _is_ai_lifetime_quota_exhausted_sync,
+                current_user.id,
+            )
+        else:
+            lifetime_exhausted, lifetime_used, lifetime_limit = (
+                quota_service.is_ai_lifetime_quota_exhausted(session, current_user.id)
+            )
+        if lifetime_exhausted:
+            raise APIException(
+                error_code=ErrorCode.QUOTA_AI_LIFETIME_EXCEEDED,
+                status_code=402,
+                detail=f"Free lifetime AI conversation quota exceeded ({lifetime_used}/{lifetime_limit}). Please upgrade your plan.",
+            )
         raise APIException(
             error_code=ErrorCode.QUOTA_AI_CONVERSATIONS_EXCEEDED,
             status_code=402,
@@ -1485,6 +1506,12 @@ async def stream_request(
                 )
         except FreeNetworkQuotaExceeded as exc:
             raise free_network_quota_exception() from exc
+        except LifetimeAiQuotaExceeded as exc:
+            raise APIException(
+                error_code=ErrorCode.QUOTA_AI_LIFETIME_EXCEEDED,
+                status_code=402,
+                detail=f"Free lifetime AI conversation quota exceeded ({exc.used}/{exc.limit}). Please upgrade your plan.",
+            ) from exc
         if charged_period_start is None:
             raise APIException(
                 error_code=ErrorCode.QUOTA_AI_CONVERSATIONS_EXCEEDED,

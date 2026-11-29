@@ -77,6 +77,7 @@
 
   "ERR_QUOTA_EXPORT_FORMAT_RESTRICTED": "当前套餐不支持此导出格式，请升级后重试",
   "ERR_QUOTA_AI_CONVERSATIONS_EXCEEDED": "今天的免费 AI 消息用完了，北京时间明天 00:00 恢复；开通 Pro 可不限条数继续写。",
+  "ERR_QUOTA_AI_LIFETIME_EXCEEDED": "免费账号的 12 条 AI 写作体验已全部用完；开通 Pro 可不限条数继续写，已有作品与导出不受影响。",
   "ERR_QUOTA_PROJECTS_EXCEEDED": "当前套餐可创建的项目数量已达上限，请升级后继续",
   "ERR_QUOTA_FILE_VERSIONS_EXCEEDED": "当前套餐可保留的文件版本已达上限，请升级后继续",
   "ERR_VOICE_CREDENTIALS_NOT_CONFIGURED": "语音输入暂不可用，请改用键盘输入",

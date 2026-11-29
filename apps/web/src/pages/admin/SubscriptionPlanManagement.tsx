@@ -142,6 +142,7 @@ export const SubscriptionPlanManagement: React.FC = () => {
   });
   const [jsonError, setJsonError] = useState<string | null>(null);
   const freeDailyLimit = editingPlan?.effective_features?.ai_conversations_per_day ?? 3;
+  const freeLifetimeLimit = editingPlan?.effective_features?.ai_conversations_lifetime ?? 12;
 
   // Fetch plans
   const { data: plans, isLoading, isFetching, isError, error, refetch } = useQuery({
@@ -188,7 +189,10 @@ export const SubscriptionPlanManagement: React.FC = () => {
 
   const handleEdit = (plan: SubscriptionPlan) => {
     const editableFeatures = { ...plan.features };
-    if (plan.name === "free") delete editableFeatures.ai_conversations_per_day;
+    if (plan.name === "free") {
+      delete editableFeatures.ai_conversations_per_day;
+      delete editableFeatures.ai_conversations_lifetime;
+    }
     if (plan.name === "pro") delete editableFeatures.inspiration_copies_monthly;
     setEditingPlan(plan);
     setEditFormData({
@@ -235,6 +239,11 @@ export const SubscriptionPlanManagement: React.FC = () => {
         return;
       }
       features.ai_conversations_per_day = freeDailyLimit;
+      if (features.ai_conversations_lifetime !== undefined && features.ai_conversations_lifetime !== freeLifetimeLimit) {
+        features.ai_conversations_lifetime = freeLifetimeLimit;
+      } else if (editingPlan.effective_features?.ai_conversations_lifetime !== undefined) {
+        features.ai_conversations_lifetime = freeLifetimeLimit;
+      }
     }
     if (editingPlan.name === "pro") {
       if (features.inspiration_copies_monthly !== undefined && features.inspiration_copies_monthly !== -1) {
