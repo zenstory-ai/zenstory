@@ -3,10 +3,11 @@ Quota Service - Manages usage quotas and limits.
 
 All quota operations use atomic database updates to prevent race conditions.
 """
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import update
+from sqlalchemy import case, update
 from sqlmodel import Session, col, func, select
 
 from config.datetime_utils import BEIJING_TIMEZONE, beijing_date, beijing_day_bounds, normalize_datetime_to_utc, utcnow
@@ -39,6 +40,25 @@ FEATURE_RESPONSE_KEY_MAP = {
 
 # Default free tier features (canonical fallback)
 DEFAULT_FREE_TIER_FEATURES = clone_default_free_features()
+
+
+class LifetimeAiQuotaExceeded(Exception):
+    """Raised when an account has used all lifetime free AI messages."""
+
+    def __init__(self, used: int, limit: int) -> None:
+        self.used = used
+        self.limit = limit
+        super().__init__(f"Lifetime AI conversation quota exceeded ({used}/{limit}).")
+
+
+@dataclass(frozen=True)
+class AiConversationQuotaCheck:
+    allowed: bool
+    reason: str | None  # None | "daily" | "lifetime"
+    used: int
+    limit: int
+    lifetime_used: int
+    lifetime_limit: int
 
 
 class QuotaService:
@@ -130,6 +150,10 @@ class QuotaService:
     def get_ai_conversation_limit(self, plan: SubscriptionPlan | None) -> int:
         """Daily AI conversation limit (-1 = unlimited) for checks, charges and quota views."""
         return int(self.get_plan_feature(plan, "ai_conversations_per_day"))
+
+    def get_ai_conversation_lifetime_limit(self, plan: SubscriptionPlan | None) -> int:
+        """Lifetime AI conversation limit (-1 = unlimited) for free-tier trial caps."""
+        return int(self.get_plan_feature(plan, "ai_conversations_lifetime", -1))
 
     def count_custom_skills(self, session: Session, user_id: str) -> int:
         return int(
@@ -281,6 +305,51 @@ class QuotaService:
             updated_at=now,
         )
 
+    def check_ai_conversation_quota_detail(
+        self, session: Session, user_id: str
+    ) -> AiConversationQuotaCheck:
+        """Check both lifetime and daily AI conversation limits for a user."""
+        plan = self.get_user_plan(session, user_id)
+        limit = self.get_ai_conversation_limit(plan)
+        lifetime_limit = self.get_ai_conversation_lifetime_limit(plan)
+
+        quota = self._get_or_create_quota(session, user_id)
+        self._reset_quota_if_needed(session, quota)
+
+        if lifetime_limit != -1 and quota.ai_conversations_lifetime_used >= lifetime_limit:
+            return AiConversationQuotaCheck(
+                allowed=False,
+                reason="lifetime",
+                used=quota.ai_conversations_used,
+                limit=limit,
+                lifetime_used=quota.ai_conversations_lifetime_used,
+                lifetime_limit=lifetime_limit,
+            )
+
+        if limit != -1 and quota.ai_conversations_used >= limit:
+            return AiConversationQuotaCheck(
+                allowed=False,
+                reason="daily",
+                used=quota.ai_conversations_used,
+                limit=limit,
+                lifetime_used=quota.ai_conversations_lifetime_used,
+                lifetime_limit=lifetime_limit,
+            )
+
+        return AiConversationQuotaCheck(
+            allowed=True,
+            reason=None,
+            used=quota.ai_conversations_used,
+            limit=limit,
+            lifetime_used=quota.ai_conversations_lifetime_used,
+            lifetime_limit=lifetime_limit,
+        )
+
+    def is_ai_lifetime_quota_exhausted(self, session: Session, user_id: str) -> tuple[bool, int, int]:
+        """Return (exhausted, lifetime_used, lifetime_limit) without altering daily quota."""
+        detail = self.check_ai_conversation_quota_detail(session, user_id)
+        return (detail.reason == "lifetime", detail.lifetime_used, detail.lifetime_limit)
+
     def check_ai_conversation_quota(
         self, session: Session, user_id: str
     ) -> tuple[bool, int, int]:
@@ -289,22 +358,13 @@ class QuotaService:
 
         Returns: (allowed, used, limit)
         - allowed: True if user can proceed
-        - used: number of conversations used today
-        - limit: daily limit (-1 for unlimited)
+        - used: number of conversations used (lifetime when lifetime-capped, else today)
+        - limit: active limit (-1 for unlimited)
         """
-        plan = self.get_user_plan(session, user_id)
-        limit = self.get_ai_conversation_limit(plan)
-
-        # Reset quota if needed
-        quota = self._get_or_create_quota(session, user_id)
-        self._reset_quota_if_needed(session, quota)
-
-        # Unlimited
-        if limit == -1:
-            return (True, quota.ai_conversations_used, -1)
-
-        allowed = quota.ai_conversations_used < limit
-        return (allowed, quota.ai_conversations_used, limit)
+        detail = self.check_ai_conversation_quota_detail(session, user_id)
+        if detail.reason == "lifetime":
+            return (False, detail.lifetime_used, detail.lifetime_limit)
+        return (detail.allowed, detail.used, detail.limit)
 
     def get_quota_snapshot(
         self,
@@ -329,11 +389,14 @@ class QuotaService:
         session.refresh(quota)
 
         ai_limit = self.get_ai_conversation_limit(plan)
+        ai_lifetime_limit = self.get_ai_conversation_lifetime_limit(plan)
         snapshot = {
             "ai_conversations": {
                 "used": quota.ai_conversations_used,
                 "limit": ai_limit,
                 "reset_at": normalize_datetime_to_utc(quota.period_end),
+                "lifetime_used": quota.ai_conversations_lifetime_used,
+                "lifetime_limit": ai_lifetime_limit,
             }
         }
 
@@ -423,22 +486,39 @@ class QuotaService:
         """
         plan = self.get_user_plan(session, user_id)
         limit = self.get_ai_conversation_limit(plan)
+        lifetime_limit = self.get_ai_conversation_lifetime_limit(plan)
 
         quota = self._get_or_create_quota(session, user_id)
         self._reset_quota_if_needed(session, quota)
 
+        values: dict[str, Any] = {
+            "ai_conversations_used": UsageQuota.ai_conversations_used + 1,
+        }
+        if lifetime_limit != -1:
+            values["ai_conversations_lifetime_used"] = UsageQuota.ai_conversations_lifetime_used + 1
+
         query = (
             update(UsageQuota)
             .where(UsageQuota.user_id == user_id)
-            .values(ai_conversations_used=UsageQuota.ai_conversations_used + 1)
+            .values(**values)
             .returning(UsageQuota.period_start)
         )
         if limit != -1:
             query = query.where(UsageQuota.ai_conversations_used < limit)
+        if lifetime_limit != -1:
+            query = query.where(UsageQuota.ai_conversations_lifetime_used < lifetime_limit)
 
         period_start = session.exec(query).scalar_one_or_none()
         if period_start is None:
             session.rollback()
+            if lifetime_limit != -1:
+                latest_lifetime_used = session.exec(
+                    select(UsageQuota.ai_conversations_lifetime_used).where(
+                        UsageQuota.user_id == user_id
+                    )
+                ).one_or_none()
+                if latest_lifetime_used is not None and latest_lifetime_used >= lifetime_limit:
+                    raise LifetimeAiQuotaExceeded(int(latest_lifetime_used), lifetime_limit)
             return None
 
         charged_period = normalize_datetime_to_utc(period_start)
@@ -494,11 +574,38 @@ class QuotaService:
                 session.rollback()
                 return False
 
+        plan = self.get_user_plan(session, user_id)
+        if reservation_id is not None:
+            # Free reservations always create a FreeAINetworkReservation row (even with
+            # client_ip=None), while Pro reservations never do. Using share_released keeps
+            # mid-stream Free->Pro upgrades and Pro->Free expirations accurate.
+            if share_released is True:
+                refunds_lifetime = True
+            else:
+                refunds_lifetime = (
+                    plan.name != DEFAULT_FREE_PLAN_NAME
+                    and self.get_ai_conversation_lifetime_limit(plan) != -1
+                )
+        else:
+            refunds_lifetime = self.get_ai_conversation_lifetime_limit(plan) != -1
+
+        refund_values: dict[str, Any] = {
+            "ai_conversations_used": UsageQuota.ai_conversations_used - 1,
+        }
+        if refunds_lifetime:
+            refund_values["ai_conversations_lifetime_used"] = case(
+                (
+                    UsageQuota.ai_conversations_lifetime_used > 0,
+                    UsageQuota.ai_conversations_lifetime_used - 1,
+                ),
+                else_=0,
+            )
+
         query = (
             update(UsageQuota)
             .where(UsageQuota.user_id == user_id)
             .where(UsageQuota.ai_conversations_used > 0)
-            .values(ai_conversations_used=UsageQuota.ai_conversations_used - 1)
+            .values(**refund_values)
         )
         if period_start is not None:
             query = query.where(UsageQuota.period_start == normalize_datetime_to_utc(period_start))
@@ -506,6 +613,18 @@ class QuotaService:
         result = session.exec(query)
         if result.rowcount == 0:
             if share_released:
+                # Prior-day reservation refunded after Beijing midnight: do not decrement
+                # today's daily count, but still return the lifetime slot for the idempotent
+                # free reservation that was just released.
+                if refunds_lifetime:
+                    session.exec(
+                        update(UsageQuota)
+                        .where(UsageQuota.user_id == user_id)
+                        .where(UsageQuota.ai_conversations_lifetime_used > 0)
+                        .values(
+                            ai_conversations_lifetime_used=UsageQuota.ai_conversations_lifetime_used - 1
+                        )
+                    )
                 session.commit()
             else:
                 session.rollback()

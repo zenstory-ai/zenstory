@@ -11,6 +11,7 @@ import type { TFunction } from "i18next";
 import { subscriptionApi, subscriptionQueryKeys } from "../../lib/subscriptionApi";
 import {
   aiQuotaPeriodKey,
+  isAiMessageLifetimeQuotaExhausted,
   isAiMessageQuotaExhausted,
   nextAiQuotaResetMs,
 } from "../../hooks/useAiMessageQuota";
@@ -57,6 +58,7 @@ export function useChatQuotaState({
   });
   const aiMessageQuota = quota?.ai_conversations;
   // Same rule as the home page (a plan without a positive daily limit is never "used up").
+  const lifetimeQuotaExhausted = isAiMessageLifetimeQuotaExhausted(aiMessageQuota);
   const quotaExhausted = isAiMessageQuotaExhausted(aiMessageQuota);
   // Pro (no daily limit) never hears about today's count, and neither does anyone while the
   // quota is still loading (it may turn out to be Pro).
@@ -68,6 +70,8 @@ export function useChatQuotaState({
 
   /** Today's used count in the cache when this round was sent (before the server reserved one). */
   const roundQuotaBaselineRef = useRef<number | null>(null);
+  /** Lifetime used count in the cache when this round was sent (before the server reserved one). */
+  const roundLifetimeBaselineRef = useRef<number | null>(null);
 
   /**
    * The server confirmed this round's AI message was refunded: put the cached count back to
@@ -76,14 +80,26 @@ export function useChatQuotaState({
    */
   const applyConfirmedRefund = useCallback(() => {
     const baseline = roundQuotaBaselineRef.current;
-    if (baseline == null) return;
+    const lifetimeBaseline = roundLifetimeBaselineRef.current;
+    if (baseline == null && lifetimeBaseline == null) return;
     const restore = (old: QuotaResponse | undefined) =>
       old && old.ai_conversations.limit !== -1
         ? {
             ...old,
             ai_conversations: {
               ...old.ai_conversations,
-              used: Math.min(old.ai_conversations.used, baseline),
+              used:
+                baseline != null
+                  ? Math.min(old.ai_conversations.used, baseline)
+                  : old.ai_conversations.used,
+              ...(lifetimeBaseline != null && typeof old.ai_conversations.lifetime_used === "number"
+                ? {
+                    lifetime_used: Math.min(
+                      old.ai_conversations.lifetime_used,
+                      lifetimeBaseline,
+                    ),
+                  }
+                : {}),
             },
           }
         : old;
@@ -109,10 +125,12 @@ export function useChatQuotaState({
 
   return {
     aiMessageQuota,
+    lifetimeQuotaExhausted,
     quotaExhausted,
     showDailyCount,
     invalidateQuota,
     roundQuotaBaselineRef,
+    roundLifetimeBaselineRef,
     applyConfirmedRefund,
     reportQuotaBlockedSend,
     showQuotaUpgradeModal,
@@ -166,15 +184,22 @@ export function useChatQuotaEffectsAndNotes({
   const chatQuotaUpgradePrompt = getUpgradePromptDefinition("chat_quota_blocked");
 
   // 成本兜底与每日条数共用同一套标题和说明：不向作者透露第二个额度。
-  const isAiQuotaLimit =
+  const isAiLifetimeQuotaError = errorCode === "ERR_QUOTA_AI_LIFETIME_EXCEEDED";
+  const isAiDailyQuotaLimit =
     errorCode === "ERR_QUOTA_AI_CONVERSATIONS_EXCEEDED" ||
     errorCode === "ERR_QUOTA_AI_DAILY_COST_EXCEEDED";
+  const isAiQuotaLimit = isAiDailyQuotaLimit || isAiLifetimeQuotaError;
 
   const [aiLimitHitUntil, setAiLimitHitUntil] = useState<number | null>(null);
+  const [aiLifetimeLimitHit, setAiLifetimeLimitHit] = useState(false);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- lock blocked state until next Beijing midnight when server refuses on daily limit.
-    if (isAiQuotaLimit) setAiLimitHitUntil(nextAiQuotaResetMs(Date.now()));
-  }, [isAiQuotaLimit]);
+    if (isAiDailyQuotaLimit) setAiLimitHitUntil(nextAiQuotaResetMs(Date.now()));
+  }, [isAiDailyQuotaLimit]);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- lifetime free cap does not reset at midnight; keep locked until upgraded.
+    if (isAiLifetimeQuotaError) setAiLifetimeLimitHit(true);
+  }, [isAiLifetimeQuotaError]);
 
   const isNetworkQuotaLimit = isNetworkQuotaRefusal(errorCode);
   useEffect(() => {
@@ -184,27 +209,40 @@ export function useChatQuotaEffectsAndNotes({
   }, [isNetworkQuotaLimit, clearError]);
 
   // Upgraded elsewhere: paid plans are exempt, and the next send goes through.
+  // Only clear when the quota *transitions* into unlimited (-1), not when a stale
+  // cached Pro (-1) quota hasn't refetched yet after a Pro-to-Free expiry 402.
+  const prevAiQuotaLimitRef = useRef<number | undefined>(aiMessageQuota?.limit);
   useEffect(() => {
-    if (isNetworkQuotaLimit && aiMessageQuota?.limit === -1) clearError();
-  }, [isNetworkQuotaLimit, aiMessageQuota?.limit, clearError]);
+    const currentLimit = aiMessageQuota?.limit;
+    const prevLimit = prevAiQuotaLimitRef.current;
+    prevAiQuotaLimitRef.current = currentLimit;
+    if (currentLimit === -1 && prevLimit !== -1) {
+      if (isNetworkQuotaLimit || isAiLifetimeQuotaError) clearError();
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- clear lifetime lock once upgraded to Pro.
+      if (aiLifetimeLimitHit) setAiLifetimeLimitHit(false);
+    }
+  }, [isNetworkQuotaLimit, isAiLifetimeQuotaError, aiLifetimeLimitHit, aiMessageQuota?.limit, clearError]);
 
-  const isAiQuotaLimitRef = useRef(isAiQuotaLimit);
+  const isAiDailyQuotaLimitRef = useRef(isAiDailyQuotaLimit);
   useEffect(() => {
-    isAiQuotaLimitRef.current = isAiQuotaLimit;
-  }, [isAiQuotaLimit]);
+    isAiDailyQuotaLimitRef.current = isAiDailyQuotaLimit;
+  }, [isAiDailyQuotaLimit]);
 
   useEffect(() => {
     if (aiLimitHitUntil === null) return;
     const timer = setTimeout(() => {
       setAiLimitHitUntil(null);
-      if (isAiQuotaLimitRef.current) clearError();
+      if (isAiDailyQuotaLimitRef.current) clearError();
     }, Math.max(0, aiLimitHitUntil - Date.now()));
     return () => clearTimeout(timer);
   }, [aiLimitHitUntil, clearError]);
 
   const aiLimitHit = aiLimitHitUntil !== null && aiMessageQuota?.limit !== -1;
-  /** Today's AI messages are used up, by the cached count or by the server's refusal. */
-  const aiSendBlocked = quotaExhausted || aiLimitHit;
+  const isAiLifetimeQuotaLimit =
+    aiMessageQuota?.limit !== -1 &&
+    (aiLifetimeLimitHit || isAiLifetimeQuotaError || isAiMessageLifetimeQuotaExhausted(aiMessageQuota));
+  /** AI messages are currently blocked (either lifetime or daily limit used up). */
+  const aiSendBlocked = quotaExhausted || aiLimitHit || isAiLifetimeQuotaLimit;
 
   // Never pair a refund note with the used-up card: that would hint at a second, cost-based limit.
   const quotaRefundNote =
@@ -290,6 +328,7 @@ export function useChatQuotaEffectsAndNotes({
 
   return {
     isAiQuotaLimit,
+    isAiLifetimeQuotaLimit,
     isNetworkQuotaLimit,
     aiSendBlocked,
     quotaRefundNote,

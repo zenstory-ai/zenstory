@@ -224,7 +224,7 @@ export default function PricingPage() {
             {t("dashboard:billing.compareTitle", "选一个适合你的方案")}
           </h1>
           <p className="text-sm md:text-base text-[hsl(var(--text-secondary))]">
-            {t("dashboard:billing.catalogSubtitle", "免费版每天包含 3 条 AI 消息。")}
+            {t("dashboard:billing.catalogSubtitle", "免费版每日最多 3 条、共 12 条免费 AI 消息。")}
           </p>
         </section>
 

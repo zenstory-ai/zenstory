@@ -166,7 +166,9 @@ def test_admin_quota_view_uses_effective_plan_and_resets_ended_periods(
     next_beijing_midnight = datetime(2026, 10, 6, 16, tzinfo=UTC)
     next_beijing_month = datetime(2026, 10, 31, 16, tzinfo=UTC)
     assert view["plan_name"] == "free"
-    assert view["ai_conversations"] == {"used": 0, "limit": 3, "reset_at": next_beijing_midnight}
+    assert view["ai_conversations"] == {
+        "used": 0, "limit": 3, "reset_at": next_beijing_midnight, "lifetime_used": 0, "lifetime_limit": 12,
+    }
     assert view["material_decompositions"] == {"used": 0, "limit": 0, "reset_at": next_beijing_month}
     assert view["inspiration_copies"]["used"] == 0
     assert view["custom_skills"] == {"used": 1, "limit": 3, "reset_at": None}
@@ -198,7 +200,7 @@ def test_admin_quota_view_keeps_usage_inside_current_beijing_periods(
 
     assert view["plan_name"] == "pro"
     assert view["ai_conversations"] == {
-        "used": 4, "limit": -1, "reset_at": day_end.replace(tzinfo=UTC),
+        "used": 4, "limit": -1, "reset_at": day_end.replace(tzinfo=UTC), "lifetime_used": 0, "lifetime_limit": -1,
     }
     assert view["material_decompositions"] == {
         "used": 2, "limit": 5, "reset_at": month_end.replace(tzinfo=UTC),

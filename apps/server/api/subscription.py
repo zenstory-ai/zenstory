@@ -71,6 +71,7 @@ class SubscriptionPlanResponse(BaseModel):
 
 class SubscriptionCatalogEntitlementsResponse(BaseModel):
     ai_conversations_per_day: int = 0
+    ai_conversations_lifetime: int = -1
     # Deprecated, never advertised: these historical catalog fields were
     # estimates derived from the real daily conversation limit, not runtime
     # quotas. Keep fixed neutral values for cached web bundles only.
@@ -120,6 +121,11 @@ class QuotaMetricResponse(BaseModel):
     reset_at: datetime | None = None
 
 
+class AiQuotaMetricResponse(QuotaMetricResponse):
+    lifetime_used: int | None = None
+    lifetime_limit: int | None = None
+
+
 class MaterialTrialResponse(BaseModel):
     """素材拆书免费试用：一个账号永久一次，前 max_chapters 章且合计不超过 max_characters 字。"""
 
@@ -130,7 +136,7 @@ class MaterialTrialResponse(BaseModel):
 
 
 class QuotaResponse(BaseModel):
-    ai_conversations: QuotaMetricResponse
+    ai_conversations: AiQuotaMetricResponse
     projects: QuotaMetricResponse
     material_uploads: QuotaMetricResponse = Field(deprecated=True, description="Legacy neutral compatibility field; uploads use material_decompositions")
     material_decompositions: QuotaMetricResponse
@@ -245,6 +251,7 @@ def _normalize_plan_entitlements(plan_name: str, features: dict | None) -> dict[
 
     return {
         "ai_conversations_per_day": limit("ai_conversations_per_day"),
+        "ai_conversations_lifetime": limit("ai_conversations_lifetime"),
         "writing_credits_monthly": 0,
         "agent_runs_monthly": 0,
         "active_projects_limit": limit("max_projects"),
@@ -389,10 +396,12 @@ def get_quota(session: Session = Depends(get_session), current_user: User = Depe
     trial = quota_service.material_trial_status(session, current_user.id)
 
     return QuotaResponse(
-        ai_conversations=QuotaMetricResponse(
+        ai_conversations=AiQuotaMetricResponse(
             used=quota_snapshot["ai_conversations"]["used"],
             limit=quota_snapshot["ai_conversations"]["limit"],
             reset_at=quota_snapshot["ai_conversations"]["reset_at"],
+            lifetime_used=quota_snapshot["ai_conversations"]["lifetime_used"],
+            lifetime_limit=quota_snapshot["ai_conversations"]["lifetime_limit"],
         ),
         projects=QuotaMetricResponse(
             used=project_count,

@@ -1,12 +1,12 @@
-"""PostgreSQL concurrency & durability proof for the ¥15 free daily cost backstop.
+"""PostgreSQL concurrency & durability proof for the ¥5 free daily cost backstop.
 
 Verifies the real PostgreSQL ``INSERT ... ON CONFLICT (user_id, day) DO NOTHING``
 + ``SELECT ... FOR UPDATE`` locking path in ``services/usage/cost_budget.py``:
-- Concurrent reservations across independent connections cannot exceed the ¥15 cap.
+- Concurrent reservations across independent connections cannot exceed the ¥5 cap.
 - Concurrent cold-start initialization seeds historical ``llm_usage_event`` rows once.
 - Exact settlement (``settle_model_call``) and cancelled-stream settlement
   (``settle_cancelled_stream_call``) reconcile headroom idempotently under row locks.
-- Exhaustion returns 402 ``ERR_QUOTA_AI_DAILY_COST_EXCEEDED`` without leaking the ¥15
+- Exhaustion returns 402 ``ERR_QUOTA_AI_DAILY_COST_EXCEEDED`` without leaking the ¥5
   cap, percentage, or any internal cost/budget wording.
 - Beijing calendar-day scoping isolates consecutive days across 16:00 UTC midnight.
 """
@@ -93,7 +93,7 @@ def cost_budget_pg_engine(monkeypatch):
 
 
 def test_postgres_concurrent_reservations_respect_daily_cap_under_for_update(cost_budget_pg_engine):
-    """Concurrent ON CONFLICT + FOR UPDATE reservations across connections never exceed ¥15."""
+    """Concurrent ON CONFLICT + FOR UPDATE reservations across connections never exceed ¥5."""
     user_id = _seed_free_user(cost_budget_pg_engine)
     workers = 12
     barrier = Barrier(workers)
@@ -101,7 +101,7 @@ def test_postgres_concurrent_reservations_respect_daily_cap_under_for_update(cos
     def _attempt(_index: int):
         barrier.wait(timeout=15)
         try:
-            return budget.reserve_model_call(_payload(375_000), user_id=user_id, now=NOW)
+            return budget.reserve_model_call(_payload(125_000), user_id=user_id, now=NOW)
         except APIException as exc:
             assert exc.status_code == 402
             assert exc.error_code == budget.COST_LIMIT_CODE
@@ -129,7 +129,7 @@ def test_postgres_concurrent_reservations_respect_daily_cap_under_for_update(cos
 def test_postgres_concurrent_cold_start_backfills_history_once(cost_budget_pg_engine):
     """Historical LLMUsageEvent backfill initializes the PG row once without double counting."""
     user_id = _seed_free_user(cost_budget_pg_engine)
-    # Seed 2,500,000 output tokens on holiday off-peak => 2,500,000 * 400 = 1,000,000,000 units (¥10).
+    # Seed 750,000 output tokens on holiday off-peak => 750,000 * 400 = 300,000,000 units (¥3).
     with Session(cost_budget_pg_engine) as session:
         session.add(
             LLMUsageEvent(
@@ -139,7 +139,7 @@ def test_postgres_concurrent_cold_start_backfills_history_once(cost_budget_pg_en
                 occurred_at=NOW.replace(tzinfo=None),
                 price_band="peak",
                 pricing_version="deepseek-flash-2026-10",
-                output_tokens=2_500_000,
+                output_tokens=750_000,
             )
         )
         session.commit()
@@ -150,8 +150,8 @@ def test_postgres_concurrent_cold_start_backfills_history_once(cost_budget_pg_en
     def _attempt(_index: int):
         barrier.wait(timeout=15)
         try:
-            # Each reservation asks for ~3.0+ CNY peak upper bound, so at most 1 fits in remaining ¥5.
-            return budget.reserve_model_call(_payload(375_000), user_id=user_id, now=NOW)
+            # Each reservation asks for ~1.0+ CNY peak upper bound, so at most 1 fits in remaining ¥2.
+            return budget.reserve_model_call(_payload(125_000), user_id=user_id, now=NOW)
         except APIException as exc:
             assert exc.status_code == 402
             assert exc.error_code == budget.COST_LIMIT_CODE
@@ -170,7 +170,7 @@ def test_postgres_concurrent_cold_start_backfills_history_once(cost_budget_pg_en
         reservation = session.exec(
             select(AICostReservation).where(AICostReservation.user_id == user_id)
         ).one()
-        assert bucket.charged_units == 1_000_000_000 + reservation.reserved_units
+        assert bucket.charged_units == 300_000_000 + reservation.reserved_units
         assert bucket.charged_units <= budget.FREE_DAILY_BUDGET_UNITS
 
 
@@ -179,7 +179,7 @@ def test_postgres_settlement_and_cancelled_stream_reconcile_idempotently(cost_bu
     user_id = _seed_free_user(cost_budget_pg_engine)
 
     # Reserve nearly the whole day's budget, then reconcile to tiny actual usage.
-    first = budget.reserve_model_call(_payload(1_500_000), user_id=user_id, now=NOW)
+    first = budget.reserve_model_call(_payload(450_000), user_id=user_id, now=NOW)
     assert first is not None
     budget.settle_model_call(
         first,
@@ -204,7 +204,7 @@ def test_postgres_settlement_and_cancelled_stream_reconcile_idempotently(cost_bu
         assert bucket_after_exact.charged_units < 1_000_000  # Headroom released.
 
     # Headroom is free again: reserve another large call and settle via cancelled-stream path.
-    second = budget.reserve_model_call(_payload(1_500_000), user_id=user_id, now=NOW)
+    second = budget.reserve_model_call(_payload(450_000), user_id=user_id, now=NOW)
     assert second is not None
     with Session(cost_budget_pg_engine) as session:
         before_cancel_charged = session.exec(
@@ -231,23 +231,23 @@ def test_postgres_settlement_and_cancelled_stream_reconcile_idempotently(cost_bu
 
 
 def test_postgres_beijing_calendar_day_scoping_and_exhaustion_copy_hides_cap(cost_budget_pg_engine):
-    """Beijing midnight splits daily buckets cleanly and 402 refusal never exposes ¥15/cost details."""
+    """Beijing midnight splits daily buckets cleanly and 402 refusal never exposes ¥5/cost details."""
     user_id = _seed_free_user(cost_budget_pg_engine)
     before_midnight_utc = datetime(2026, 10, 7, 15, 59, 59, tzinfo=UTC)  # 2026-10-07 23:59:59 CST
     after_midnight_utc = before_midnight_utc + timedelta(seconds=2)      # 2026-10-08 00:00:01 CST
 
     # Exhaust 2026-10-07 via a reservation near the cap, then confirm refusal on same Beijing day.
-    r1 = budget.reserve_model_call(_payload(1_500_000), user_id=user_id, now=before_midnight_utc)
+    r1 = budget.reserve_model_call(_payload(450_000), user_id=user_id, now=before_midnight_utc)
     assert r1 is not None
 
     with pytest.raises(APIException) as exc_info:
-        budget.reserve_model_call(_payload(1_500_000), user_id=user_id, now=before_midnight_utc)
+        budget.reserve_model_call(_payload(450_000), user_id=user_id, now=before_midnight_utc)
 
     assert exc_info.value.status_code == 402
     assert exc_info.value.error_code == budget.COST_LIMIT_CODE
     for lang in ("zh", "en"):
         user_msg = get_error_message(exc_info.value.error_code, lang).lower()
-        for forbidden in ("15", "¥", "cny", "rmb", "budget", "cost", "%", "元"):
+        for forbidden in ("5", "15", "¥", "cny", "rmb", "budget", "cost", "%", "元"):
             assert forbidden not in user_msg, f"Leaked internal cap token {forbidden!r} in {lang}: {user_msg}"
 
     # Next Beijing calendar day gets a fresh bucket immediately.

@@ -5,6 +5,7 @@ export type SubscriptionStatus = "active" | "expired" | "cancelled" | "none";
 // Subscription plan features
 export interface SubscriptionFeatures {
   ai_conversations_per_day?: number; // -1 = unlimited
+  ai_conversations_lifetime?: number; // -1 = unlimited
   /** @deprecated Unenforced legacy configuration, absent from public plan rights. */
   context_window_tokens?: number;
   file_versions_per_file?: number;
@@ -44,6 +45,8 @@ export interface SubscriptionPlan {
 export interface SubscriptionCatalogEntitlements {
   /** Missing from APIs that predate the daily AI conversation entitlement. */
   ai_conversations_per_day?: number;
+  /** Lifetime free-trial cap (-1 or absent = unlimited). */
+  ai_conversations_lifetime?: number;
   /** @deprecated Fixed at zero for compatibility; not a runtime entitlement. */
   writing_credits_monthly: number;
   /** @deprecated Fixed at zero for compatibility; not a runtime entitlement. */
@@ -142,6 +145,8 @@ export interface QuotaMetric {
   used: number;
   limit: number;
   reset_at: string | null;
+  lifetime_used?: number | null;
+  lifetime_limit?: number | null;
 }
 
 export interface RedeemCodeRequest {

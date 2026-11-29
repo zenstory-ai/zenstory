@@ -443,6 +443,7 @@
       "jsonLabel": "Features Configuration (JSON)",
       "jsonPlaceholder": "{\n  \"ai_conversations_per_day\": 3,\n  \"max_projects\": 3,\n  \"file_versions_per_file\": 10,\n  \"materials_library_access\": false,\n  \"material_decompositions\": 0,\n  \"custom_skills\": 3\n}",
       "ai_conversations_per_day": "AI Conversations per Day",
+      "ai_conversations_lifetime": "Lifetime AI Messages Cap",
       "file_versions_per_file": "File Versions per File",
       "max_projects": "Max Projects",
       "export_formats": "Export Formats",
@@ -452,6 +453,7 @@
       "materials_library_access": "Materials Library",
       "effectiveHint": "Shows the entitlements users actually get and are held to. The edit box holds the stored configuration; keys that have no effect are not shown.",
       "freeDailyPolicy": "Free includes {{count}} AI messages per day. This policy is read-only here and requires a code release to change.",
+      "freeLifetimePolicy": "Free includes {{count}} AI messages total. This policy is read-only here and requires a code release to change.",
       "proInspirationPolicy": "Pro includes unlimited inspiration copies. This policy is read-only here and requires a code release to change."
     }
   },
@@ -488,7 +490,9 @@
     "materialDecompositions": "Material breakdowns",
     "customSkills": "Custom skills",
     "resetsAt": "Resets",
-    "usedUnlimited": "{{used}} used · unlimited"
+    "usedUnlimited": "{{used}} used · unlimited",
+    "dailyAndLifetime": "Today {{used}} / {{limit}} · Lifetime {{lifetimeUsed}} / {{lifetimeLimit}}",
+    "lifetimeExhausted": "Free lifetime allowance reached"
   },
   "paymentOrders": {
     "title": "Payment orders",

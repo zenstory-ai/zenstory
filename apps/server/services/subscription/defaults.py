@@ -11,6 +11,7 @@ DEFAULT_FREE_PLAN_PRICE_YEARLY_CENTS = 0
 
 DEFAULT_FREE_PLAN_FEATURES: dict[str, Any] = {
     "ai_conversations_per_day": 3,
+    "ai_conversations_lifetime": 12,
     "file_versions_per_file": 10,
     "max_projects": 3,
     "export_formats": ["txt"],
@@ -25,6 +26,7 @@ DEFAULT_FREE_PLAN_FEATURES: dict[str, Any] = {
 # missing key silently resolved to the free-tier limit.
 DEFAULT_PRO_PLAN_FEATURES: dict[str, Any] = {
     "ai_conversations_per_day": -1,
+    "ai_conversations_lifetime": -1,
     "file_versions_per_file": 100,
     "max_projects": -1,
     "export_formats": ["txt"],
@@ -37,7 +39,10 @@ DEFAULT_PRO_PLAN_FEATURES: dict[str, Any] = {
 # These policies describe existing runtime behavior even for historical rows.
 # Admin edits cannot silently override either policy.
 FIXED_PLAN_FEATURES: dict[str, dict[str, int]] = {
-    DEFAULT_FREE_PLAN_NAME: {"ai_conversations_per_day": DEFAULT_FREE_PLAN_FEATURES["ai_conversations_per_day"]},
+    DEFAULT_FREE_PLAN_NAME: {
+        "ai_conversations_per_day": DEFAULT_FREE_PLAN_FEATURES["ai_conversations_per_day"],
+        "ai_conversations_lifetime": DEFAULT_FREE_PLAN_FEATURES["ai_conversations_lifetime"],
+    },
     "pro": {"inspiration_copies_monthly": -1},
 }
 
@@ -66,10 +71,14 @@ def clone_default_free_features() -> dict[str, Any]:
 
 def plan_feature_default(plan_name: str | None, key: str, fallback: Any = 0) -> Any:
     """Default for a plan key, retaining custom plans' previous daily fallback."""
-    if plan_name and plan_name not in PLAN_FEATURE_DEFAULTS and key == "ai_conversations_per_day":
-        # Existing custom plans without this key inherited ten daily messages.
-        # The free-policy change must not silently lower another plan's limit.
-        return 10
+    if plan_name and plan_name not in PLAN_FEATURE_DEFAULTS:
+        if key == "ai_conversations_per_day":
+            # Existing custom plans without this key inherited ten daily messages.
+            # The free-policy change must not silently lower another plan's limit.
+            return 10
+        if key == "ai_conversations_lifetime":
+            # Custom non-free plans have no lifetime cap unless explicitly configured.
+            return -1
     preset = PLAN_FEATURE_DEFAULTS.get(plan_name or "", DEFAULT_FREE_PLAN_FEATURES)
     if key in preset:
         return deepcopy(preset[key])

@@ -184,6 +184,7 @@ class SubscriptionFeatures(BaseModel):
 
     model_config = ConfigDict(extra="forbid", strict=True)
     ai_conversations_per_day: QuotaLimit | None = None
+    ai_conversations_lifetime: QuotaLimit | None = None
     context_window_tokens: QuotaLimit | None = Field(default=None, exclude=True, deprecated=True)
     file_versions_per_file: QuotaLimit | None = None
     max_projects: QuotaLimit | None = None
@@ -684,6 +685,12 @@ class QuotaCounter(BaseModel):
     reset_at: UTCDateTime | None = None
 
 
+class AiQuotaCounter(QuotaCounter):
+    """Daily and lifetime counters for AI conversations."""
+    lifetime_used: int | None = None
+    lifetime_limit: int | None = None
+
+
 class UserQuotaDetail(BaseModel):
     """One user's quota as enforcement sees it."""
     user_id: str
@@ -692,7 +699,7 @@ class UserQuotaDetail(BaseModel):
     plan_name: str
     plan_display_name: str | None = None
     plan_display_name_en: str | None = None
-    ai_conversations: QuotaCounter
+    ai_conversations: AiQuotaCounter
     material_decompositions: QuotaCounter
     inspiration_copies: QuotaCounter
     custom_skills: QuotaCounter

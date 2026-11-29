@@ -443,6 +443,7 @@
       "jsonLabel": "功能配置 (JSON)",
       "jsonPlaceholder": "{\n  \"ai_conversations_per_day\": 3,\n  \"max_projects\": 3,\n  \"file_versions_per_file\": 10,\n  \"materials_library_access\": false,\n  \"material_decompositions\": 0,\n  \"custom_skills\": 3\n}",
       "ai_conversations_per_day": "每日 AI 对话次数",
+      "ai_conversations_lifetime": "终身 AI 对话上限",
       "file_versions_per_file": "每文件版本数",
       "max_projects": "最大项目数",
       "export_formats": "导出格式",
@@ -452,6 +453,7 @@
       "materials_library_access": "素材库",
       "effectiveHint": "以上显示用户实际获得、系统实际限制的权益；编辑框中是存储的原始配置，未生效的键不会显示。",
       "freeDailyPolicy": "免费版每日 AI 消息固定为 {{count}} 条，此处不可修改；调整此策略需要发布代码。",
+      "freeLifetimePolicy": "免费版终身 AI 消息固定为 {{count}} 条，此处不可修改；调整此策略需要发布代码。",
       "proInspirationPolicy": "Pro 灵感复用不限次数，此处不可修改；调整此策略需要发布代码。"
     }
   },
@@ -488,7 +490,9 @@
     "materialDecompositions": "素材拆解",
     "customSkills": "自定义技能",
     "resetsAt": "重置时间",
-    "usedUnlimited": "已用 {{used}} · 不限"
+    "usedUnlimited": "已用 {{used}} · 不限",
+    "dailyAndLifetime": "今日 {{used}} / {{limit}} · 累计 {{lifetimeUsed}} / {{lifetimeLimit}}",
+    "lifetimeExhausted": "免费终身额度已用完"
   },
   "paymentOrders": {
     "title": "支付订单",

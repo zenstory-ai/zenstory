@@ -741,7 +741,7 @@ async def compact_history(
                         top_p=0.95,
                     )
         except APIException:
-            # 平台自身的配额/成本限制（如免费用户 ¥15 成本兜底 402）必须原样上抛，不降级成退避也不重撞主循环。
+            # 平台自身的配额/成本限制（如免费用户 ¥5 成本兜底 402）必须原样上抛，不降级成退避也不重撞主循环。
             raise
         except Exception as exc:  # noqa: BLE001 - 压缩失败不影响这一轮照常运行
             has_next_attempt = attempt_index + 1 < _MAX_COMPACTION_ATTEMPTS

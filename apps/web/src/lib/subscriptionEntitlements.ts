@@ -163,7 +163,25 @@ export function getEntitlementMetricDefinitions(
             "dashboard:billing.metricAiConversationsOutcome",
             "北京时间 00:00 重置",
           ),
-      value: (plan) => withUnit(plan.entitlements.ai_conversations_per_day, dayUnit),
+      value: (plan) => {
+        const daily = withUnit(plan.entitlements.ai_conversations_per_day, dayUnit);
+        const lifetime = plan.entitlements.ai_conversations_lifetime;
+        if (
+          daily &&
+          typeof plan.entitlements.ai_conversations_per_day === "number" &&
+          plan.entitlements.ai_conversations_per_day > 0 &&
+          typeof lifetime === "number" &&
+          lifetime > 0
+        ) {
+          return translate(
+            t,
+            "dashboard:billing.dailyWithLifetimeCap",
+            "{{daily}}（共 {{lifetime}} 条）",
+            { daily, lifetime: lifetime.toLocaleString(resolveLocale(language)) },
+          );
+        }
+        return daily;
+      },
       compareValue: (plan) => plan.entitlements.ai_conversations_per_day,
     },
     {
@@ -307,7 +325,26 @@ export function getSubscriptionFeatureRows(
     {
       key: "ai_conversations_per_day",
       label: translate(t, "dashboard:billing.metricAiConversations", "每日 AI 消息"),
-      value: withUnit(numberOf("ai_conversations_per_day"), dayUnit) ?? "",
+      value: (() => {
+        const dailyLimit = numberOf("ai_conversations_per_day");
+        const lifetimeLimit = numberOf("ai_conversations_lifetime");
+        const daily = withUnit(dailyLimit, dayUnit) ?? "";
+        if (
+          daily &&
+          typeof dailyLimit === "number" &&
+          dailyLimit > 0 &&
+          typeof lifetimeLimit === "number" &&
+          lifetimeLimit > 0
+        ) {
+          return translate(
+            t,
+            "dashboard:billing.dailyWithLifetimeCap",
+            "{{daily}}（共 {{lifetime}} 条）",
+            { daily, lifetime: lifetimeLimit.toLocaleString(resolveLocale(language)) },
+          );
+        }
+        return daily;
+      })(),
     },
     {
       key: "max_projects",

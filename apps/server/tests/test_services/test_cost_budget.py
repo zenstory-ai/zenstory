@@ -74,7 +74,7 @@ def test_historical_ledger_seed_reprices_legacy_holiday_and_blocks(db_session):
             occurred_at=NOW.replace(tzinfo=None),
             price_band="peak",
             pricing_version="deepseek-flash-2026-10",
-            output_tokens=3_750_000,
+            output_tokens=1_250_000,
         )
     )
     db_session.commit()
@@ -91,7 +91,7 @@ def test_many_independent_sessions_cannot_over_reserve(db_session):
 
     def reserve(_):
         try:
-            return budget.reserve_model_call(payload(375_000), user_id=uid, now=NOW)
+            return budget.reserve_model_call(payload(125_000), user_id=uid, now=NOW)
         except APIException as error:
             assert error.error_code == budget.COST_LIMIT_CODE
             return None
@@ -241,13 +241,13 @@ async def test_real_transport_guard_stops_next_call_without_waiting_for_ledger(d
     from services.usage.model_call_guard import install_async_cost_guard
 
     account = user(db_session)
-    create = AsyncMock(return_value=SimpleNamespace(usage={"prompt_tokens": 0, "completion_tokens": 1_500_000}))
+    create = AsyncMock(return_value=SimpleNamespace(usage={"prompt_tokens": 0, "completion_tokens": 450_000}))
     client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
     install_async_cost_guard(client)
     with budget.budget_attribution(LLMUsageAttribution(user_id=account.id, source="suggest")):
-        await client.chat.completions.create(**payload(1_500_000))
+        await client.chat.completions.create(**payload(450_000))
         with pytest.raises(APIException) as error:
-            await client.chat.completions.create(**payload(1_200_000))
+            await client.chat.completions.create(**payload(400_000))
     assert error.value.error_code == budget.COST_LIMIT_CODE
     assert create.await_count == 1
 
@@ -596,7 +596,7 @@ def test_settle_cancelled_stream_never_relaxes_material_trial_guard(db_session):
 async def test_w3_p1_3_prestream_timeout_or_cancel_settles_cost_reservation(db_session, monkeypatch):
     """P1-3: Pre-stream TimeoutError or CancelledError during streaming responses.create /
     chat.completions.create must settle the worst-case reserved output headroom conservatively
-    so Phase-1 failover does not double-charge the free ¥15 daily cost backstop."""
+    so Phase-1 failover does not double-charge the free ¥5 daily cost backstop."""
     import asyncio
 
     from services.usage.model_call_guard import drain_pending_cost_settlements, install_async_cost_guard
@@ -643,12 +643,12 @@ async def test_w3_p1_3_prestream_timeout_or_cancel_settles_cost_reservation(db_s
 
 
 def test_cost_budget_exhaustion_copy_never_leaks_internal_cap_details():
-    """User-facing copy for ERR_QUOTA_AI_DAILY_COST_EXCEEDED must never expose ¥15, cost, or percentages."""
+    """User-facing copy for ERR_QUOTA_AI_DAILY_COST_EXCEEDED must never expose ¥5, cost, or percentages."""
     from core.error_codes import get_error_message
 
     for lang in ("zh", "en"):
         msg = get_error_message(budget.COST_LIMIT_CODE, lang)
         lowered = msg.lower()
         assert msg.strip(), f"Empty error message for {lang}"
-        for forbidden in ("15", "¥", "cny", "rmb", "budget", "cost", "%", "元"):
+        for forbidden in ("5", "15", "¥", "cny", "rmb", "budget", "cost", "%", "元"):
             assert forbidden not in lowered, f"Leaked {forbidden!r} in {lang} error copy: {msg}"

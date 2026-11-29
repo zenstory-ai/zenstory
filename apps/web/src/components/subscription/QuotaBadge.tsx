@@ -1,4 +1,4 @@
-import { aiQuotaPeriodKey } from "../../hooks/useAiMessageQuota";
+import { aiQuotaPeriodKey, isAiMessageLifetimeQuotaExhausted } from "../../hooks/useAiMessageQuota";
 import { useMobileLayout } from "../../contexts/MobileLayoutContext";
 import { useIsMobile } from "../../hooks/useMediaQuery";
 import { usePaidPlanWhenOpen } from "../../hooks/usePaidPlanWhenOpen";
@@ -36,10 +36,25 @@ export function QuotaBadge({ compact = false }: QuotaBadgeProps = {}) {
 
   const used = quota?.ai_conversations.used ?? 0;
   const limit = quota?.ai_conversations.limit ?? -1;
+  const lifetimeUsed = quota?.ai_conversations.lifetime_used ?? null;
+  const lifetimeLimit = quota?.ai_conversations.lifetime_limit ?? null;
+  const hasLifetimeCap = typeof lifetimeLimit === "number" && lifetimeLimit > 0;
+  const lifetimeExhausted = isAiMessageLifetimeQuotaExhausted(quota?.ai_conversations);
   const isUnlimited = limit === -1;
+  const dailyStage = resolveUpgradeTriggerStage({ used, limit });
+  const lifetimeStage =
+    hasLifetimeCap && typeof lifetimeUsed === "number"
+      ? resolveUpgradeTriggerStage({ used: lifetimeUsed, limit: lifetimeLimit })
+      : "normal";
   const stage = !quota || isUnlimited
     ? "normal"
-    : resolveUpgradeTriggerStage({ used, limit });
+    : lifetimeExhausted
+      ? "blocked"
+      : dailyStage === "blocked"
+        ? "blocked"
+        : lifetimeStage === "reminder_80"
+          ? "reminder_80"
+          : dailyStage;
   const stagedSource = buildStagedUpgradeSource(settingsUpgradePrompt.source, stage);
 
   const { isMobile, activePanel } = useMobileLayout();
@@ -50,7 +65,7 @@ export function QuotaBadge({ compact = false }: QuotaBadgeProps = {}) {
     enabled: Boolean(quota) && stage !== "normal" && !isUnlimited && canUpgrade && (!compact || !isMobile || activePanel === "chat"),
     source: stagedSource, surface: "badge",
     placement: compact ? "chat-header" : "page-header",
-    period: aiQuotaPeriodKey(quota?.ai_conversations.reset_at),
+    period: lifetimeExhausted ? "lifetime" : aiQuotaPeriodKey(quota?.ai_conversations.reset_at),
   });
 
   if (!quota) return null;
@@ -65,8 +80,24 @@ export function QuotaBadge({ compact = false }: QuotaBadgeProps = {}) {
   const shouldShowUpgradeAction = stage !== "normal" && !isUnlimited && canUpgrade;
   const usageLabel = isUnlimited
     ? t('subscription.aiUsageUnlimited', 'AI 消息不限条数')
-    : t('subscription.aiUsageCount', '今日 AI 消息 {{used}}/{{limit}} 条', { used, limit });
-  const compactUsageLabel = isUnlimited ? "∞" : `${used}/${limit}`;
+    : lifetimeExhausted && hasLifetimeCap
+      ? t('subscription.aiUsageLifetimeExhausted', '免费 AI 消息已用完 {{used}}/{{limit}} 条', {
+          used: lifetimeUsed ?? lifetimeLimit,
+          limit: lifetimeLimit,
+        })
+      : hasLifetimeCap && typeof lifetimeUsed === "number"
+        ? t('subscription.aiUsageCountWithLifetime', '今日 AI 消息 {{used}}/{{limit}} 条 · 共 {{lifetimeUsed}}/{{lifetimeLimit}} 条', {
+            used,
+            limit,
+            lifetimeUsed,
+            lifetimeLimit,
+          })
+        : t('subscription.aiUsageCount', '今日 AI 消息 {{used}}/{{limit}} 条', { used, limit });
+  const compactUsageLabel = isUnlimited
+    ? "∞"
+    : lifetimeExhausted && hasLifetimeCap
+      ? `${lifetimeUsed ?? lifetimeLimit}/${lifetimeLimit}`
+      : `${used}/${limit}`;
   const upgradeLabel = stage === "blocked"
     ? t("subscription.upgradeNow", "开通 Pro")
     : t("subscription.upgradeSuggestion", "开通 Pro，AI 消息不限条数");

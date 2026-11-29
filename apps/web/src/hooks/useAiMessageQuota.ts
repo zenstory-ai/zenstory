@@ -3,8 +3,20 @@ import { subscriptionApi, subscriptionQueryKeys } from "../lib/subscriptionApi";
 import { parseUTCDate } from "../lib/dateUtils";
 import type { QuotaMetric } from "../types/subscription";
 
-/** Whether today's AI messages are used up. Pro (limit -1) never runs out. */
+/** Whether the free account's lifetime AI message allowance is completely used up. */
+export function isAiMessageLifetimeQuotaExhausted(metric: QuotaMetric | undefined | null): boolean {
+  return Boolean(
+    metric &&
+      typeof metric.lifetime_limit === "number" &&
+      metric.lifetime_limit !== -1 &&
+      metric.lifetime_limit > 0 &&
+      (metric.lifetime_used ?? 0) >= metric.lifetime_limit,
+  );
+}
+
+/** Whether AI messages are currently blocked (either lifetime or today's limit used up). Pro (limit -1) never runs out. */
 export function isAiMessageQuotaExhausted(metric: QuotaMetric | undefined | null): boolean {
+  if (isAiMessageLifetimeQuotaExhausted(metric)) return true;
   return Boolean(metric && metric.limit !== -1 && metric.limit > 0 && metric.used >= metric.limit);
 }
 
@@ -65,7 +77,10 @@ export function formatAiQuotaResetLocal(
 export function useAiMessageQuota(): {
   metric: QuotaMetric | undefined;
   exhausted: boolean;
+  lifetimeExhausted: boolean;
   limit: number | undefined;
+  lifetimeUsed: number | null;
+  lifetimeLimit: number | null;
   resetAt: string | null;
 } {
   const { data: quota } = useQuery({
@@ -77,7 +92,10 @@ export function useAiMessageQuota(): {
   return {
     metric,
     exhausted: isAiMessageQuotaExhausted(metric),
+    lifetimeExhausted: isAiMessageLifetimeQuotaExhausted(metric),
     limit: metric?.limit,
+    lifetimeUsed: metric?.lifetime_used ?? null,
+    lifetimeLimit: metric?.lifetime_limit ?? null,
     resetAt: metric?.reset_at ?? null,
   };
 }

@@ -23,7 +23,8 @@ See [Using the editor](../user-guide/editor.md) and [Version history](../user-gu
 | Email address not verified yet | Enter the 6-digit verification code sent to your registration email |
 | Verification code incorrect or expired | Check the newest email in your inbox (codes expire after 5 minutes for registration, or 10 minutes for password reset) or wait for the countdown to request a fresh code |
 | Invite or redemption code invalid, expired, or used up | Double-check every character of the code, or confirm with the sender whether a new code is needed |
-| Daily free AI messages used up | Save your work and continue after **00:00 Beijing time (UTC+8)**, or upgrade to Pro for unlimited daily messages |
+| Daily free AI messages used up | Save your work and continue after **00:00 Beijing time (UTC+8)** while free messages remain, or upgrade to Pro for unlimited messages |
+| Free AI messages used up (12 total) | All 12 free AI messages on the account have been used and do not reset daily; existing drafts and exports stay available, and upgrading to Pro unlocks unlimited AI writing |
 | Active project or custom-skill limit reached | Check **Plans & Benefits**; delete only unused test items to free a slot, or upgrade to Pro |
 
 Never delete active manuscripts just to free up a project slot—export backups first if you are archiving old work. See [Plans and benefits](../user-guide/billing-benefits.md).

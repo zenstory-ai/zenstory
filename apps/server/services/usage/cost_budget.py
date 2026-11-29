@@ -1,4 +1,4 @@
-"""Cross-process ¥15 free-user budget checked before every real model call.
+"""Cross-process ¥5 free-user budget checked before every real model call.
 
 Reserve an upper bound before sending; reconcile only when usage is known.
 Unknown/cancelled calls retain their reservation. The Beijing day and price band
@@ -43,7 +43,7 @@ from services.usage.pricing import (
     units_to_cny,
 )
 
-FREE_DAILY_BUDGET_UNITS = 1_500_000_000
+FREE_DAILY_BUDGET_UNITS = 500_000_000
 MATERIAL_TRIAL_BUDGET_UNITS = 100_000_000  # 1 CNY, per account, for life.
 # Conservative in-flight output headroom when a streaming response is closed/cancelled
 # before emitting a terminal usage event (covers tokens buffered on the provider/TCP stack).
@@ -160,7 +160,7 @@ def _log_budget(message: str, *, user_id: str, day: Any, charged_units: int, **e
         charged_units=charged_units,
         charged_cny=str(units_to_cny(charged_units)),
         daily_limit_units=FREE_DAILY_BUDGET_UNITS,
-        daily_limit_cny="15",
+        daily_limit_cny=str(units_to_cny(FREE_DAILY_BUDGET_UNITS)),
         **extra,
     )
 
@@ -547,7 +547,7 @@ def settle_cancelled_stream_call(
 ) -> None:
     """Conservatively settle a streaming reservation closed before any terminal usage event.
 
-    Preserves the ¥15 free daily cost backstop and never touches free material trials:
+    Preserves the ¥5 free daily cost backstop and never touches free material trials:
     - Input remains priced at 100% cache_miss using the strict UTF-8 byte upper bound
       recorded at reservation time (never assumes prompt caching).
     - Output uses observed streamed UTF-8 bytes (>= actual output tokens) plus a

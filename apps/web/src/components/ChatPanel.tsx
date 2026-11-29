@@ -279,6 +279,7 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
   const {
     invalidateQuota,
     roundQuotaBaselineRef,
+    roundLifetimeBaselineRef,
     reportQuotaBlockedSend,
     setShowQuotaUpgradeModal,
     setUserStop,
@@ -642,6 +643,7 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
       quotaState.invalidateQuota();
       if (
         code === "ERR_QUOTA_AI_CONVERSATIONS_EXCEEDED" ||
+        code === "ERR_QUOTA_AI_LIFETIME_EXCEEDED" ||
         code === "ERR_QUOTA_AI_DAILY_COST_EXCEEDED"
       ) {
         returnBlockedMessageToInput();
@@ -1026,9 +1028,10 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
             keepIfBusy: options.keepIfBusy,
           }
         : null;
-      roundQuotaBaselineRef.current =
-        queryClient.getQueryData<QuotaResponse>(subscriptionQueryKeys.quota())?.ai_conversations
-          .used ?? null;
+      const cachedAiQuota =
+        queryClient.getQueryData<QuotaResponse>(subscriptionQueryKeys.quota())?.ai_conversations;
+      roundQuotaBaselineRef.current = cachedAiQuota?.used ?? null;
+      roundLifetimeBaselineRef.current = cachedAiQuota?.lifetime_used ?? null;
       followLatestMessage();
 
       if (currentProjectId) {
@@ -1047,6 +1050,7 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
       isStreaming,
       queryClient,
       resetSuggestionsForNewRound,
+      roundLifetimeBaselineRef,
       roundQuotaBaselineRef,
       sessionRecoveryBlockedRef,
       setIsLoadingMoreHistory,
@@ -1632,6 +1636,7 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
                     error={error}
                     errorCode={errorCode}
                     isAiQuotaLimit={quotaNotes.isAiQuotaLimit}
+                    isAiLifetimeQuotaLimit={quotaNotes.isAiLifetimeQuotaLimit}
                     isNetworkQuotaLimit={quotaNotes.isNetworkQuotaLimit}
                     aiSendBlocked={quotaNotes.aiSendBlocked}
                     canRetry={canRetryStreamError}
@@ -1735,6 +1740,9 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
             open={quotaNotes.aiSendBlocked && !isStreaming && !isThinking}
             limit={quotaState.quotaExhausted ? quotaState.aiMessageQuota?.limit : undefined}
             resetAt={quotaState.aiMessageQuota?.reset_at ?? null}
+            lifetimeExhausted={quotaNotes.isAiLifetimeQuotaLimit}
+            lifetimeUsed={quotaState.aiMessageQuota?.lifetime_used ?? null}
+            lifetimeLimit={quotaState.aiMessageQuota?.lifetime_limit ?? null}
           />
           <MessageInput
             focusRequest={!isMobile || activePanel === "chat" ? chatFocusRequest : 0}
@@ -1789,11 +1797,28 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
         onClose={() => quotaState.setShowQuotaUpgradeModal(false)}
         promptId="chat_quota_blocked"
         title={
-          quotaNotes.isNetworkQuotaLimit
-            ? t("chat:panel.networkQuotaExceededTitle")
-            : t("chat:panel.quotaExceededTitle")
+          quotaNotes.isAiLifetimeQuotaLimit
+            ? t("chat:panel.lifetimeQuotaExceededTitle", {
+                defaultValue: "免费 AI 写作体验已全部用完",
+              })
+            : quotaNotes.isNetworkQuotaLimit
+              ? t("chat:panel.networkQuotaExceededTitle")
+              : t("chat:panel.quotaExceededTitle")
         }
         description={(() => {
+          if (quotaNotes.isAiLifetimeQuotaLimit) {
+            const lifetimeLimit = quotaState.aiMessageQuota?.lifetime_limit;
+            return typeof lifetimeLimit === "number" && lifetimeLimit > 0
+              ? t("chat:panel.lifetimeQuotaExceededHintWithLimit", {
+                  defaultValue:
+                    "免费账号的 {{limit}} 条 AI 写作体验已全部用完。开通 Pro 即可不限条数继续写作，你已写好的作品与导出仍可随时使用。",
+                  limit: lifetimeLimit,
+                })
+              : t("chat:panel.lifetimeQuotaExceededHint", {
+                  defaultValue:
+                    "免费账号的 AI 写作体验已全部用完。开通 Pro 即可不限条数继续写作，你已写好的作品与导出仍可随时使用。",
+                });
+          }
           const activeLanguage = (i18n?.resolvedLanguage || i18n?.language || "").trim().toLowerCase();
           const localResetTime = Boolean(activeLanguage) && !activeLanguage.startsWith("zh")
             ? formatDailyResetLocalTime(activeLanguage)

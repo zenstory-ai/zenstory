@@ -26,6 +26,7 @@ def test_normalize_plan_features_for_response_uses_plan_defaults_and_filters_exp
     # Public features contain only runtime rights, even with legacy stored keys.
     assert normalized == {
         "ai_conversations_per_day": -1,
+        "ai_conversations_lifetime": -1,
         "file_versions_per_file": 100,
         "max_projects": -1,
         "export_formats": ["txt"],

@@ -33,6 +33,7 @@ import type { PaymentCycle } from "../types/payment";
 import { parsePaymentCycleIntent } from "../lib/paymentCycleIntent";
 import { AUTH_PLAN_INTENT_SOURCE } from "../lib/authFlow";
 import { formatDailyResetLocalTime } from "../lib/dateUtils";
+import { isAiMessageLifetimeQuotaExhausted } from "../hooks/useAiMessageQuota";
 
 type UsageKey =
   | "ai_conversations"
@@ -491,11 +492,24 @@ export default function BillingPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 motion-content-reveal">
             {usageItems.map((item) => {
               const metric = quota?.[item.key];
-              const progress = usageProgress(metric);
+              const isAiLifetimeExhausted =
+                item.key === "ai_conversations" && isAiMessageLifetimeQuotaExhausted(metric);
+              const aiLifetimeLimit =
+                item.key === "ai_conversations" &&
+                typeof metric?.lifetime_limit === "number" &&
+                metric.lifetime_limit > 0
+                  ? metric.lifetime_limit
+                  : null;
+              const hasAiLifetimeCap = aiLifetimeLimit !== null;
+              const lifetimeProgress =
+                aiLifetimeLimit !== null && typeof metric?.lifetime_used === "number"
+                  ? Math.min(100, Math.round((metric.lifetime_used / aiLifetimeLimit) * 100))
+                  : 0;
+              const progress = isAiLifetimeExhausted ? 100 : usageProgress(metric);
               const isLimited = Boolean(metric && metric.limit !== -1 && metric.limit > 0);
               // Same states as the header badge: used up is an error, close to it a warning.
-              const isUsedUp = isLimited && Boolean(metric && metric.used >= metric.limit);
-              const isWarning = isLimited && !isUsedUp && progress >= 80;
+              const isUsedUp = isAiLifetimeExhausted || (isLimited && Boolean(metric && metric.used >= metric.limit));
+              const isWarning = isLimited && !isUsedUp && Math.max(progress, lifetimeProgress) >= 80;
               const usageTextClass = isUsedUp
                 ? "text-[hsl(var(--error-text))]"
                 : isWarning
@@ -507,6 +521,10 @@ export default function BillingPage() {
                 ? "bg-[hsl(var(--warning))]"
                 : "bg-[hsl(var(--accent-primary))]";
               const notIncluded = isNotIncluded(metric);
+              const usageDisplay =
+                isAiLifetimeExhausted && hasAiLifetimeCap
+                  ? `${metric?.lifetime_used ?? metric?.lifetime_limit}/${metric?.lifetime_limit}`
+                  : formatUsage(metric);
               return (
                 <div key={item.key} className="rounded-xl border border-[hsl(var(--border-color))] p-3">
                   <div className="flex items-center justify-between text-sm">
@@ -515,7 +533,7 @@ export default function BillingPage() {
                       data-testid={`billing-usage-${item.key}`}
                       className={`font-semibold tabular-nums ${usageTextClass}`}
                     >
-                      {formatUsage(metric)}
+                      {usageDisplay}
                     </span>
                   </div>
                   {metric?.limit !== -1 && !notIncluded && (
@@ -529,7 +547,37 @@ export default function BillingPage() {
                   )}
                   {item.key === "ai_conversations" && metric && (
                     <p className="mt-2 text-xs text-[hsl(var(--text-secondary))]">
-                      {isUpgradableTier
+                      {isUpgradableTier && isAiLifetimeExhausted && hasAiLifetimeCap
+                        ? t(
+                            "dashboard:billing.freeLifetimeExhaustedHint",
+                            "免费账号的 {{lifetimeLimit}} 条 AI 写作体验已全部用完（当前 {{lifetimeUsed}}/{{lifetimeLimit}} 条）。开通 Pro 即可不限条数继续写作。",
+                            {
+                              lifetimeUsed: metric.lifetime_used ?? metric.lifetime_limit,
+                              lifetimeLimit: metric.lifetime_limit,
+                            }
+                          )
+                        : isUpgradableTier && hasAiLifetimeCap
+                        ? localDailyResetTime
+                          ? t(
+                              "dashboard:billing.freeDailyAndLifetimeLimitHintLocal",
+                              "Free accounts include up to {{limit}} AI messages per day and {{lifetimeLimit}} total ({{lifetimeUsed}}/{{lifetimeLimit}} used). Daily allowance resets at {{localTime}} local time (00:00 UTC+8).",
+                              {
+                                limit: metric.limit,
+                                lifetimeUsed: metric.lifetime_used ?? 0,
+                                lifetimeLimit: metric.lifetime_limit,
+                                localTime: localDailyResetTime,
+                              }
+                            )
+                          : t(
+                              "dashboard:billing.freeDailyAndLifetimeLimitHint",
+                              "免费账号每日最多 {{limit}} 条、共 {{lifetimeLimit}} 条免费 AI 消息（已用 {{lifetimeUsed}}/{{lifetimeLimit}} 条），每日额度于北京时间次日 00:00 恢复。",
+                              {
+                                limit: metric.limit,
+                                lifetimeUsed: metric.lifetime_used ?? 0,
+                                lifetimeLimit: metric.lifetime_limit,
+                              }
+                            )
+                        : isUpgradableTier
                         ? localDailyResetTime
                           ? t(
                               "dashboard:billing.freeDailyMessageLimitHintLocal",

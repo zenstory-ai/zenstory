@@ -102,6 +102,7 @@ async def test_subscription_catalog_contract_supports_billing_page_entitlements(
     assert pro_tier["target_user_key"] == "daily_writer"
     assert pro_tier["entitlements"] == {
         "ai_conversations_per_day": 15,
+        "ai_conversations_lifetime": -1,
         "writing_credits_monthly": 0,
         "agent_runs_monthly": 0,
         "active_projects_limit": 6,
