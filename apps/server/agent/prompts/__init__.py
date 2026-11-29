@@ -26,7 +26,7 @@ _GENRE_NORMS_PREAMBLE = "## 题材规范（常见写法；作者或项目设定�
 
 # 网文口感：三类共用；是否适用由模型按作者给的书名、简介和已有章节判断，不做关键词判定。
 _WEB_FICTION_VOICE = """
-网文口感（仅在作者的书名、简介、梗概或已有章节属于中文网文、短剧写法时适用，如重生、系统、真假千金、逆袭打脸；取舍冲突时按「作者本轮要求>作品已有文风>项目设定/记忆>本节题材写法>默认」，作者要偏现实、治愈、文艺、悬疑克制时不硬套本节；与上文通用创作指导不一致时按这里写）：
+网文口感（仅在作者的书名、简介、梗概或已有章节属于中文网文、短剧写法时适用，如重生、系统、真假千金、逆袭打脸；取舍冲突时按「作者本轮要求>作品已有文风>项目设定>参考题材写法>默认」，作者要偏现实、治愈、文艺、悬疑克制时不硬套本节；与上文通用创作指导不一致时按这里写）：
 - 简介里的主角身份、能力或金手指的来历、起点处境、关键人物关系，以及点名的事件走向和手段（谁主动做了什么、婚约、某个系统）是核心前提，按原样写，不偷换设定、不把简介许诺的结果写反。
 - 第一章（第一集）只写简介开头的一两个节点：开篇第一屏就让主角处在最抓人的处境里（被逼、被赶、被冤枉、生死对峙、交易上门），前史和身世用几句嵌在冲突里交代；写透一次交锋和一次兑现，后面的留给后续章节；不为制造悬念临时塞入没铺垫的新道具、规则、病名或新势力。
 - 叙述贴着主角，写出人物的感受、判断和利害（委屈、愤怒、谁在算计谁、这一下意味着什么），不靠器物、比喻和欲言又止让读者猜；口吻随人物身份和题材，可以口语、吐槽、放狠话，喜剧向写出喜感。
@@ -66,7 +66,7 @@ _GENRE_NORMS_PREAMBLE_EN = (
 )
 
 _SERIAL_CRAFT_VOICE_EN = """
-Serial & High-Hook Craft (apply when the blurb or existing chapters lean toward commercial serial fiction, romance, fantasy, thriller, or short drama; on conflict: the author's current request > established voice > project canon/memory > these norms > defaults, so quiet, literary, or cozy requests win):
+Serial & High-Hook Craft (apply when the blurb or existing chapters lean toward commercial serial fiction, romance, fantasy, thriller, or short drama; on conflict: the author's current request > established voice > project canon > genre craft > defaults, so quiet, literary, or cozy requests win):
 - Honor the premise verbatim: the protagonist's identity, ability/rule, key relationships, and promised plot direction.
 - Open strong: in Chapter/Episode 1, put the protagonist in an engaging situation at once, weave backstory into live conflict, and pay off one concrete clash, saving later premise beats.
 - Stay close to the protagonist's stakes; deliver concrete payoffs (evidence, leverage, status shifts) on the page, not vague threats ("you'll regret this").

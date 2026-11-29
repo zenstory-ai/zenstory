@@ -2,6 +2,7 @@
 import json
 import stat
 import sys
+from typing import get_args
 
 import pytest
 from pydantic import ValidationError
@@ -10,9 +11,11 @@ from sqlmodel import select
 import scripts.update_official_skill_content as content_script
 from agent.skills.active_skills import load_active_skills, resolve_selected_skills
 from agent.skills.context_injector import SkillContextInjector
-from agent.skills.package import MAX_RESOURCE_BYTES, MAX_RESOURCES_PER_SKILL
+from agent.skills.package import MAX_INSTRUCTIONS_CHARS, MAX_RESOURCE_BYTES, MAX_RESOURCES_PER_SKILL
+from api.skills import ShareCategory
 from models import PublicSkill, SkillResource, User, UserAddedSkill
 from scripts.update_official_skill_content import (
+    SkillCategory,
     SkillContentUpdate,
     SkillCreateSpec,
     apply_updates,
@@ -262,3 +265,60 @@ def test_cli_create_defaults_to_dry_run(db_session, tmp_path, monkeypatch, capsy
     assert summary == {"applied": False, "created_skills": 2, "missing_translation": ["Untranslated"]}
     db_session.expire_all()
     assert db_session.exec(select(PublicSkill)).all() == []
+
+
+def test_tags_and_metadata_cas_update(db_session):
+    _, official, _, _ = make_rows(db_session)
+    patch = update_for(official)
+    patch.expected_tags, patch.tags = ["old"], ["新", "审稿"]
+    patch.expected_skill_metadata, patch.skill_metadata = '{"license":"MIT"}', '{"license":"MIT","sources":["x"]}'
+    before = apply_updates(db_session, [patch])
+    db_session.commit()
+    db_session.expire_all()
+    assert (before[0]["tags"], before[0]["skill_metadata"]) == ('["old"]', '{"license":"MIT"}')
+    assert json.loads(official.tags) == ["新", "审稿"]
+    assert official.skill_metadata == '{"license":"MIT","sources":["x"]}'
+
+
+@pytest.mark.parametrize("field", ["expected_tags", "expected_skill_metadata"])
+def test_tags_or_metadata_mismatch_aborts(db_session, field):
+    _, official, _, _ = make_rows(db_session)
+    patch = update_for(official)
+    patch.expected_tags, patch.tags = ["old"], ["new"]
+    patch.expected_skill_metadata, patch.skill_metadata = '{"license":"MIT"}', "{}"
+    setattr(patch, field, ["stale"] if field == "expected_tags" else '{"license": "MIT"}')
+    with pytest.raises(ValueError, match="snapshot mismatch"):
+        apply_updates(db_session, [patch])
+    db_session.rollback()
+    db_session.expire_all()
+    assert (official.description, official.tags) == ("Before", '["old"]')
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"tags": ["x"]},
+        {"skill_metadata": "{}"},
+        {"expected_skill_metadata": "{}", "skill_metadata": "[1]"},
+        {"expected_skill_metadata": "{}", "skill_metadata": "not json"},
+        {"expected_skill_metadata": "{}", "skill_metadata": json.dumps({"k": "x" * 20000})},
+        {"instructions": "x" * (MAX_INSTRUCTIONS_CHARS + 1)},
+    ],
+)
+def test_update_field_validation(extra):
+    base = {"id": "x", "name": "n", "expected_description": None, "expected_instructions": "i", "description": "d", "instructions": "i"}
+    with pytest.raises(ValidationError):
+        SkillContentUpdate(**{**base, **extra})
+
+
+def test_create_category_matches_share_category_and_metadata_is_stored(db_session):
+    assert set(get_args(SkillCategory)) == set(get_args(ShareCategory))
+    with pytest.raises(ValidationError):
+        SkillCreateSpec(name="n", description="d", instructions="i", category="review")
+    with pytest.raises(ValidationError):
+        SkillCreateSpec(name="n", description="d", instructions="i", skill_metadata="[]")
+    spec = SkillCreateSpec(name="Meta", description="d", instructions="i", category="style", skill_metadata='{"license":"MIT"}')
+    create_official_skills(db_session, [spec])
+    db_session.commit()
+    skill = db_session.exec(select(PublicSkill).where(PublicSkill.name == "Meta")).one()
+    assert (skill.category, skill.skill_metadata) == ("style", '{"license":"MIT"}')

@@ -18,7 +18,7 @@ from agent.loop.prompts import (
 )
 from agent.loop.ui_actions import DEFAULT_NATURAL_POLISH_METHOD_EN, DEFAULT_NATURAL_POLISH_METHOD_ZH
 from agent.prompts import _SERIAL_CRAFT_VOICE_EN, _WEB_FICTION_VOICE, GENRE_NORMS, GENRE_NORMS_EN
-from agent.tools.tool_schemas import TOOL_SCHEMAS
+from agent.tools.registry import LOOP_TOOL_NAMES, get_exposed_tools
 
 AGENT_DIR = Path(__file__).resolve().parents[2] / "agent"
 
@@ -42,8 +42,10 @@ PROMPT_BUDGETS: dict[str, tuple[str, int]] = {
 
 STALE_TOOL_NAMES = ("query_files", "request_clarification", "update_file", "get_project_overview")
 
-# sha256(json.dumps(TOOL_SCHEMAS, sort_keys=True, ensure_ascii=False)); prompt-only batches keep it.
-TOOL_SCHEMAS_SHA256 = "82651814bedaf72702168cae3f67046dfcfdcc7cca6d9da144f4f964d01fb5df"
+# sha256(json.dumps(get_exposed_tools(), sort_keys=True, ensure_ascii=False)): the tool list actually sent
+# and prefix-cached each request. A deliberate change detector: prompt-only batches must not move it;
+# a tool batch updates it on purpose.
+EXPOSED_TOOLS_SHA256 = "7113b6042eff33a146a176c017d9c2d2a67448dbf1adc572ceec5bd4d320eadb"
 
 
 @pytest.mark.parametrize("name", list(PROMPT_BUDGETS))
@@ -53,7 +55,10 @@ def test_static_prompt_section_stays_within_budget(name):
 
 
 def _prompt_sources() -> list[Path]:
-    return sorted((AGENT_DIR / "prompts").glob("*.py")) + [AGENT_DIR / "loop" / "prompts.py"]
+    return sorted((AGENT_DIR / "prompts").glob("*.py")) + [
+        AGENT_DIR / "loop" / "prompts.py",
+        AGENT_DIR / "loop" / "ui_actions.py",
+    ]
 
 
 @pytest.mark.parametrize("tool_name", STALE_TOOL_NAMES)
@@ -63,8 +68,10 @@ def test_prompts_do_not_mention_removed_tools(tool_name):
     assert hits == []
 
 
-def test_tool_schemas_unchanged():
-    digest = hashlib.sha256(json.dumps(TOOL_SCHEMAS, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-    assert len(TOOL_SCHEMAS) == 12
-    assert digest == TOOL_SCHEMAS_SHA256
+def test_exposed_tools_unchanged():
+    exposed = get_exposed_tools()
+    digest = hashlib.sha256(json.dumps(exposed, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    assert [tool["name"] for tool in exposed] == LOOP_TOOL_NAMES
+    assert len(exposed) == 11
+    assert digest == EXPOSED_TOOLS_SHA256
 
