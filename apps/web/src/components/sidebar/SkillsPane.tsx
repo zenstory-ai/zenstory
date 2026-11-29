@@ -241,7 +241,7 @@ export const SkillsPane: React.FC = () => {
             icon={<Plus size={15} />}
           />
           <SafeNavigateAction
-            to="/skills"
+            to="/dashboard/skills"
             render={(onNavigate) => (
               <IconButton
                 onClick={onNavigate}
@@ -286,7 +286,7 @@ export const SkillsPane: React.FC = () => {
               {t('editor:fileTree.createSkill')}
             </Button>
             <SafeNavigateAction
-              to="/skills"
+              to="/dashboard/skills"
               render={(onNavigate) => (
                 <Button
                   size="sm"

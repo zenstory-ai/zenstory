@@ -217,14 +217,14 @@ describe('SkillsPane', () => {
     expect(mockToastError).not.toHaveBeenCalled();
   });
 
-  it('navigates to /skills from the header action and compact empty state inside a Router', async () => {
+  it('navigates to /dashboard/skills from the header action and compact empty state inside a Router', async () => {
     mockListSkills.mockResolvedValue({ skills: [] });
 
-    render(
+    const { unmount } = render(
       <MemoryRouter initialEntries={['/project/p1']}>
         <Routes>
           <Route path="/project/p1" element={<SkillsPane />} />
-          <Route path="/skills" element={<div data-testid="skills-page">Skills Page</div>} />
+          <Route path="/dashboard/skills" element={<div data-testid="skills-page">Skills Page</div>} />
         </Routes>
       </MemoryRouter>,
     );
@@ -234,6 +234,21 @@ describe('SkillsPane', () => {
     const discoverBtn = screen.getByRole('button', { name: 'editor:fileTree.discoverSkills' });
 
     fireEvent.click(discoverBtn);
+    expect(await screen.findByTestId('skills-page')).toBeInTheDocument();
+    unmount();
+
+    // Header compass button also routes to /dashboard/skills
+    mockListSkills.mockResolvedValue({ skills: sampleSkills });
+    render(
+      <MemoryRouter initialEntries={['/project/p1']}>
+        <Routes>
+          <Route path="/project/p1" element={<SkillsPane />} />
+          <Route path="/dashboard/skills" element={<div data-testid="skills-page">Skills Page</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await screen.findByText('Dialogue Polish');
+    fireEvent.click(screen.getByRole('button', { name: 'editor:fileTree.manageSkills' }));
     expect(await screen.findByTestId('skills-page')).toBeInTheDocument();
   });
 
