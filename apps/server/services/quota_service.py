@@ -561,9 +561,6 @@ class QuotaService:
         same transaction: only its owner's first call changes anything. A refund that
         arrives after midnight frees yesterday's share and returns False.
         """
-        plan = self.get_user_plan(session, user_id)
-        refunds_lifetime = self.get_ai_conversation_lifetime_limit(plan) != -1
-
         quota = self._get_or_create_quota(session, user_id)
         self._reset_quota_if_needed(session, quota)
         session.refresh(quota)
@@ -576,6 +573,21 @@ class QuotaService:
             if share_released is False:
                 session.rollback()
                 return False
+
+        plan = self.get_user_plan(session, user_id)
+        if reservation_id is not None:
+            # Free reservations always create a FreeAINetworkReservation row (even with
+            # client_ip=None), while Pro reservations never do. Using share_released keeps
+            # mid-stream Free->Pro upgrades and Pro->Free expirations accurate.
+            if share_released is True:
+                refunds_lifetime = True
+            else:
+                refunds_lifetime = (
+                    plan.name != DEFAULT_FREE_PLAN_NAME
+                    and self.get_ai_conversation_lifetime_limit(plan) != -1
+                )
+        else:
+            refunds_lifetime = self.get_ai_conversation_lifetime_limit(plan) != -1
 
         refund_values: dict[str, Any] = {
             "ai_conversations_used": UsageQuota.ai_conversations_used - 1,

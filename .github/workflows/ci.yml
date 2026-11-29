@@ -354,7 +354,7 @@ jobs:
           exit 1
         fi
         alembic stamp head
-        alembic downgrade -5
+        alembic downgrade -6
         alembic upgrade head
         alembic upgrade head
         python - <<'PY'
@@ -377,6 +377,8 @@ jobs:
             assert "ix_chat_message_assistant_feedback_created_at" in chat_indexes
             payment_uniques = {uc["name"] for uc in inspector.get_unique_constraints("payment_order")}
             assert "uq_payment_order_provider_trade_no" in payment_uniques
+            quota_cols = {col["name"] for col in inspector.get_columns("usage_quota")}
+            assert "ai_conversations_lifetime_used" in quota_cols, "Missing usage_quota.ai_conversations_lifetime_used"
         finally:
             engine.dispose()
         PY

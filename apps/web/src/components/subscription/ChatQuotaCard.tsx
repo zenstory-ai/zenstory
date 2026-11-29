@@ -74,24 +74,24 @@ export function ChatQuotaCard({
       <p className="flex items-start gap-2 text-xs font-semibold leading-5 text-[hsl(var(--text-primary))]">
         <Clock size={15} aria-hidden="true" className="mt-0.5 shrink-0 text-[hsl(var(--text-secondary))]" />
         <span>
-          {!canUpgrade
-            ? t("chat:quotaCard.paidTitle", { defaultValue: "今天的 AI 消息额度已用完" })
-            : lifetimeExhausted
-              ? hasLifetimeCap
-                ? t("chat:quotaCard.lifetimeTitle", {
-                    defaultValue: "免费的 {{limit}} 条 AI 消息已全部用完",
-                    limit: lifetimeLimit,
-                  })
-                : t("chat:panel.lifetimeQuotaExceededTitle", {
-                    defaultValue: "免费 AI 写作体验已全部用完",
-                  })
+          {lifetimeExhausted
+            ? hasLifetimeCap
+              ? t("chat:quotaCard.lifetimeTitle", {
+                  defaultValue: "免费的 {{limit}} 条 AI 消息已全部用完",
+                  limit: lifetimeLimit,
+                })
+              : t("chat:panel.lifetimeQuotaExceededTitle", {
+                  defaultValue: "免费 AI 写作体验已全部用完",
+                })
+            : !canUpgrade
+              ? t("chat:quotaCard.paidTitle", { defaultValue: "今天的 AI 消息额度已用完" })
               : typeof limit === "number" && limit > 0
                 ? t("chat:quotaCard.title", { defaultValue: "今天的 {{limit}} 条免费 AI 消息用完了", limit })
                 : t("chat:panel.quotaExceededTitle", { defaultValue: "今天的免费 AI 消息用完了" })}
         </span>
       </p>
       <p className="mt-1 pl-[23px] text-xs leading-5 text-[hsl(var(--text-secondary))]">
-        {canUpgrade && lifetimeExhausted ? (
+        {lifetimeExhausted ? (
           t("chat:quotaCard.lifetimeBody", {
             defaultValue: "开通 Pro 即可不限条数继续写作；你已写好的作品与导出仍可随时使用。",
           })

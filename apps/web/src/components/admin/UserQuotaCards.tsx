@@ -24,7 +24,18 @@ const QuotaCard: React.FC<{
 }> = ({ icon, title, counter, resetLabel }) => {
   const { t } = useTranslation(["admin"]);
   const unlimited = counter.limit === -1;
-  const percentage = usagePercent(counter.used, counter.limit);
+  const hasLifetimeCap =
+    !unlimited &&
+    typeof counter.lifetime_limit === "number" &&
+    counter.lifetime_limit > 0 &&
+    typeof counter.lifetime_used === "number";
+  const lifetimeExhausted =
+    hasLifetimeCap && (counter.lifetime_used as number) >= (counter.lifetime_limit as number);
+  const dailyPercentage = usagePercent(counter.used, counter.limit);
+  const lifetimePercentage = hasLifetimeCap
+    ? usagePercent(counter.lifetime_used as number, counter.lifetime_limit as number)
+    : 0;
+  const percentage = Math.max(dailyPercentage, lifetimePercentage);
   return (
     <div className="admin-surface p-4" data-testid="quota-card">
       <div className="flex items-center gap-3 mb-3">
@@ -36,21 +47,33 @@ const QuotaCard: React.FC<{
           <p className="text-sm tabular-nums text-[hsl(var(--text-secondary))]">
             {unlimited
               ? t("quota.usedUnlimited", { used: counter.used })
-              : `${counter.used} / ${counter.limit}`}
+              : hasLifetimeCap
+                ? t("quota.dailyAndLifetime", {
+                    used: counter.used,
+                    limit: counter.limit,
+                    lifetimeUsed: counter.lifetime_used,
+                    lifetimeLimit: counter.lifetime_limit,
+                  })
+                : `${counter.used} / ${counter.limit}`}
           </p>
         </div>
       </div>
       {!unlimited && (
         <div className="h-2 bg-[hsl(var(--bg-tertiary))] rounded-full overflow-hidden">
           <div
-            className={`h-full w-full motion-progress-fill ${barColor(percentage)}`}
-            style={{ transform: `scaleX(${Math.max(0, Math.min(100, percentage)) / 100})` }}
+            className={`h-full w-full motion-progress-fill ${barColor(lifetimeExhausted ? 100 : percentage)}`}
+            style={{ transform: `scaleX(${Math.max(0, Math.min(100, lifetimeExhausted ? 100 : percentage)) / 100})` }}
           />
         </div>
       )}
-      {resetLabel && counter.reset_at && (
+      {!lifetimeExhausted && resetLabel && counter.reset_at && (
         <p className="mt-2 text-xs text-[hsl(var(--text-secondary))]">
           {resetLabel}: {formatAdminDateTime(counter.reset_at)}
+        </p>
+      )}
+      {lifetimeExhausted && (
+        <p className="mt-2 text-xs text-[hsl(var(--error-text))]">
+          {t("quota.lifetimeExhausted")}
         </p>
       )}
     </div>

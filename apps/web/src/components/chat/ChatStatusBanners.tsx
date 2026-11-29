@@ -117,6 +117,7 @@ export const ChatStreamErrorCard: React.FC<{
   error: string;
   errorCode: string | null;
   isAiQuotaLimit: boolean;
+  isAiLifetimeQuotaLimit?: boolean;
   isNetworkQuotaLimit: boolean;
   aiSendBlocked: boolean;
   canRetry: boolean;
@@ -127,6 +128,7 @@ export const ChatStreamErrorCard: React.FC<{
   error,
   errorCode,
   isAiQuotaLimit,
+  isAiLifetimeQuotaLimit = false,
   isNetworkQuotaLimit,
   aiSendBlocked,
   canRetry,
@@ -139,6 +141,7 @@ export const ChatStreamErrorCard: React.FC<{
   const localResetTime = Boolean(activeLanguage) && !activeLanguage.startsWith("zh")
     ? formatDailyResetLocalTime(activeLanguage)
     : null;
+  const isLifetime = isAiLifetimeQuotaLimit || errorCode === "ERR_QUOTA_AI_LIFETIME_EXCEEDED";
   return (
     <div role="alert" className={`mt-2.5 p-3 ${CHAT_CARD_WARNING_SURFACE}`}>
       <div className="flex items-start gap-2.5">
@@ -149,15 +152,19 @@ export const ChatStreamErrorCard: React.FC<{
         />
         <div className="flex-1 min-w-0">
           <p className="text-[hsl(var(--warning-text))] text-xs font-semibold leading-5">
-            {isAiQuotaLimit
-              ? t("chat:panel.quotaExceededTitle")
-              : isNetworkQuotaLimit
-                ? t("chat:panel.networkQuotaExceededTitle")
-                : isAccountRunRefusal(errorCode)
-                  ? t("chat:panel.accountRunsBusyTitle")
-                  : t("chat:panel.streamErrorTitle")}
+            {isLifetime
+              ? t("chat:panel.lifetimeQuotaExceededTitle", {
+                  defaultValue: "免费 AI 写作体验已全部用完",
+                })
+              : isAiQuotaLimit
+                ? t("chat:panel.quotaExceededTitle")
+                : isNetworkQuotaLimit
+                  ? t("chat:panel.networkQuotaExceededTitle")
+                  : isAccountRunRefusal(errorCode)
+                    ? t("chat:panel.accountRunsBusyTitle")
+                    : t("chat:panel.streamErrorTitle")}
           </p>
-          {!isAiQuotaLimit && !isNetworkQuotaLimit && (
+          {!isLifetime && !isAiQuotaLimit && !isNetworkQuotaLimit && (
             <p className="mt-0.5 text-[hsl(var(--text-primary))] text-xs leading-5 break-words whitespace-pre-line">
               {aiSendBlocked ? t("chat:panel.streamErrorQuotaPaused") : error}
             </p>
@@ -171,16 +178,21 @@ export const ChatStreamErrorCard: React.FC<{
               {t("common:retry")}
             </button>
           )}
-          {(isAiQuotaLimit || isNetworkQuotaLimit) && (
+          {(isLifetime || isAiQuotaLimit || isNetworkQuotaLimit) && (
             <div className="mt-1 space-y-2.5">
               <p className="text-xs leading-5 text-[hsl(var(--text-secondary))]">
-                {isNetworkQuotaLimit
-                  ? localResetTime
-                    ? t("chat:panel.networkQuotaExceededHintLocal", { localTime: localResetTime })
-                    : t("chat:panel.networkQuotaExceededHint")
-                  : localResetTime
-                    ? t("chat:panel.quotaExceededHintLocal", { localTime: localResetTime })
-                    : t("chat:panel.quotaExceededHint")}
+                {isLifetime
+                  ? t("chat:panel.lifetimeQuotaExceededHint", {
+                      defaultValue:
+                        "免费账号的 AI 写作体验已全部用完。开通 Pro 即可不限条数继续写作，你已写好的作品与导出仍可随时使用。",
+                    })
+                  : isNetworkQuotaLimit
+                    ? localResetTime
+                      ? t("chat:panel.networkQuotaExceededHintLocal", { localTime: localResetTime })
+                      : t("chat:panel.networkQuotaExceededHint")
+                    : localResetTime
+                      ? t("chat:panel.quotaExceededHintLocal", { localTime: localResetTime })
+                      : t("chat:panel.quotaExceededHint")}
               </p>
               <Button
                 type="button"

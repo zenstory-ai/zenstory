@@ -41,11 +41,20 @@ export function QuotaBadge({ compact = false }: QuotaBadgeProps = {}) {
   const hasLifetimeCap = typeof lifetimeLimit === "number" && lifetimeLimit > 0;
   const lifetimeExhausted = isAiMessageLifetimeQuotaExhausted(quota?.ai_conversations);
   const isUnlimited = limit === -1;
+  const dailyStage = resolveUpgradeTriggerStage({ used, limit });
+  const lifetimeStage =
+    hasLifetimeCap && typeof lifetimeUsed === "number"
+      ? resolveUpgradeTriggerStage({ used: lifetimeUsed, limit: lifetimeLimit })
+      : "normal";
   const stage = !quota || isUnlimited
     ? "normal"
     : lifetimeExhausted
       ? "blocked"
-      : resolveUpgradeTriggerStage({ used, limit });
+      : dailyStage === "blocked"
+        ? "blocked"
+        : lifetimeStage === "reminder_80"
+          ? "reminder_80"
+          : dailyStage;
   const stagedSource = buildStagedUpgradeSource(settingsUpgradePrompt.source, stage);
 
   const { isMobile, activePanel } = useMobileLayout();

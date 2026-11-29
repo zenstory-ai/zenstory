@@ -313,6 +313,8 @@ export interface QuotaCounter {
   used: number;
   limit: number;
   reset_at: string | null;
+  lifetime_used?: number | null;
+  lifetime_limit?: number | null;
 }
 
 /**

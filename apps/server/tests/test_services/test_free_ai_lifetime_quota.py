@@ -48,20 +48,22 @@ def _create_plan(session: Session, name: str, features: dict) -> SubscriptionPla
     return plan
 
 
-def _subscribe(session: Session, user_id: str, plan: SubscriptionPlan, *, expired: bool = False) -> None:
+def _subscribe(
+    session: Session, user_id: str, plan: SubscriptionPlan, *, expired: bool = False
+) -> UserSubscription:
     now = datetime.utcnow()
     end = now - timedelta(days=1) if expired else now + timedelta(days=30)
-    session.add(
-        UserSubscription(
-            id=f"sub-{user_id}-{plan.name}",
-            user_id=user_id,
-            plan_id=plan.id,
-            status="active",
-            current_period_start=now - timedelta(days=31),
-            current_period_end=end,
-        )
+    sub = UserSubscription(
+        id=f"sub-{user_id}-{plan.name}",
+        user_id=user_id,
+        plan_id=plan.id,
+        status="active",
+        current_period_start=now - timedelta(days=31),
+        current_period_end=end,
     )
+    session.add(sub)
     session.commit()
+    return sub
 
 
 def test_plan_feature_defaults_preserve_custom_plans_and_fix_free_lifetime() -> None:
@@ -203,10 +205,42 @@ def test_pro_usage_does_not_burn_free_lifetime_counter(db_session: Session) -> N
     assert snap["ai_conversations"]["lifetime_limit"] == -1
 
 
+def test_release_midstream_plan_change_preserves_lifetime_accounting(db_session: Session) -> None:
+    qs = QuotaService()
+    _create_plan(db_session, "free", dict(DEFAULT_FREE_PLAN_FEATURES))
+    pro = _create_plan(db_session, "pro", dict(DEFAULT_PRO_PLAN_FEATURES))
+
+    # Case 1: Free user reserves, then upgrades to Pro mid-stream before failure -> MUST refund lifetime slot.
+    u1 = _create_user(db_session, "free-to-pro")
+    period1 = qs.reserve_ai_conversation(db_session, u1.id, reservation_id="res-f2p")
+    assert period1 is not None
+    assert qs.get_user_quota(db_session, u1.id).ai_conversations_lifetime_used == 1
+    _subscribe(db_session, u1.id, pro, expired=False)
+    assert qs.release_ai_conversation(db_session, u1.id, period_start=period1, reservation_id="res-f2p") is True
+    assert qs.get_user_quota(db_session, u1.id).ai_conversations_lifetime_used == 0
+
+    # Case 2: Pro user (who had 3 historical free msgs) reserves as Pro, then Pro expires mid-stream
+    # before failure -> MUST NOT decrement prior lifetime count.
+    u2 = _create_user(db_session, "pro-to-free")
+    for i in range(3):
+        assert qs.reserve_ai_conversation(db_session, u2.id, reservation_id=f"hist-{i}") is not None
+    sub2 = _subscribe(db_session, u2.id, pro, expired=False)
+    period2 = qs.reserve_ai_conversation(db_session, u2.id, reservation_id="res-p2f")
+    assert period2 is not None
+    assert qs.get_user_quota(db_session, u2.id).ai_conversations_lifetime_used == 3
+    sub2.status = "past_due"
+    sub2.current_period_end = datetime(2020, 1, 1)
+    db_session.add(sub2)
+    db_session.commit()
+    assert qs.release_ai_conversation(db_session, u2.id, period_start=period2, reservation_id="res-p2f") is True
+    assert qs.get_user_quota(db_session, u2.id).ai_conversations_lifetime_used == 3
+
+
 def test_migration_20261129_backfills_messages_and_archive_and_downgrades(tmp_path) -> None:
     db_url = f"sqlite:///{tmp_path / 'free-lifetime.db'}"
     engine = create_engine(db_url)
     with engine.begin() as conn:
+        conn.execute(sa.text('CREATE TABLE "user" (id TEXT PRIMARY KEY)'))
         conn.execute(
             sa.text(
                 """
@@ -224,8 +258,20 @@ def test_migration_20261129_backfills_messages_and_archive_and_downgrades(tmp_pa
                 """
                 CREATE TABLE usage_quota (
                     id TEXT PRIMARY KEY,
-                    user_id TEXT NOT NULL,
-                    ai_conversations_used INTEGER NOT NULL DEFAULT 0
+                    user_id TEXT NOT NULL UNIQUE,
+                    period_start TIMESTAMP,
+                    period_end TIMESTAMP,
+                    ai_conversations_used INTEGER NOT NULL DEFAULT 0,
+                    last_reset_at TIMESTAMP,
+                    material_uploads_used INTEGER NOT NULL DEFAULT 0,
+                    material_decompositions_used INTEGER NOT NULL DEFAULT 0,
+                    skill_creates_used INTEGER NOT NULL DEFAULT 0,
+                    inspiration_copies_used INTEGER NOT NULL DEFAULT 0,
+                    material_trial_charged_units INTEGER NOT NULL DEFAULT 0,
+                    monthly_period_start TIMESTAMP,
+                    monthly_period_end TIMESTAMP,
+                    created_at TIMESTAMP,
+                    updated_at TIMESTAMP
                 )
                 """
             )
@@ -245,14 +291,28 @@ def test_migration_20261129_backfills_messages_and_archive_and_downgrades(tmp_pa
         conn.execute(
             sa.text("INSERT INTO subscription_plan VALUES ('p-pro', 'pro', '{\"ai_conversations_per_day\": -1}', CURRENT_TIMESTAMP)")
         )
-        conn.execute(sa.text("INSERT INTO usage_quota VALUES ('q1', 'u-heavy', 2)"))
-        conn.execute(sa.text("INSERT INTO usage_quota VALUES ('q2', 'u-inflight', 3)"))
+        for uid in ("u-heavy", "u-inflight", "u-legacy-no-quota"):
+            conn.execute(sa.text('INSERT INTO "user" VALUES (:uid)'), {"uid": uid})
+        conn.execute(
+            sa.text(
+                "INSERT INTO usage_quota (id, user_id, ai_conversations_used) VALUES ('q1', 'u-heavy', 2)"
+            )
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO usage_quota (id, user_id, ai_conversations_used) VALUES ('q2', 'u-inflight', 3)"
+            )
+        )
         conn.execute(sa.text("INSERT INTO chat_session VALUES ('s1', 'u-heavy')"))
         for i in range(10):
             conn.execute(sa.text(f"INSERT INTO chat_message VALUES ('m{i}', 's1', 'user')"))
         conn.execute(sa.text("INSERT INTO chat_message VALUES ('ma', 's1', 'assistant')"))
         for i in range(5):
             conn.execute(sa.text(f"INSERT INTO chat_message_archive VALUES ('a{i}', 's1', 'user')"))
+        # Legacy user who sent 14 messages before usage_quota row existed
+        conn.execute(sa.text("INSERT INTO chat_session VALUES ('s-legacy', 'u-legacy-no-quota')"))
+        for i in range(14):
+            conn.execute(sa.text(f"INSERT INTO chat_message VALUES ('ml{i}', 's-legacy', 'user')"))
 
     _alembic(db_url, "stamp", "20261126_000000")
     _alembic(db_url, "upgrade", "20261129_000000")
@@ -265,6 +325,12 @@ def test_migration_20261129_backfills_messages_and_archive_and_downgrades(tmp_pa
         inflight_used = conn.execute(
             sa.text("SELECT ai_conversations_lifetime_used FROM usage_quota WHERE user_id = 'u-inflight'")
         ).scalar_one()
+        legacy_row = conn.execute(
+            sa.text(
+                "SELECT ai_conversations_lifetime_used, ai_conversations_used, period_start, period_end "
+                "FROM usage_quota WHERE user_id = 'u-legacy-no-quota'"
+            )
+        ).one()
         free_features = conn.execute(
             sa.text("SELECT features FROM subscription_plan WHERE name = 'free'")
         ).scalar_one()
@@ -276,6 +342,10 @@ def test_migration_20261129_backfills_messages_and_archive_and_downgrades(tmp_pa
         assert heavy_used == 15
         # No chat rows yet, so falls back to current daily ai_conversations_used = 3
         assert inflight_used == 3
+        # Legacy user without prior usage_quota row is backfilled with 14 lifetime msgs & valid bounds
+        assert legacy_row[0] == 14
+        assert legacy_row[1] == 0
+        assert legacy_row[2] is not None and legacy_row[3] is not None
         assert '"ai_conversations_lifetime": 12' in str(free_features) or (
             isinstance(free_features, dict) and free_features["ai_conversations_lifetime"] == 12
         )

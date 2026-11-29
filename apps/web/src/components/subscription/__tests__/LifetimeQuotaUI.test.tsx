@@ -8,8 +8,11 @@ import {
 import { ChatQuotaCard } from "../ChatQuotaCard";
 import { IdeaQuotaWallModal } from "../IdeaQuotaWallModal";
 import { QuotaBadge } from "../QuotaBadge";
+import { ChatStreamErrorCard } from "../../chat/ChatStatusBanners";
 import { subscriptionApi } from "../../../lib/subscriptionApi";
 import type { QuotaResponse } from "../../../types/subscription";
+
+const paidPlanState = { isPaid: false, resolved: true };
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -38,7 +41,7 @@ vi.mock("../../../hooks/useMediaQuery", () => ({
 }));
 
 vi.mock("../../../hooks/usePaidPlanWhenOpen", () => ({
-  usePaidPlanWhenOpen: () => ({ isPaid: false, resolved: true }),
+  usePaidPlanWhenOpen: () => paidPlanState,
 }));
 
 vi.mock("../../../hooks/useUpgradeExposure", () => ({
@@ -55,6 +58,8 @@ function renderWithQuery(ui: React.ReactElement) {
 describe("Lifetime AI message quota UI", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    paidPlanState.isPaid = false;
+    paidPlanState.resolved = true;
   });
 
   it("distinguishes lifetime exhaustion from daily exhaustion even when daily count reset to 0", () => {
@@ -136,5 +141,65 @@ describe("Lifetime AI message quota UI", () => {
     renderWithQuery(<QuotaBadge compact />);
     const compact = await screen.findByTestId("quota-badge-compact");
     expect(compact.textContent).toContain("12/12");
+  });
+
+  it("ChatQuotaCard never leaks reset time on lifetime exhaustion while subscription status is still loading", () => {
+    paidPlanState.resolved = false;
+    render(
+      <ChatQuotaCard
+        open
+        limit={3}
+        resetAt="2026-11-30T16:00:00Z"
+        lifetimeExhausted
+        lifetimeUsed={12}
+        lifetimeLimit={12}
+      />,
+    );
+    const card = screen.getByTestId("chat-quota-card");
+    expect(card.textContent).toContain("12");
+    expect(card.textContent).not.toContain("00:00");
+    expect(card.textContent).not.toContain("明天");
+    expect(screen.queryByTestId("chat-quota-card-upgrade")).toBeNull();
+  });
+
+  it("ChatStreamErrorCard renders lifetime copy without reset time on ERR_QUOTA_AI_LIFETIME_EXCEEDED", () => {
+    render(
+      <ChatStreamErrorCard
+        error="免费体验已用完"
+        errorCode="ERR_QUOTA_AI_LIFETIME_EXCEEDED"
+        isAiQuotaLimit
+        isAiLifetimeQuotaLimit
+        isNetworkQuotaLimit={false}
+        aiSendBlocked={false}
+        canRetry={false}
+        isMobile={false}
+        onRetry={vi.fn()}
+        onOpenUpgradeModal={vi.fn()}
+      />,
+    );
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("免费 AI 写作体验已全部用完");
+    expect(alert.textContent).not.toContain("00:00");
+  });
+
+  it("QuotaBadge enters warning stage with upgrade button near lifetime cap (11/12, 0/3 today)", async () => {
+    vi.spyOn(subscriptionApi, "getQuota").mockResolvedValue({
+      ai_conversations: {
+        used: 0,
+        limit: 3,
+        reset_at: "2026-11-30T16:00:00Z",
+        lifetime_used: 11,
+        lifetime_limit: 12,
+      },
+      projects: { used: 1, limit: 3, reset_at: null },
+      material_uploads: { used: 0, limit: 0, reset_at: null },
+      material_decompositions: { used: 0, limit: 0, reset_at: null },
+      skill_creates: { used: 0, limit: 3, reset_at: null },
+      inspiration_copies: { used: 0, limit: 10, reset_at: null },
+    } as QuotaResponse);
+
+    renderWithQuery(<QuotaBadge />);
+    const btn = await screen.findByRole("button", { name: /开通 Pro/ });
+    expect(btn).toBeTruthy();
   });
 });

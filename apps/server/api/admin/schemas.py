@@ -683,6 +683,10 @@ class QuotaCounter(BaseModel):
     used: int
     limit: int
     reset_at: UTCDateTime | None = None
+
+
+class AiQuotaCounter(QuotaCounter):
+    """Daily and lifetime counters for AI conversations."""
     lifetime_used: int | None = None
     lifetime_limit: int | None = None
 
@@ -695,7 +699,7 @@ class UserQuotaDetail(BaseModel):
     plan_name: str
     plan_display_name: str | None = None
     plan_display_name_en: str | None = None
-    ai_conversations: QuotaCounter
+    ai_conversations: AiQuotaCounter
     material_decompositions: QuotaCounter
     inspiration_copies: QuotaCounter
     custom_skills: QuotaCounter

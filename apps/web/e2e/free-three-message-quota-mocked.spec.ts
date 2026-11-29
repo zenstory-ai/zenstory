@@ -4,8 +4,8 @@ import { mockResponsiveApp } from './fixtures-responsive';
 const catalog = {
   version: 'free-three-message-regression',
   tiers: [
-    { id: 'free', name: 'free', display_name: '免费版', display_name_en: 'Free', price_monthly_cents: 0, price_yearly_cents: 0, summary_key: 'starter', target_user_key: 'explorer', entitlements: { ai_conversations_per_day: 3, active_projects_limit: 3, material_decompositions_monthly: 0, custom_skills_limit: 3 } },
-    { id: 'pro', name: 'pro', display_name: 'Pro', display_name_en: 'Pro', price_monthly_cents: 4900, price_yearly_cents: 39900, recommended: true, summary_key: 'creator', target_user_key: 'daily_writer', entitlements: { ai_conversations_per_day: -1, active_projects_limit: -1, material_decompositions_monthly: 5, custom_skills_limit: 20 } },
+    { id: 'free', name: 'free', display_name: '免费版', display_name_en: 'Free', price_monthly_cents: 0, price_yearly_cents: 0, summary_key: 'starter', target_user_key: 'explorer', entitlements: { ai_conversations_per_day: 3, ai_conversations_lifetime: 12, active_projects_limit: 3, material_decompositions_monthly: 0, custom_skills_limit: 3 } },
+    { id: 'pro', name: 'pro', display_name: 'Pro', display_name_en: 'Pro', price_monthly_cents: 4900, price_yearly_cents: 39900, recommended: true, summary_key: 'creator', target_user_key: 'daily_writer', entitlements: { ai_conversations_per_day: -1, ai_conversations_lifetime: -1, active_projects_limit: -1, material_decompositions_monthly: 5, custom_skills_limit: 20 } },
   ],
 };
 
@@ -16,16 +16,47 @@ for (const language of ['zh', 'en']) {
     await page.route('**/api/**', route => route.fulfill({ json: catalog }));
     await page.goto('/');
     await expect(page.getByRole('heading', { name: language === 'zh'
-      ? /^3\s*条\s*AI\s*消息\/天$/
-      : /^3 AI messages a day$/i })).toBeAttached();
+      ? /^每日\s*3\s*条\s*·\s*共\s*12\s*条免费\s*AI\s*消息$/
+      : /^3 AI messages\/day · 12 free total$/i })).toBeAttached();
     await page.goto('/pricing');
-    await expect(page.getByText(language === 'zh' ? '3 条/天' : '3/day', { exact: true })).toBeVisible();
+    await expect(page.getByText(language === 'zh' ? '3 条/天（共 12 条）' : '3/day (12 total)', { exact: true })).toBeVisible();
     await expect(page.getByText(language === 'zh'
-      ? /免费版每天包含\s*3\s*条\s*AI\s*消息/
-      : /Free includes 3 AI messages per day/i)).toBeVisible();
+      ? /免费版每日最多\s*3\s*条、共\s*12\s*条免费\s*AI\s*消息/
+      : /Free includes up to 3 AI messages per day \(12 total\)/i)).toBeVisible();
     await expect(page.getByText(language === 'zh' ? '不限' : 'Unlimited', { exact: true }).first()).toBeAttached();
   });
 }
+
+test('lifetime free exhaustion locks chat, dashboard modal, and billing without daily reset copy', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockResponsiveApp(page);
+  await page.route('**/api/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/subscription/quota')) {
+      await route.fulfill({ json: { ai_conversations: { used: 0, limit: 3, lifetime_used: 12, lifetime_limit: 12, reset_at: '2026-10-15T16:00:00Z' }, projects: { used: 1, limit: 3 }, material_decompositions: { used: 0, limit: 0 }, skill_creates: { used: 0, limit: 3 } } });
+    } else if (path.endsWith('/subscription/catalog')) {
+      await route.fulfill({ json: catalog });
+    } else {
+      await route.fallback();
+    }
+  });
+  await page.goto('/dashboard');
+  await page.getByTestId('dashboard-inspiration-input').fill('测试终身 12 条用完后的体验提示');
+  await page.getByTestId('create-project-button').click();
+  await expect(page.getByRole('dialog')).toContainText('12');
+  await expect(page.getByRole('dialog')).not.toContainText('00:00');
+  await page.keyboard.press('Escape');
+  await page.goto('/dashboard/billing');
+  await expect(page.getByTestId('billing-usage-ai_conversations')).toHaveText('12/12');
+  await expect(page.getByText(/免费账号的 12 条 AI 写作体验已全部用完/)).toBeVisible();
+  await expect(page.locator('body')).not.toContainText('北京时间次日 00:00 恢复');
+  await page.goto('/project/responsive-project-0');
+  await page.locator('#chat-tab').click();
+  await expect(page.locator('#chat-panel')).toHaveCSS('opacity', '1');
+  await expect(page.getByTestId('quota-badge-compact').locator('span[aria-hidden="true"]')).toHaveText('12/12');
+  await expect(page.getByTestId('chat-quota-card')).toContainText('12');
+  await expect(page.getByTestId('chat-quota-card')).not.toContainText('00:00');
+});
 
 test('lowering the free allowance preserves existing usage and the Beijing reset wall', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });

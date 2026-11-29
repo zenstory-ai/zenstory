@@ -36,6 +36,7 @@ const PlanCard: React.FC<{
   // 原始配置仍在编辑框里。
   const featureLabels: Record<string, string> = {
     ai_conversations_per_day: t("plans.featuresDetail.ai_conversations_per_day"),
+    ai_conversations_lifetime: t("plans.featuresDetail.ai_conversations_lifetime"),
     max_projects: t("plans.featuresDetail.max_projects"),
     custom_skills: t("plans.featuresDetail.custom_skills"),
     file_versions_per_file: t("plans.featuresDetail.file_versions_per_file"),
@@ -240,10 +241,10 @@ export const SubscriptionPlanManagement: React.FC = () => {
       }
       features.ai_conversations_per_day = freeDailyLimit;
       if (features.ai_conversations_lifetime !== undefined && features.ai_conversations_lifetime !== freeLifetimeLimit) {
-        features.ai_conversations_lifetime = freeLifetimeLimit;
-      } else if (editingPlan.effective_features?.ai_conversations_lifetime !== undefined) {
-        features.ai_conversations_lifetime = freeLifetimeLimit;
+        setJsonError(t("plans.featuresDetail.freeLifetimePolicy", {count: freeLifetimeLimit}));
+        return;
       }
+      features.ai_conversations_lifetime = freeLifetimeLimit;
     }
     if (editingPlan.name === "pro") {
       if (features.inspiration_copies_monthly !== undefined && features.inspiration_copies_monthly !== -1) {
@@ -516,17 +517,30 @@ export const SubscriptionPlanManagement: React.FC = () => {
               </h3>
 
               {editingPlan.name === "free" && (
-                <div>
-                  <label htmlFor="admin-plans-free-daily-limit" className="block text-sm font-medium text-[hsl(var(--text-primary))] mb-1">
-                    {t("plans.featuresDetail.ai_conversations_per_day")}
-                  </label>
-                  <input id="admin-plans-free-daily-limit" type="number" value={freeDailyLimit} readOnly
-                    aria-describedby="admin-plans-free-daily-policy"
-                    className="w-full min-h-11 rounded-lg border border-[hsl(var(--separator-color))] bg-[hsl(var(--bg-secondary))] px-3 py-2.5 text-[hsl(var(--text-secondary))]" />
-                  <p id="admin-plans-free-daily-policy" className="mt-1 text-sm text-[hsl(var(--text-secondary))]">
-                    {t("plans.featuresDetail.freeDailyPolicy", {count: freeDailyLimit})}
-                  </p>
-                </div>
+                <>
+                  <div>
+                    <label htmlFor="admin-plans-free-daily-limit" className="block text-sm font-medium text-[hsl(var(--text-primary))] mb-1">
+                      {t("plans.featuresDetail.ai_conversations_per_day")}
+                    </label>
+                    <input id="admin-plans-free-daily-limit" type="number" value={freeDailyLimit} readOnly
+                      aria-describedby="admin-plans-free-daily-policy"
+                      className="w-full min-h-11 rounded-lg border border-[hsl(var(--separator-color))] bg-[hsl(var(--bg-secondary))] px-3 py-2.5 text-[hsl(var(--text-secondary))]" />
+                    <p id="admin-plans-free-daily-policy" className="mt-1 text-sm text-[hsl(var(--text-secondary))]">
+                      {t("plans.featuresDetail.freeDailyPolicy", {count: freeDailyLimit})}
+                    </p>
+                  </div>
+                  <div>
+                    <label htmlFor="admin-plans-free-lifetime-limit" className="block text-sm font-medium text-[hsl(var(--text-primary))] mb-1">
+                      {t("plans.featuresDetail.ai_conversations_lifetime")}
+                    </label>
+                    <input id="admin-plans-free-lifetime-limit" type="number" value={freeLifetimeLimit} readOnly
+                      aria-describedby="admin-plans-free-lifetime-policy"
+                      className="w-full min-h-11 rounded-lg border border-[hsl(var(--separator-color))] bg-[hsl(var(--bg-secondary))] px-3 py-2.5 text-[hsl(var(--text-secondary))]" />
+                    <p id="admin-plans-free-lifetime-policy" className="mt-1 text-sm text-[hsl(var(--text-secondary))]">
+                      {t("plans.featuresDetail.freeLifetimePolicy", {count: freeLifetimeLimit})}
+                    </p>
+                  </div>
+                </>
               )}
 
               <div>

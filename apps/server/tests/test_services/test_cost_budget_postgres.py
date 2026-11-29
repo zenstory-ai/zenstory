@@ -1,12 +1,12 @@
-"""PostgreSQL concurrency & durability proof for the ¥15 free daily cost backstop.
+"""PostgreSQL concurrency & durability proof for the ¥5 free daily cost backstop.
 
 Verifies the real PostgreSQL ``INSERT ... ON CONFLICT (user_id, day) DO NOTHING``
 + ``SELECT ... FOR UPDATE`` locking path in ``services/usage/cost_budget.py``:
-- Concurrent reservations across independent connections cannot exceed the ¥15 cap.
+- Concurrent reservations across independent connections cannot exceed the ¥5 cap.
 - Concurrent cold-start initialization seeds historical ``llm_usage_event`` rows once.
 - Exact settlement (``settle_model_call``) and cancelled-stream settlement
   (``settle_cancelled_stream_call``) reconcile headroom idempotently under row locks.
-- Exhaustion returns 402 ``ERR_QUOTA_AI_DAILY_COST_EXCEEDED`` without leaking the ¥15
+- Exhaustion returns 402 ``ERR_QUOTA_AI_DAILY_COST_EXCEEDED`` without leaking the ¥5
   cap, percentage, or any internal cost/budget wording.
 - Beijing calendar-day scoping isolates consecutive days across 16:00 UTC midnight.
 """

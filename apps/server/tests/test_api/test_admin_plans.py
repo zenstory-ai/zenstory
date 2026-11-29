@@ -102,7 +102,11 @@ async def test_admin_can_edit_other_free_features_and_persists_the_canonical_dai
     )
 
     assert response.status_code == 200
-    assert response.json()["features"] == {"max_projects": 3, "ai_conversations_per_day": 3}
+    assert response.json()["features"] == {
+        "max_projects": 3,
+        "ai_conversations_per_day": 3,
+        "ai_conversations_lifetime": 12,
+    }
     db_session.expire_all()
     assert db_session.get(SubscriptionPlan, plan.id).features["ai_conversations_per_day"] == 3
 

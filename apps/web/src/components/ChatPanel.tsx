@@ -1636,6 +1636,7 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
                     error={error}
                     errorCode={errorCode}
                     isAiQuotaLimit={quotaNotes.isAiQuotaLimit}
+                    isAiLifetimeQuotaLimit={quotaNotes.isAiLifetimeQuotaLimit}
                     isNetworkQuotaLimit={quotaNotes.isNetworkQuotaLimit}
                     aiSendBlocked={quotaNotes.aiSendBlocked}
                     canRetry={canRetryStreamError}
@@ -1796,12 +1797,12 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
         onClose={() => quotaState.setShowQuotaUpgradeModal(false)}
         promptId="chat_quota_blocked"
         title={
-          quotaNotes.isNetworkQuotaLimit
-            ? t("chat:panel.networkQuotaExceededTitle")
-            : quotaNotes.isAiLifetimeQuotaLimit
-              ? t("chat:panel.lifetimeQuotaExceededTitle", {
-                  defaultValue: "免费 AI 写作体验已全部用完",
-                })
+          quotaNotes.isAiLifetimeQuotaLimit
+            ? t("chat:panel.lifetimeQuotaExceededTitle", {
+                defaultValue: "免费 AI 写作体验已全部用完",
+              })
+            : quotaNotes.isNetworkQuotaLimit
+              ? t("chat:panel.networkQuotaExceededTitle")
               : t("chat:panel.quotaExceededTitle")
         }
         description={(() => {

@@ -209,8 +209,14 @@ export function useChatQuotaEffectsAndNotes({
   }, [isNetworkQuotaLimit, clearError]);
 
   // Upgraded elsewhere: paid plans are exempt, and the next send goes through.
+  // Only clear when the quota *transitions* into unlimited (-1), not when a stale
+  // cached Pro (-1) quota hasn't refetched yet after a Pro-to-Free expiry 402.
+  const prevAiQuotaLimitRef = useRef<number | undefined>(aiMessageQuota?.limit);
   useEffect(() => {
-    if (aiMessageQuota?.limit === -1) {
+    const currentLimit = aiMessageQuota?.limit;
+    const prevLimit = prevAiQuotaLimitRef.current;
+    prevAiQuotaLimitRef.current = currentLimit;
+    if (currentLimit === -1 && prevLimit !== -1) {
       if (isNetworkQuotaLimit || isAiLifetimeQuotaError) clearError();
       // eslint-disable-next-line react-hooks/set-state-in-effect -- clear lifetime lock once upgraded to Pro.
       if (aiLifetimeLimitHit) setAiLifetimeLimitHit(false);

@@ -119,6 +119,9 @@ class QuotaMetricResponse(BaseModel):
     used: int
     limit: int
     reset_at: datetime | None = None
+
+
+class AiQuotaMetricResponse(QuotaMetricResponse):
     lifetime_used: int | None = None
     lifetime_limit: int | None = None
 
@@ -133,7 +136,7 @@ class MaterialTrialResponse(BaseModel):
 
 
 class QuotaResponse(BaseModel):
-    ai_conversations: QuotaMetricResponse
+    ai_conversations: AiQuotaMetricResponse
     projects: QuotaMetricResponse
     material_uploads: QuotaMetricResponse = Field(deprecated=True, description="Legacy neutral compatibility field; uploads use material_decompositions")
     material_decompositions: QuotaMetricResponse
@@ -393,7 +396,7 @@ def get_quota(session: Session = Depends(get_session), current_user: User = Depe
     trial = quota_service.material_trial_status(session, current_user.id)
 
     return QuotaResponse(
-        ai_conversations=QuotaMetricResponse(
+        ai_conversations=AiQuotaMetricResponse(
             used=quota_snapshot["ai_conversations"]["used"],
             limit=quota_snapshot["ai_conversations"]["limit"],
             reset_at=quota_snapshot["ai_conversations"]["reset_at"],

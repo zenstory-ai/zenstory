@@ -596,7 +596,7 @@ def test_settle_cancelled_stream_never_relaxes_material_trial_guard(db_session):
 async def test_w3_p1_3_prestream_timeout_or_cancel_settles_cost_reservation(db_session, monkeypatch):
     """P1-3: Pre-stream TimeoutError or CancelledError during streaming responses.create /
     chat.completions.create must settle the worst-case reserved output headroom conservatively
-    so Phase-1 failover does not double-charge the free ¥15 daily cost backstop."""
+    so Phase-1 failover does not double-charge the free ¥5 daily cost backstop."""
     import asyncio
 
     from services.usage.model_call_guard import drain_pending_cost_settlements, install_async_cost_guard
