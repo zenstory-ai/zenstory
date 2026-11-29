@@ -15,7 +15,7 @@ Covers:
    - _source_copy_content NFC + quote-normalized verbatim match & >=500-char snap preserving author bytes
    - source_text_not_in_author_message error guidance & schema descriptions
    - write_chapter empty title fallback (Chapter N vs 第N章) & non-English titled chapters
-   - load_skill & read_skill_resource English reverse-mapping for ALL 14 OFFICIAL_SKILL_EN names
+   - load_skill & read_skill_resource English reverse-mapping for ALL 15 OFFICIAL_SKILL_EN names
      with strict tenant & enabled-skill scoping
 4. file_search_service.py:
    - PostgreSQL ILIKE SQL compilation & case-insensitive search + LIKE wildcard escaping
@@ -549,14 +549,14 @@ async def test_write_chapter_empty_title_uses_project_language_and_preserves_mul
 
 @pytest.mark.asyncio
 @pytest.mark.integration
-async def test_load_skill_and_read_resource_reverse_map_all_14_official_english_names(
+async def test_load_skill_and_read_resource_reverse_map_all_15_official_english_names(
     db_session, monkeypatch
 ):
-    assert len(OFFICIAL_SKILL_EN) == 14
+    assert len(OFFICIAL_SKILL_EN) == 15
     owner, project = _seed_owner_project(db_session, monkeypatch, "skills-en")
     other, _ = _seed_owner_project(db_session, monkeypatch, "skills-other")
 
-    # Seed all 14 official skills enabled for owner.
+    # Seed all 15 official skills enabled for owner.
     for idx, (zh_name, (en_name, _en_desc)) in enumerate(OFFICIAL_SKILL_EN.items()):
         pub = PublicSkill(
             name=zh_name,
@@ -581,7 +581,7 @@ async def test_load_skill_and_read_resource_reverse_map_all_14_official_english_
             )
     db_session.commit()
 
-    # Every single one of the 14 English names must resolve cleanly via load_skill!
+    # Every single one of the 15 English names must resolve cleanly via load_skill!
     for zh_name, (en_name, _en_desc) in OFFICIAL_SKILL_EN.items():
         req_ctx = AgentRequestContext(
             session=db_session,

@@ -35,9 +35,9 @@ DEFAULT_NATURAL_POLISH_METHOD_ZH = """
 - 对白、叙述、心理共同承接场景，不把每项事实都改成一问一答，也不把内心活动一律换成身体反应。
 
 3. 表达与叙述连贯
-- 优先治理电报体、短碎句和逐项播报：找准本段的行动或变化主干，把背景、条件和缘由嵌进需要它的动作中，让下一句承接上一句；保留承担紧张、发现、短对白或有意留白的断句。
-- 排查套词、工整并列、否定后翻转、万能状语、模板比喻、公文腔和机械复现：先看功能，只重复标注情绪时删去重复或压回准确表达，承担动作条件、人物习惯或后果时保留。
-- 解释若只把刚发生的事再翻译成结论，就压缩重复；不要为去掉升华句凭空新增动作、画面或对白；准确的普通词和有作用的副词/连词无须为了制造差异而替换。
+- 优先治理电报体、短碎句和逐项播报：找准本段主干，把背景、条件和缘由嵌进需要它的动作中，让下一句承接上一句；保留承担紧张、发现、短对白或有意留白的断句。
+- 重点排查六类真 AI 味：公文腔、空洞哲理尾、动作清单碎句、无功能摆设（逐句捆小动作、穿搭材质空镜）、细纲照搬与零阻力走过场（只压缩并指出，不擅编新事件）、工程元信息词（本章、伏笔、节拍混入正文）。不误伤网文套路，保留准确直抒的情绪与功能性停顿，不靠硬加微动作和穿搭空镜制造真人感。
+- 只把刚发生的事翻译成结论的解释压缩掉；不为去升华句凭空新增动作、画面或对白；准确的普通词无须为制造差异而替换。
 
 内容保真：
 - 不丢有效内容：承载事实、伏笔、因果、空间方向、人物选择、关系、情绪体验和主题的句子可以重组和改写，但信息与作用必须保住，不能整句拿掉。
@@ -46,7 +46,7 @@ DEFAULT_NATURAL_POLISH_METHOD_ZH = """
 """.strip()
 
 DEFAULT_NATURAL_POLISH_METHOD_EN = """
-Remove AI tone from the target text: make expression natural, give scenes clear narrative focus, and keep story logic grounded. Read the target span first, inspect story logic and information boundaries, narrative focus and detail allocation, and expression and flow, then revise only concrete reading problems. Leave effective writing unchanged. Do not measure completion by word swaps, percentage of cuts, or detection scores.
+Remove AI tone from the target text: natural expression, clear narrative focus, grounded story logic. Read the target span, inspect the three layers below, then revise only concrete reading problems. Leave effective writing unchanged. Do not measure completion by word swaps, percentage of cuts, or detection scores.
 
 1. Story logic and information boundaries
 - Follow each character's actions, causes, conditions, and who learns what when. Fix only verifiable reference, subject, or timeline slips and reconnect causes already present.
@@ -59,8 +59,8 @@ Remove AI tone from the target text: make expression natural, give scenes clear 
 
 3. Expression and narrative flow
 - Prioritize telegraphic prose, choppy fragments, and item-by-item reporting: embed background, conditions, and reasons into the action that needs them so sentences flow into each other. Keep deliberate breaks that carry tension, discovery, brief dialogue, or pauses.
-- Trim stock phrasing, symmetrical lists, unnecessary negative-to-positive contrasts, template metaphors, bureaucratic phrasing, and mechanical repetition based on function rather than reflexively deleting every instance.
-- Compress explanations that only restate what just happened; never invent a gesture, image, or line of dialogue to replace a closing summary. Keep accurate ordinary words and meaningful qualifiers intact.
+- Target six real AI-tone categories: bureaucratic phrasing, hollow philosophical closers, action-list fragments, functionless set dressing (per-line micro-actions, outfit/scenery filler), outline-copying or zero-resistance beats (compress and flag; never invent events), and meta-words ("this chapter", "foreshadowing") in prose. Don't punish genre conventions; keep accurate direct emotion and functional pauses; never fake a human touch with added micro-actions or scenery.
+- Compress explanations that only restate what just happened; never invent a gesture, image, or line to replace a closing summary. Keep accurate ordinary words.
 
 Fidelity:
 - Lose no effective content: facts, foreshadowing, causation, spatial orientation, choices, relationships, emotional continuity, and theme must survive revision; never drop substantive sentences.
