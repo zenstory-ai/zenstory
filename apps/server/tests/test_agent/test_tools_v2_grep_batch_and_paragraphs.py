@@ -492,15 +492,27 @@ async def test_batch_replace_files_body_guards_stale_and_cross_project_isolation
     db_session.expire_all()
     assert db_session.get(File, other_file.id).content == "　　别的项目里的旧词。"
 
-    # Invalid input: old_text == new_text and empty old_text.
+    # Idempotent no-op when non-empty old_text == new_text (consistent with edit_file & rename_file).
     same = _parse_mcp(
         await mcp_tools.batch_replace_files(
             {"old_text": "相同", "new_text": "相同"},
             request_context=req_ctx,
         )
     )
-    assert same["status"] == "error"
-    assert same["error_type"] == "invalid_edit"
+    assert same["status"] == "success"
+    assert same["mutation_applied"] is False
+    assert same["data"]["unchanged"] is True
+    assert "相同" in same["note"]
+
+    # Empty old_text remains an invalid_edit error.
+    empty_old = _parse_mcp(
+        await mcp_tools.batch_replace_files(
+            {"old_text": "", "new_text": "新词"},
+            request_context=req_ctx,
+        )
+    )
+    assert empty_old["status"] == "error"
+    assert empty_old["error_type"] == "invalid_edit"
 
 
 @pytest.mark.asyncio

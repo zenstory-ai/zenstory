@@ -2015,8 +2015,6 @@ class FileEditor:
             raise EditFileError("batch_replace_files 的 old_text 不能为空。", error_type=EDIT_ERROR_INVALID_EDIT)
         if not isinstance(new_text, str):
             raise EditFileError("batch_replace_files 的 new_text 必须是字符串。", error_type=EDIT_ERROR_INVALID_EDIT)
-        if old_text == new_text:
-            raise EditFileError("batch_replace_files 的 old_text 与 new_text 相同，无需替换。", error_type=EDIT_ERROR_INVALID_EDIT)
         normalized_file_types: list[str] = []
         raw_type_inputs: list[str] = []
         if file_type:
@@ -2035,6 +2033,24 @@ class FileEditor:
                 normalized_file_types.append(cleaned_ft)
 
         check_project_ownership(self.session, project_id, self.user_id)
+
+        if old_text == new_text:
+            # 与 edit_file(old == new) 和 rename_file(同标题) 保持一致：非空同文替换属于无害幂等空操作，
+            # 校验完项目归属后直接返回 mutation_applied=False 的成功态，不再向作者弹红色错误卡。
+            return {
+                "dry_run": dry_run,
+                "matched_files": 0,
+                "modified_files": 0,
+                "total_replacements": 0,
+                "files": [],
+                "skipped_files": [],
+                "remaining_files": [],
+                "remaining_count": 0,
+                "truncated": False,
+                "mutation_applied": False,
+                "unchanged": True,
+                "note": "old_text 与 new_text 完全相同，没有需要执行的改动，已跳过（文件未改动，不用重发）。",
+            }
 
         crlf_old_text = (
             _adapt_lf_to_crlf(old_text) if ("\n" in old_text and "\r\n" not in old_text) else None

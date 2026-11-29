@@ -138,6 +138,11 @@ def _unbracket(text: str) -> str:
     return stripped
 
 
+def _norm_section_key(text: str) -> str:
+    """Collapse internal whitespace and lowercase for fallback section matching."""
+    return " ".join(text.split()).lower()
+
+
 def _number(value: str | None) -> int | None:
     if not value:
         return None
@@ -389,6 +394,41 @@ def _section_bounds(content: str, section: str) -> tuple[int, int, str]:
                     )
                 )
             ]
+        if not matches and wanted_unbracketed:
+            wanted_key = _norm_section_key(wanted_unbracketed)
+            if wanted_key:
+                ci_exact = [
+                    h
+                    for h in headings
+                    if _norm_section_key(h.plain) == wanted_key
+                    or (h.bracket_inner is not None and _norm_section_key(h.bracket_inner) == wanted_key)
+                ]
+                if ci_exact:
+                    matches = ci_exact
+                else:
+                    ci_prefix = [
+                        h
+                        for h in headings
+                        if _norm_section_key(h.plain).startswith(wanted_key)
+                        or (
+                            h.bracket_inner is not None
+                            and _norm_section_key(h.bracket_inner).startswith(wanted_key)
+                        )
+                    ]
+                    if ci_prefix:
+                        matches = ci_prefix
+                    elif len(wanted_key) >= 2:
+                        # Unique substring fallback (e.g. subtitle "暴雨夜的决裂" matching "## 第三幕：暴雨夜的决裂").
+                        # Multiple hits stay ambiguous so we never guess between sections.
+                        matches = [
+                            h
+                            for h in headings
+                            if wanted_key in _norm_section_key(h.plain)
+                            or (
+                                h.bracket_inner is not None
+                                and wanted_key in _norm_section_key(h.bracket_inner)
+                            )
+                        ]
     if len(matches) != 1:
         listed = "、".join(h.text for h in headings[:_MAX_LISTED_HEADINGS]) or "（没有识别出章节标题）"
         reason_code = "ambiguous" if matches else "not_found"
