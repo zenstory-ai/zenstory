@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 from agent.constants import CONTENT_FILE_TYPES
 from agent.core.author_facing_text import AgentTextShaper
 from agent.core.workflow_events import StreamEvent, StreamEventType
-from agent.openai_agents.events import parse_mcp_tool_payload
+from agent.runtime.guards.events import parse_mcp_tool_payload
 from utils.logger import get_logger
 from utils.text_metrics import count_words
 

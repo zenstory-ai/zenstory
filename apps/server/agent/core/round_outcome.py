@@ -26,7 +26,7 @@ from typing import Any
 from agent.constants import coerce_bool
 from agent.core.events import UNEXECUTED_TOOL_TEXT_LAYER, iteration_exhausted_status_card
 from agent.core.stream_billing import _parse_sse as parse_sse_frame
-from agent.openai_agents.events import parse_mcp_tool_payload
+from agent.runtime.guards.events import parse_mcp_tool_payload
 from utils.logger import get_logger, log_with_context
 from utils.text_metrics import count_words
 
