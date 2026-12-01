@@ -1,4 +1,4 @@
-"""Tests for the openai-agents-python writing-agent adapter."""
+"""Tests for the native ZenStory writing-agent runtime adapter & runner."""
 
 import asyncio
 import json
@@ -6,7 +6,6 @@ import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -14,11 +13,14 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def _reset_model_cache():
-    from agent.openai_agents.model import reset_sdk_model_cache
+    from agent.core.llm_failover import reset_failover_state
+    from agent.core.llm_providers import reset_provider_client_cache
 
-    reset_sdk_model_cache()
+    reset_provider_client_cache()
+    reset_failover_state()
     yield
-    reset_sdk_model_cache()
+    reset_provider_client_cache()
+    reset_failover_state()
 
 
 @pytest.mark.unit
@@ -32,45 +34,47 @@ def test_primary_provider_requires_its_api_key(monkeypatch):
         primary_provider()
 
 
-def _serialized_tools(tools) -> str:
-    return json.dumps(
-        [(tool.name, tool.description, tool.params_json_schema) for tool in tools], ensure_ascii=False, sort_keys=True
-    )
-
-
 @pytest.mark.unit
 def test_every_run_sends_the_same_tool_list():
     """The tool list precedes the conversation in the request: if it changes, nothing after it is a cache hit."""
-    from agent.openai_agents.repeat_read_guard import RepeatReadGuard
-    from agent.openai_agents.tool_failure_breaker import ToolFailureBreaker
-    from agent.openai_agents.tools_adapter import build_agent_function_tools
+    from agent.runtime.guards.repeat_read_guard import RepeatReadGuard
+    from agent.runtime.guards.tool_failure_breaker import ToolFailureBreaker
+    from agent.runtime.tool_executor import ToolExecutor
+    from agent.runtime.wire import ItemWireConverter
 
-    first = build_agent_function_tools()
-    later = build_agent_function_tools(failure_breaker=ToolFailureBreaker(), read_guard=RepeatReadGuard())
+    first_resp = ItemWireConverter.serialize_tools_responses()
+    later_resp = ItemWireConverter.serialize_tools_responses()
+    first_chat = ItemWireConverter.serialize_tools_chat()
+    later_chat = ItemWireConverter.serialize_tools_chat()
 
-    assert _serialized_tools(later) == _serialized_tools(first)
-    assert all(tool.strict_json_schema is False for tool in first)
+    assert json.dumps(later_resp, ensure_ascii=False) == json.dumps(first_resp, ensure_ascii=False)
+    assert json.dumps(later_chat, ensure_ascii=False) == json.dumps(first_chat, ensure_ascii=False)
+    assert all(tool["strict"] is False for tool in first_resp)
+    assert all(tool["function"]["strict"] is False for tool in first_chat)
+
+    executor = ToolExecutor(failure_breaker=ToolFailureBreaker(), read_guard=RepeatReadGuard())
+    assert executor.allowed_tool_names == frozenset(t["name"] for t in first_resp)
 
 
 @pytest.mark.asyncio
 @pytest.mark.unit
 async def test_invoke_project_tool_returns_mcp_text():
-    from agent.openai_agents.tools_adapter import invoke_project_tool
+    from agent.runtime.tool_executor import invoke_project_tool
 
     async def fake_tool(args):
         return {"content": [{"type": "text", "text": json.dumps({"status": "success", "args": args})}]}
 
-    with patch.dict("agent.openai_agents.tools_adapter.TOOL_FUNCTIONS", {"demo_tool": fake_tool}, clear=True):
+    with patch.dict("agent.runtime.tool_executor.TOOL_FUNCTIONS", {"demo_tool": fake_tool}, clear=True):
         result_text = await invoke_project_tool("demo_tool", '{"x": 1}')
 
     assert json.loads(result_text) == {"status": "success", "args": {"x": 1}}
 
 
 @pytest.mark.unit
-def test_normalize_messages_for_openai_agents_omits_thinking_blocks():
-    from agent.openai_agents.runner import normalize_messages_for_openai_agents
+def test_normalize_messages_for_agent_omits_thinking_blocks():
+    from agent.runtime.runner import normalize_messages_for_agent
 
-    messages = normalize_messages_for_openai_agents(
+    messages = normalize_messages_for_agent(
         [
             {"role": "user", "content": "写一章"},
             {
@@ -93,69 +97,70 @@ def test_normalize_messages_for_openai_agents_omits_thinking_blocks():
 
 @pytest.mark.asyncio
 @pytest.mark.unit
-async def test_runner_maps_sdk_text_tool_and_message_end():
+async def test_runner_maps_text_tool_and_message_end(monkeypatch):
     from agent.core.workflow_events import StreamEventType
-    from agent.openai_agents.runner import run_openai_agents_streaming_agent
+    from agent.runtime import tool_executor
+    from agent.runtime.runner import run_native_streaming_agent
+    from agent.runtime.types import ResponseDone, TextDelta
 
+    monkeypatch.setattr("agent.runtime.usage_metering.schedule_llm_usage_record", lambda *_a, **_kw: None)
     result_text = json.dumps({"status": "success", "data": [{"id": "f1", "title": "第一章"}]}, ensure_ascii=False)
 
-    class FakeResult:
-        raw_responses = []
+    async def fake_invoke(_name: str, _raw_args: str, **_kw) -> str:
+        return result_text
 
-        def __init__(self):
-            self.cancel_mode = None
+    monkeypatch.setattr(tool_executor, "invoke_project_tool", fake_invoke)
 
-        def cancel(self, mode="immediate"):
-            self.cancel_mode = mode
+    turn = 0
 
-        def to_input_list(self):
-            return [
-                {"role": "user", "content": "写一章"},
-                {"role": "assistant", "content": "正文"},
-            ]
+    class _ScriptedClient:
+        served_model = "deepseek-flash"
 
-        async def stream_events(self):
-            yield SimpleNamespace(
-                type="raw_response_event",
-                data=SimpleNamespace(type="response.output_text.delta", delta="正文"),
-            )
-            yield SimpleNamespace(
-                type="run_item_stream_event",
-                name="tool_called",
-                item=SimpleNamespace(
-                    raw_item={
-                        "name": "query_files",
-                        "call_id": "call-1",
-                        "arguments": json.dumps({"id": "f1"}, ensure_ascii=False),
-                    }
-                ),
-            )
-            yield SimpleNamespace(
-                type="run_item_stream_event",
-                name="tool_output",
-                item=SimpleNamespace(
-                    raw_item={"call_id": "call-1"},
-                    output=result_text,
-                ),
-            )
+        async def stream_turn(self, _turn_input):
+            nonlocal turn
+            turn += 1
+            if turn == 1:
+                yield TextDelta(delta="正文")
+                yield ResponseDone(
+                    output_items=[
+                        {
+                            "type": "message",
+                            "role": "assistant",
+                            "status": "completed",
+                            "content": [{"type": "output_text", "text": "正文", "annotations": []}],
+                        },
+                        {
+                            "type": "function_call",
+                            "call_id": "call-1",
+                            "name": "query_files",
+                            "arguments": json.dumps({"id": "f1"}, ensure_ascii=False),
+                            "status": "completed",
+                        },
+                    ]
+                )
+            else:
+                yield ResponseDone(
+                    output_items=[
+                        {
+                            "type": "message",
+                            "role": "assistant",
+                            "status": "completed",
+                            "content": [{"type": "output_text", "text": "完成", "annotations": []}],
+                        }
+                    ]
+                )
 
-    fake_result = FakeResult()
     state = {"user_message": "写一章", "messages": [], "system_prompt": "base"}
+    events = [
+        event
+        async for event in run_native_streaming_agent(
+            state=state,
+            agent_type="writer",
+            system_prompt="system",
+            model_client=_ScriptedClient(),
+        )
+    ]
 
-    with (
-        patch("agent.openai_agents.runner._build_agent", return_value=object()),
-        patch("agents.Runner.run_streamed", return_value=fake_result) as mock_run,
-    ):
-        events = [
-            event async for event in run_openai_agents_streaming_agent(
-                state=state,
-                agent_type="writer",
-                system_prompt="system",
-            )
-        ]
-
-    assert mock_run.call_args.kwargs["max_turns"] > 0
-    assert fake_result.cancel_mode is None
     assert [event.type for event in events] == [
         StreamEventType.MESSAGE_START,
         StreamEventType.TEXT,
@@ -165,100 +170,101 @@ async def test_runner_maps_sdk_text_tool_and_message_end():
     ]
     assert events[1].data["text"] == "正文"
     assert events[2].data["name"] == "query_files"
-    assert state["run_items"][-1] == {"role": "assistant", "content": "正文"}
+    assert state["run_items"][-1]["role"] == "assistant"
+    assert state["run_items"][-1]["content"][0]["text"] == "完成"
 
 
 @pytest.mark.asyncio
 @pytest.mark.unit
-async def test_runner_cancels_sdk_result_when_consumer_closes_before_stream_exhaustion():
+async def test_runner_closes_upstream_stream_when_consumer_closes_before_stream_exhaustion(monkeypatch):
     from agent.core.workflow_events import StreamEventType
-    from agent.openai_agents.runner import run_openai_agents_streaming_agent
+    from agent.runtime.runner import run_native_streaming_agent
+    from agent.runtime.types import ResponseDone, TextDelta
 
-    class FakeResult:
-        is_complete = False
-        raw_responses = []
+    monkeypatch.setattr("agent.runtime.usage_metering.schedule_llm_usage_record", lambda *_a, **_kw: None)
+    upstream_closed = False
 
-        def __init__(self):
-            self.cancel_modes = []
+    class _SlowClient:
+        served_model = "deepseek-flash"
 
-        def cancel(self, mode="immediate"):
-            self.cancel_modes.append(mode)
-            self.is_complete = True
+        async def stream_turn(self, _turn_input):
+            nonlocal upstream_closed
+            try:
+                yield TextDelta(delta="半截正文")
+                yield ResponseDone(output_items=[])
+            finally:
+                upstream_closed = True
 
-        async def stream_events(self):
-            yield SimpleNamespace(
-                type="raw_response_event",
-                data=SimpleNamespace(type="response.output_text.delta", delta="半截正文"),
-            )
-            yield SimpleNamespace(
-                type="raw_response_event",
-                data=SimpleNamespace(type="response.completed"),
-            )
-
-    fake_result = FakeResult()
-    event_stream = run_openai_agents_streaming_agent(
+    event_stream = run_native_streaming_agent(
         state={"user_message": "写一章", "messages": [], "system_prompt": "base"},
         agent_type="writer",
         system_prompt="system",
+        model_client=_SlowClient(),
     )
 
-    with (
-        patch("agent.openai_agents.runner._build_agent", return_value=object()),
-        patch("agents.Runner.run_streamed", return_value=fake_result),
-    ):
-        assert (await anext(event_stream)).type == StreamEventType.MESSAGE_START
-        assert (await anext(event_stream)).type == StreamEventType.TEXT
-        await event_stream.aclose()
-
-    assert fake_result.cancel_modes
-    assert set(fake_result.cancel_modes) == {"immediate"}
+    assert (await anext(event_stream)).type == StreamEventType.MESSAGE_START
+    assert (await anext(event_stream)).type == StreamEventType.TEXT
+    await event_stream.aclose()
+    # GeneratorExit detaches teardown to background task so it never awaits inline.
+    await asyncio.sleep(0)
+    assert upstream_closed is True
 
 
 @pytest.mark.asyncio
 @pytest.mark.unit
-async def test_runner_reasserts_cancel_when_closed_sdk_result_stays_incomplete():
-    """The final cleanup still cancels an SDK result whose first cancellation has not settled yet."""
+async def test_runner_detaches_wedged_upstream_aclose_on_consumer_close(monkeypatch):
+    """When consumer closes mid-stream and upstream aclose() hangs, aclose() returns promptly via detached teardown."""
     from agent.core.workflow_events import StreamEventType
-    from agent.openai_agents.runner import run_openai_agents_streaming_agent
+    from agent.runtime import stream_timeouts
+    from agent.runtime.runner import run_native_streaming_agent
+    from agent.runtime.types import TextDelta
 
-    class FakeResult:
-        is_complete = False
-        raw_responses = []
+    monkeypatch.setattr(stream_timeouts, "_STREAM_TEARDOWN_TIMEOUT_S", 0.08)
+    aclose_started = asyncio.Event()
 
-        def __init__(self):
-            self.cancel_modes = []
+    class _WedgedStream:
+        def __init__(self) -> None:
+            self._yielded = False
 
-        def cancel(self, mode="immediate"):
-            self.cancel_modes.append(mode)
+        def __aiter__(self):
+            return self
 
-        async def stream_events(self):
-            yield SimpleNamespace(
-                type="raw_response_event",
-                data=SimpleNamespace(type="response.output_text.delta", delta="半截正文"),
-            )
-            yield SimpleNamespace(type="raw_response_event", data=SimpleNamespace(type="response.completed"))
+        async def __anext__(self):
+            if not self._yielded:
+                self._yielded = True
+                return TextDelta(delta="半截正文")
+            await asyncio.sleep(10.0)
 
-    fake_result = FakeResult()
-    event_stream = run_openai_agents_streaming_agent(
+        async def aclose(self):
+            aclose_started.set()
+            await asyncio.sleep(10.0)
+
+    class _WedgedClient:
+        served_model = "deepseek-flash"
+
+        def stream_turn(self, _turn_input):
+            return _WedgedStream()
+
+    event_stream = run_native_streaming_agent(
         state={"user_message": "写一章", "messages": [], "system_prompt": "base"},
         agent_type="writer",
         system_prompt="system",
+        model_client=_WedgedClient(),
     )
 
-    with (
-        patch("agent.openai_agents.runner._build_agent", return_value=object()),
-        patch("agents.Runner.run_streamed", return_value=fake_result),
-    ):
-        assert (await anext(event_stream)).type == StreamEventType.MESSAGE_START
-        assert (await anext(event_stream)).type == StreamEventType.TEXT
-        await event_stream.aclose()
-
-    assert fake_result.cancel_modes == ["immediate", "immediate", "immediate"]
+    assert (await anext(event_stream)).type == StreamEventType.MESSAGE_START
+    assert (await anext(event_stream)).type == StreamEventType.TEXT
+    started = time.monotonic()
+    await event_stream.aclose()
+    assert time.monotonic() - started < 0.3
+    await asyncio.wait_for(aclose_started.wait(), timeout=0.5)
+    await asyncio.sleep(0.12)
+    assert not stream_timeouts._pending_stream_teardowns
 
 
 @pytest.mark.unit
 def test_parse_mcp_tool_payload_skips_unusable_entries_before_valid_json():
-    from agent.openai_agents.events import parse_mcp_tool_payload
+    from agent.runtime.guards.events import parse_mcp_tool_payload
 
     payload = {
         "content": [
@@ -273,39 +279,52 @@ def test_parse_mcp_tool_payload_skips_unusable_entries_before_valid_json():
 
 @pytest.mark.asyncio
 @pytest.mark.unit
-async def test_runner_consumes_steering_at_tool_output_boundary():
-    """SDK run 进行中无法注入消息，工具输出边界必须消费 steering：
-    向前端发确认事件，并把内容作为用户消息写回 state 供下一次迭代使用。"""
+async def test_runner_consumes_steering_at_tool_output_boundary(monkeypatch):
+    """工具输出边界必须消费 steering：向前端发确认事件，并把内容写入 state['pending_steering']。"""
     from agent.core.workflow_events import StreamEventType
-    from agent.openai_agents.runner import run_openai_agents_streaming_agent
+    from agent.runtime import tool_executor
+    from agent.runtime.runner import run_native_streaming_agent
+    from agent.runtime.types import ResponseDone, TextDelta
 
-    class FakeResult:
-        raw_responses = []
+    monkeypatch.setattr("agent.runtime.usage_metering.schedule_llm_usage_record", lambda *_a, **_kw: None)
 
-        async def stream_events(self):
-            yield SimpleNamespace(
-                type="run_item_stream_event",
-                name="tool_called",
-                item=SimpleNamespace(
-                    raw_item={
-                        "name": "query_files",
-                        "call_id": "call-1",
-                        "arguments": json.dumps({"query": "第一章"}, ensure_ascii=False),
-                    }
-                ),
-            )
-            yield SimpleNamespace(
-                type="run_item_stream_event",
-                name="tool_output",
-                item=SimpleNamespace(
-                    raw_item={"call_id": "call-1"},
-                    output=json.dumps({"status": "success", "data": []}, ensure_ascii=False),
-                ),
-            )
-            yield SimpleNamespace(
-                type="raw_response_event",
-                data=SimpleNamespace(type="response.output_text.delta", delta="正文"),
-            )
+    async def fake_invoke(_name: str, _raw_args: str, **_kw) -> str:
+        return json.dumps({"status": "success", "data": []}, ensure_ascii=False)
+
+    monkeypatch.setattr(tool_executor, "invoke_project_tool", fake_invoke)
+
+    turn = 0
+
+    class _ToolThenTextClient:
+        served_model = "deepseek-flash"
+
+        async def stream_turn(self, _turn_input):
+            nonlocal turn
+            turn += 1
+            if turn == 1:
+                yield ResponseDone(
+                    output_items=[
+                        {
+                            "type": "function_call",
+                            "call_id": "call-1",
+                            "name": "query_files",
+                            "arguments": json.dumps({"query": "第一章"}, ensure_ascii=False),
+                            "status": "completed",
+                        }
+                    ]
+                )
+            else:
+                yield TextDelta(delta="正文")
+                yield ResponseDone(
+                    output_items=[
+                        {
+                            "type": "message",
+                            "role": "assistant",
+                            "status": "completed",
+                            "content": [{"type": "output_text", "text": "正文", "annotations": []}],
+                        }
+                    ]
+                )
 
     steering_calls = {"n": 0}
 
@@ -318,20 +337,16 @@ async def test_runner_consumes_steering_at_tool_output_boundary():
         return []
 
     state = {"user_message": "写一章", "messages": [], "system_prompt": "base"}
-
-    with (
-        patch("agent.openai_agents.runner._build_agent", return_value=object()),
-        patch("agents.Runner.run_streamed", return_value=FakeResult()),
-    ):
-        events = [
-            event
-            async for event in run_openai_agents_streaming_agent(
-                state=state,
-                agent_type="writer",
-                system_prompt="system",
-                get_steering_messages=fake_get_steering_messages,
-            )
-        ]
+    events = [
+        event
+        async for event in run_native_streaming_agent(
+            state=state,
+            agent_type="writer",
+            system_prompt="system",
+            get_steering_messages=fake_get_steering_messages,
+            model_client=_ToolThenTextClient(),
+        )
+    ]
 
     assert steering_calls["n"] >= 2, "工具输出边界必须轮询 steering 队列"
 
@@ -365,10 +380,10 @@ def _wait_until_serving(host: str, port: int, timeout: float = 5.0) -> None:
 @pytest.mark.asyncio
 @pytest.mark.unit
 async def test_runner_streams_through_openai_compatible_http_endpoint(monkeypatch):
-    """Exercise SDK + AsyncOpenAI + SSE wiring without calling an external LLM."""
+    """Exercise native runner + FailoverStreamClient + AsyncOpenAI + SSE wiring without calling an external LLM."""
+    from agent.core.llm_providers import reset_provider_client_cache
     from agent.core.workflow_events import StreamEventType
-    from agent.openai_agents.model import reset_sdk_model_cache
-    from agent.openai_agents.runner import run_openai_agents_streaming_agent
+    from agent.runtime.runner import run_native_streaming_agent
 
     requests: list[dict] = []
     server_errors: list[str] = []
@@ -467,35 +482,30 @@ async def test_runner_streams_through_openai_compatible_http_endpoint(monkeypatc
                 self.send_response(500)
                 self.end_headers()
 
-    # Bind directly to an OS-assigned port instead of probing a free port and
-    # re-binding it — the probe/rebind gap is a TOCTOU race where another process
-    # can grab the port in between, a plausible source of CI flakiness ("endpoint
-    # was not called"). Then wait until the accept loop is actually serving before
-    # the SDK connects.
     server = ThreadingHTTPServer(("127.0.0.1", 0), LocalChatCompletionsHandler)
     port = server.server_address[1]
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     _wait_until_serving("127.0.0.1", port)
 
+    monkeypatch.setenv("LLM_PRIMARY_PROVIDER", "deepseek")
+    monkeypatch.delenv("LLM_BACKUP_PROVIDER", raising=False)
     monkeypatch.setenv("DEEPSEEK_API_KEY", "dummy-local-test-key")
     monkeypatch.setenv("DEEPSEEK_BASE_URL", f"http://127.0.0.1:{port}")
-    # The OpenAI SDK's httpx client trusts proxy env vars. If CI has an HTTP(S)
-    # proxy configured, the loopback request to our local test server would be
-    # routed through it and never arrive ("endpoint was not called"), even though
-    # the server is up. Exempt loopback so the SDK connects directly.
     monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
     monkeypatch.setenv("no_proxy", "127.0.0.1,localhost")
     monkeypatch.delenv("HTTP_PROXY", raising=False)
     monkeypatch.delenv("http_proxy", raising=False)
     monkeypatch.delenv("ALL_PROXY", raising=False)
     monkeypatch.delenv("all_proxy", raising=False)
-    reset_sdk_model_cache()
+    monkeypatch.setattr("agent.runtime.usage_metering.schedule_llm_usage_record", lambda *_a, **_kw: None)
+    reset_provider_client_cache()
 
     state = {"user_message": "请输出 smoke", "messages": [], "system_prompt": "base"}
     try:
         events = [
-            event async for event in run_openai_agents_streaming_agent(
+            event
+            async for event in run_native_streaming_agent(
                 state=state,
                 agent_type="writer",
                 system_prompt="你是测试助手",
@@ -505,7 +515,7 @@ async def test_runner_streams_through_openai_compatible_http_endpoint(monkeypatc
         server.shutdown()
         server.server_close()
         await asyncio.to_thread(thread.join, 1)
-        reset_sdk_model_cache()
+        reset_provider_client_cache()
 
     assert server_errors == []
     assert requests, (
@@ -522,16 +532,16 @@ async def test_runner_streams_through_openai_compatible_http_endpoint(monkeypatc
     ]
     assert events[0].data == {"model": "deepseek-flash", "agent_type": "writer"}
     assert "".join(event.data.get("text", "") for event in events) == "本地smoke"
-    assert state["run_items"], "完成的 SDK run 必须把 wire-format items 写进 state['run_items']"
+    assert state["run_items"], "完成的原生 run 必须把 wire-format items 写进 state['run_items']"
     assert "本地smoke" in json.dumps(state["run_items"], ensure_ascii=False)
 
 
 @pytest.mark.unit
 def test_normalize_omits_tool_use_and_tool_result_blocks():
     """Replayed history must not leak raw tool JSON as prose/user messages (review #1)."""
-    from agent.openai_agents.runner import normalize_messages_for_openai_agents
+    from agent.runtime.runner import normalize_messages_for_agent
 
-    messages = normalize_messages_for_openai_agents(
+    messages = normalize_messages_for_agent(
         [
             {"role": "user", "content": "写第一章"},
             {
@@ -565,77 +575,141 @@ def test_normalize_omits_tool_use_and_tool_result_blocks():
     assert "工具调用" not in blob and "工具结果" not in blob
 
 
-async def test_runner_wires_intra_run_trimmer_into_run_config():
-    """The intra-run tool-output trimmer is attached as the model-input filter."""
-    from agent.openai_agents.intra_run_trimmer import IntraRunToolOutputTrimmer
-    from agent.openai_agents.runner import run_openai_agents_streaming_agent
+@pytest.mark.asyncio
+@pytest.mark.unit
+async def test_runner_wires_intra_run_trimmer_and_runs_tools_sequentially(monkeypatch):
+    """Native runner invokes IntraRunToolOutputTrimmer on every call and runs tool calls sequentially (concurrency=1)."""
+    from agent.runtime import tool_executor
+    from agent.runtime.guards.intra_run_trimmer import IntraRunToolOutputTrimmer
+    from agent.runtime.runner import run_native_streaming_agent
+    from agent.runtime.types import ResponseDone
 
-    class FakeResult:
-        raw_responses = []
+    monkeypatch.setattr("agent.runtime.usage_metering.schedule_llm_usage_record", lambda *_a, **_kw: None)
 
-        def cancel(self, mode="immediate"):
-            pass
+    trim_calls = 0
+    orig_trim = IntraRunToolOutputTrimmer.trim_items
 
-        async def stream_events(self):
-            if False:  # empty stream
-                yield
+    def spy_trim(self, items, *, instructions_chars=0):
+        nonlocal trim_calls
+        trim_calls += 1
+        return orig_trim(self, items, instructions_chars=instructions_chars)
+
+    monkeypatch.setattr(IntraRunToolOutputTrimmer, "trim_items", spy_trim)
+
+    active = 0
+    max_concurrent = 0
+    order: list[str] = []
+
+    async def fake_invoke(_name: str, raw_args: str, **_kw) -> str:
+        nonlocal active, max_concurrent
+        active += 1
+        max_concurrent = max(max_concurrent, active)
+        tag = json.loads(raw_args)["file_ids"][0]
+        order.append(f"start:{tag}")
+        await asyncio.sleep(0.01)
+        order.append(f"end:{tag}")
+        active -= 1
+        return json.dumps({"status": "success", "data": {"id": tag}})
+
+    monkeypatch.setattr(tool_executor, "invoke_project_tool", fake_invoke)
+
+    turn = 0
+
+    class _ParallelToolsClient:
+        served_model = "deepseek-flash"
+
+        async def stream_turn(self, _turn_input):
+            nonlocal turn
+            turn += 1
+            if turn == 1:
+                yield ResponseDone(
+                    output_items=[
+                        {
+                            "type": "function_call",
+                            "call_id": "c1",
+                            "name": "read_files",
+                            "arguments": '{"file_ids":["f1"]}',
+                            "status": "completed",
+                        },
+                        {
+                            "type": "function_call",
+                            "call_id": "c2",
+                            "name": "read_files",
+                            "arguments": '{"file_ids":["f2"]}',
+                            "status": "completed",
+                        },
+                    ]
+                )
+            else:
+                yield ResponseDone(output_items=[])
 
     state = {"user_message": "hi", "messages": [], "system_prompt": "base"}
-    with (
-        patch("agent.openai_agents.runner._build_agent", return_value=object()),
-        patch("agents.Runner.run_streamed", return_value=FakeResult()) as mock_run,
-    ):
-        _ = [
-            event
-            async for event in run_openai_agents_streaming_agent(
-                state=state, agent_type="writer", system_prompt="system"
-            )
-        ]
+    _ = [
+        event
+        async for event in run_native_streaming_agent(
+            state=state,
+            agent_type="writer",
+            system_prompt="system",
+            model_client=_ParallelToolsClient(),
+        )
+    ]
 
-    run_config = mock_run.call_args.kwargs["run_config"]
-    # 外层是请求级模型调用计数器，内层仍是 IntraRunToolOutputTrimmer。
-    assert isinstance(run_config.call_model_input_filter._inner, IntraRunToolOutputTrimmer)
-    assert run_config.tool_execution.max_function_tool_concurrency == 1
+    assert trim_calls == 2
+    assert max_concurrent == 1
+    assert order == ["start:f1", "end:f1", "start:f2", "end:f2"]
 
 
 @pytest.mark.asyncio
 @pytest.mark.unit
-async def test_runner_continuation_consumes_pending_steering_and_clears_run_items_on_max_turns():
+async def test_runner_continuation_consumes_pending_steering_and_clears_run_items_on_max_turns(monkeypatch):
     """续跑从 state['run_items'] 追加 pending_steering 与新的 user_message 并清空待消费插话；
-    若遇到 MaxTurnsExceeded，旧的 run_items 必须清除，避免把残缺前缀泄露给后续轮次或缓存。"""
-    from agents.exceptions import MaxTurnsExceeded
-
+    若遇到 max_turns 用尽，旧的 run_items 必须清除，避免把残缺前缀泄露给后续轮次或缓存。"""
     from agent.core.workflow_events import StreamEventType
-    from agent.openai_agents.runner import run_openai_agents_streaming_agent
+    from agent.runtime import runner, tool_executor
+    from agent.runtime.types import ResponseDone, TextDelta
+
+    monkeypatch.setattr("agent.runtime.usage_metering.schedule_llm_usage_record", lambda *_a, **_kw: None)
+
+    async def fake_invoke(_name: str, _raw_args: str, **_kw) -> str:
+        return json.dumps({"status": "success", "data": {}})
+
+    monkeypatch.setattr(tool_executor, "invoke_project_tool", fake_invoke)
 
     seen_inputs: list[list] = []
 
-    class FakeContinueResult:
-        raw_responses = []
+    class _FirstContinueClient:
+        served_model = "deepseek-flash"
 
-        def __init__(self, run_input, *, fail_max_turns: bool = False):
-            self._input = list(run_input)
-            self._fail = fail_max_turns
-
-        def cancel(self, mode="immediate"):
-            del mode
-
-        def to_input_list(self):
-            return [*self._input, {"role": "assistant", "content": "已按插话改写"}]
-
-        async def stream_events(self):
-            if self._fail:
-                raise MaxTurnsExceeded("limit")
-            yield SimpleNamespace(
-                type="raw_response_event",
-                data=SimpleNamespace(type="response.output_text.delta", delta="已按插话改写"),
+        async def stream_turn(self, turn_input):
+            seen_inputs.append(list(turn_input.items))
+            yield TextDelta(delta="已按插话改写")
+            yield ResponseDone(
+                output_items=[
+                    {
+                        "type": "message",
+                        "role": "assistant",
+                        "status": "completed",
+                        "content": [{"type": "output_text", "text": "已按插话改写", "annotations": []}],
+                    }
+                ]
             )
 
-    fail_flags = [False, True]
+    class _MaxTurnsClient:
+        served_model = "deepseek-flash"
 
-    def fake_run_streamed(_agent, *, input, **_kwargs):  # noqa: A002
-        seen_inputs.append(list(input))
-        return FakeContinueResult(input, fail_max_turns=fail_flags.pop(0))
+        async def stream_turn(self, turn_input):
+            seen_inputs.append(list(turn_input.items))
+            yield ResponseDone(
+                output_items=[
+                    {
+                        "type": "function_call",
+                        "call_id": "call-cap",
+                        "name": "query_files",
+                        "arguments": "{}",
+                        "status": "completed",
+                    }
+                ]
+            )
 
     prior_items = [
         {"role": "user", "content": "写第一章"},
@@ -648,74 +722,80 @@ async def test_runner_continuation_consumes_pending_steering_and_clears_run_item
         "system_prompt": "base",
     }
 
-    with (
-        patch("agent.openai_agents.runner._build_agent", return_value=object()),
-        patch("agents.Runner.run_streamed", side_effect=fake_run_streamed),
-    ):
-        events_1 = [
-            ev async for ev in run_openai_agents_streaming_agent(state=state, agent_type="loop", system_prompt="sys")
-        ]
-        assert events_1[-1].type == StreamEventType.MESSAGE_END
-        assert seen_inputs[0][: len(prior_items)] == prior_items
-        assert seen_inputs[0][len(prior_items) :] == [
-            {"role": "user", "content": "把主角改名为林川"},
-            {"role": "user", "content": "[系统提醒] 请处理插话"},
-        ]
-        assert not state.get("pending_steering")
-        assert state["run_items"][-1] == {"role": "assistant", "content": "已按插话改写"}
+    events_1 = [
+        ev
+        async for ev in runner.run_native_streaming_agent(
+            state=state,
+            agent_type="loop",
+            system_prompt="sys",
+            model_client=_FirstContinueClient(),
+        )
+    ]
+    assert events_1[-1].type == StreamEventType.MESSAGE_END
+    assert seen_inputs[0][: len(prior_items)] == prior_items
+    assert seen_inputs[0][len(prior_items) :] == [
+        {"role": "user", "content": "把主角改名为林川"},
+        {"role": "user", "content": "[系统提醒] 请处理插话"},
+    ]
+    assert not state.get("pending_steering")
+    assert state["run_items"][-1]["role"] == "assistant"
+    assert state["run_items"][-1]["content"][0]["text"] == "已按插话改写"
 
-        state["user_message"] = "再继续"
-        events_2 = [
-            ev async for ev in run_openai_agents_streaming_agent(state=state, agent_type="loop", system_prompt="sys")
-        ]
-        assert any(ev.type == StreamEventType.ITERATION_EXHAUSTED for ev in events_2)
-        assert "run_items" not in state
+    monkeypatch.setattr(runner, "AGENT_TOOL_CALL_MAX_ITERATIONS", 1)
+    state["user_message"] = "再继续"
+    events_2 = [
+        ev
+        async for ev in runner.run_native_streaming_agent(
+            state=state,
+            agent_type="loop",
+            system_prompt="sys",
+            model_client=_MaxTurnsClient(),
+        )
+    ]
+    assert any(ev.type == StreamEventType.ITERATION_EXHAUSTED for ev in events_2)
+    assert "run_items" not in state
 
 
 @pytest.mark.asyncio
 @pytest.mark.unit
-async def test_runner_defers_wall_clock_soft_landing_when_run_policy_requests_it():
+async def test_runner_defers_wall_clock_soft_landing_when_run_policy_requests_it(monkeypatch):
     """RunExecutionPolicy(defer_wall_clock_soft_landing=True) 时，runner 在墙钟软着陆下
     不直接发 ITERATION_EXHAUSTED 与 run_deadline_exceeded，而是记入 policy 并按 end_turn 结束。"""
-    from agents.run_config import ModelInputData
-
     from agent.core.run_meter import AgentRunMeter
     from agent.core.workflow_events import StreamEventType
-    from agent.openai_agents.runner import RunExecutionPolicy, run_openai_agents_streaming_agent
+    from agent.runtime.runner import RunExecutionPolicy, run_native_streaming_agent
+    from agent.runtime.types import ResponseDone, TextDelta
 
-    class FakeResult:
-        raw_responses = []
+    monkeypatch.setattr("agent.runtime.usage_metering.schedule_llm_usage_record", lambda *_a, **_kw: None)
 
-        def __init__(self, run_config):
-            self._run_config = run_config
+    class _WrapUpClient:
+        served_model = "deepseek-flash"
 
-        def cancel(self, mode="immediate"):
-            del mode
-
-        def to_input_list(self):
-            return [{"role": "user", "content": "自查"}, {"role": "assistant", "content": "已保存"}]
-
-        async def stream_events(self):
-            self._run_config.call_model_input_filter(
-                SimpleNamespace(model_data=ModelInputData(input=[], instructions="sys"))
-            )
-            yield SimpleNamespace(
-                type="raw_response_event",
-                data=SimpleNamespace(type="response.output_text.delta", delta="已保存"),
+        async def stream_turn(self, _turn_input):
+            yield TextDelta(delta="已保存")
+            yield ResponseDone(
+                output_items=[
+                    {
+                        "type": "message",
+                        "role": "assistant",
+                        "status": "completed",
+                        "content": [{"type": "output_text", "text": "已保存", "annotations": []}],
+                    }
+                ]
             )
 
     policy = RunExecutionPolicy(defer_wall_clock_soft_landing=True)
     state = {"user_message": "自查", "run_meter": AgentRunMeter(wrap_up_after_s=0)}
-    with (
-        patch("agent.openai_agents.runner._build_agent", return_value=object()),
-        patch("agents.Runner.run_streamed", side_effect=lambda _a, *, run_config, **_kw: FakeResult(run_config)),
-    ):
-        events = [
-            ev
-            async for ev in run_openai_agents_streaming_agent(
-                state=state, agent_type="loop", system_prompt="sys", run_policy=policy
-            )
-        ]
+    events = [
+        ev
+        async for ev in run_native_streaming_agent(
+            state=state,
+            agent_type="loop",
+            system_prompt="sys",
+            run_policy=policy,
+            model_client=_WrapUpClient(),
+        )
+    ]
 
     assert not any(ev.type == StreamEventType.ITERATION_EXHAUSTED for ev in events)
     msg_ends = [ev for ev in events if ev.type == StreamEventType.MESSAGE_END]

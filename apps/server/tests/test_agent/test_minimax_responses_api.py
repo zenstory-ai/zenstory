@@ -27,7 +27,19 @@ from agent.core import llm_failover, llm_providers
 from agent.core.workflow_events import StreamEventType
 from agent.loop import compaction, wire_prefix_cache
 from agent.loop.history import LoopHistory
-from agent.openai_agents import model as sdk_model
+from agent.runtime.adapters import (
+    ChatCompletionsStreamAdapter,
+    ResponsesStreamAdapter,
+    adapter_for_provider,
+)
+from agent.runtime.failover_client import FailoverStreamClient
+from agent.runtime.types import (
+    ModelTurnInput,
+    ProviderIncompleteResponseError,
+    ResponseDone,
+    TextDelta,
+)
+from agent.runtime.wire import ItemWireConverter
 from core.error_codes import ErrorCode
 from core.error_handler import APIException
 from models import AICostDailyBudget, AICostReservation, User
@@ -160,9 +172,6 @@ def test_prompt_cache_key_for_session_is_deterministic_and_bounded():
 
 @pytest.mark.asyncio
 async def test_responses_streaming_cost_guard_settles_completed_and_blocks_over_cap(db_session, monkeypatch):
-    from agents import ModelSettings, OpenAIResponsesModel
-    from agents.models.interface import ModelTracing
-
     account = _make_user(db_session, "resp_stream")
     monkeypatch.setattr(budget, "utcnow", lambda: NOW)
     captured_bodies: list[dict] = []
@@ -187,37 +196,46 @@ async def test_responses_streaming_cost_guard_settles_completed_and_blocks_over_
         captured_bodies.append(json.loads(request.content))
         return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=sse_payload)
 
+    provider = llm_providers.ModelProvider(
+        slot=llm_providers.SLOT_PRIMARY,
+        kind=llm_providers.MINIMAX,
+        model="MiniMax-M3.1-Flash",
+        api_key="test-key",
+        base_url="https://mock.invalid/v1",
+        reasoning_effort=None,
+        api_surface=llm_providers.API_SURFACE_RESPONSES,
+    )
+    turn_input = ModelTurnInput(
+        system_prompt="系统\x00提示\n保留换行",
+        items=[
+            {"role": "user", "content": "写\x07正文\t保留制表"},
+            {
+                "id": "rs_opaque",
+                "type": "reasoning",
+                "summary": [],
+                "content": [{"type": "reasoning_text", "text": "思\x1f考"}],
+                "encrypted_content": "opaque\x00keep",
+            },
+        ],
+        tools=[],
+        max_output_tokens=1000,
+        session_id="sess-guard",
+    )
+
     async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http_client:
         client = install_async_cost_guard(
             AsyncOpenAI(api_key="test-key", base_url="https://mock.invalid/v1", http_client=http_client, max_retries=2)
         )
-        model = OpenAIResponsesModel(model="MiniMax-M3.1-Flash", openai_client=client)
+        adapter = ResponsesStreamAdapter()
         attribution = LLMUsageAttribution(user_id=account.id, source="agent")
 
         async def run_stream():
             return [
                 ev
-                async for ev in model.stream_response(
-                    system_instructions="系统\x00提示\n保留换行",
-                    input=[
-                        {"role": "user", "content": "写\x07正文\t保留制表"},
-                        {
-                            "id": "rs_opaque",
-                            "type": "reasoning",
-                            "summary": [],
-                            "content": [{"type": "reasoning_text", "text": "思\x1f考"}],
-                            "encrypted_content": "opaque\x00keep",
-                        },
-                    ],
-                    model_settings=ModelSettings(
-                        max_tokens=1000,
-                        store=False,
-                        extra_args={"prompt_cache_key": "zs:sess-guard"},
-                    ),
-                    tools=[],
-                    output_schema=None,
-                    handoffs=[],
-                    tracing=ModelTracing.DISABLED,
+                async for ev in adapter.stream_turn(
+                    turn_input,
+                    provider=provider,
+                    client=client,
                 )
             ]
 
@@ -226,7 +244,7 @@ async def test_responses_streaming_cost_guard_settles_completed_and_blocks_over_
             budget.on_model_transport_start(lambda: transport_notified.append(True)),
         ):
             events = await run_stream()
-            assert any(ev.type == "response.completed" for ev in events)
+            assert any(isinstance(ev, ResponseDone) for ev in events)
             assert transport_notified == [True]
             assert len(captured_bodies) == 1
             # Sanitizer stripped NUL / BEL / US while keeping newline, tab, and opaque encrypted_content
@@ -396,15 +414,14 @@ def test_responses_multimodal_input_fails_closed_and_sync_guard_settles(db_sessi
 async def test_runner_handles_responses_incomplete_max_output_tokens_with_partial_file_body(monkeypatch):
     """Streaming response.incomplete(reason='max_output_tokens') must NEVER raise ModelBehaviorError;
     it preserves streamed text, records usage, and sets output_capped=True on MESSAGE_END."""
-    from agent.openai_agents import runner
-    from agent.openai_agents.runner import OUTPUT_CAPPED_KEY, run_openai_agents_streaming_agent
+    from agent.runtime.runner import OUTPUT_CAPPED_KEY, run_native_streaming_agent
 
     monkeypatch.delenv("REDIS_URL", raising=False)
     monkeypatch.setenv("LLM_PRIMARY_PROVIDER", "minimax")
     monkeypatch.setenv("MINIMAX_API_KEY", "sk-test")
     monkeypatch.delenv("LLM_BACKUP_PROVIDER", raising=False)
     monkeypatch.delenv("MINIMAX_API_SURFACE", raising=False)
-    sdk_model.reset_sdk_model_cache()
+    llm_providers.reset_provider_client_cache()
     llm_failover.reset_failover_state()
 
     incomplete_resp = _make_response(
@@ -428,7 +445,7 @@ async def test_runner_handles_responses_incomplete_max_output_tokens_with_partia
 
     scheduled_usage: list[dict] = []
     monkeypatch.setattr(
-        "agent.openai_agents.usage_hooks.schedule_llm_usage_record",
+        "agent.runtime.usage_metering.schedule_llm_usage_record",
         lambda _attr, *, model, usage=None, **_kw: scheduled_usage.append({"model": model, "usage": usage}),
     )
 
@@ -440,7 +457,7 @@ async def test_runner_handles_responses_incomplete_max_output_tokens_with_partia
         state = {"user_message": "写第一章", "session_id": "sess-cap-body"}
         events = [
             ev
-            async for ev in run_openai_agents_streaming_agent(state, "loop", "系统提示")  # type: ignore[arg-type]
+            async for ev in run_native_streaming_agent(state, "loop", "系统提示")  # type: ignore[arg-type]
         ]
 
     types = [ev.type for ev in events]
@@ -454,21 +471,20 @@ async def test_runner_handles_responses_incomplete_max_output_tokens_with_partia
     assert end["usage"]["output_tokens"] == 200
     assert len(scheduled_usage) == 1
     assert scheduled_usage[0]["usage"].output_tokens == 200
-    sdk_model.reset_sdk_model_cache()
+    llm_providers.reset_provider_client_cache()
     llm_failover.reset_failover_state()
-    del runner
 
 
 @pytest.mark.asyncio
 async def test_runner_handles_responses_incomplete_thinking_only_as_output_truncated(monkeypatch):
-    from agent.openai_agents.runner import OUTPUT_TRUNCATED_STOP_REASON, run_openai_agents_streaming_agent
+    from agent.runtime.runner import OUTPUT_TRUNCATED_STOP_REASON, run_native_streaming_agent
 
     monkeypatch.delenv("REDIS_URL", raising=False)
     monkeypatch.setenv("LLM_PRIMARY_PROVIDER", "minimax")
     monkeypatch.setenv("MINIMAX_API_KEY", "sk-test")
     monkeypatch.delenv("LLM_BACKUP_PROVIDER", raising=False)
     monkeypatch.delenv("MINIMAX_API_SURFACE", raising=False)
-    sdk_model.reset_sdk_model_cache()
+    llm_providers.reset_provider_client_cache()
     llm_failover.reset_failover_state()
 
     incomplete_resp = _make_response(
@@ -489,7 +505,7 @@ async def test_runner_handles_responses_incomplete_thinking_only_as_output_trunc
     async def handle(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=sse_payload)
 
-    monkeypatch.setattr("agent.openai_agents.usage_hooks.schedule_llm_usage_record", lambda *_a, **_kw: None)
+    monkeypatch.setattr("agent.runtime.usage_metering.schedule_llm_usage_record", lambda *_a, **_kw: None)
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http_client:
         mock_client = AsyncOpenAI(
@@ -499,7 +515,7 @@ async def test_runner_handles_responses_incomplete_thinking_only_as_output_trunc
         state = {"user_message": "写第一章", "session_id": "sess-cap-think"}
         events = [
             ev
-            async for ev in run_openai_agents_streaming_agent(state, "loop", "系统提示")  # type: ignore[arg-type]
+            async for ev in run_native_streaming_agent(state, "loop", "系统提示")  # type: ignore[arg-type]
         ]
 
     types = [ev.type for ev in events]
@@ -508,22 +524,18 @@ async def test_runner_handles_responses_incomplete_thinking_only_as_output_trunc
     assert events[-2].data["usage"]["output_tokens"] == 256
     assert events[-1].data["code"] == ErrorCode.AGENT_OUTPUT_TRUNCATED
     assert events[-1].data["retryable"] is False
-    sdk_model.reset_sdk_model_cache()
+    llm_providers.reset_provider_client_cache()
     llm_failover.reset_failover_state()
 
 
 @pytest.mark.asyncio
-async def test_non_token_response_incomplete_still_raises_model_behavior_error(monkeypatch):
-    from agents import ModelSettings
-    from agents.exceptions import ModelBehaviorError
-    from agents.models.interface import ModelTracing
-
+async def test_non_token_response_incomplete_raises_provider_incomplete_error(monkeypatch):
     monkeypatch.delenv("REDIS_URL", raising=False)
     monkeypatch.setenv("LLM_PRIMARY_PROVIDER", "minimax")
     monkeypatch.setenv("MINIMAX_API_KEY", "sk-test")
     monkeypatch.delenv("LLM_BACKUP_PROVIDER", raising=False)
     monkeypatch.delenv("MINIMAX_API_SURFACE", raising=False)
-    sdk_model.reset_sdk_model_cache()
+    llm_providers.reset_provider_client_cache()
     llm_failover.reset_failover_state()
 
     cf_resp = _make_response(status="incomplete", text="", incomplete_reason="content_filter")
@@ -540,11 +552,18 @@ async def test_non_token_response_incomplete_still_raises_model_behavior_error(m
             api_key="sk-test", base_url="https://mock.invalid/v1", http_client=http_client, max_retries=0
         )
         monkeypatch.setattr(llm_providers, "get_async_client", lambda _p: mock_client)
-        model = sdk_model.build_failover_chat_model("sess-cf")
-        with pytest.raises(ModelBehaviorError):
-            async for _ in model.stream_response("sys", "hi", ModelSettings(), [], None, [], ModelTracing.DISABLED):
+        failover = FailoverStreamClient("sess-cf")
+        with pytest.raises(ProviderIncompleteResponseError):
+            async for _ in failover.stream_turn(
+                ModelTurnInput(
+                    system_prompt="sys",
+                    items=[{"role": "user", "content": "hi"}],
+                    session_id="sess-cf",
+                )
+            ):
                 pass
-    sdk_model.reset_sdk_model_cache()
+        assert failover.unrecovered_provider_error is None
+    llm_providers.reset_provider_client_cache()
     llm_failover.reset_failover_state()
 
 
@@ -684,50 +703,53 @@ async def test_compaction_fails_over_from_minimax_responses_to_deepseek_chat_com
 
 
 # ---------------------------------------------------------------------------
-# 5. [P1] FailoverChatModel dispatch, settings isolation, DeepSeek reasoning bridge & diagnostics
+# 5. [P1] FailoverStreamClient dispatch, settings isolation, DeepSeek reasoning bridge & diagnostics
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.unit
-def test_sdk_model_dispatch_and_surface_settings_isolation(monkeypatch):
-    from agents import ModelSettings, OpenAIChatCompletionsModel, OpenAIResponsesModel
-
+def test_native_adapter_dispatch_and_surface_settings_isolation(monkeypatch):
     monkeypatch.setenv("LLM_PRIMARY_PROVIDER", "minimax")
     monkeypatch.setenv("MINIMAX_API_KEY", "sk-minimax")
     monkeypatch.setenv("LLM_BACKUP_PROVIDER", "deepseek")
     monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-deepseek")
     monkeypatch.delenv("MINIMAX_API_SURFACE", raising=False)
-    sdk_model.reset_sdk_model_cache()
+    llm_providers.reset_provider_client_cache()
 
     mm, ds = llm_providers.configured_providers()
-    assert isinstance(sdk_model._sdk_model_for(mm), OpenAIResponsesModel)
-    assert isinstance(sdk_model._sdk_model_for(ds), OpenAIChatCompletionsModel)
+    mm_adapter = adapter_for_provider(mm)
+    ds_adapter = adapter_for_provider(ds)
+    assert isinstance(mm_adapter, ResponsesStreamAdapter)
+    assert isinstance(ds_adapter, ChatCompletionsStreamAdapter)
 
-    base_settings = ModelSettings(temperature=1.0, max_tokens=2048)
-    mm_settings = sdk_model._apply_surface_settings(mm, sdk_model._settings_for(mm, base_settings), "sess-abc")
-    assert mm_settings.store is False
-    assert mm_settings.extra_args == {"prompt_cache_key": "zs:sess-abc"}
-    assert mm_settings.reasoning is not None and mm_settings.reasoning.effort == "high"
+    turn_input = ModelTurnInput(
+        system_prompt="sys",
+        items=[{"role": "user", "content": "hi"}],
+        temperature=1.0,
+        max_output_tokens=2048,
+        session_id="sess-abc",
+    )
+    mm_kwargs = mm_adapter.build_request_kwargs(turn_input, provider=mm)
+    assert mm_kwargs["store"] is False
+    assert mm_kwargs["prompt_cache_key"] == "zs:sess-abc"
+    assert mm_kwargs["reasoning"] == {"effort": "high"}
 
-    # Failing over to DeepSeek strips store and prompt_cache_key even if pre-populated
-    ds_settings = sdk_model._apply_surface_settings(ds, mm_settings, "sess-abc")
-    assert ds_settings.store is None
-    assert ds_settings.extra_args is None
-    sdk_model.reset_sdk_model_cache()
+    # Failing over to DeepSeek never emits Responses-only store or prompt_cache_key
+    ds_kwargs = ds_adapter.build_request_kwargs(turn_input, provider=ds)
+    assert "store" not in ds_kwargs
+    assert "prompt_cache_key" not in ds_kwargs
+    llm_providers.reset_provider_client_cache()
 
 
 @pytest.mark.asyncio
 async def test_mid_run_failover_from_minimax_responses_to_deepseek_bridges_reasoning_content(monkeypatch):
-    from agents import ModelSettings
-    from agents.models.interface import ModelTracing
-
     monkeypatch.delenv("REDIS_URL", raising=False)
     monkeypatch.setenv("LLM_PRIMARY_PROVIDER", "minimax")
     monkeypatch.setenv("MINIMAX_API_KEY", "sk-minimax")
     monkeypatch.setenv("LLM_BACKUP_PROVIDER", "deepseek")
     monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-deepseek")
     monkeypatch.delenv("MINIMAX_API_SURFACE", raising=False)
-    sdk_model.reset_sdk_model_cache()
+    llm_providers.reset_provider_client_cache()
     llm_failover.reset_failover_state()
 
     # Exact MiniMax /v1/responses history shape: reasoning text under content[], summary=[]
@@ -754,7 +776,7 @@ async def test_mid_run_failover_from_minimax_responses_to_deepseek_bridges_reaso
 
     _mm, ds = llm_providers.configured_providers()
     # Bridge prevents false-positive rejection of DeepSeek failover!
-    assert sdk_model._rejects_missing_tool_turn_reasoning(ds, responses_history) is False
+    assert ItemWireConverter.rejects_missing_tool_turn_reasoning(ds, responses_history) is False
     # Original history must NOT be mutated
     assert responses_history[1]["summary"] == []
 
@@ -782,23 +804,27 @@ async def test_mid_run_failover_from_minimax_responses_to_deepseek_bridges_reaso
             "deepseek": AsyncOpenAI(api_key="sk-ds", base_url="https://ds.invalid/v1", http_client=ds_http, max_retries=0),
         }
         monkeypatch.setattr(llm_providers, "get_async_client", lambda p: clients[p.name])
-        model = sdk_model.build_failover_chat_model("sess-bridge-fo")
+        failover = FailoverStreamClient("sess-bridge-fo")
         events = [
             ev
-            async for ev in model.stream_response(
-                "系统提示", responses_history, ModelSettings(), [], None, [], ModelTracing.DISABLED
+            async for ev in failover.stream_turn(
+                ModelTurnInput(
+                    system_prompt="系统提示",
+                    items=responses_history,
+                    session_id="sess-bridge-fo",
+                )
             )
         ]
 
-    assert model.served_provider_name == "deepseek"
-    assert any(getattr(ev, "delta", None) == "备源接管成功" for ev in events)
+    assert failover.served_provider_name == "deepseek"
+    assert any(isinstance(ev, TextDelta) and ev.delta == "备源接管成功" for ev in events)
     assert len(ds_payloads) == 1
     sent_msgs = ds_payloads[0]["messages"]
     tool_msg = next(m for m in sent_msgs if m.get("role") == "assistant" and m.get("tool_calls"))
     assert tool_msg["reasoning_content"] == "先调用 query_files 查目录"
     assert "prompt_cache_key" not in ds_payloads[0]
     assert "store" not in ds_payloads[0]
-    sdk_model.reset_sdk_model_cache()
+    llm_providers.reset_provider_client_cache()
     llm_failover.reset_failover_state()
 
 
@@ -827,9 +853,6 @@ def _make_failed_response(*, code: str = "internal_error", message: str = "upstr
 async def test_responses_failed_pre_answer_fails_over_to_backup_without_tripping_circuit(monkeypatch):
     """MiniMax /v1/responses response.failed(internal_error) before answer output must fail over
     to the backup provider and pin the session without opening the global circuit."""
-    from agents import ModelSettings
-    from agents.models.interface import ModelTracing
-
     monkeypatch.delenv("REDIS_URL", raising=False)
     monkeypatch.setenv("LLM_PRIMARY_PROVIDER", "minimax")
     monkeypatch.setenv("MINIMAX_API_KEY", "sk-mm")
@@ -837,7 +860,7 @@ async def test_responses_failed_pre_answer_fails_over_to_backup_without_tripping
     monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-ds")
     monkeypatch.delenv("MINIMAX_API_SURFACE", raising=False)
     monkeypatch.setattr(llm_failover, "LLM_CIRCUIT_FAILURE_THRESHOLD", 1)
-    sdk_model.reset_sdk_model_cache()
+    llm_providers.reset_provider_client_cache()
     llm_failover.reset_failover_state()
 
     failed_resp = _make_failed_response(code="internal_error", message="internal error")
@@ -872,22 +895,26 @@ async def test_responses_failed_pre_answer_fails_over_to_backup_without_tripping
             "deepseek": AsyncOpenAI(api_key="sk-ds", base_url="https://ds.invalid/v1", http_client=ds_http, max_retries=0),
         }
         monkeypatch.setattr(llm_providers, "get_async_client", lambda p: clients[p.name])
-        model = sdk_model.build_failover_chat_model("sess-resp-failed-fo")
+        failover = FailoverStreamClient("sess-resp-failed-fo")
         events = [
             ev
-            async for ev in model.stream_response(
-                "系统提示", [{"role": "user", "content": "写一段"}], ModelSettings(), [], None, [], ModelTracing.DISABLED
+            async for ev in failover.stream_turn(
+                ModelTurnInput(
+                    system_prompt="系统提示",
+                    items=[{"role": "user", "content": "写一段"}],
+                    session_id="sess-resp-failed-fo",
+                )
             )
         ]
 
     assert calls == {"minimax": 1, "deepseek": 1}
-    assert model.served_provider_name == "deepseek"
-    assert model.unrecovered_provider_error is None
-    assert any(getattr(ev, "delta", None) == "备源已接管" for ev in events)
+    assert failover.served_provider_name == "deepseek"
+    assert failover.unrecovered_provider_error is None
+    assert any(isinstance(ev, TextDelta) and ev.delta == "备源已接管" for ev in events)
     # Pinned for this session, while a different session still starts on primary (no global circuit trip)
     assert llm_failover.ordered_providers("sess-resp-failed-fo")[0].name == "deepseek"
     assert llm_failover.ordered_providers("sess-other-author")[0].name == "minimax"
-    sdk_model.reset_sdk_model_cache()
+    llm_providers.reset_provider_client_cache()
     llm_failover.reset_failover_state()
 
 
@@ -902,17 +929,17 @@ async def test_responses_failed_pre_answer_fails_over_to_backup_without_tripping
 async def test_responses_failed_unrecovered_is_classified_as_upstream_model_error_and_refunded(
     monkeypatch, error_code, expected_stream_code
 ):
-    """Unrecovered response.failed must NOT become ModelBehaviorError / non_model_error;
+    """Unrecovered response.failed must NOT become non_model_error;
     it emits retryable+refundable upstream error with error_source='model' for quota refund."""
     from agent.core.stream_billing import StreamBillingTracker
-    from agent.openai_agents.runner import run_openai_agents_streaming_agent
+    from agent.runtime.runner import run_native_streaming_agent
 
     monkeypatch.delenv("REDIS_URL", raising=False)
     monkeypatch.setenv("LLM_PRIMARY_PROVIDER", "minimax")
     monkeypatch.setenv("MINIMAX_API_KEY", "sk-test")
     monkeypatch.delenv("LLM_BACKUP_PROVIDER", raising=False)
     monkeypatch.delenv("MINIMAX_API_SURFACE", raising=False)
-    sdk_model.reset_sdk_model_cache()
+    llm_providers.reset_provider_client_cache()
     llm_failover.reset_failover_state()
 
     failed_resp = _make_failed_response(code=error_code, message="upstream boom")
@@ -932,7 +959,7 @@ async def test_responses_failed_unrecovered_is_classified_as_upstream_model_erro
         state = {"user_message": "继续写", "session_id": f"sess-fail-{error_code}"}
         events = [
             ev
-            async for ev in run_openai_agents_streaming_agent(state, "loop", "系统提示")  # type: ignore[arg-type]
+            async for ev in run_native_streaming_agent(state, "loop", "系统提示")  # type: ignore[arg-type]
         ]
 
     err_events = [ev for ev in events if ev.type == StreamEventType.ERROR]
@@ -950,7 +977,7 @@ async def test_responses_failed_unrecovered_is_classified_as_upstream_model_erro
         provider_attempted=True,
         terminal_model_failure=True,
     ) == ("upstream_model_error", True)
-    sdk_model.reset_sdk_model_cache()
+    llm_providers.reset_provider_client_cache()
     llm_failover.reset_failover_state()
 
 
@@ -1298,7 +1325,7 @@ async def test_responses_failed_mid_stream_after_partial_text_skips_failover_ref
     monkeypatch.setenv("LLM_BACKUP_PROVIDER", "deepseek")
     monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-ds")
     monkeypatch.delenv("MINIMAX_API_SURFACE", raising=False)
-    sdk_model.reset_sdk_model_cache()
+    llm_providers.reset_provider_client_cache()
     llm_failover.reset_failover_state()
 
     # Fake Redis to verify stale wire_prefix_cache is evicted and failed turn is never cached.
@@ -1397,7 +1424,7 @@ async def test_responses_failed_mid_stream_after_partial_text_skips_failover_ref
         provider_calls["deepseek"] += 1
         raise AssertionError("Backup provider must not be called after partial text was streamed")
 
-    monkeypatch.setattr("agent.openai_agents.usage_hooks.schedule_llm_usage_record", lambda *_a, **_kw: None)
+    monkeypatch.setattr("agent.runtime.usage_metering.schedule_llm_usage_record", lambda *_a, **_kw: None)
 
     outcome = RunOutcome()
     tracker = StreamBillingTracker()
@@ -1429,7 +1456,7 @@ async def test_responses_failed_mid_stream_after_partial_text_skips_failover_ref
                 frames.append(frame)
                 tracker.observe(frame)
     finally:
-        sdk_model.reset_sdk_model_cache()
+        llm_providers.reset_provider_client_cache()
         llm_failover.reset_failover_state()
         wire_prefix_cache.reset_wire_prefix_cache_state()
 

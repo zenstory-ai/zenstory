@@ -60,8 +60,8 @@ def test_falls_back_to_prompt_tokens_details_cached_tokens():
 
 
 @pytest.mark.unit
-def test_reads_openai_agents_usage_shape():
-    # openai-agents Usage: input_tokens is the whole prompt; output includes reasoning.
+def test_reads_responses_usage_shape():
+    # Responses Usage: input_tokens is the whole prompt; output includes reasoning.
     usage = SimpleNamespace(
         input_tokens=500,
         output_tokens=300,
@@ -72,18 +72,30 @@ def test_reads_openai_agents_usage_shape():
 
 
 @pytest.mark.unit
-def test_real_agents_usage_object():
-    from agents.usage import InputTokensDetails, OutputTokensDetails, Usage
+def test_real_openai_usage_objects():
+    from openai.types.completion_usage import CompletionUsage, PromptTokensDetails
+    from openai.types.responses.response_usage import (
+        InputTokensDetails,
+        OutputTokensDetails,
+        ResponseUsage,
+    )
 
-    usage = Usage(
-        requests=1,
+    resp_usage = ResponseUsage(
         input_tokens=900,
         input_tokens_details=InputTokensDetails(cached_tokens=600, cache_write_tokens=0),
         output_tokens=40,
         output_tokens_details=OutputTokensDetails(reasoning_tokens=10),
         total_tokens=940,
     )
-    assert extract_usage_tokens(usage) == UsageTokens(cache_hit=600, cache_miss=300, output=40)
+    assert extract_usage_tokens(resp_usage) == UsageTokens(cache_hit=600, cache_miss=300, output=40)
+
+    chat_usage = CompletionUsage(
+        prompt_tokens=900,
+        completion_tokens=40,
+        total_tokens=940,
+        prompt_tokens_details=PromptTokensDetails(cached_tokens=600),
+    )
+    assert extract_usage_tokens(chat_usage) == UsageTokens(cache_hit=600, cache_miss=300, output=40)
 
 
 @pytest.mark.unit

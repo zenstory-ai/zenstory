@@ -9,7 +9,9 @@ from types import SimpleNamespace
 import pytest
 
 from agent.core import llm_failover, llm_providers
-from agent.openai_agents import model as sdk_model
+from agent.runtime import stream_timeouts
+from agent.runtime.failover_client import FailoverStreamClient
+from agent.runtime.types import ModelTurnInput, ResponseDone, ResponseStarted, TextDelta
 from utils.request_context import bind_request_context, reset_request_context
 
 
@@ -122,7 +124,7 @@ async def test_phase1_first_event_timeout_not_reset_by_lifecycle_or_empty_deltas
             yield _ev("response.output_text.delta", "")
 
     with caplog.at_level("WARNING"), pytest.raises(TimeoutError, match="first_event"):
-        async for _ in sdk_model._iter_with_stream_timeouts(
+        async for _ in stream_timeouts.iter_with_stream_timeouts(
             keepalive_only_stream(),
             first_event_timeout_s=0.06,
             idle_timeout_s=0.5,
@@ -151,7 +153,7 @@ async def test_phase1_to_phase2_handoff_switches_budget_after_first_meaningful_d
 
     events = [
         ev
-        async for ev in sdk_model._iter_with_stream_timeouts(
+        async for ev in stream_timeouts.iter_with_stream_timeouts(
             handoff_stream(),
             first_event_timeout_s=0.06,
             idle_timeout_s=0.25,
@@ -176,7 +178,7 @@ async def test_phase2_idle_timeout_fires_distinctly_from_first_event(caplog):
             yield _ev("response.output_text.delta", "")
 
     with caplog.at_level("WARNING"), pytest.raises(TimeoutError, match="idle timeout") as exc_info:
-        async for _ in sdk_model._iter_with_stream_timeouts(
+        async for _ in stream_timeouts.iter_with_stream_timeouts(
             stall_after_first_delta(),
             first_event_timeout_s=0.5,
             idle_timeout_s=0.05,
@@ -200,7 +202,7 @@ async def test_zero_disables_phase1_only():
 
     seen: list[str] = []
     with pytest.raises(TimeoutError, match="idle timeout"):
-        async for ev in sdk_model._iter_with_stream_timeouts(
+        async for ev in stream_timeouts.iter_with_stream_timeouts(
             slow_ttft_then_midstream_stall(),
             first_event_timeout_s=0.0,
             idle_timeout_s=0.05,
@@ -223,7 +225,7 @@ async def test_zero_disables_phase2_only():
 
     events = [
         ev
-        async for ev in sdk_model._iter_with_stream_timeouts(
+        async for ev in stream_timeouts.iter_with_stream_timeouts(
             fast_ttft_then_long_gap(),
             first_event_timeout_s=0.05,
             idle_timeout_s=0.0,
@@ -248,7 +250,7 @@ async def test_zero_disables_both_timers():
 
     events = [
         ev
-        async for ev in sdk_model._iter_with_stream_timeouts(
+        async for ev in stream_timeouts.iter_with_stream_timeouts(
             slow_both_phases(),
             first_event_timeout_s=0.0,
             idle_timeout_s=0.0,
@@ -260,13 +262,18 @@ async def test_zero_disables_both_timers():
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_iter_with_idle_timeout_compat_wrapper():
+async def test_equal_first_event_and_idle_timeout_triggers_first_event():
     async def stalled():
         yield _ev("response.created")
         await asyncio.sleep(0.3)
 
     with pytest.raises(TimeoutError, match="first_event"):
-        async for _ in sdk_model._iter_with_idle_timeout(stalled(), 0.04, "minimax"):
+        async for _ in stream_timeouts.iter_with_stream_timeouts(
+            stalled(),
+            first_event_timeout_s=0.04,
+            idle_timeout_s=0.04,
+            provider_name="minimax",
+        ):
             pass
 
 
@@ -279,7 +286,7 @@ async def test_iter_with_idle_timeout_compat_wrapper():
 @pytest.mark.asyncio
 async def test_timeout_does_not_block_on_hanging_aclose(monkeypatch):
     """When aiter.aclose() hangs for 10s, timeout must raise promptly (<0.5s) and bound cleanup."""
-    monkeypatch.setattr(sdk_model, "_STREAM_TEARDOWN_TIMEOUT_S", 0.15)
+    monkeypatch.setattr(stream_timeouts, "_STREAM_TEARDOWN_TIMEOUT_S", 0.15)
     aclose_started = asyncio.Event()
     aclose_cancelled = asyncio.Event()
 
@@ -300,7 +307,7 @@ async def test_timeout_does_not_block_on_hanging_aclose(monkeypatch):
 
     started = time.monotonic()
     with pytest.raises(TimeoutError, match="first_event"):
-        async for _ in sdk_model._iter_with_stream_timeouts(
+        async for _ in stream_timeouts.iter_with_stream_timeouts(
             _WedgedCloseStream(),
             first_event_timeout_s=0.05,
             idle_timeout_s=0.5,
@@ -315,14 +322,14 @@ async def test_timeout_does_not_block_on_hanging_aclose(monkeypatch):
     await asyncio.wait_for(aclose_started.wait(), timeout=0.5)
     await asyncio.wait_for(aclose_cancelled.wait(), timeout=0.5)
     await asyncio.sleep(0.02)
-    assert not sdk_model._pending_stream_teardowns
+    assert not stream_timeouts._pending_stream_teardowns
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_timeout_after_keepalive_deadline_expiry_does_not_block_on_hanging_aclose(monkeypatch):
     """Even when timeout triggers at remaining <= 0 between keepalive frames, aclose() is detached."""
-    monkeypatch.setattr(sdk_model, "_STREAM_TEARDOWN_TIMEOUT_S", 0.1)
+    monkeypatch.setattr(stream_timeouts, "_STREAM_TEARDOWN_TIMEOUT_S", 0.1)
     aclose_started = asyncio.Event()
 
     class _KeepaliveThenHangCloseStream:
@@ -345,7 +352,7 @@ async def test_timeout_after_keepalive_deadline_expiry_does_not_block_on_hanging
 
     started = time.monotonic()
     with pytest.raises(TimeoutError, match="first_event"):
-        async for _ in sdk_model._iter_with_stream_timeouts(
+        async for _ in stream_timeouts.iter_with_stream_timeouts(
             _KeepaliveThenHangCloseStream(),
             first_event_timeout_s=0.05,
             idle_timeout_s=0.5,
@@ -356,41 +363,45 @@ async def test_timeout_after_keepalive_deadline_expiry_does_not_block_on_hanging
     assert elapsed < 0.5
     await asyncio.wait_for(aclose_started.wait(), timeout=0.5)
     await asyncio.sleep(0.15)
-    assert not sdk_model._pending_stream_teardowns
+    assert not stream_timeouts._pending_stream_teardowns
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_timeout_does_not_block_on_generator_finally_that_hangs(monkeypatch):
     """When idle timeout expires at remaining <= 0, a suspended generator's hanging finally in aclose() is detached."""
-    monkeypatch.setattr(sdk_model, "_STREAM_TEARDOWN_TIMEOUT_S", 0.1)
+    monkeypatch.setattr(stream_timeouts, "_STREAM_TEARDOWN_TIMEOUT_S", 0.1)
+    real_monotonic = time.monotonic
+    extra_elapsed = [0.0]
+    monkeypatch.setattr(stream_timeouts.time, "monotonic", lambda: real_monotonic() + extra_elapsed[0])
     finally_started = asyncio.Event()
 
     async def _hung_finally_stream():
         try:
             yield _ev("response.output_text.delta", "partial")
+            # Advance upstream wait clock past idle_timeout_s before returning an empty delta,
+            # leaving phase2_budget_remaining <= 0 while the generator is suspended at yield.
+            extra_elapsed[0] += 0.06
             yield _ev("response.output_text.delta", "")
             await asyncio.sleep(10.0)
         finally:
             finally_started.set()
             await asyncio.sleep(10.0)
 
-    started = time.monotonic()
+    started = real_monotonic()
     with pytest.raises(TimeoutError, match="idle timeout"):
-        async for ev in sdk_model._iter_with_stream_timeouts(
+        async for _ev_item in stream_timeouts.iter_with_stream_timeouts(
             _hung_finally_stream(),
             first_event_timeout_s=0.5,
             idle_timeout_s=0.05,
             provider_name="minimax",
         ):
-            if ev.delta == "":
-                # Push past idle_timeout_s while the upstream generator is suspended at yield.
-                await asyncio.sleep(0.06)
-    elapsed = time.monotonic() - started
+            pass
+    elapsed = real_monotonic() - started
     assert elapsed < 0.5
     await asyncio.wait_for(finally_started.wait(), timeout=0.5)
     await asyncio.sleep(0.15)
-    assert not sdk_model._pending_stream_teardowns
+    assert not stream_timeouts._pending_stream_teardowns
 
 
 @pytest.mark.unit
@@ -418,14 +429,14 @@ async def test_teardown_external_cancellation_aborts_without_falling_through_to_
 
     inner = _InnerIter()
     outer = _OuterStream(inner)
-    task = sdk_model._schedule_stream_teardown(inner, outer, timeout_s=5.0)
+    task = stream_timeouts._schedule_stream_teardown(inner, outer, timeout_s=5.0)
     assert task is not None
     await asyncio.wait_for(aclose_started.wait(), timeout=0.5)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
     assert close_called is False
-    assert task not in sdk_model._pending_stream_teardowns
+    assert task not in stream_timeouts._pending_stream_teardowns
 
 
 @pytest.mark.unit
@@ -448,7 +459,7 @@ async def test_teardown_does_not_double_close_dual_method_stream():
             calls.append("close")
 
     stream = _DualMethodStream()
-    task = sdk_model._schedule_stream_teardown(stream, stream, timeout_s=1.0)
+    task = stream_timeouts._schedule_stream_teardown(stream, stream, timeout_s=1.0)
     assert task is not None
     await task
     assert calls == ["aclose"]
@@ -456,12 +467,12 @@ async def test_teardown_does_not_double_close_dual_method_stream():
 
 @pytest.mark.unit
 def test_meaningful_stream_progress_handles_none_delta_and_response_error():
-    assert sdk_model._is_meaningful_stream_progress(SimpleNamespace(type="response.output_text.delta", delta=None)) is False
-    assert sdk_model._is_meaningful_stream_progress(SimpleNamespace(type="response.output_text.delta", delta="")) is False
-    assert sdk_model._is_meaningful_stream_progress(SimpleNamespace(type="response.output_text.delta", delta="字")) is True
-    assert sdk_model._is_meaningful_stream_progress(SimpleNamespace(type="response.output_text.delta")) is True
-    assert sdk_model._is_meaningful_stream_progress(SimpleNamespace(type="response.error")) is True
-    assert sdk_model._is_meaningful_stream_progress(SimpleNamespace(type="error")) is True
+    assert stream_timeouts.is_meaningful_stream_progress(SimpleNamespace(type="response.output_text.delta", delta=None)) is False
+    assert stream_timeouts.is_meaningful_stream_progress(SimpleNamespace(type="response.output_text.delta", delta="")) is False
+    assert stream_timeouts.is_meaningful_stream_progress(SimpleNamespace(type="response.output_text.delta", delta="字")) is True
+    assert stream_timeouts.is_meaningful_stream_progress(SimpleNamespace(type="response.output_text.delta")) is True
+    assert stream_timeouts.is_meaningful_stream_progress(SimpleNamespace(type="response.error")) is True
+    assert stream_timeouts.is_meaningful_stream_progress(SimpleNamespace(type="error")) is True
 
 
 @pytest.mark.unit
@@ -480,7 +491,7 @@ async def test_normal_exit_and_caller_cancellation_close_stream_inline():
 
     events = [
         ev
-        async for ev in sdk_model._iter_with_stream_timeouts(
+        async for ev in stream_timeouts.iter_with_stream_timeouts(
             _normal_stream(),
             first_event_timeout_s=1.0,
             idle_timeout_s=1.0,
@@ -498,7 +509,7 @@ async def test_normal_exit_and_caller_cancellation_close_stream_inline():
         finally:
             cancelled_closed = True
 
-    gen = sdk_model._iter_with_stream_timeouts(
+    gen = stream_timeouts.iter_with_stream_timeouts(
         _slow_stream(),
         first_event_timeout_s=5.0,
         idle_timeout_s=5.0,
@@ -513,7 +524,7 @@ async def test_normal_exit_and_caller_cancellation_close_stream_inline():
 
 
 # ---------------------------------------------------------------------------
-# 4. FailoverChatModel integration & single-run key-pinning invariant
+# 4. FailoverStreamClient integration & single-run key-pinning invariant
 # ---------------------------------------------------------------------------
 
 
@@ -527,12 +538,12 @@ async def test_first_event_timeout_with_wedged_aclose_fails_over_promptly_to_bac
     monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-ds")
     monkeypatch.setenv("MINIMAX_FIRST_EVENT_TIMEOUT_S", "0.05")
     monkeypatch.setenv("MINIMAX_CLIENT_TIMEOUT_S", "5.0")
-    monkeypatch.setattr(sdk_model, "_STREAM_TEARDOWN_TIMEOUT_S", 0.1)
+    monkeypatch.setattr(stream_timeouts, "_STREAM_TEARDOWN_TIMEOUT_S", 0.1)
     llm_failover.reset_failover_state()
     llm_providers.reset_key_routing_state()
 
-    class _WedgedPrimaryModel:
-        def stream_response(self, *_args, **_kwargs):
+    class _WedgedPrimaryAdapter:
+        def stream_turn(self, *_args, **_kwargs):
             class _WedgedStream:
                 def __aiter__(self):
                     return self
@@ -545,30 +556,31 @@ async def test_first_event_timeout_with_wedged_aclose_fails_over_promptly_to_bac
 
             return _WedgedStream()
 
-    class _FastBackupModel:
-        async def stream_response(self, *_args, **_kwargs):
-            yield _ev("response.output_text.delta", "备源秒回")
-            yield _ev("response.completed")
+    class _FastBackupAdapter:
+        async def stream_turn(self, *_args, **_kwargs):
+            yield TextDelta(delta="备源秒回")
+            yield ResponseDone(output_items=[])
 
-    models = {"minimax": _WedgedPrimaryModel(), "deepseek": _FastBackupModel()}
-    monkeypatch.setattr(sdk_model, "_sdk_model_for", lambda p: models[p.name])
-    monkeypatch.setattr(sdk_model, "_settings_for", lambda _p, s: s)
-
-    model = sdk_model.build_failover_chat_model("sess-first-event-fo")
+    adapters = {"minimax": _WedgedPrimaryAdapter(), "deepseek": _FastBackupAdapter()}
+    client = FailoverStreamClient(
+        "sess-first-event-fo",
+        adapter_factory=lambda p: adapters[p.name],
+        client_factory=lambda _p: None,
+    )
     started = time.monotonic()
     with caplog.at_level("WARNING"):
         events = [
             ev
-            async for ev in model.stream_response(
-                "sys", [], SimpleNamespace(reasoning=None), [], None, [], None
+            async for ev in client.stream_turn(
+                ModelTurnInput(system_prompt="sys", items=[], session_id="sess-first-event-fo")
             )
         ]
     elapsed = time.monotonic() - started
 
     assert elapsed < 0.5
-    assert model.served_provider_name == "deepseek"
-    assert model.unrecovered_provider_error is None
-    assert any(getattr(ev, "delta", None) == "备源秒回" for ev in events)
+    assert client.served_provider_name == "deepseek"
+    assert client.unrecovered_provider_error is None
+    assert any(isinstance(ev, TextDelta) and ev.delta == "备源秒回" for ev in events)
     diagnostics = [r.custom_fields for r in caplog.records if r.getMessage() == "LLM provider attempt failed"]
     assert diagnostics and diagnostics[0]["phase"] == "stream_start"
     assert diagnostics[0]["failure_category"] == "timeout"
@@ -593,28 +605,29 @@ async def test_first_event_timeout_preserves_single_run_minimax_key_pinning(monk
 
     attempted_slots: list[str] = []
 
-    class _StalledModel:
+    class _StalledAdapter:
         def __init__(self, key_slot: str) -> None:
             self._key_slot = key_slot
 
-        async def stream_response(self, *_args, **_kwargs):
+        async def stream_turn(self, *_args, **_kwargs):
             attempted_slots.append(self._key_slot)
-            yield _ev("response.created")
+            yield ResponseStarted()
             await asyncio.sleep(1.0)
-
-    monkeypatch.setattr(sdk_model, "_sdk_model_for", lambda p: _StalledModel(p.key_slot))
-    monkeypatch.setattr(sdk_model, "_settings_for", lambda _p, s: s)
 
     tokens = bind_request_context(agent_run_id="pinned-run-timeout")
     try:
-        model = sdk_model.build_failover_chat_model("sess-pinned-timeout")
+        client = FailoverStreamClient(
+            "sess-pinned-timeout",
+            adapter_factory=lambda p: _StalledAdapter(p.key_slot),
+            client_factory=lambda _p: None,
+        )
         with pytest.raises(TimeoutError, match="first_event"):
-            async for _ in model.stream_response(
-                "sys", [], SimpleNamespace(reasoning=None), [], None, [], None
+            async for _ in client.stream_turn(
+                ModelTurnInput(system_prompt="sys", items=[], session_id="sess-pinned-timeout")
             ):
                 pass
         assert len(attempted_slots) == 1
-        assert isinstance(model.unrecovered_provider_error, TimeoutError)
+        assert isinstance(client.unrecovered_provider_error, TimeoutError)
         # Subsequent provider resolution in the same run stays pinned to the exact same key slot.
         assert llm_failover.ordered_providers("sess-pinned-timeout")[0].key_slot == attempted_slots[0]
     finally:
@@ -689,30 +702,30 @@ async def test_w3_p1_3_collect_responses_stream_nonblocking_teardown_on_timeout(
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_w3_p1_3_background_aclose_in_runner_and_stream_adapter_is_bounded():
-    """P1-3: Hung aclose() in runner._schedule_background_aclose and StreamAdapter._schedule_background_aclose
-    times out via asyncio.wait_for and never leaks tasks in the global sets."""
+    """P1-3: Hung aclose() in runtime stream_timeouts.schedule_stream_teardown and
+    StreamAdapter._schedule_background_aclose times out via asyncio.wait_for and never leaks tasks."""
     from agent import stream_adapter as adapter_mod
-    from agent.openai_agents import runner as runner_mod
 
     runner_started = asyncio.Event()
     adapter_started = asyncio.Event()
 
-    async def hung_runner_aclose():
-        runner_started.set()
-        await asyncio.sleep(10.0)
+    class _HungRunnerStream:
+        async def aclose(self):
+            runner_started.set()
+            await asyncio.sleep(10.0)
 
     async def hung_adapter_aclose():
         adapter_started.set()
         await asyncio.sleep(10.0)
 
-    runner_mod._schedule_background_aclose(hung_runner_aclose, timeout_s=0.05)
+    stream_timeouts.schedule_stream_teardown(_HungRunnerStream(), timeout_s=0.05)
     adapter_mod.StreamAdapter._schedule_background_aclose(hung_adapter_aclose, timeout_s=0.05)
 
     await asyncio.wait_for(runner_started.wait(), timeout=1.0)
     await asyncio.wait_for(adapter_started.wait(), timeout=1.0)
     await asyncio.sleep(0.12)
 
-    assert not any(not t.done() for t in runner_mod._background_aclose_tasks)
+    assert not any(not t.done() for t in stream_timeouts._pending_stream_teardowns)
     assert not any(not t.done() for t in adapter_mod._ABORT_SAVE_TASKS)
 
 
@@ -791,9 +804,8 @@ async def test_m2_collect_responses_stream_honors_two_tier_timeouts_and_zero_dis
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_m2_teardown_helpers_do_not_swallow_cancelled_error():
-    """M2: Background teardown helpers in llm_failover, runner, and stream_adapter propagate CancelledError."""
+    """M2: Background teardown helpers in llm_failover, stream_timeouts, and stream_adapter propagate CancelledError."""
     from agent import stream_adapter as adapter_mod
-    from agent.openai_agents import runner as runner_mod
 
     # 1) llm_failover._schedule_stream_collect_teardown
     lf_started = asyncio.Event()
@@ -817,16 +829,16 @@ async def test_m2_teardown_helpers_do_not_swallow_cancelled_error():
         await lf_task
     assert lf_close_called is False
 
-    # 2) runner._schedule_background_aclose
+    # 2) stream_timeouts.schedule_stream_teardown (used by runner & adapters)
     r_started = asyncio.Event()
 
-    async def r_hung():
-        r_started.set()
-        await asyncio.sleep(10.0)
+    class _HungIter:
+        async def aclose(self):
+            r_started.set()
+            await asyncio.sleep(10.0)
 
-    before_r = set(runner_mod._background_aclose_tasks)
-    runner_mod._schedule_background_aclose(r_hung, timeout_s=5.0)
-    r_task = next(iter(runner_mod._background_aclose_tasks - before_r))
+    r_task = stream_timeouts.schedule_stream_teardown(_HungIter(), timeout_s=5.0)
+    assert r_task is not None
     await asyncio.wait_for(r_started.wait(), timeout=0.5)
     r_task.cancel()
     with pytest.raises(asyncio.CancelledError):
@@ -895,7 +907,7 @@ async def test_m2_collect_responses_stream_closes_raw_stream_when_aclose_cancell
 @pytest.mark.asyncio
 async def test_l1_cancelled_stream_bounds_inline_aclose_timeout(monkeypatch):
     """L1: Caller CancelledError during iteration bounds inline aiter.aclose() to _STREAM_TEARDOWN_TIMEOUT_S."""
-    monkeypatch.setattr(sdk_model, "_STREAM_TEARDOWN_TIMEOUT_S", 0.08)
+    monkeypatch.setattr(stream_timeouts, "_STREAM_TEARDOWN_TIMEOUT_S", 0.08)
     in_anext = asyncio.Event()
     aclose_started = asyncio.Event()
     aclose_cancelled = asyncio.Event()
@@ -917,7 +929,7 @@ async def test_l1_cancelled_stream_bounds_inline_aclose_timeout(monkeypatch):
                 raise
 
     async def _consume():
-        async for _ in sdk_model._iter_with_stream_timeouts(
+        async for _ in stream_timeouts.iter_with_stream_timeouts(
             _WedgedOnCancelStream(),
             first_event_timeout_s=5.0,
             idle_timeout_s=5.0,

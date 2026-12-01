@@ -1,8 +1,9 @@
 """Comprehensive unit & transport tests for native agent runtime wire/adapters/timeouts/failover.
 
 Covers:
-- Raw UTF-8 byte parity between ``ItemWireConverter`` / native adapters and ``openai-agents 0.21``
-  SDK converters & models for both ``/v1/responses`` and ``/v1/chat/completions``.
+- Wire key order, schema shape, and raw HTTP payload structure for ``ItemWireConverter``
+  and native adapters across both ``/v1/responses`` and ``/v1/chat/completions``
+  (frozen byte parity against legacy SDK goldens is covered by ``test_wire_parity_golden.py``).
 - Real ``AsyncOpenAI`` + ``install_async_cost_guard`` + ``httpx.MockTransport`` non-bypass
   verification for both adapters (reservation, ``provider_attempted``, settlement, daily cap).
 - ``ResponsesStreamAdapter`` SSE state machine, ``response.incomplete(max_output_tokens)``
@@ -223,47 +224,26 @@ def _make_response(
 
 
 # ---------------------------------------------------------------------------
-# 1. Raw UTF-8 byte parity: ItemWireConverter vs openai-agents SDK Converter
+# 1. Wire serialization structure & raw HTTP payloads (Responses & Chat)
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.unit
-def test_tools_json_raw_utf8_byte_parity_responses_and_chat():
-    from agents.models.chatcmpl_converter import Converter as ChatConverter
-    from agents.models.openai_responses import (
-        Converter as ResponsesConverter,
-    )
-    from agents.models.openai_responses import (
-        _materialize_responses_tool_params,
-    )
-
-    from agent.openai_agents.tools_adapter import build_agent_function_tools
-
-    sdk_tools = build_agent_function_tools()
-
-    sdk_resp_tools = [
-        dict(t)
-        for t in _materialize_responses_tool_params(
-            ResponsesConverter.convert_tools(sdk_tools, []).tools
-        )
-    ]
+def test_tools_json_key_order_and_schema_shape_responses_and_chat():
     native_resp_tools = ItemWireConverter.serialize_tools_responses()
-    assert json.dumps(native_resp_tools, ensure_ascii=False).encode("utf-8") == json.dumps(
-        sdk_resp_tools, ensure_ascii=False
-    ).encode("utf-8")
+    assert native_resp_tools
     assert all(
         list(t.keys()) == ["name", "parameters", "strict", "type", "description"]
         and t["strict"] is False
+        and t["type"] == "function"
         for t in native_resp_tools
     )
 
-    sdk_chat_tools = [dict(ChatConverter.tool_to_openai(t)) for t in sdk_tools]
     native_chat_tools = ItemWireConverter.serialize_tools_chat()
-    assert json.dumps(native_chat_tools, ensure_ascii=False).encode("utf-8") == json.dumps(
-        sdk_chat_tools, ensure_ascii=False
-    ).encode("utf-8")
+    assert len(native_chat_tools) == len(native_resp_tools)
     assert all(
         list(t.keys()) == ["type", "function"]
+        and t["type"] == "function"
         and list(t["function"].keys()) == ["name", "description", "parameters", "strict"]
         and t["function"]["strict"] is False
         for t in native_chat_tools
@@ -271,18 +251,8 @@ def test_tools_json_raw_utf8_byte_parity_responses_and_chat():
 
 
 @pytest.mark.asyncio
-async def test_end_to_end_raw_http_request_utf8_byte_parity_both_surfaces():
-    """Capture raw httpx.Request.content bytes from native adapters vs SDK models."""
-    from agents import ModelSettings, OpenAIChatCompletionsModel, OpenAIResponsesModel
-    from agents.models.interface import ModelTracing
-    from openai.types.shared import Reasoning
-
-    from agent.openai_agents.model import (
-        _replay_reasoning_content,
-        bridge_responses_reasoning_for_chat_completions,
-    )
-    from agent.openai_agents.tools_adapter import build_agent_function_tools
-
+async def test_end_to_end_raw_http_request_payload_both_surfaces():
+    """Capture raw httpx.Request.content payloads from native adapters on both wire surfaces."""
     items: list[dict[str, Any]] = [
         {"role": "user", "content": "先查大纲并读前两章"},
         {
@@ -330,69 +300,19 @@ async def test_end_to_end_raw_http_request_utf8_byte_parity_both_surfaces():
         {"role": "user", "content": "继续写第二章"},
     ]
 
-    captured_sdk: dict[str, bytes] = {}
     captured_native: dict[str, bytes] = {}
 
-    def make_handler(bucket: dict[str, bytes]):
-        async def handle(req: httpx.Request) -> httpx.Response:
-            bucket[req.url.path] = req.content
-            if req.url.path.endswith("/responses"):
-                return httpx.Response(
-                    200, headers={"content-type": "text/event-stream"}, content=""
-                )
+    async def handle(req: httpx.Request) -> httpx.Response:
+        captured_native[req.url.path] = req.content
+        if req.url.path.endswith("/responses"):
             return httpx.Response(
-                200,
-                headers={"content-type": "text/event-stream"},
-                content="data: [DONE]\n\n",
+                200, headers={"content-type": "text/event-stream"}, content=""
             )
-
-        return handle
-
-    sdk_tools = build_agent_function_tools()
-    async with httpx.AsyncClient(transport=httpx.MockTransport(make_handler(captured_sdk))) as hc:
-        client = AsyncOpenAI(api_key="k", base_url="https://mock.invalid/v1", http_client=hc)
-        rm = OpenAIResponsesModel(model="MiniMax-M3.1-Flash", openai_client=client)
-        ms_resp = ModelSettings(
-            temperature=1.0,
-            top_p=0.95,
-            max_tokens=16384,
-            include_usage=True,
-            store=False,
-            reasoning=Reasoning(effort="high"),
-            extra_args={"prompt_cache_key": "zs:sess-parity"},
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            content="data: [DONE]\n\n",
         )
-        try:
-            async for _ in rm.stream_response(
-                "SYS_PROMPT", items, ms_resp, sdk_tools, None, [], ModelTracing.DISABLED
-            ):
-                pass
-        except Exception:
-            pass
-
-        cm = OpenAIChatCompletionsModel(
-            model="deepseek-flash",
-            openai_client=client,
-            should_replay_reasoning_content=_replay_reasoning_content,
-        )
-        ms_chat = ModelSettings(
-            temperature=1.0,
-            top_p=0.95,
-            max_tokens=16384,
-            include_usage=True,
-        )
-        try:
-            async for _ in cm.stream_response(
-                "SYS_PROMPT",
-                bridge_responses_reasoning_for_chat_completions(items),
-                ms_chat,
-                sdk_tools,
-                None,
-                [],
-                ModelTracing.DISABLED,
-            ):
-                pass
-        except Exception:
-            pass
 
     turn_input = ModelTurnInput(
         system_prompt="SYS_PROMPT",
@@ -402,9 +322,7 @@ async def test_end_to_end_raw_http_request_utf8_byte_parity_both_surfaces():
         max_output_tokens=16384,
         session_id="sess-parity",
     )
-    async with httpx.AsyncClient(
-        transport=httpx.MockTransport(make_handler(captured_native))
-    ) as hc:
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as hc:
         client = AsyncOpenAI(api_key="k", base_url="https://mock.invalid/v1", http_client=hc)
         try:
             async for _ in ResponsesStreamAdapter().stream_turn(
@@ -421,8 +339,15 @@ async def test_end_to_end_raw_http_request_utf8_byte_parity_both_surfaces():
         except Exception:
             pass
 
-    assert captured_native["/v1/responses"] == captured_sdk["/v1/responses"]
-    assert captured_native["/v1/chat/completions"] == captured_sdk["/v1/chat/completions"]
+    resp_body = json.loads(captured_native["/v1/responses"])
+    assert resp_body["model"] == "MiniMax-M3.1-Flash"
+    assert resp_body["instructions"] == "SYS_PROMPT"
+    assert resp_body["store"] is False
+    assert resp_body["prompt_cache_key"] == "zs:sess-parity"
+    assert resp_body["reasoning"] == {"effort": "high"}
+    assert resp_body["input"][1]["encrypted_content"] == "opaque_sig_turn1"
+    assert resp_body["input"][6]["encrypted_content"] == "opaque_sig_turn2"
+    assert resp_body["tools"] == ItemWireConverter.serialize_tools_responses()
 
     # Confirm Chat Completions merged consecutive tool calls with JSON null content.
     chat_body = json.loads(captured_native["/v1/chat/completions"])
@@ -433,6 +358,7 @@ async def test_end_to_end_raw_http_request_utf8_byte_parity_both_surfaces():
     assert [tc["id"] for tc in tool_turn["tool_calls"]] == ["call_1", "call_2"]
     assert "store" not in chat_body
     assert "prompt_cache_key" not in chat_body
+    assert chat_body["tools"] == ItemWireConverter.serialize_tools_chat()
 
 
 @pytest.mark.unit
