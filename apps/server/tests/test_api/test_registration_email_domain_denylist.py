@@ -1,4 +1,5 @@
-"""Configured email domains cannot become new accounts through any entry; existing accounts keep working."""
+"""Configured and known disposable email domains cannot become new accounts through any entry;
+existing accounts keep working."""
 
 from __future__ import annotations
 
@@ -12,7 +13,7 @@ from sqlmodel import select
 from core.error_codes import ERROR_MESSAGES, ErrorCode
 from models import User
 from services.core.auth_service import hash_password
-from services.core.registration_email_policy import is_registration_email_blocked
+from services.core.registration_email_policy import DISPOSABLE_DOMAINS_FILE, is_registration_email_blocked
 
 CODE = "ERR_AUTH_EMAIL_DOMAIN_NOT_ALLOWED"
 BLOCKED = "blocked-mail.com"
@@ -100,6 +101,51 @@ def test_common_ways_of_writing_an_entry_are_normalized(monkeypatch, entry):
     assert is_registration_email_blocked(f"writer@not{BLOCKED}") is False
 
 
+# ---- the public disposable-domain list ----
+
+
+@pytest.mark.parametrize("email", [
+    "writer@mailinator.com",
+    "Writer@YOPMAIL.com",
+    "writer@sub.guerrillamail.com",
+])
+def test_disposable_domains_are_blocked_without_any_config(monkeypatch, email):
+    monkeypatch.delenv("REGISTRATION_BLOCKED_EMAIL_DOMAINS")
+    assert is_registration_email_blocked(email) is True
+
+
+@pytest.mark.parametrize("email", [
+    "writer@mailinator.com.example.org",
+    "writer@yopmail.zenstory-test.org",
+    "mailinator.com@gmail.com",
+    "writer@mailinator.co",
+])
+def test_disposable_lookalikes_do_not_match(email):
+    assert is_registration_email_blocked(email) is False
+
+
+def test_allowed_domains_exempt_a_disposable_false_positive_but_never_a_configured_block(monkeypatch):
+    monkeypatch.setenv("REGISTRATION_ALLOWED_EMAIL_DOMAINS", f"mailinator.com,{BLOCKED}")
+    assert is_registration_email_blocked("writer@mailinator.com") is False
+    assert is_registration_email_blocked("writer@sub.mailinator.com") is False
+    assert is_registration_email_blocked("writer@yopmail.com") is True
+    assert is_registration_email_blocked(f"writer@{BLOCKED}") is True
+
+
+def test_vendored_list_names_its_source_and_spares_mainstream_providers():
+    lines = DISPOSABLE_DOMAINS_FILE.read_text(encoding="utf-8").splitlines()
+    assert any(line.startswith("# Commit: ") and len(line.split()[-1]) == 40 for line in lines[:5])
+    domains = [line for line in lines if not line.startswith("#")]
+    assert len(domains) > 1000
+    assert all(domain == domain.strip().lower() and "." in domain and "@" not in domain for domain in domains)
+    mainstream = {
+        "qq.com", "foxmail.com", "163.com", "126.com", "yeah.net", "sina.com", "sina.cn", "sohu.com",
+        "139.com", "aliyun.com", "gmail.com", "outlook.com", "hotmail.com", "live.com", "icloud.com",
+        "yahoo.com", "proton.me", "protonmail.com",
+    }
+    assert mainstream.isdisjoint(domains)
+
+
 def test_copy_is_neutral():
     assert ERROR_MESSAGES["zh"][ErrorCode.AUTH_EMAIL_DOMAIN_NOT_ALLOWED] == "暂不支持使用此邮箱注册，请更换邮箱"
     assert "different email" in ERROR_MESSAGES["en"][ErrorCode.AUTH_EMAIL_DOMAIN_NOT_ALLOWED]
@@ -115,6 +161,16 @@ async def test_register_refuses_before_creating_or_mailing(client: AsyncClient, 
     assert response.status_code == 400
     assert response.json()["error_code"] == CODE
     assert BLOCKED not in response.text.lower()
+    mailer.assert_not_awaited()
+    assert db_session.exec(select(User)).all() == []
+
+
+@pytest.mark.integration
+async def test_register_refuses_a_disposable_address_with_no_config(client: AsyncClient, db_session, mailer, monkeypatch):
+    monkeypatch.delenv("REGISTRATION_BLOCKED_EMAIL_DOMAINS")
+    response = await client.post("/api/auth/register", json=_register_body("new@mailinator.com"))
+    assert response.status_code == 400
+    assert response.json()["error_code"] == CODE
     mailer.assert_not_awaited()
     assert db_session.exec(select(User)).all() == []
 
