@@ -391,6 +391,7 @@ class TestSkillCatalogL1:
                     name=name,
                     description=name,
                     instructions=f"{name}的指令",
+                    source="community",
                     status="approved",
                 )
             )

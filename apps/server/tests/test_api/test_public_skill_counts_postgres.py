@@ -44,7 +44,7 @@ def storage():
                 )
             )
         session.commit()
-        session.add(PublicSkill(id=skill_id, name="Counter", instructions="Local fixture"))
+        session.add(PublicSkill(id=skill_id, name="Counter", instructions="Local fixture", source="community"))
         session.commit()
     try:
         yield engine, users, skill_id

@@ -10,7 +10,7 @@ import difflib
 import json
 from dataclasses import dataclass
 
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from agent.core.message_manager import is_non_zh_language
 from config.official_skill_translations import localized_skill_text
@@ -94,6 +94,14 @@ def load_active_skills(session: Session, user_id: str) -> list[ActiveSkill]:
     """
     Load all active skills available to a user, in deterministic order.
 
+    Order (for KV prompt cache stability):
+    1. Active user-created skills (`UserSkill`), ordered by `(created_at, id)`.
+    2. Active added non-official public skills (`PublicSkill.source != "official"`),
+       ordered by `(UserAddedSkill.added_at, UserAddedSkill.id)`.
+    3. Active approved official public skills (`PublicSkill.source == "official"`),
+       enabled by default unless opted out via `UserAddedSkill(is_active=False)`,
+       ordered by `(PublicSkill.created_at, PublicSkill.id)`.
+
     order_by 不可省：没有它时返回顺序由数据库堆序决定，PostgreSQL 上任何一次 UPDATE
     都会把元组重写到堆尾，目录顺序会在用户编辑技能后无声漂移，破坏 prompt 缓存。
     """
@@ -113,14 +121,15 @@ def load_active_skills(session: Session, user_id: str) -> list[ActiveSkill]:
             triggers=parse_skill_triggers(skill.triggers),
         ))
 
-    added_stmt = select(UserAddedSkill, PublicSkill).join(
+    community_stmt = select(UserAddedSkill, PublicSkill).join(
         PublicSkill, UserAddedSkill.public_skill_id == PublicSkill.id
     ).where(
         UserAddedSkill.user_id == user_id,
         UserAddedSkill.is_active,
         PublicSkill.status == "approved",
+        PublicSkill.source != "official",
     ).order_by(UserAddedSkill.added_at, UserAddedSkill.id)
-    for added, public in session.exec(added_stmt).all():
+    for added, public in session.exec(community_stmt).all():
         # 公共技能的 tags 列承载触发词（与 api/skills.py 及 skill_package_service.py 一致）
         skills.append(ActiveSkill(
             id=public.id,
@@ -133,6 +142,38 @@ def load_active_skills(session: Session, user_id: str) -> list[ActiveSkill]:
             public_source=public.source,
             has_custom_name=bool(added.custom_name),
         ))
+
+    official_stmt = select(PublicSkill).where(
+        PublicSkill.source == "official",
+        PublicSkill.status == "approved",
+    ).order_by(PublicSkill.created_at, PublicSkill.id)
+    official_skills = session.exec(official_stmt).all()
+    if official_skills:
+        official_ids = [public.id for public in official_skills]
+        official_links = session.exec(
+            select(UserAddedSkill).where(
+                UserAddedSkill.user_id == user_id,
+                col(UserAddedSkill.public_skill_id).in_(official_ids),
+            )
+        ).all()
+        link_by_public_id = {link.public_skill_id: link for link in official_links}
+
+        for public in official_skills:
+            link = link_by_public_id.get(public.id)
+            if link is not None and not link.is_active:
+                continue
+            custom_name = link.custom_name if link is not None else None
+            skills.append(ActiveSkill(
+                id=public.id,
+                name=custom_name or public.name,
+                description=public.description or "",
+                instructions=public.instructions or "",
+                source="added",
+                added_id=link.id if link is not None else None,
+                triggers=parse_skill_triggers(public.tags),
+                public_source=public.source,
+                has_custom_name=bool(custom_name),
+            ))
 
     return skills
 

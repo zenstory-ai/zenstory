@@ -611,7 +611,14 @@ async def test_load_skill_and_read_resource_reverse_map_all_15_official_english_
     assert res_file["status"] == "success"
     assert res_file["data"]["content"] == "Official English-mapped guide"
 
-    # Tenant isolation: another user who did NOT enable the skill cannot load it!
+    # Opt-out isolation: another user who opted out of the official skill cannot load it!
+    outline_pub = db_session.exec(
+        select(PublicSkill).where(PublicSkill.name == "创建大纲", PublicSkill.source == "official")
+    ).one()
+    db_session.add(
+        UserAddedSkill(user_id=other.id, public_skill_id=outline_pub.id, is_active=False)
+    )
+    db_session.commit()
     other_ctx = AgentRequestContext(
         session=db_session,
         user_id=other.id,
