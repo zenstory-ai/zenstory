@@ -103,6 +103,7 @@ beforeEach(async () => {
     if (path === '/api/v1/workspace/first-work') return json({ status: 'ineligible', project_id: null, static_guidance: false })
     if (path === '/api/v1/agent/suggest') return json({ suggestions: [`${(body as { project_id: string }).project_id.toUpperCase()} OWN SUGGESTION`] })
     if (path === '/api/v1/subscription/quota') return json({ ai_conversations: { used: 0, limit: 100 }, plan: 'free' })
+    if (path === '/api/v1/subscription/me') return json({ tier: 'free', status: 'active', current_period_end: null, days_remaining: null, last_expired_plan: null, expired_at: null })
     if (path === '/api/v1/projects/progress') return json([])
     if (/\/locales\/(en|zh)\/[^/]+\.json/.test(path)) return json({})
     unexpected.push(path); throw new Error(`OFFLINE_API_DENIED ${path}`)
