@@ -843,8 +843,10 @@ async def run_loop_agent_streaming(
                 # 是被截断，不是写完，不说「已保存，请自查」。
                 followup, cut_notice = await _body_cut_followup(cut_bodies, read_guard, english, req_ctx)
                 yield cut_notice
-            elif not req_ctx.has_pending_empty_file() and (
-                new_saved or ((bool(create_ids - failed_ids) or run_resumed) and ended_on_file)
+            elif (
+                not run_policy.soft_stopped_by_breaker
+                and not req_ctx.has_pending_empty_file()
+                and (new_saved or ((bool(create_ids - failed_ids) or run_resumed) and ended_on_file))
             ):
                 # 定位过整章替换、新正文却没落库的章节（AgentRequestContext 的结构化保存事实）：不算已保存，不列它的原稿字数。
                 unsaved_ids = req_ctx.unsaved_chapter_replacement_ids()

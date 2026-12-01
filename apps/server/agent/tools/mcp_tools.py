@@ -3190,6 +3190,31 @@ async def update_project(
 
 NOTES_FULL_NOTE = "写作约定已接近 4000 字上限，这次没有记入；请作者在 AI 记忆里精简后再记。"
 
+_PROJECT_FIELD_CONDENSE_HINTS: dict[str, str] = {
+    "current_phase": "只保留当前阶段、最新已完成进度与下一步计划，删掉逐章流水账",
+    "writing_style": "合并同类风格规则，删掉举例与重复描述",
+    "summary": "压缩已落定的早期细节，只保留核心主线与当前关键设定",
+    "notes": "仅保留最核心的作者明确约定条目",
+}
+
+
+def _format_project_field_too_long_error(exc: ProjectStatusFieldTooLongError) -> str:
+    """Build unmistakable, ratio-aware condensation guidance for update_project overflow."""
+    parts: list[str] = []
+    for violation in exc.violations:
+        cut_pct = min(99, round(violation.chars_to_cut * 100 / max(violation.actual_length, 1)))
+        hint = _PROJECT_FIELD_CONDENSE_HINTS.get(violation.field_name, "精炼压缩旧细节")
+        parts.append(
+            f"{violation.field_name} 当前传入 {violation.actual_length} 字，超出 {violation.max_length} 字上限"
+            f"（多出 {violation.excess} 字）；至少需删减 {violation.chars_to_cut} 字（约 {cut_pct}%）"
+            f"才能压到建议目标 {violation.recommended_target} 字以内（{hint}）"
+        )
+    return (
+        "；".join(parts)
+        + "。不要只微删几十上百字反复试探，请直接从头精简重写至建议目标字数以内后一次提交；"
+        "如本轮无需更新项目记忆，也可直接跳过 update_project（不影响已保存的章节与文件），直接向作者回复总结。"
+    )
+
 
 def _update_project_sync(
     args: dict[str, Any],
@@ -3327,12 +3352,23 @@ def _update_project_sync(
 
             return _make_result({"status": "success", "data": result}, tool_name=tool_name)
         except ProjectStatusFieldTooLongError as exc:
+            extra_fields: dict[str, Any] = {
+                "chars_to_cut": exc.chars_to_cut,
+            }
+            if len(exc.violations) > 1:
+                extra_fields["violating_fields"] = [
+                    {
+                        "field_name": v.field_name,
+                        "actual_length": v.actual_length,
+                        "max_length": v.max_length,
+                        "excess": v.excess,
+                        "recommended_target": v.recommended_target,
+                        "chars_to_cut": v.chars_to_cut,
+                    }
+                    for v in exc.violations
+                ]
             return _make_structured_error(
-                (
-                    f"{exc.field_name} 当前传入 {exc.actual_length} 字，超出 {exc.max_length} 字上限"
-                    f"（多出 {exc.excess} 字）；请精炼压缩旧细节至 {exc.recommended_target} 字以内后重试，"
-                    "留出后续更新空间。"
-                ),
+                _format_project_field_too_long_error(exc),
                 error_type=EDIT_ERROR_PROJECT_FIELD_TOO_LONG,
                 user_message=edit_error_user_message(EDIT_ERROR_PROJECT_FIELD_TOO_LONG),
                 tool_name=tool_name,
@@ -3342,6 +3378,7 @@ def _update_project_sync(
                 max_length=exc.max_length,
                 excess=exc.excess,
                 recommended_target=exc.recommended_target,
+                **extra_fields,
             )
         except Exception as e:
             return _make_error(str(e), tool_name=tool_name)

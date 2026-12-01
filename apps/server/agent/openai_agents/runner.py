@@ -252,6 +252,16 @@ LOOP_TIME_LANDING_PROMPT_EN = (
     "- If everything the author requested this turn is already saved, summarize the saved files and word counts in 1–3 sentences without inventing remaining tasks;\n"
     "- Only if part of the author's explicit request could not be finished in time, state plainly what is done and what remains (the author can reply \"continue\" to finish the rest)."
 )
+LOOP_UPDATE_PROJECT_SOFT_SKIP_PROMPT = (
+    "[系统提醒] update_project 已连续多次超出字数上限，本轮已暂停更新项目记忆"
+    "（原有项目记忆保持不变，不影响已保存的章节或文件）。"
+    "请立即停止调用 update_project，不要再尝试压缩或重提交，直接用文字向作者回复并总结本轮已完成的工作。"
+)
+LOOP_UPDATE_PROJECT_SOFT_SKIP_PROMPT_EN = (
+    "[System note] update_project exceeded its field length limit repeatedly, so project memory updates are paused for this round "
+    "(existing project memory remains unchanged, and all saved chapters/files are intact). "
+    "Stop calling update_project immediately and reply directly to the author summarizing what was completed this round."
+)
 
 
 @dataclasses.dataclass
@@ -266,6 +276,7 @@ class RunExecutionPolicy:
 
     defer_wall_clock_soft_landing: bool = False
     deferred_wall_clock_exhausted: dict[str, Any] | None = None
+    soft_stopped_by_breaker: bool = False
 
 
 def _stop_run_after_tools(
@@ -295,6 +306,11 @@ def _stop_run_after_tools(
         return ToolsToFinalOutputResult(
             is_final_output=True,
             final_output=failure_breaker.trip.user_message(),
+        )
+    if failure_breaker is not None and failure_breaker.soft_stop is not None:
+        return ToolsToFinalOutputResult(
+            is_final_output=True,
+            final_output="",
         )
     if read_guard is not None and read_guard.trip is not None:
         return ToolsToFinalOutputResult(
@@ -481,6 +497,83 @@ def _landing_write_facts(
     return "\n" + "\n".join(parts)
 
 
+def _saved_titles_for_soft_stop(
+    read_guard: RepeatReadGuard | None,
+    request_context: AgentRequestContext | None,
+) -> list[str]:
+    """Collect confirmed saved file titles (excluding pending empty files, unsaved replacements, and deletions)."""
+    pending_ids: set[str] = set()
+    if request_context is not None:
+        for entry in request_context.get_pending_empty_files():
+            fid = str(entry.get("file_id") or entry.get("id") or "").strip()
+            if fid:
+                pending_ids.add(fid)
+    unsaved_replacements = (
+        request_context.unsaved_chapter_replacement_ids() if request_context is not None else set()
+    )
+    deleted_ids = set(read_guard.files_deleted) if read_guard is not None else set()
+    excluded = pending_ids | unsaved_replacements | deleted_ids
+
+    titles_by_id: dict[str, str] = {}
+    if request_context is not None:
+        for fid, title in request_context.saved_bodies_this_request().items():
+            clean_id = str(fid or "").strip()
+            if clean_id and clean_id not in excluded:
+                titles_by_id[clean_id] = str(title or "").strip()
+    if read_guard is not None:
+        for fid, title in read_guard.files_written.items():
+            clean_id = str(fid or "").strip()
+            if clean_id and clean_id not in excluded:
+                titles_by_id[clean_id] = titles_by_id.get(clean_id) or str(title or "").strip()
+    return list(dict.fromkeys(t for t in titles_by_id.values() if t))
+
+
+def _soft_stop_wrap_up_text(
+    read_guard: RepeatReadGuard | None,
+    request_context: AgentRequestContext | None,
+    *,
+    english: bool,
+    has_prior_chat_text: bool,
+) -> str:
+    """Deterministic factual wrap-up reply when update_project overflow soft-stops a stubborn run."""
+    if has_prior_chat_text:
+        return (
+            "\n\n(Project memory fields exceeded the length limit and were not updated this round; "
+            "existing project memory remains unchanged.)"
+            if english
+            else "\n\n（项目记忆字段超出字数上限，本次暂未更新项目记忆，原有内容保持不变。）"
+        )
+    saved_titles = _saved_titles_for_soft_stop(read_guard, request_context)
+    if saved_titles:
+        if english:
+            named = ", ".join(f'"{t}"' for t in saved_titles[:10])
+            if len(saved_titles) > 10:
+                named += f" and {len(saved_titles) - 10} more"
+            return (
+                f"Saved {named}. Project memory fields exceeded the length limit and were not updated "
+                "this round, while all saved files remain intact."
+            )
+        named = "、".join(f"《{t}》" for t in saved_titles[:10])
+        if len(saved_titles) > 10:
+            named += f"等 {len(saved_titles)} 份文件"
+        return (
+            f"{named}已保存；项目记忆字段超出字数上限，本次暂未更新项目记忆，其余已完成内容不受影响。"
+        )
+    if read_guard is not None and read_guard.write_succeeded:
+        return (
+            "Your file changes have been saved. Project memory fields exceeded the length limit and "
+            "were not updated this round; existing project memory remains unchanged."
+            if english
+            else "本轮已完成的文件改动已保存；项目记忆字段超出字数上限，本次暂未更新项目记忆，原有内容保持不变。"
+        )
+    return (
+        "Project memory fields exceeded the length limit and were not updated this round; "
+        "existing project memory remains unchanged. You can trim them in the AI Memory panel and try again."
+        if english
+        else "项目记忆字段超出字数上限，本次暂未更新项目记忆，原有内容保持不变。您可以在项目记忆面板中适当精简后再试。"
+    )
+
+
 class _ModelCallCountingFilter:
     """call_model_input_filter：每次模型调用前计数，再交给内层过滤器处理输入。
 
@@ -502,6 +595,7 @@ class _ModelCallCountingFilter:
         landing_turns: int = SOFT_LANDING_TURNS,
         read_guard: RepeatReadGuard | None = None,
         request_context: AgentRequestContext | None = None,
+        failure_breaker: ToolFailureBreaker | None = None,
         english: bool = False,
     ) -> None:
         self._inner = inner
@@ -510,6 +604,7 @@ class _ModelCallCountingFilter:
         self._landing_turns = landing_turns
         self._read_guard = read_guard
         self._request_context = request_context
+        self._failure_breaker = failure_breaker
         self._english = english
         # 本次 SDK run 已发起的模型调用数（区别于 run_meter 的请求级累计）。
         self.calls = 0
@@ -542,9 +637,34 @@ class _ModelCallCountingFilter:
     def _with_landing(self, model_data: Any) -> Any:
         remaining = self._landing_remaining()
         if remaining is None and not self._run_meter.past_wrap_up:
+            if (
+                self._failure_breaker is not None
+                and self._failure_breaker.consume_update_project_wrap_up_reminder()
+            ):
+                from agents.run_config import ModelInputData
+
+                facts = _landing_write_facts(
+                    self._read_guard,
+                    self._request_context,
+                    english=self._english,
+                )
+                prompt = (
+                    LOOP_UPDATE_PROJECT_SOFT_SKIP_PROMPT_EN
+                    if self._english
+                    else LOOP_UPDATE_PROJECT_SOFT_SKIP_PROMPT
+                )
+                # One-shot soft-skip guidance: does NOT mark landing_injected so the
+                # model delivers a normal end_turn summary with no ITERATION_EXHAUSTED card.
+                reminder = {"role": "user", "content": prompt + facts}
+                return ModelInputData(
+                    input=[*list(model_data.input or []), reminder],
+                    instructions=model_data.instructions,
+                )
             return model_data
         from agents.run_config import ModelInputData
 
+        if self._failure_breaker is not None:
+            self._failure_breaker.consume_update_project_wrap_up_reminder()
         self.landing_injected = True
         facts = _landing_write_facts(
             self._read_guard,
@@ -1072,6 +1192,7 @@ async def run_openai_agents_streaming_agent(
         )
     )
     response_length = 0
+    saw_file_tag = False
     thinking_chars = 0
     tool_calls_count = 0
     tool_names_by_call_id: dict[str, str] = {}
@@ -1207,6 +1328,7 @@ async def run_openai_agents_streaming_agent(
             max_turns=AGENT_TOOL_CALL_MAX_ITERATIONS,
             read_guard=read_guard,
             request_context=req_ctx,
+            failure_breaker=failure_breaker,
             english=english,
         )
         run_hooks = build_agent_run_hooks(start_model, run_meter=run_meter, request_context=req_ctx)
@@ -1291,6 +1413,8 @@ async def run_openai_agents_streaming_agent(
                             yield StreamEvent(type=StreamEventType.TEXT, data={"text": text})
                             call_text.append(text)
                             call_text_length += len(text)
+                            if not saw_file_tag and FILE_START_PATTERN.search("".join(call_text[-4:])) is not None:
+                                saw_file_tag = True
                             if not call_head_checked and req_ctx.overdue_file_bodies():
                                 joined_head = "".join(call_text)
                                 if FILE_START_PATTERN.search(joined_head) is not None:
@@ -1482,8 +1606,8 @@ async def run_openai_agents_streaming_agent(
                         },
                     )
 
-                    if failure_breaker.is_open and not failure_stopped:
-                        # 熔断由 tool_use_behavior 在 SDK turn 内同步生效；这里同样只是
+                    if (failure_breaker.is_open or failure_breaker.soft_stop is not None) and not failure_stopped:
+                        # 熔断或非致命软停止由 tool_use_behavior 在 SDK turn 内同步生效；这里同样只是
                         # 第二道保险，并让上面的护栏截断任何越界的新一轮。
                         failure_stopped = True
                         _safe_cancel(result, "after_turn")
@@ -1591,6 +1715,39 @@ async def run_openai_agents_streaming_agent(
                 error_data=failure_trip.as_event_data(agent_type),
             ):
                 yield event
+            return
+
+        soft_stop = failure_breaker.consume_soft_stop()
+        if soft_stop is not None:
+            # 辅助工具（update_project 字段超限）在软跳过后仍被固执重试：
+            # 不发致命 ERROR，避免抹掉已保存章节或留空助手回复；按结构化写入事实补一句确定性收尾后正常 end_turn。
+            log_with_context(
+                logger,
+                30,  # WARNING
+                "Soft-stopping agent run after repeated update_project field overflow",
+                agent_type=agent_type,
+                soft_stop_reason=soft_stop.reason,
+                tool_name=soft_stop.tool_name,
+                failures=soft_stop.failures,
+                total_failures=failure_breaker.total_failures,
+                last_error=soft_stop.last_error,
+            )
+            if run_policy is not None:
+                run_policy.soft_stopped_by_breaker = True
+            if not req_ctx.has_pending_empty_file():
+                wrap_up = _soft_stop_wrap_up_text(
+                    read_guard,
+                    req_ctx,
+                    english=english,
+                    has_prior_chat_text=response_length > 0 and not saw_file_tag,
+                )
+                response_length += len(wrap_up)
+                yield StreamEvent(type=StreamEventType.TEXT, data={"text": wrap_up})
+            usage = _usage_dict_from_result(result)
+            yield StreamEvent(
+                type=StreamEventType.MESSAGE_END,
+                data={"stop_reason": "end_turn", "usage": usage},
+            )
             return
 
         no_progress_trip = read_guard.trip

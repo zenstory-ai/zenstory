@@ -28,6 +28,7 @@ from typing import Any
 from agent.openai_agents.events import parse_json_object, tool_error_text
 from agent.openai_agents.repeat_edit_guard import EDIT_GUARD_ERROR_TYPES
 from agent.openai_agents.repeat_read_guard import GUARD_ERROR_TYPES
+from config.project_status import PROJECT_STATUS_RECOMMENDED_TARGETS
 
 # 同一调用以等价错误连续失败多少次后熔断。取 3：第 1 次失败让模型看到错误，
 # 第 2 次（原样重试）在错误里附上「别再原样重试」的提示，第 3 次仍旧失败就停。
@@ -72,14 +73,18 @@ _ORDERING_ERROR_TYPES = frozenset({"file_body_pending"})
 TRIP_REASON_IDENTICAL = "repeated_identical_tool_failure"
 TRIP_REASON_RECOVERY = "repeated_recoverable_tool_failure"
 TRIP_REASON_TOTAL = "too_many_tool_failures"
+# 非致命软停止原因：update_project 字段超限在软跳过提醒后仍被固执重试时，
+# 由 runner 同步终止当前 SDK run 并正常收尾，绝不以致命 ERROR 抹掉已保存正文。
+SOFT_STOP_REASON_PROJECT_FIELD_TOO_LONG = "update_project_field_too_long_exhausted"
 # 调用不存在或已停用的工具名（如旧历史里的 query_files）时工具根本未执行，
 # 只返回清晰结构化错误引导模型改用当前可用工具，不计入熔断（由 max_turns 兜底轮数上限）。
 _NON_BREAKER_ERROR_TYPES = frozenset({"tool_not_found"})
 
 # 这几类失败即使模型每次换一点参数，恢复动作也不变：文件标识无效时必须重新取得
-# 当前真实标识；update_project 字段超限时必须大幅精炼至目标字数以内；同一文件的
-# 锚点不存在时必须重读当前段落。按完整参数分别计数会让“枚举相似 UUID / 微删几个字
-# 在 4000 边缘来回震荡”绕到请求累计十次才停。
+# 当前真实标识；update_project 字段超限时必须大幅精炼至目标字数以内（或直接跳过）；
+# 同一文件的锚点不存在时必须重读当前段落。
+# 仅无效文件 id 提前触发致命熔断；update_project 字段超限属辅助项目记忆写入，
+# 达阈值时走非致命软跳过（并在固执重试时走非致命软停止），避免写完正文后因记忆超限熔断导致空回复。
 _FILE_NOT_FOUND_ERROR_TYPE = "file_not_found"
 _ANCHOR_NOT_FOUND_ERROR_TYPE = "anchor_not_found"
 _PROJECT_FIELD_TOO_LONG_ERROR_TYPE = "project_field_too_long"
@@ -87,7 +92,6 @@ _FILE_NOT_FOUND_FAMILY = ("edit_file", _FILE_NOT_FOUND_ERROR_TYPE, "*")
 _PROJECT_FIELD_TOO_LONG_FAMILY = ("update_project", _PROJECT_FIELD_TOO_LONG_ERROR_TYPE, "*")
 _EARLY_TRIP_RECOVERY_FAMILIES: frozenset[tuple[str, str, str]] = frozenset({
     _FILE_NOT_FOUND_FAMILY,
-    _PROJECT_FIELD_TOO_LONG_FAMILY,
 })
 
 # 对外展示的错误摘要上限（SQL 报错可能带完整语句和参数）。
@@ -326,6 +330,17 @@ class ToolFailureTrip:
         }
 
 
+@dataclass(frozen=True)
+class ToolFailureSoftStop:
+    """非致命软停止现场：辅助工具反复超限且忽略软跳过提醒时，同步结束当前 run 并正常收尾。"""
+
+    reason: str
+    tool_name: str
+    failures: int
+    threshold: int
+    last_error: str
+
+
 @dataclass
 class _CallStreak:
     fingerprint: str
@@ -346,6 +361,9 @@ class ToolFailureBreaker:
     total_failures: int = 0
     consecutive_failures: int = 0
     trip: ToolFailureTrip | None = None
+    soft_stop: ToolFailureSoftStop | None = None
+    update_project_soft_skipped: bool = False
+    _pending_update_project_wrap_up: bool = False
     _streaks: dict[tuple[str, str], _CallStreak] = field(default_factory=dict)
     _recovery_families: dict[tuple[str, str, str], int] = field(default_factory=dict)
     # 同一模型回复批次内并列发出的顺序守卫拒绝（如 11 个并行 delete_file 全触发 file_body_pending）
@@ -359,6 +377,19 @@ class ToolFailureBreaker:
     @property
     def is_open(self) -> bool:
         return self.trip is not None
+
+    def consume_update_project_wrap_up_reminder(self) -> bool:
+        """Consume the one-shot soft-skip wrap-up reminder for update_project overflow."""
+        if not self._pending_update_project_wrap_up:
+            return False
+        self._pending_update_project_wrap_up = False
+        return True
+
+    def consume_soft_stop(self) -> ToolFailureSoftStop | None:
+        """Return and clear any pending non-fatal soft stop so subsequent runs are not poisoned."""
+        current = self.soft_stop
+        self.soft_stop = None
+        return current
 
     @property
     def lifetime_failure_cap(self) -> int:
@@ -393,6 +424,10 @@ class ToolFailureBreaker:
             # 同一调用成功：它的连续失败计数清零。
             self._streaks.pop(key, None)
             _clear_recovery_families(self._recovery_families, tool_name, raw_arguments, parsed_args=parsed_args)
+            if tool_name == "update_project":
+                self.update_project_soft_skipped = False
+                self._pending_update_project_wrap_up = False
+                self.soft_stop = None
             if tool_name == "edit_file":
                 self._counted_file_not_found_batches.clear()
             # 跨文件的真实有效写入（非空占位、非无改动）推进了批量任务，重置连续失败计数；
@@ -412,6 +447,55 @@ class ToolFailureBreaker:
                 return output_text
             self._counted_ordering_batches.add(batch_key)
 
+        recovery_key = _recovery_family_key(
+            tool_name, raw_arguments, payload, parsed_args=parsed_args
+        )
+        last_error = _preview(_extract_error_message(payload))
+
+        if recovery_key == _PROJECT_FIELD_TOO_LONG_FAMILY:
+            # update_project 字段超限属于辅助项目记忆写入，不得因为反复微删就触发致命
+            # tool_failure_circuit_open 抹掉已保存的章节与正常回复：
+            # 第 1 次原样返回清晰超限与删减比例指引；第 2 次附强化恢复/跳过提示；
+            # 第 3 次（max_identical_failures）进入非致命软跳过并由 runner 追加一次收尾提醒；
+            # 若模型仍固执重试（第 4 次及以上）则触发非致命 soft_stop，同步停下当前 run 并由 runner 正常收尾。
+            self.total_failures += 1
+            recovery_count = self._recovery_families.get(recovery_key, 0) + 1
+            self._recovery_families[recovery_key] = recovery_count
+            if self.trip is None and self.total_failures >= self.lifetime_failure_cap:
+                self.trip = ToolFailureTrip(
+                    reason=TRIP_REASON_TOTAL,
+                    tool_name=tool_name,
+                    failures=self.total_failures,
+                    threshold=self.lifetime_failure_cap,
+                    last_error=last_error,
+                )
+                return output_text
+            if recovery_count > self.max_identical_failures:
+                self.update_project_soft_skipped = True
+                self._pending_update_project_wrap_up = False
+                if self.soft_stop is None:
+                    self.soft_stop = ToolFailureSoftStop(
+                        reason=SOFT_STOP_REASON_PROJECT_FIELD_TOO_LONG,
+                        tool_name=tool_name,
+                        failures=recovery_count,
+                        threshold=self.max_identical_failures + 1,
+                        last_error=last_error,
+                    )
+                return _with_project_field_soft_skip_hint(output_text, recovery_count)
+            if recovery_count == self.max_identical_failures:
+                self.update_project_soft_skipped = True
+                self._pending_update_project_wrap_up = True
+                return _with_project_field_soft_skip_hint(output_text, recovery_count)
+            if recovery_count >= 2:
+                return _with_recovery_hint(
+                    output_text,
+                    str(error_type or ""),
+                    recovery_count,
+                    self.max_identical_failures,
+                    payload=payload,
+                )
+            return output_text
+
         self.total_failures += 1
         self.consecutive_failures += 1
         streak: _CallStreak | None = None
@@ -425,9 +509,6 @@ class ToolFailureBreaker:
                 streak = _CallStreak(fingerprint=fingerprint, count=1)
                 self._streaks[key] = streak
 
-        recovery_key = _recovery_family_key(
-            tool_name, raw_arguments, payload, parsed_args=parsed_args
-        )
         recovery_count = 0
         if recovery_key is not None:
             if (
@@ -446,9 +527,8 @@ class ToolFailureBreaker:
                 recovery_count = self._recovery_families.get(recovery_key, 0) + 1
                 self._recovery_families[recovery_key] = recovery_count
 
-        last_error = _preview(_extract_error_message(payload))
         if self.trip is None:
-            # 无效文件 id 与 update_project 字段超限提前熔断（防止猜 id 或在字数上限边缘微删空转）。
+            # 无效文件 id 提前熔断（防止猜 id）。
             # 同一文件的锚点失败只附恢复提示、计入连续/累计失败上限：生产 11-01～03 这类失败多是
             # 长 old 差一两个字、大批编辑整批回滚，改前 78% 之后都在同一文件上改成功了，三次即停反而掐断能自己恢复的轮次。
             if recovery_key in _EARLY_TRIP_RECOVERY_FAMILIES and recovery_count >= self.max_identical_failures:
@@ -490,6 +570,7 @@ class ToolFailureBreaker:
                 str(payload.get("error_type") or ""),
                 recovery_count,
                 self.max_identical_failures,
+                payload=payload,
             )
         if self.trip is None and streak is not None and streak.count >= 2:
             return _with_repeat_hint(output_text, streak.count, self.max_identical_failures)
@@ -517,7 +598,28 @@ def _with_repeat_hint(output_text: str, count: int, threshold: int) -> str:
     return json.dumps(hinted, ensure_ascii=False)
 
 
-def _with_recovery_hint(output_text: str, error_type: str, count: int, threshold: int) -> str:
+def _with_project_field_soft_skip_hint(output_text: str, count: int) -> str:
+    """Attach a non-fatal soft-skip instruction so the model stops retrying update_project and replies normally."""
+    hinted = dict(json.loads(output_text))
+    hinted["repeated_failures"] = count
+    hinted["update_project_skipped"] = True
+    hinted["retry_hint"] = (
+        f"update_project 已连续 {count} 次超出字数上限，本轮已暂停继续更新项目记忆"
+        "（原有项目记忆保持不变，不影响已保存的章节或文件）。"
+        "请立即停止调用 update_project，不要再尝试压缩或重提交，"
+        "直接用文字向作者回复并总结本轮已完成的工作。"
+    )
+    return json.dumps(hinted, ensure_ascii=False)
+
+
+def _with_recovery_hint(
+    output_text: str,
+    error_type: str,
+    count: int,
+    threshold: int,
+    *,
+    payload: dict[str, Any] | None = None,
+) -> str:
     remaining = max(threshold - count, 0)
     hinted = dict(json.loads(output_text))
     hinted["repeated_failures"] = count
@@ -529,11 +631,36 @@ def _with_recovery_hint(output_text: str, error_type: str, count: int, threshold
             "不能把失败解释成权限问题。"
         )
     elif error_type == _PROJECT_FIELD_TOO_LONG_ERROR_TYPE:
-        recovery = (
-            "update_project 字段已连续超出字数上限。不要只微删几个字反复试探："
-            "请按错误提示大幅精炼压缩旧细节至建议目标字数以内（summary ≤3000 字、"
-            "current_phase / writing_style ≤700 字）后再提交一次；"
+        field_name = payload.get("field_name") if isinstance(payload, dict) else None
+        actual_length = payload.get("actual_length") if isinstance(payload, dict) else None
+        recommended_target = payload.get("recommended_target") if isinstance(payload, dict) else None
+        if (
+            isinstance(field_name, str)
+            and field_name
+            and isinstance(actual_length, int)
+            and actual_length > 0
+            and isinstance(recommended_target, int)
+            and recommended_target > 0
+        ):
+            chars_to_cut = max(actual_length - recommended_target, 1)
+            cut_pct = min(99, round(chars_to_cut * 100 / actual_length))
+            target_guidance = (
+                f"当前 {field_name} 为 {actual_length} 字，至少需删减 {chars_to_cut} 字（约 {cut_pct}%）"
+                f"才能压到建议目标 {recommended_target} 字以内"
+            )
+        else:
+            summary_target = PROJECT_STATUS_RECOMMENDED_TARGETS["summary"]
+            phase_target = PROJECT_STATUS_RECOMMENDED_TARGETS["current_phase"]
+            target_guidance = (
+                f"请按错误提示从头精炼重写至建议目标字数以内（summary ≤{summary_target} 字、"
+                f"current_phase / writing_style ≤{phase_target} 字）"
+            )
+        hinted["retry_hint"] = (
+            "update_project 字段已连续超出字数上限。不要只微删几十上百字反复试探："
+            f"{target_guidance}后再一次性提交，或直接跳过 update_project（不影响已保存的章节与文件）向作者回复总结。"
+            f"再发生 {remaining} 次超限，本轮将跳过 update_project 更新。"
         )
+        return json.dumps(hinted, ensure_ascii=False)
     else:
         recovery = (
             "同一文件已连续定位失败。先用 read_files(ids=[...]) 重读当前文件"
@@ -553,9 +680,11 @@ __all__ = [
     "MAX_IDENTICAL_TOOL_FAILURES",
     "MAX_LIFETIME_TOOL_FAILURES_MULTIPLIER",
     "MAX_TOOL_FAILURES_PER_REQUEST",
+    "SOFT_STOP_REASON_PROJECT_FIELD_TOO_LONG",
     "TRIP_REASON_IDENTICAL",
     "TRIP_REASON_RECOVERY",
     "TRIP_REASON_TOTAL",
     "ToolFailureBreaker",
+    "ToolFailureSoftStop",
     "ToolFailureTrip",
 ]
