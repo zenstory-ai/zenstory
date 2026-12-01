@@ -12,7 +12,7 @@ from typing import Any
 
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from agent.skills.active_skills import get_skill_resource, list_skill_resources
 from agent.skills.package import (
@@ -144,7 +144,8 @@ def resolve_owned_skill(session: Session, user_id: str, skill_id: str) -> OwnedS
     """
     Resolve a skill id as returned by GET /skills for the current user.
 
-    自建技能用 UserSkill.id；已添加的公共技能用 UserAddedSkill.id。
+    自建技能用 UserSkill.id；已添加的公共技能用 UserAddedSkill.id；
+    内置默认启用的官方技能（尚未建立 UserAddedSkill 行时）可用 PublicSkill.id。
     不属于当前用户的一律 404（不泄露存在性）。
     """
     user_skill = session.exec(
@@ -167,7 +168,108 @@ def resolve_owned_skill(session: Session, user_id: str, skill_id: str) -> OwnedS
         added, public = row
         return OwnedSkill(source="added", added=added, public_skill=public)
 
+    official = session.exec(
+        select(PublicSkill).where(
+            PublicSkill.id == skill_id,
+            PublicSkill.source == "official",
+            PublicSkill.status == "approved",
+        )
+    ).first()
+    if official is not None:
+        link = session.exec(
+            select(UserAddedSkill).where(
+                UserAddedSkill.user_id == user_id,
+                UserAddedSkill.public_skill_id == official.id,
+            )
+        ).first()
+        if link is None or link.is_active:
+            return OwnedSkill(source="added", added=link, public_skill=official)
+
     raise _not_found()
+
+
+def list_active_official_skills(
+    session: Session, user_id: str
+) -> list[tuple[PublicSkill, UserAddedSkill | None]]:
+    """Return active approved official skills for ``user_id`` in deterministic order.
+
+    Approved official skills are enabled by default unless the user has an
+    explicit opt-out row ``UserAddedSkill(is_active=False)``.
+    """
+    official_skills = session.exec(
+        select(PublicSkill)
+        .where(
+            PublicSkill.source == "official",
+            PublicSkill.status == "approved",
+        )
+        .order_by(PublicSkill.created_at, PublicSkill.id)
+    ).all()
+    if not official_skills:
+        return []
+
+    official_ids = [item.id for item in official_skills]
+    links = session.exec(
+        select(UserAddedSkill).where(
+            UserAddedSkill.user_id == user_id,
+            col(UserAddedSkill.public_skill_id).in_(official_ids),
+        )
+    ).all()
+    link_by_public_id = {link.public_skill_id: link for link in links}
+
+    active: list[tuple[PublicSkill, UserAddedSkill | None]] = []
+    for public in official_skills:
+        link = link_by_public_id.get(public.id)
+        if link is not None and not link.is_active:
+            continue
+        active.append((public, link))
+    return active
+
+
+def set_official_skill_active(
+    session: Session,
+    user_id: str,
+    public_skill_id: str,
+    *,
+    is_active: bool,
+) -> UserAddedSkill:
+    """Upsert a user's ``UserAddedSkill`` active/opt-out override for an official skill.
+
+    Never mutates ``PublicSkill.add_count`` because approved official skills are
+    default-enabled built-ins rather than opt-in collection additions.
+    """
+    existing = session.exec(
+        select(UserAddedSkill).where(
+            UserAddedSkill.user_id == user_id,
+            UserAddedSkill.public_skill_id == public_skill_id,
+        )
+    ).first()
+    if existing is not None:
+        existing.is_active = is_active
+        session.add(existing)
+        session.flush()
+        return existing
+
+    row = UserAddedSkill(
+        user_id=user_id,
+        public_skill_id=public_skill_id,
+        is_active=is_active,
+    )
+    try:
+        with session.begin_nested():
+            session.add(row)
+            session.flush()
+        return row
+    except IntegrityError:
+        concurrent = session.exec(
+            select(UserAddedSkill).where(
+                UserAddedSkill.user_id == user_id,
+                UserAddedSkill.public_skill_id == public_skill_id,
+            )
+        ).one()
+        concurrent.is_active = is_active
+        session.add(concurrent)
+        session.flush()
+        return concurrent
 
 
 def instructions_hidden_from_users(public: PublicSkill) -> bool:

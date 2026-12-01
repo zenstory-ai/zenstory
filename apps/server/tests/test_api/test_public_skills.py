@@ -353,12 +353,12 @@ async def test_list_public_skills_combined_filters(client: AsyncClient, db_sessi
 
 @pytest.mark.integration
 async def test_list_public_skills_shows_is_added(client: AsyncClient, db_session: Session):
-    """Test that is_added flag is correctly set for user's added skills."""
+    """Test that is_added flag is correctly set for user's added community skills."""
     user = await create_test_user(db_session)
     headers = await get_auth_headers(client)
 
-    skill1 = create_test_skill(db_session, name="Added Skill")
-    skill2 = create_test_skill(db_session, name="Not Added Skill")
+    skill1 = create_test_skill(db_session, name="Added Skill", source="community")
+    skill2 = create_test_skill(db_session, name="Not Added Skill", source="community")
 
     # Add skill1 to user's collection
     added = UserAddedSkill(user_id=user.id, public_skill_id=skill1.id)
@@ -534,11 +534,11 @@ async def test_get_skill_requires_auth(client: AsyncClient, db_session: Session)
 
 @pytest.mark.integration
 async def test_add_skill_success(client: AsyncClient, db_session: Session):
-    """Test successfully adding a skill to user's collection."""
+    """Test successfully adding a community skill to user's collection."""
     user = await create_test_user(db_session)
     headers = await get_auth_headers(client)
 
-    skill = create_test_skill(db_session, name="Test Skill", add_count=5)
+    skill = create_test_skill(db_session, name="Test Skill", source="community", add_count=5)
 
     response = await client.post(f"/api/v1/public-skills/{skill.id}/add", headers=headers)
 
@@ -564,11 +564,11 @@ async def test_add_skill_success(client: AsyncClient, db_session: Session):
 
 @pytest.mark.integration
 async def test_add_skill_already_added(client: AsyncClient, db_session: Session):
-    """Test adding a skill that's already in user's collection."""
+    """Test adding a community skill that's already in user's collection."""
     user = await create_test_user(db_session)
     headers = await get_auth_headers(client)
 
-    skill = create_test_skill(db_session, name="Test Skill", add_count=5)
+    skill = create_test_skill(db_session, name="Test Skill", source="community", add_count=5)
 
     # Add skill first time
     await client.post(f"/api/v1/public-skills/{skill.id}/add", headers=headers)
@@ -659,11 +659,11 @@ async def test_add_skill_requires_auth(client: AsyncClient, db_session: Session)
 
 @pytest.mark.integration
 async def test_remove_skill_success(client: AsyncClient, db_session: Session):
-    """Test successfully removing a skill from user's collection."""
+    """Test successfully removing a community skill from user's collection."""
     user = await create_test_user(db_session)
     headers = await get_auth_headers(client)
 
-    skill = create_test_skill(db_session, name="Test Skill", add_count=5)
+    skill = create_test_skill(db_session, name="Test Skill", source="community", add_count=5)
 
     # Add skill first
     added = UserAddedSkill(user_id=user.id, public_skill_id=skill.id)
@@ -693,11 +693,11 @@ async def test_remove_skill_success(client: AsyncClient, db_session: Session):
 
 @pytest.mark.integration
 async def test_remove_skill_not_in_collection(client: AsyncClient, db_session: Session):
-    """Test removing a skill that's not in user's collection."""
+    """Test removing a community skill that's not in user's collection."""
     await create_test_user(db_session)
     headers = await get_auth_headers(client)
 
-    skill = create_test_skill(db_session, name="Test Skill")
+    skill = create_test_skill(db_session, name="Test Skill", source="community")
 
     response = await client.delete(f"/api/v1/public-skills/{skill.id}/remove", headers=headers)
 
@@ -706,11 +706,11 @@ async def test_remove_skill_not_in_collection(client: AsyncClient, db_session: S
 
 @pytest.mark.integration
 async def test_remove_skill_decrements_to_zero(client: AsyncClient, db_session: Session):
-    """Test that add_count doesn't go below zero."""
+    """Test that add_count doesn't go below zero for community skills."""
     user = await create_test_user(db_session)
     headers = await get_auth_headers(client)
 
-    skill = create_test_skill(db_session, name="Test Skill", add_count=1)
+    skill = create_test_skill(db_session, name="Test Skill", source="community", add_count=1)
 
     # Add skill
     added = UserAddedSkill(user_id=user.id, public_skill_id=skill.id)

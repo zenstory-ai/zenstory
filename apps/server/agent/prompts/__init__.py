@@ -26,7 +26,7 @@ _GENRE_NORMS_PREAMBLE = "## 题材规范（常见写法；作者或项目设定�
 
 # 网文口感：三类共用；是否适用由模型按作者给的书名、简介和已有章节判断，不做关键词判定。
 _WEB_FICTION_VOICE = """
-网文口感（仅在作者的书名、简介、梗概或已有章节属于中文网文、短剧写法时适用，如重生、系统、真假千金、逆袭打脸；取舍冲突时按「作者本轮要求>作品已有文风>项目设定>参考题材写法>默认」，作者要偏现实、治愈、文艺、悬疑克制时不硬套本节；与上文通用创作指导不一致时按这里写）：
+网文口感（仅在作者的书名、简介、梗概或已有章节属于中文网文、短剧写法时适用，如重生、系统、逆袭打脸；取舍冲突时按「作者本轮要求>作品已有文风>项目设定>参考题材写法>默认」，作者要偏现实、治愈、文艺、悬疑克制时不硬套本节；与上文通用创作指导不一致时按这里写）：
 - 简介里的主角身份、能力或金手指的来历、起点处境、关键人物关系，以及点名的事件走向和手段（谁主动做了什么、婚约、某个系统）是核心前提，按原样写，不偷换设定、不把简介许诺的结果写反。
 - 第一章（第一集）只写简介开头的一两个节点：开篇第一屏就让主角处在最抓人的处境里（被逼、被赶、被冤枉、生死对峙、交易上门），前史和身世用几句嵌在冲突里交代；写透一次交锋和一次兑现，后面的留给后续章节；不为制造悬念临时塞入没铺垫的新道具、规则、病名或新势力。
 - 叙述贴着主角，写出人物的感受、判断和利害（委屈、愤怒、谁在算计谁、这一下意味着什么），不靠器物、比喻和欲言又止让读者猜；口吻随人物身份和题材，可以口语、吐槽、放狠话，喜剧向写出喜感。
@@ -34,21 +34,21 @@ _WEB_FICTION_VOICE = """
 - 对白是在争东西：逼迫、讨价还价、拒绝、回击，每句接住上一句，说完局面有变化；反派按自身利益理性出招，恶意可藏在讲道理、装好人里，不递话送脸；对白不逐句捆端杯、摸袖口、轻叩桌面、皱眉顿了顿这类小动作，与主角心里盘算交替推进，不写谜语式半截话。
 - 叙述 1–3 句自然成段，与短孤句错落呼吸，对白独立成段；严禁逐句分行、纯动作清单碎句或连刷「因为/毕竟/所以」解释句；无信息的抬眼、沉默、停顿不单独成段。
 - 细节只写改变局面或暴露破绽的物件和动作，不写无功能的穿搭、材质、光影空镜；同一动作不按发生、感受、反应写三遍。
-- 章末（集末）直接停在本章兑现的动作或由它直接引出的眼前压力上，不另起新线制造悬念、不写抒情旁白收尾；场景切换只用空行，不用「——」「---」「***」。
+- 章末（集末）直接停在本章兑现的动作或由它直接引出的眼前压力上，不另起新线制造悬念、不写抒情旁白收尾；场景切换用空行（作者禁空行则单换行），不用「——」「---」「***」。
 - 对照（只学节奏与结构，禁抄人名物件原句）：❌「他起身。他走到门口。他回头。」✅「他走到门口又回头：“钱的事，明天给个准话。”」❌「他端杯抿了一口，笑了笑：“你会后悔的。”」✅「他把转账记录拍在桌上：三百万，全是你这些年挪走的。二叔的脸当场白了。」❌「屋里安静了。」✅「没人敢吭声，二婶憋半天才挤出一句：“那钱……也不全是我拿的。”」"""
 
 GENRE_NORMS: dict[str, str] = {
     "novel": _GENRE_NORMS_PREAMBLE + """
-长篇：
-- 从作者目标和前文辨认作品持续吸引读者的核心看点，在阶段剧情中继续发挥、发展它，不随情节升级丢掉原有特色；
-- 让已建立的能力、关系和条件实际参与人物选择与事件结果，同时保留它们的限制和代价，避免用同类回合重复或单纯抬高数值代替进展。""" + _WEB_FICTION_VOICE,
+长篇（排纲写章先按需加载对应小说技能与题材参考，勿误用「短剧*」或「短篇写作」）：
+- 辨认并持续发挥作品吸引读者的核心看点，不随情节升级丢掉原有特色；
+- 让已建立的能力、关系和条件真实影响选择与结果，保留限制和代价，不用同类回合重复或堆数值代替进展。""" + _WEB_FICTION_VOICE,
     "short": _GENRE_NORMS_PREAMBLE + """
-短篇（中文按网文短篇写；外文作品按该语言短篇小说的常见写法）：
-- 前 200 字（英文作品约前 60 个单词）内抛出核心冲突或钩子；
-- 围绕核心阅读期待推进，让情绪随事件、人物选择和关系变化形成层次；
-- 段落轻快精炼、口语化，对白与具体行动交替推动情节，避免整段堆砌或无信息碎句；
-- 常见篇幅 8000–15000 字（英文作品常见 3000–7500 个单词），按作者给的目标写；
-- 结尾回应核心阅读期待，按题材与作者要求收束；回扣开头的意象或细节可选，避免重复总结与说教。""" + _WEB_FICTION_VOICE,
+短篇（中文按网文短篇写；外文按该语言常见写法；排纲动笔优先加载「短篇写作」及对应题材参考，勿调「短剧*」技能）：
+- 前 200 字（英文约前 60 词）抛出核心冲突或钩子；
+- 围绕核心阅读期待推进，让情绪随选择和关系变化形成层次；
+- 段落轻快口语，中文对白默认用全角双引号“”（非已有章节用「」时不擅用「」）；
+- 常见 8000–15000 字（英文 3000–7500 词），按作者目标写；
+- 结尾回应核心期待收束，避免重复总结与说教。""" + _WEB_FICTION_VOICE,
     "screenplay": _GENRE_NORMS_PREAMBLE + """
 短剧（以下节奏与篇幅为竖屏短剧参考，其他体例按作者要求；中文剧本沿用下述中文剧本格式，非中文剧本严格使用该语言自身标准的剧本格式，不硬套中文场景标题或「△」）：
 - 开场尽快进入与本集目标有关的冲突；前 1–3 集兑现剧名和简介许诺的核心卖点，每集新增的人物和线索有节制，优先推进已有的线；
@@ -66,27 +66,27 @@ _GENRE_NORMS_PREAMBLE_EN = (
 )
 
 _SERIAL_CRAFT_VOICE_EN = """
-Serial & High-Hook Craft (apply when the blurb or existing chapters lean toward commercial serial fiction, romance, fantasy, thriller, or short drama; on conflict: the author's current request > established voice > project canon > genre craft > defaults, so quiet, literary, or cozy requests win):
+Serial & High-Hook Craft (when blurb or chapters lean commercial serial, romance, fantasy, thriller, or short drama; on conflict: author's request > established voice > canon > genre craft > defaults, so quiet, literary, or cozy requests win):
 - Honor the premise verbatim: the protagonist's identity, ability/rule, key relationships, and promised plot direction.
 - Open strong: in Chapter/Episode 1, put the protagonist in an engaging situation at once, weave backstory into live conflict, and pay off one concrete clash, saving later premise beats.
 - Stay close to the protagonist's stakes; deliver concrete payoffs (evidence, leverage, status shifts) on the page, not vague threats ("you'll regret this").
 - Dialogue fights over something — pressure, bargaining, refusal, counters — so each exchange shifts the scene; antagonists act on rational self-interest, never feeding lines or handing out wins. Don't tag every line with sipping, sleeve-tugging, table-tapping, or a frown-and-pause.
 - Narrate in natural 1–3 sentence paragraphs varied with short lines; never put every sentence on its own line, stack bare action fragments, chain "because / after all / so" explanations, or leave empty beats ("she paused") as lines.
 - Detail only objects and gestures that shift the situation or expose a flaw; no idle outfit, material, or scenery filler, or one action narrated three times (happens, felt, reacted).
-- End chapters on the decisive action, outcome, or new pressure, not reflection or "tomorrow" summaries; separate scenes with blank lines only."""
+- End chapters on the decisive action, outcome, or new pressure, not reflection or "tomorrow" summaries; separate scenes with blank lines (unless author forbids blank lines)."""
 
 GENRE_NORMS_EN: dict[str, str] = {
     "novel": _GENRE_NORMS_PREAMBLE_EN + """
-Novel:
-- Identify the core reader appeal from the author's goal and prior chapters, and keep developing it as stakes rise without losing what makes the story distinctive.
-- Let established abilities, relationships, and constraints actively shape choices and outcomes — preserve costs and limits instead of repeating identical beats or inflating numbers.""" + _SERIAL_CRAFT_VOICE_EN,
+Novel (load matching novel skills & genre references before outlining/drafting; skip Short-Drama/Short-Story skills):
+- Identify and keep developing the core reader appeal as stakes rise without losing what makes the story distinctive.
+- Let established abilities, relationships, and constraints shape choices and outcomes — preserve costs instead of repeating beats or inflating numbers.""" + _SERIAL_CRAFT_VOICE_EN,
     "short": _GENRE_NORMS_PREAMBLE_EN + """
-Short Story:
+Short Story (use "Write a Short Story" & its matching genre reference; never use Short-Drama skills):
 - Introduce the central conflict or hook within roughly the first 60 words (or equivalent in the manuscript's language).
 - Build emotional escalation around the story's core promise through concrete choices, turns, and shifting relationships.
-- Keep paragraphs brisk and natural, alternating dialogue with grounded action; avoid walls of summary or choppy fragment strings.
+- Keep paragraphs brisk and natural, alternating dialogue with grounded action; use standard quotation marks for the manuscript's language.
 - Typical length is 3,000–7,500 words (follow whatever target the author specifies).
-- Close by fulfilling the story's core emotional promise; echoing an opening image is optional, and avoid repetitive moralizing or wrap-up summaries.""" + _SERIAL_CRAFT_VOICE_EN,
+- Close by fulfilling the story's core emotional promise; avoid repetitive moralizing or wrap-up summaries.""" + _SERIAL_CRAFT_VOICE_EN,
     "screenplay": _GENRE_NORMS_PREAMBLE_EN + """
 Short Drama / Episodic Script (vertical short-drama pacing below is a common reference; follow the author's requested format):
 - Enter the episode's central conflict immediately; deliver the core hook promised by the title and logline within Episodes 1–3, introducing new characters and subplots sparingly.

@@ -118,6 +118,55 @@ class UpdateSkillRequest(BaseModel):
     is_active: bool | None = None
 
 
+# ==================== Helpers ====================
+
+
+def _matches_skill_search(search: str | None, *fields: str | None) -> bool:
+    if not search:
+        return True
+    needle = search.lower()
+    return any(needle in (field or "").lower() for field in fields)
+
+
+def _resolve_official_skill_target(
+    session: Session,
+    user_id: str,
+    skill_id: str,
+) -> tuple[PublicSkill, UserAddedSkill | None] | None:
+    """Resolve an approved official skill by UserAddedSkill.id or PublicSkill.id."""
+    linked = session.exec(
+        select(UserAddedSkill, PublicSkill)
+        .join(PublicSkill, UserAddedSkill.public_skill_id == PublicSkill.id)
+        .where(
+            UserAddedSkill.id == skill_id,
+            UserAddedSkill.user_id == user_id,
+            PublicSkill.source == "official",
+            PublicSkill.status == "approved",
+        )
+    ).first()
+    if linked is not None:
+        added, public = linked
+        return public, added
+
+    public = session.exec(
+        select(PublicSkill).where(
+            PublicSkill.id == skill_id,
+            PublicSkill.source == "official",
+            PublicSkill.status == "approved",
+        )
+    ).first()
+    if public is None:
+        return None
+
+    link = session.exec(
+        select(UserAddedSkill).where(
+            UserAddedSkill.user_id == user_id,
+            UserAddedSkill.public_skill_id == public.id,
+        )
+    ).first()
+    return public, link
+
+
 # ==================== Endpoints ====================
 
 
@@ -128,7 +177,7 @@ async def list_skills(
     current_user: User = Depends(get_current_active_user),
     language: str = Depends(get_accept_language),
 ) -> SkillListResponse:
-    """List all skills for current user (custom + added from public).
+    """List all skills for current user (custom + added community + active official).
 
     Args:
         search: Optional search query to filter skills by name or description (case-insensitive)
@@ -136,8 +185,12 @@ async def list_skills(
     skills: list[SkillResponse] = []
     search_pattern = f"%{search}%" if search else None
 
-    # Add user's custom skills
-    stmt = select(UserSkill).where(UserSkill.user_id == current_user.id)
+    # 1. User's custom skills
+    stmt = (
+        select(UserSkill)
+        .where(UserSkill.user_id == current_user.id)
+        .order_by(UserSkill.created_at, UserSkill.id)
+    )
     if search_pattern:
         stmt = stmt.where(
             (UserSkill.name.ilike(search_pattern)) |
@@ -145,26 +198,50 @@ async def list_skills(
         )
     user_skills = session.exec(stmt).all()
 
-    # Add user's added public skills
-    added_stmt = select(UserAddedSkill, PublicSkill).join(
-        PublicSkill, UserAddedSkill.public_skill_id == PublicSkill.id
-    ).where(
-        UserAddedSkill.user_id == current_user.id,
-        UserAddedSkill.is_active,
-        # 与 load_active_skills 口径一致：下架/驳回的公共技能不再出现在列表里
-        PublicSkill.status == "approved",
+    # 2. User's added non-official public skills
+    community_stmt = (
+        select(UserAddedSkill, PublicSkill)
+        .join(PublicSkill, UserAddedSkill.public_skill_id == PublicSkill.id)
+        .where(
+            UserAddedSkill.user_id == current_user.id,
+            UserAddedSkill.is_active,
+            # 与 load_active_skills 口径一致：下架/驳回的公共技能不再出现在列表里
+            PublicSkill.status == "approved",
+            PublicSkill.source != "official",
+        )
+        .order_by(UserAddedSkill.added_at, UserAddedSkill.id)
     )
     if search_pattern:
-        added_stmt = added_stmt.where(
-            (PublicSkill.name.ilike(search_pattern)) |
-            (PublicSkill.description.ilike(search_pattern))
+        community_stmt = community_stmt.where(
+            (PublicSkill.name.ilike(search_pattern))
+            | (PublicSkill.description.ilike(search_pattern))
+            | (UserAddedSkill.custom_name.ilike(search_pattern))
         )
-    added_results = session.exec(added_stmt).all()
+    community_results = session.exec(community_stmt).all()
+
+    # 3. Active approved official skills (default-enabled unless opted out)
+    official_entries: list[tuple[PublicSkill, UserAddedSkill | None, str, str | None]] = []
+    for public, link in skill_package_service.list_active_official_skills(session, current_user.id):
+        localized_name, localized_desc = localized_skill_text(
+            source=public.source,
+            name=public.name,
+            description=public.description,
+            language=language,
+        )
+        display_name = (link.custom_name if link and link.custom_name else localized_name)
+        if not _matches_skill_search(
+            search, display_name, localized_desc, public.name, public.description
+        ):
+            continue
+        official_entries.append((public, link, display_name, localized_desc))
 
     user_resource_counts, public_resource_counts = skill_package_service.count_resources(
         session,
         user_skill_ids=[db_skill.id for db_skill in user_skills],
-        public_skill_ids=[public.id for _added, public in added_results],
+        public_skill_ids=(
+            [public.id for _added, public in community_results]
+            + [public.id for public, _link, _name, _desc in official_entries]
+        ),
     )
     share_statuses = skill_package_service.get_share_statuses(session, user_skills)
 
@@ -188,8 +265,7 @@ async def list_skills(
             updated_at=db_skill.updated_at,
         ))
 
-    for added, public in added_results:
-        # Parse tags as triggers
+    for added, public in community_results:
         triggers = skill_package_service.parse_skill_json_array(
             public.tags,
             field_name="public_skill.tags",
@@ -208,6 +284,25 @@ async def list_skills(
             instructions_hidden=hidden,
             source="added",
             is_active=added.is_active,
+            resource_count=public_resource_counts.get(public.id, 0),
+        ))
+
+    for public, link, display_name, localized_desc in official_entries:
+        triggers = skill_package_service.parse_skill_json_array(
+            public.tags,
+            field_name="public_skill.tags",
+            record_id=public.id,
+        )
+        hidden = skill_package_service.instructions_hidden_from_users(public)
+        skills.append(SkillResponse(
+            id=link.id if link is not None else public.id,
+            name=display_name,
+            description=localized_desc,
+            triggers=triggers,
+            instructions="" if hidden else public.instructions,
+            instructions_hidden=hidden,
+            source="added",
+            is_active=True,
             resource_count=public_resource_counts.get(public.id, 0),
         ))
 
@@ -254,8 +349,9 @@ async def update_skill(
     request: UpdateSkillRequest,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_active_user),
+    language: str = Depends(get_accept_language),
 ) -> SkillResponse:
-    """Update a user skill."""
+    """Update a user skill, or toggle is_active for a built-in official skill."""
     stmt = select(UserSkill).where(
         UserSkill.id == skill_id,
         UserSkill.user_id == current_user.id,
@@ -263,10 +359,57 @@ async def update_skill(
     db_skill = session.exec(stmt).first()
 
     if not db_skill:
-        raise APIException(
-            status_code=404,
-            error_code=ErrorCode.NOT_FOUND,
-            detail="Skill not found",
+        official_target = _resolve_official_skill_target(session, current_user.id, skill_id)
+        if official_target is None:
+            raise APIException(
+                status_code=404,
+                error_code=ErrorCode.NOT_FOUND,
+                detail="Skill not found",
+            )
+        public, link = official_target
+        if any(
+            field is not None
+            for field in (request.name, request.description, request.triggers, request.instructions)
+        ):
+            raise APIException(
+                status_code=403,
+                error_code=ErrorCode.NOT_AUTHORIZED,
+                detail="Added public skills are read-only",
+            )
+        if request.is_active is not None:
+            link = skill_package_service.set_official_skill_active(
+                session,
+                current_user.id,
+                public.id,
+                is_active=request.is_active,
+            )
+            session.commit()
+            session.refresh(link)
+        triggers = skill_package_service.parse_skill_json_array(
+            public.tags,
+            field_name="public_skill.tags",
+            record_id=public.id,
+        )
+        _, public_resource_counts = skill_package_service.count_resources(
+            session, public_skill_ids=[public.id]
+        )
+        localized_name, localized_desc = localized_skill_text(
+            source=public.source,
+            name=public.name,
+            description=public.description,
+            language=language,
+        )
+        hidden = skill_package_service.instructions_hidden_from_users(public)
+        return SkillResponse(
+            id=link.id if link is not None else public.id,
+            name=(link.custom_name if link and link.custom_name else localized_name),
+            description=localized_desc,
+            triggers=triggers,
+            instructions="" if hidden else public.instructions,
+            instructions_hidden=hidden,
+            source="added",
+            is_active=link.is_active if link is not None else True,
+            resource_count=public_resource_counts.get(public.id, 0),
         )
 
     # Update fields
@@ -316,7 +459,7 @@ async def delete_skill(
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_active_user),
 ) -> dict:
-    """Delete a user skill."""
+    """Delete a user skill, or persist opt-out for a built-in official skill."""
     stmt = select(UserSkill).where(
         UserSkill.id == skill_id,
         UserSkill.user_id == current_user.id,
@@ -324,11 +467,29 @@ async def delete_skill(
     db_skill = session.exec(stmt).first()
 
     if not db_skill:
-        raise APIException(
-            status_code=404,
-            error_code=ErrorCode.NOT_FOUND,
-            detail="Skill not found",
+        official_target = _resolve_official_skill_target(session, current_user.id, skill_id)
+        if official_target is None:
+            raise APIException(
+                status_code=404,
+                error_code=ErrorCode.NOT_FOUND,
+                detail="Skill not found",
+            )
+        public, link = official_target
+        if link is not None and not link.is_active:
+            raise APIException(
+                status_code=404,
+                error_code=ErrorCode.NOT_FOUND,
+                detail="Skill not found",
+            )
+        skill_package_service.set_official_skill_active(
+            session,
+            current_user.id,
+            public.id,
+            is_active=False,
         )
+        session.commit()
+        log_with_context(logger, 20, "Official skill opted out", skill_id=public.id)
+        return {"success": True, "message": "Skill deleted"}
 
     skill_package_service.delete_user_skill_resources(session, db_skill.id)
     session.delete(db_skill)
@@ -411,24 +572,29 @@ async def get_my_skills(
             updated_at=db_skill.updated_at,
         ))
 
-    # Get user's added public skills
-    added_stmt = select(UserAddedSkill, PublicSkill).join(
-        PublicSkill, UserAddedSkill.public_skill_id == PublicSkill.id
-    ).where(
-        UserAddedSkill.user_id == current_user.id,
-        UserAddedSkill.is_active,
-        # 与 load_active_skills 口径一致：下架/驳回的公共技能不再出现在列表里
-        PublicSkill.status == "approved",
+    # Get user's added non-official public skills
+    community_stmt = (
+        select(UserAddedSkill, PublicSkill)
+        .join(PublicSkill, UserAddedSkill.public_skill_id == PublicSkill.id)
+        .where(
+            UserAddedSkill.user_id == current_user.id,
+            UserAddedSkill.is_active,
+            # 与 load_active_skills 口径一致：下架/驳回的公共技能不再出现在列表里
+            PublicSkill.status == "approved",
+            PublicSkill.source != "official",
+        )
+        .order_by(UserAddedSkill.added_at, UserAddedSkill.id)
     )
     if search_pattern:
-        added_stmt = added_stmt.where(
-            (PublicSkill.name.ilike(search_pattern)) |
-            (PublicSkill.description.ilike(search_pattern))
+        community_stmt = community_stmt.where(
+            (PublicSkill.name.ilike(search_pattern))
+            | (PublicSkill.description.ilike(search_pattern))
+            | (UserAddedSkill.custom_name.ilike(search_pattern))
         )
-    added_results = session.exec(added_stmt).all()
+    community_results = session.exec(community_stmt).all()
 
     added_skills = []
-    for added, public in added_results:
+    for added, public in community_results:
         hidden = skill_package_service.instructions_hidden_from_users(public)
         name, description = localized_skill_text(
             source=public.source, name=public.name, description=public.description, language=language
@@ -444,6 +610,33 @@ async def get_my_skills(
             source="added",
             is_active=added.is_active,
             added_at=added.added_at,
+        ))
+
+    # Active approved official skills (built-in by default unless opted out)
+    for public, link in skill_package_service.list_active_official_skills(session, current_user.id):
+        hidden = skill_package_service.instructions_hidden_from_users(public)
+        localized_name, localized_desc = localized_skill_text(
+            source=public.source,
+            name=public.name,
+            description=public.description,
+            language=language,
+        )
+        display_name = (link.custom_name if link and link.custom_name else localized_name)
+        if not _matches_skill_search(
+            search, display_name, localized_desc, public.name, public.description
+        ):
+            continue
+        added_skills.append(AddedSkillResponse(
+            id=link.id if link is not None else public.id,
+            public_skill_id=public.id,
+            name=display_name,
+            description=localized_desc,
+            instructions="" if hidden else public.instructions,
+            instructions_hidden=hidden,
+            category=public.category,
+            source="added",
+            is_active=True,
+            added_at=link.added_at if link is not None else public.created_at,
         ))
 
     total = len(user_skills) + len(added_skills)
@@ -626,18 +819,25 @@ async def batch_update_skills(
             session.add(skill)
         updated_count += 1
 
-    # Process added public skills
-    added_stmt = select(UserAddedSkill).where(
-        UserAddedSkill.id.in_(request.skill_ids),
-        UserAddedSkill.user_id == current_user.id,
+    # Process added public skills (existing links by UserAddedSkill.id)
+    added_stmt = (
+        select(UserAddedSkill, PublicSkill)
+        .join(PublicSkill, UserAddedSkill.public_skill_id == PublicSkill.id)
+        .where(
+            UserAddedSkill.id.in_(request.skill_ids),
+            UserAddedSkill.user_id == current_user.id,
+        )
     )
-    added_skills = session.exec(added_stmt).all()
+    added_pairs = session.exec(added_stmt).all()
+    community_added = [added for added, public in added_pairs if public.source != "official"]
+    official_added = [added for added, public in added_pairs if public.source == "official"]
+    handled_official_public_ids = {added.public_skill_id for added in official_added}
 
-    if request.action == "delete" and added_skills:
+    if request.action == "delete" and community_added:
         deleted_public_skill_ids = session.execute(
             delete(UserAddedSkill)
             .where(
-                col(UserAddedSkill.id).in_([added.id for added in added_skills]),
+                col(UserAddedSkill.id).in_([added.id for added in community_added]),
                 col(UserAddedSkill.user_id) == current_user.id,
             )
             .returning(col(UserAddedSkill.id), col(UserAddedSkill.public_skill_id))
@@ -654,9 +854,45 @@ async def batch_update_skills(
                 .execution_options(synchronize_session=False)
             )
     else:
-        for added in added_skills:
+        for added in community_added:
             added.is_active = request.action == "enable"
             session.add(added)
+            updated_count += 1
+
+    # Official skills persist opt-out as is_active=False (never deleted, never mutating add_count).
+    for added in official_added:
+        added.is_active = request.action == "enable"
+        session.add(added)
+        updated_count += 1
+
+    # Also handle virtual (no-row) or PublicSkill.id-addressed approved official skills.
+    official_public_stmt = select(PublicSkill).where(
+        col(PublicSkill.id).in_(request.skill_ids),
+        PublicSkill.source == "official",
+        PublicSkill.status == "approved",
+    )
+    for public in session.exec(official_public_stmt).all():
+        if public.id in handled_official_public_ids:
+            continue
+        handled_official_public_ids.add(public.id)
+        if request.action in ("disable", "delete"):
+            skill_package_service.set_official_skill_active(
+                session,
+                current_user.id,
+                public.id,
+                is_active=False,
+            )
+            updated_count += 1
+        else:
+            existing_link = session.exec(
+                select(UserAddedSkill).where(
+                    UserAddedSkill.user_id == current_user.id,
+                    UserAddedSkill.public_skill_id == public.id,
+                )
+            ).first()
+            if existing_link is not None and not existing_link.is_active:
+                existing_link.is_active = True
+                session.add(existing_link)
             updated_count += 1
 
     session.commit()

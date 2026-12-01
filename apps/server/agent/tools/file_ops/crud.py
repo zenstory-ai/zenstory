@@ -10,6 +10,8 @@ This module provides Create, Read, Update, Delete operations on the File model:
 
 import contextlib
 import json
+import re
+import unicodedata
 from collections.abc import Sequence
 from typing import Any, cast
 
@@ -51,8 +53,11 @@ from services.file_tree_rules import (
 )
 from utils.cjk_quotes import normalize_double_quotes
 from utils.logger import get_logger, log_with_context
+from utils.text_metrics import has_cjk_or_kana
 from utils.title_sequence import (
+    extract_sequence_number,
     extract_sequence_number_with_metadata,
+    prefixed_chapter_heading,
     resolve_persisted_sequence_order,
 )
 
@@ -62,6 +67,7 @@ from .edit import (
     EditFileError,
     acquire_file_write_lock,
     normalize_ai_body_first_indent,
+    previous_chapter_content,
     resolve_write_quote_style,
     stage_pre_ai_write_backup,
     written_snapshot_for_commit,
@@ -77,6 +83,219 @@ from .serialization import (
 )
 
 logger = get_logger(__name__)
+
+_MD_HEADING_PREFIX_RE = re.compile(r"^#{1,6}[ \t]+")
+_TITLE_SEPARATOR_FOLD_RE = re.compile(r"[ \t\u3000:：·\-—–_]+")
+_CHAPTER_HEADING_PREFIX_RE = re.compile(
+    r"(?:"
+    r"第[ \t]*[0-9０-９零〇一二两三四五六七八九十百千万]+[ \t]*章"
+    r"|(?i:chapter|bab|cap[íi]tulo|chương|chuong|глава|chapitre|rozdzia[łl]|الفصل)[ \t]+\d+"
+    r"|제[ \t]*\d+[ \t]*장"
+    r")(?=$|[ \t\u3000:：·.、\-—–])"
+)
+_PROSE_SENTENCE_END_CHARS = frozenset("。！？!?…")
+_PROSE_DIALOGUE_QUOTES = frozenset('“”「」『』"')
+_SUBTITLE_CLAUSE_PUNCT = frozenset("，,;；")
+_MAX_DUPLICATE_TITLE_SUBTITLE_CHARS = 30
+_BLANK_LINE_MIN_PARAGRAPHS = 4
+_BLANK_LINE_UNIFORM_SHARE = 0.8
+
+
+def _normalize_heading_for_compare(raw: str) -> str:
+    text = unicodedata.normalize("NFC", raw).strip(" \t\u3000\r\n")
+    text = _MD_HEADING_PREFIX_RE.sub("", text, count=1).strip(" \t\u3000")
+    for left, right in (("**", "**"), ("《", "》"), ("【", "】")):
+        if text.startswith(left) and text.endswith(right) and len(text) > len(left) + len(right):
+            text = text[len(left) : -len(right)].strip(" \t\u3000")
+    return text
+
+
+def _fold_title_separators(text: str) -> str:
+    return _TITLE_SEPARATOR_FOLD_RE.sub(" ", text).strip().casefold()
+
+
+def _split_chapter_heading(text: str) -> tuple[int, str] | None:
+    prefixed = prefixed_chapter_heading(text, "章")
+    if prefixed is not None:
+        text = prefixed[1]
+    num = extract_sequence_number(text, unit="章")
+    if num is None:
+        return None
+    match = _CHAPTER_HEADING_PREFIX_RE.match(text)
+    if match is None:
+        return None
+    subtitle = text[match.end() :].strip(" \t\u3000:：·.、-—–")
+    return num, subtitle
+
+
+def _is_duplicate_chapter_title_line(line: str, title: str) -> bool:
+    candidate = _normalize_heading_for_compare(line)
+    target = _normalize_heading_for_compare(title)
+    if not candidate or not target:
+        return False
+
+    target_variants = {_fold_title_separators(target)}
+    prefixed = prefixed_chapter_heading(target, "章")
+    if prefixed is not None:
+        target_variants.add(_fold_title_separators(prefixed[1]))
+
+    if len(candidate) >= 2 and _fold_title_separators(candidate) in target_variants:
+        return True
+
+    cand_split = _split_chapter_heading(candidate)
+    target_split = _split_chapter_heading(target)
+    if cand_split is None or target_split is None or cand_split[0] != target_split[0]:
+        return False
+
+    extra_prose_marks = (_PROSE_SENTENCE_END_CHARS | _PROSE_DIALOGUE_QUOTES) - set(target)
+    if any(ch in extra_prose_marks for ch in candidate):
+        return False
+
+    cand_sub = cand_split[1]
+    target_sub = target_split[1]
+    if not cand_sub:
+        return True
+    if target_sub and _fold_title_separators(cand_sub) == _fold_title_separators(target_sub):
+        return True
+    return (
+        len(cand_sub) <= _MAX_DUPLICATE_TITLE_SUBTITLE_CHARS
+        and not any(ch in _SUBTITLE_CLAUSE_PUNCT for ch in cand_sub)
+    )
+
+
+def strip_duplicate_leading_chapter_title(
+    content: str,
+    title: str | None,
+    file_type: str | None,
+) -> str:
+    """Strip an unambiguous duplicate chapter title on line 1 of an AI-written draft body.
+
+    Pure structural presentation guard: only runs for ``file_type == "draft"``, requires at least
+    one body paragraph after the leading title line, matches either the normalized file title or
+    a heading line carrying the exact same chapter number without prose punctuation, and is
+    idempotent.
+    """
+    if file_type != "draft" or not isinstance(content, str) or not content or not isinstance(title, str):
+        return content
+    if not title.strip():
+        return content
+    lines = content.splitlines(keepends=True)
+    non_empty_indices = [idx for idx, line in enumerate(lines) if line.strip()]
+    if len(non_empty_indices) < 2:
+        return content
+    first_idx = non_empty_indices[0]
+    if not _is_duplicate_chapter_title_line(lines[first_idx], title):
+        return content
+    return "".join(lines[non_empty_indices[1] :])
+
+
+def _is_strict_single_newline_cjk_draft(text: str | None) -> bool:
+    """Return True when ``text`` is CJK prose with >=4 paragraphs and zero blank lines between them."""
+    if not isinstance(text, str) or not text or not has_cjk_or_kana(text):
+        return False
+    lines = text.splitlines()
+    non_empty = [idx for idx, line in enumerate(lines) if line.strip()]
+    if len(non_empty) < _BLANK_LINE_MIN_PARAGRAPHS:
+        return False
+    return all(b - a == 1 for a, b in zip(non_empty, non_empty[1:], strict=False))
+
+
+def _has_uniform_blank_lines(text: str | None) -> bool:
+    """Return True when ``text`` has >=4 CJK paragraphs and >=80% of transitions contain blank lines."""
+    if not isinstance(text, str) or not text or not has_cjk_or_kana(text):
+        return False
+    lines = text.split("\n")
+    non_empty = [idx for idx, line in enumerate(lines) if line.strip()]
+    if len(non_empty) < _BLANK_LINE_MIN_PARAGRAPHS:
+        return False
+    total_gaps = len(non_empty) - 1
+    blank_gaps = sum(1 for a, b in zip(non_empty, non_empty[1:], strict=False) if b - a > 1)
+    return blank_gaps >= _BLANK_LINE_UNIFORM_SHARE * total_gaps
+
+
+def _paragraph_count(text: str | None) -> int:
+    if not isinstance(text, str) or not text:
+        return 0
+    return sum(1 for line in text.splitlines() if line.strip())
+
+
+def normalize_ai_draft_blank_lines(
+    content: str,
+    file_type: str | None,
+    *,
+    reference: str | None = None,
+) -> str:
+    """Collapse uniform inter-paragraph blank lines when the project's draft style is strictly single-newline.
+
+    Preserves sparse scene-break blank lines (<80% of gaps), double-spaced or English manuscripts,
+    non-draft files, and CRLF line endings. Word count is unchanged and the transform is idempotent.
+    """
+    if file_type != "draft" or not _has_uniform_blank_lines(content):
+        return content
+    if not _is_strict_single_newline_cjk_draft(reference):
+        return content
+    lines = content.split("\n")
+    non_empty = [idx for idx, line in enumerate(lines) if line.strip()]
+    first_idx, last_idx = non_empty[0], non_empty[-1]
+    collapsed = (
+        lines[:first_idx]
+        + [line for line in lines[first_idx : last_idx + 1] if line.strip()]
+        + lines[last_idx + 1 :]
+    )
+    return "\n".join(collapsed)
+
+
+def _resolve_draft_blank_line_reference(
+    session: Session,
+    *,
+    project_id: str,
+    existing_content: str,
+    exclude_file_id: str | None = None,
+    parent_id: str | None = None,
+    order: int | None = None,
+) -> str:
+    if _paragraph_count(existing_content) >= _BLANK_LINE_MIN_PARAGRAPHS:
+        return existing_content
+    return previous_chapter_content(
+        session,
+        project_id,
+        exclude_file_id=exclude_file_id,
+        parent_id=parent_id,
+        order=order,
+    )
+
+
+def prepare_ai_chapter_replacement_body(
+    session: Session,
+    file_id: str,
+    content: str,
+    *,
+    title: str | None = None,
+    project_id: str | None = None,
+) -> str:
+    """Apply deterministic draft-only leading-title and single-newline guards before replace_body."""
+    if not isinstance(content, str) or not content:
+        return content
+    file = session.get(File, file_id, populate_existing=True)
+    if file is None or file.is_deleted or file.file_type != "draft":
+        return content
+    if project_id is not None and file.project_id != project_id:
+        return content
+    effective_title = title.strip() if isinstance(title, str) and title.strip() else (file.title or "")
+    cleaned = strip_duplicate_leading_chapter_title(content, effective_title, file.file_type)
+    if cleaned == content and file.title and file.title.strip() != effective_title:
+        cleaned = strip_duplicate_leading_chapter_title(content, file.title, file.file_type)
+    if _has_uniform_blank_lines(cleaned):
+        reference = _resolve_draft_blank_line_reference(
+            session,
+            project_id=file.project_id,
+            existing_content=file.content or "",
+            exclude_file_id=file.id,
+            parent_id=file.parent_id,
+            order=file.order,
+        )
+        cleaned = normalize_ai_draft_blank_lines(cleaned, file.file_type, reference=reference)
+    return cleaned
 
 
 
@@ -725,6 +944,8 @@ class FileCRUD:
                     reused["mutation_applied"] = changed
                     return reused
 
+        if normalize_quotes and content:
+            content = strip_duplicate_leading_chapter_title(content, title, file_type)
         if normalize_quotes and content and file_type in NORMALIZED_QUOTE_FILE_TYPES:
             content = normalize_double_quotes(
                 content,
@@ -738,6 +959,18 @@ class FileCRUD:
                 ),
             )
         if normalize_quotes and content:
+            if file_type == "draft" and _has_uniform_blank_lines(content):
+                content = normalize_ai_draft_blank_lines(
+                    content,
+                    file_type,
+                    reference=_resolve_draft_blank_line_reference(
+                        self.session,
+                        project_id=project_id,
+                        existing_content="",
+                        parent_id=parent_id,
+                        order=resolved_order,
+                    ),
+                )
             content = normalize_ai_body_first_indent(content, file_type)
 
         file = File(
@@ -940,7 +1173,17 @@ class FileCRUD:
 
         # Store old content for version history
         old_content = file.content
+        prospective_title_for_strip = title if title is not None else file.title
 
+        if normalize_quotes and content:
+            stripped_content = strip_duplicate_leading_chapter_title(
+                content, prospective_title_for_strip, file.file_type
+            )
+            if stripped_content == content and file.title and file.title != prospective_title_for_strip:
+                stripped_content = strip_duplicate_leading_chapter_title(
+                    content, file.title, file.file_type
+                )
+            content = stripped_content
         if normalize_quotes and content and file.file_type in NORMALIZED_QUOTE_FILE_TYPES:
             content = normalize_double_quotes(
                 content,
@@ -955,6 +1198,19 @@ class FileCRUD:
                 ),
             )
         if normalize_quotes and content:
+            if file.file_type == "draft" and _has_uniform_blank_lines(content):
+                content = normalize_ai_draft_blank_lines(
+                    content,
+                    file.file_type,
+                    reference=_resolve_draft_blank_line_reference(
+                        self.session,
+                        project_id=file.project_id,
+                        existing_content=old_content or "",
+                        exclude_file_id=file.id,
+                        parent_id=file.parent_id,
+                        order=file.order,
+                    ),
+                )
             content = normalize_ai_body_first_indent(content, file.file_type, previous=old_content)
 
         prospective_title = title if title is not None else file.title
@@ -1491,6 +1747,9 @@ __all__ = [
     "find_nearest_folder_ancestor",
     "is_descendant_of",
     "looks_like_screenplay_episode",
+    "normalize_ai_draft_blank_lines",
+    "prepare_ai_chapter_replacement_body",
     "resolve_create_target",
+    "strip_duplicate_leading_chapter_title",
     "validate_parent_assignment",
 ]

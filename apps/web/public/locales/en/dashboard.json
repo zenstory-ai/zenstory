@@ -167,8 +167,10 @@
     "regionLabel": "Pro renewal reminder",
     "titleWeek": "Your Pro plan ends {{date}}",
     "titleFinal": "Your Pro plan is about to end",
+    "titleExpired": "Your Pro plan ended on {{date}}",
     "descriptionWeek": "Renew now and you won't lose a day. The new period starts when this one ends.",
     "descriptionFinal": "You'll be back on Free after {{date}}. Renew now and keep your remaining days.",
+    "descriptionExpired": "Renew to restore unlimited AI writing. All your projects and files stay right where you left them.",
     "action": "Renew Pro",
     "close": "Dismiss reminder"
   },

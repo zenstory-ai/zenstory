@@ -40,7 +40,7 @@ from agent.tools.file_ops.edit import (
 from agent.tools.tool_context import AgentRequestContext
 from agent.tools.tool_inputs import EditFileInput, validate_tool_input
 from agent.tools.tool_schemas import EDIT_FILE_TOOL, QUERY_FILES_TOOL
-from models import File, Project, PublicSkill, SkillResource, User, UserSkill
+from models import File, Project, PublicSkill, SkillResource, User, UserAddedSkill, UserSkill
 from services.features.activation_event_service import activation_event_service
 from services.features.file_version_service import FileVersionService
 
@@ -802,9 +802,29 @@ async def test_read_skill_resource_resolves_official_deai_skill_during_natural_p
     assert normal_res["status"] == "success"
     assert normal_res["data"]["skill_id"] == custom_shadow.id
 
-    # Without custom skill on ordinary turn, unadded official skill remains unavailable!
+    # Without an active custom shadow on an ordinary turn, built-in approved official skills
+    # are enabled by default (Option A) unless the user explicitly opted out.
     custom_shadow.is_active = False
     db_session.add(custom_shadow)
+    db_session.commit()
+    default_official = _payload(
+        await mcp_tools.read_skill_resource(
+            {"name": "去AI味", "path": "references/表达.md"},
+            request_context=normal_ctx,
+        )
+    )
+    assert default_official["status"] == "success"
+    assert default_official["data"]["skill_id"] == official.id
+
+    # Once the user explicitly opts out of the official skill, ordinary turns cannot read it,
+    # while ui_action="natural_polish" still resolves the official resource directly.
+    db_session.add(
+        UserAddedSkill(
+            user_id=user.id,
+            public_skill_id=official.id,
+            is_active=False,
+        )
+    )
     db_session.commit()
     denied = _payload(
         await mcp_tools.read_skill_resource(
@@ -813,6 +833,15 @@ async def test_read_skill_resource_resolves_official_deai_skill_during_natural_p
         )
     )
     assert denied["status"] == "error"
+
+    still_allowed_polish = _payload(
+        await mcp_tools.read_skill_resource(
+            {"name": "去AI味", "path": "references/表达.md"},
+            request_context=polish_ctx,
+        )
+    )
+    assert still_allowed_polish["status"] == "success"
+    assert still_allowed_polish["data"]["skill_id"] == official.id
 
 
 # ===========================================================================

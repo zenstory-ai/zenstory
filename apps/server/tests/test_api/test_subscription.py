@@ -284,6 +284,102 @@ class TestGetSubscriptionStatus:
         response = await client.get("/api/v1/subscription/me", headers=headers)
         data = response.json()
         assert (data["tier"], data["status"]) == ("free", "active")
+        # Expired 30+ days ago -> outside the recent post-expiry window
+        assert data["last_expired_plan"] is None
+        assert data["expired_at"] is None
+
+    async def test_get_subscription_status_recently_expired_pro_exposes_expiry_fields(
+        self, client: AsyncClient, db_session: Session, free_plan, pro_plan
+    ):
+        """Recently expired Pro (<= 30 days) keeps tier=free/status=active and adds last_expired_plan & expired_at."""
+        user = User(
+            email="recentexpired@example.com",
+            username="recentexpired",
+            hashed_password=hash_password("password123"),
+            email_verified=True,
+            is_active=True,
+        )
+        db_session.add(user)
+        db_session.commit()
+        db_session.refresh(user)
+
+        now = datetime.utcnow()
+        expired_end = (now - timedelta(days=5)).replace(microsecond=0)
+        subscription = UserSubscription(
+            user_id=user.id,
+            plan_id=pro_plan.id,
+            status="active",
+            current_period_start=now - timedelta(days=35),
+            current_period_end=expired_end,
+        )
+        db_session.add(subscription)
+        db_session.commit()
+
+        login = await client.post(
+            "/api/auth/login",
+            data={"username": "recentexpired", "password": "password123"},
+        )
+        headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+        # First call transitions active -> expired and already surfaces post-expiry fields.
+        first = await client.get("/api/v1/subscription/me", headers=headers)
+        assert first.status_code == 200
+        first_data = first.json()
+        assert first_data["tier"] == "free"
+        assert first_data["status"] == "active"
+        assert first_data["current_period_end"] is None
+        assert first_data["days_remaining"] is None
+        assert first_data["last_expired_plan"] == "pro"
+        assert first_data["expired_at"] == expired_end.isoformat()
+
+        # Subsequent call after row is marked expired keeps the same contract.
+        second = await client.get("/api/v1/subscription/me", headers=headers)
+        assert second.status_code == 200
+        second_data = second.json()
+        assert second_data["tier"] == "free"
+        assert second_data["status"] == "active"
+        assert second_data["last_expired_plan"] == "pro"
+        assert second_data["expired_at"] == expired_end.isoformat()
+
+    async def test_get_subscription_status_cancelled_pro_does_not_expose_expired_fields(
+        self, client: AsyncClient, db_session: Session, free_plan, pro_plan
+    ):
+        """Cancelled/revoked Pro must not trigger post-expiry renewal prompts."""
+        user = User(
+            email="cancelledpro@example.com",
+            username="cancelledpro",
+            hashed_password=hash_password("password123"),
+            email_verified=True,
+            is_active=True,
+        )
+        db_session.add(user)
+        db_session.commit()
+        db_session.refresh(user)
+
+        now = datetime.utcnow()
+        subscription = UserSubscription(
+            user_id=user.id,
+            plan_id=pro_plan.id,
+            status="cancelled",
+            current_period_start=now - timedelta(days=10),
+            current_period_end=now - timedelta(days=2),
+        )
+        db_session.add(subscription)
+        db_session.commit()
+
+        login = await client.post(
+            "/api/auth/login",
+            data={"username": "cancelledpro", "password": "password123"},
+        )
+        headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+        response = await client.get("/api/v1/subscription/me", headers=headers)
+        assert response.status_code == 200
+        data = response.json()
+        assert data["tier"] == "free"
+        assert data["status"] == "active"
+        assert data["last_expired_plan"] is None
+        assert data["expired_at"] is None
 
 
 @pytest.mark.integration

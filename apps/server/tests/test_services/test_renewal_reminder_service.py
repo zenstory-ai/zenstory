@@ -1,6 +1,6 @@
 """Pro renewal reminders: who gets one, on which Beijing day, and only once."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from unittest.mock import MagicMock
 
 import pytest
@@ -8,7 +8,7 @@ from sqlmodel import Session, select
 
 from models import User
 from models.payment import PaymentOrder
-from models.subscription import SubscriptionHistory, SubscriptionPlan, UserSubscription
+from models.subscription import SubscriptionHistory, SubscriptionPlan, UsageQuota, UserSubscription
 from models.user_preference import UserPreference
 from services.core.auth_service import hash_password
 from services.infra import email_client
@@ -49,10 +49,12 @@ def author(
     paid: bool = True,
     superuser: bool = False,
     language: str | None = None,
+    lifetime_used: int | None = None,
+    email: str | None = None,
 ) -> User:
     user = User(
         username=name,
-        email=f"{name}@example.com",
+        email=email or f"{name}@example.com",
         hashed_password=hash_password("password123"),
         email_verified=True,
         is_superuser=superuser,
@@ -85,6 +87,16 @@ def author(
         )
     if language:
         db_session.add(UserPreference(user_id=user.id, ui_language=language))
+    if lifetime_used is not None:
+        db_session.add(
+            UsageQuota(
+                user_id=user.id,
+                period_start=datetime(2026, 10, 1),
+                period_end=datetime(2026, 11, 1),
+                ai_conversations_used=0,
+                ai_conversations_lifetime_used=lifetime_used,
+            )
+        )
     db_session.commit()
     return user
 
@@ -226,3 +238,96 @@ def test_null_ui_language_infers_english_for_usd_creem_orders_and_keeps_zh_for_c
     assert sent["zh_pref_usd@example.com"]["subject"] == "你的 ZenStory Pro 将在11月7日到期"
     # Legacy CNY/Alipay orders with NULL ui_language stay Chinese.
     assert sent["legacy_cny@example.com"]["subject"] == "你的 ZenStory Pro 将在11月7日到期"
+
+
+def test_exhausted_lifetime_cap_copy_never_promises_three_free_messages_per_day(db_session, pro, sender):
+    author(db_session, pro, "zh_before", datetime(2026, 11, 7, 4, 0), language="zh", lifetime_used=64)
+    author(db_session, pro, "zh_after", datetime(2026, 11, 3, 4, 0), status="expired", language="zh", lifetime_used=12)
+    author(db_session, pro, "en_before", datetime(2026, 11, 7, 4, 0), language="en", lifetime_used=20)
+    author(db_session, pro, "en_after", datetime(2026, 11, 3, 4, 0), status="expired", language="en", lifetime_used=12)
+
+    run(db_session)
+
+    sent = recipients(sender)
+    for key in ("zh_before@example.com", "zh_after@example.com"):
+        html = sent[key]["html"]
+        assert "每天可以发 3 条" not in html
+        assert "¥5" not in html and "5 元" not in html
+        assert "免费 AI 消息体验额度" in html
+        assert "打开和编辑" in html
+        assert "不限条数" in html
+
+    for key in ("en_before@example.com", "en_after@example.com"):
+        html = sent[key]["html"]
+        assert "3 AI messages a day" not in html
+        assert "¥5" not in html and "backstop" not in html.lower()
+        assert "Free AI message trial" in html
+        assert "open and edit" in html
+        assert "unlimited AI messages" in html
+
+
+def test_remaining_lifetime_cap_copy_states_remaining_trial_and_cap(db_session, pro, sender):
+    author(db_session, pro, "zh_mid", datetime(2026, 11, 7, 4, 0), language="zh", lifetime_used=5)
+    author(db_session, pro, "zh_low", datetime(2026, 11, 3, 4, 0), status="expired", language="zh", lifetime_used=11)
+    author(db_session, pro, "en_mid", datetime(2026, 11, 7, 4, 0), language="en", lifetime_used=5)
+    author(db_session, pro, "en_one", datetime(2026, 11, 3, 4, 0), status="expired", language="en", lifetime_used=11)
+
+    run(db_session)
+
+    sent = recipients(sender)
+    assert "还剩 7 条免费 AI 体验消息（每天最多 3 条，免费版共 12 条上限）" in sent["zh_mid@example.com"]["html"]
+    assert "仅剩 1 条免费 AI 体验消息（免费版共 12 条上限）" in sent["zh_low@example.com"]["html"]
+    assert "7 free trial AI messages left (up to 3 a day, 12 total)" in sent["en_mid@example.com"]["html"]
+    assert "1 free trial AI message left (12 total)" in sent["en_one@example.com"]["html"]
+
+
+def test_bounded_catchup_window_catches_missed_days_without_duplicating_or_spamming_old_cohorts(db_session, pro, sender):
+    # Today is 2026-11-04 BJT.
+    # before_expiry window: 11-05 (D-1), 11-06 (D-2), 11-07 (D-3). Excluded: 11-04 (D-0), 11-08 (D-4).
+    author(db_session, pro, "d_minus_4", datetime(2026, 11, 8, 4, 0))
+    author(db_session, pro, "d_minus_3", datetime(2026, 11, 7, 4, 0))
+    author(db_session, pro, "d_minus_2", datetime(2026, 11, 6, 4, 0))
+    author(db_session, pro, "d_minus_1", datetime(2026, 11, 5, 4, 0))
+    author(db_session, pro, "d_zero", datetime(2026, 11, 4, 4, 0))
+    # after_expiry window: 11-01 (D+3), 11-02 (D+2), 11-03 (D+1). Excluded: 10-31 (D+4).
+    author(db_session, pro, "d_plus_1", datetime(2026, 11, 3, 4, 0), status="expired")
+    author(db_session, pro, "d_plus_2", datetime(2026, 11, 2, 4, 0), status="expired")
+    author(db_session, pro, "d_plus_3", datetime(2026, 11, 1, 4, 0), status="expired")
+    author(db_session, pro, "d_plus_4", datetime(2026, 10, 31, 4, 0), status="expired")
+
+    first = run(db_session)
+
+    sent = recipients(sender)
+    assert set(sent) == {
+        "d_minus_3@example.com",
+        "d_minus_2@example.com",
+        "d_minus_1@example.com",
+        "d_plus_1@example.com",
+        "d_plus_2@example.com",
+        "d_plus_3@example.com",
+    }
+    assert first.stages["before_expiry"].sent == 3
+    assert first.stages["after_expiry"].sent == 3
+
+    # Next Beijing day (2026-11-05): d_minus_3 and d_minus_2 are still inside the
+    # 1..3 day before_expiry window, but their per-period claims prevent resends.
+    # d_minus_4 enters at D-3 and d_zero enters after_expiry at D+1.
+    sender.reset_mock()
+    next_day = send_due_renewal_reminders(db_session, frontend_url=APP, now=NOW + timedelta(days=1))
+    next_sent = recipients(sender)
+    assert set(next_sent) == {"d_minus_4@example.com", "d_zero@example.com"}
+    assert next_day.stages["before_expiry"].sent == 1
+    assert next_day.stages["before_expiry"].already_sent == 2
+    assert next_day.stages["after_expiry"].sent == 1
+    assert next_day.stages["after_expiry"].already_sent == 2
+
+
+def test_invalid_recipient_email_fails_cleanly_without_aborting_remaining_batch(db_session, pro, sender):
+    author(db_session, pro, "bad_addr", datetime(2026, 11, 7, 2, 0), email="not-an-email")
+    author(db_session, pro, "good_addr", datetime(2026, 11, 7, 4, 0))
+
+    result = run(db_session)
+
+    assert result.stages["before_expiry"].failed == 1
+    assert result.stages["before_expiry"].sent == 1
+    assert list(recipients(sender)) == ["good_addr@example.com"]

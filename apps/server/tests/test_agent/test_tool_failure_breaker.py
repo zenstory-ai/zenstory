@@ -1144,3 +1144,152 @@ async def test_clearing_run_items_starts_a_fresh_run_from_history_items(monkeypa
     assert any(m.get("role") == "tool" for m in first_last)
     assert not any(m.get("role") == "tool" for m in second_first)
     assert second_first[-1]["content"] == "全新起点"
+
+
+@pytest.mark.asyncio
+@pytest.mark.unit
+@pytest.mark.usefixtures("_reset_model_cache")
+async def test_sdk_run_soft_skips_update_project_overflow_on_3rd_failure_and_delivers_normal_reply(
+    monkeypatch,
+):
+    """After write_chapter succeeded, 3 consecutive update_project project_field_too_long
+    failures soft-skip update_project instead of tripping tool_failure_circuit_open,
+    inject a one-shot wrap-up reminder with actual write facts, and let the model deliver
+    its normal summary reply cleanly (end_turn, no ERROR, no ITERATION_EXHAUSTED)."""
+    from agent.core.workflow_events import StreamEventType
+    from agent.tools.file_ops.edit import EDIT_ERROR_PROJECT_FIELD_TOO_LONG
+    from agent.tools.tool_context import AgentRequestContext
+
+    req_ctx = AgentRequestContext(project_id="proj-1", user_id="user-1", session_id="sess-1")
+    req_ctx.mark_chapter_body_saved("ch-5", "第5章 破局", file_type="draft")
+    lengths = (2487, 2350, 2212)
+    attempts: list[int] = []
+
+    async def overflowing_update(args):
+        phase = str(args.get("current_phase") or "")
+        attempts.append(len(phase))
+        payload = {
+            "status": "error",
+            "error": f"current_phase 当前传入 {len(phase)} 字，超出 2000 字上限（多出 {len(phase) - 2000} 字）",
+            "error_type": EDIT_ERROR_PROJECT_FIELD_TOO_LONG,
+            "user_message": "项目信息超出字数上限，未保存。",
+            "mutation_applied": False,
+            "field_name": "current_phase",
+            "actual_length": len(phase),
+            "max_length": 2000,
+            "excess": len(phase) - 2000,
+            "recommended_target": 1400,
+        }
+        return {"content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}]}
+
+    def script(index: int) -> list[dict]:
+        if index < 3:
+            args = json.dumps({"current_phase": "进" * lengths[index]}, ensure_ascii=False)
+            return _tool_call_chunks(f"up-{index}", "update_project", args)
+        return _text_chunks("《第5章 破局》已写完并保存，共 3200 字。")
+
+    breaker = ToolFailureBreaker()
+    events, requests, state = await _run_against_local_model(
+        monkeypatch,
+        script,
+        None,
+        tool_impls={"update_project": overflowing_update},
+        state_extra={
+            "request_context": req_ctx,
+            "tool_failure_breaker": breaker,
+        },
+    )
+
+    assert attempts == list(lengths)
+    assert len(requests) == 4
+    assert not breaker.is_open
+    assert breaker.trip is None
+    assert breaker.update_project_soft_skipped is True
+
+    # The 4th model call sees the soft-skip tool result AND the one-shot reminder with saved chapter facts.
+    req4_messages = requests[3]["messages"]
+    assert "update_project_skipped" in _tool_messages(requests[3])[-1]
+    assert req4_messages[-1]["role"] == "user"
+    assert "请立即停止调用 update_project" in req4_messages[-1]["content"]
+    assert "第5章 破局" in req4_messages[-1]["content"]
+
+    types = [e.type for e in events]
+    assert StreamEventType.ERROR not in types
+    assert StreamEventType.ITERATION_EXHAUSTED not in types
+    assert types[-1] == StreamEventType.MESSAGE_END
+    assert events[-1].data["stop_reason"] == "end_turn"
+    reply = "".join(e.data.get("text", "") for e in events if e.type == StreamEventType.TEXT)
+    assert reply == "《第5章 破局》已写完并保存，共 3200 字。"
+    assert state.get("run_items")
+
+
+@pytest.mark.asyncio
+@pytest.mark.unit
+@pytest.mark.usefixtures("_reset_model_cache")
+async def test_sdk_run_soft_stops_stubborn_4th_update_project_overflow_with_factual_reply(
+    monkeypatch,
+):
+    """If a stubborn model ignores the 3rd-attempt soft-skip reminder and calls update_project
+    with project_field_too_long a 4th time, runner halts synchronously at 4 calls, emits a
+    deterministic factual wrap-up reply naming the saved chapter, and ends cleanly with end_turn
+    (no ERROR, no empty reply, no 5th call)."""
+    from agent.core.workflow_events import StreamEventType
+    from agent.tools.file_ops.edit import EDIT_ERROR_PROJECT_FIELD_TOO_LONG
+    from agent.tools.tool_context import AgentRequestContext
+
+    req_ctx = AgentRequestContext(project_id="proj-1", user_id="user-1", session_id="sess-1")
+    req_ctx.mark_chapter_body_saved("ch-5", "第5章 破局", file_type="draft")
+    lengths = (2487, 2350, 2212, 2100, 2050)
+    attempts: list[int] = []
+
+    async def overflowing_update(args):
+        phase = str(args.get("current_phase") or "")
+        attempts.append(len(phase))
+        payload = {
+            "status": "error",
+            "error": f"current_phase 当前传入 {len(phase)} 字，超出 2000 字上限",
+            "error_type": EDIT_ERROR_PROJECT_FIELD_TOO_LONG,
+            "user_message": "项目信息超出字数上限，未保存。",
+            "mutation_applied": False,
+            "field_name": "current_phase",
+            "actual_length": len(phase),
+            "max_length": 2000,
+            "excess": len(phase) - 2000,
+            "recommended_target": 1400,
+        }
+        return {"content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}]}
+
+    def script(index: int) -> list[dict]:
+        args = json.dumps({"current_phase": "进" * lengths[min(index, len(lengths) - 1)]}, ensure_ascii=False)
+        return _tool_call_chunks(f"up-{index}", "update_project", args)
+
+    breaker = ToolFailureBreaker()
+    events, requests, state = await _run_against_local_model(
+        monkeypatch,
+        script,
+        None,
+        tool_impls={"update_project": overflowing_update},
+        state_extra={
+            "request_context": req_ctx,
+            "tool_failure_breaker": breaker,
+        },
+    )
+
+    # Synchronously halted after the 4th overflow: never reaches a 5th model call.
+    assert attempts == [2487, 2350, 2212, 2100]
+    assert len(requests) == 4
+    assert not breaker.is_open
+    assert breaker.trip is None
+    assert breaker.soft_stop is None  # Consumed cleanly by runner so later runs are not poisoned.
+
+    types = [e.type for e in events]
+    assert StreamEventType.ERROR not in types
+    assert StreamEventType.ITERATION_EXHAUSTED not in types
+    assert types[-1] == StreamEventType.MESSAGE_END
+    assert events[-1].data["stop_reason"] == "end_turn"
+    assert events[-1].data["usage"]["total_tokens"] == 15 * 4
+
+    reply = "".join(e.data.get("text", "") for e in events if e.type == StreamEventType.TEXT)
+    assert "《第5章 破局》已保存" in reply
+    assert "项目记忆字段超出字数上限" in reply
+    assert "run_items" not in state

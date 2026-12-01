@@ -3,7 +3,7 @@ import type {
   SubscriptionCatalogTier,
   SubscriptionStatusResponse,
 } from "../types/subscription";
-import { formatBeijingPeriodDate, formatDailyResetLocalTime } from "./dateUtils";
+import { formatBeijingMonthDay, formatBeijingPeriodDate, formatDailyResetLocalTime } from "./dateUtils";
 
 type TranslateFn = (
   key: string,
@@ -61,10 +61,26 @@ export function getLocalizedPlanDisplayName(
  * one-time payment without auto-renewal, so it shows when it ends.
  */
 export function getSubscriptionStatusLine(
-  status: Pick<SubscriptionStatusResponse, "tier" | "status" | "current_period_end" | "days_remaining">,
+  status: Pick<
+    SubscriptionStatusResponse,
+    "tier" | "status" | "current_period_end" | "days_remaining" | "last_expired_plan" | "expired_at"
+  >,
   t: TranslateFn,
 ): string | null {
-  if (status.tier === "free") return null;
+  if (status.tier === "free") {
+    if (status.last_expired_plan) {
+      if (status.expired_at) {
+        return translate(
+          t,
+          "settings:subscription.expiredOn",
+          "Pro 已于 {{date}} 到期，现在是免费版",
+          { date: formatBeijingMonthDay(status.expired_at) },
+        );
+      }
+      return translate(t, "settings:subscription.expired", "已到期，现在是免费版");
+    }
+    return null;
+  }
   if (status.status === "active") {
     if (!status.current_period_end) return null;
     return translate(t, "settings:subscription.activeUntil", "有效期至 {{date}} · 剩余 {{days}} 天", {

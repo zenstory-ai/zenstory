@@ -260,33 +260,45 @@ RENEWAL_STAGE_AFTER_EXPIRY = "after_expiry"
 RENEWAL_REPLY_TO = os.getenv("RENEWAL_REPLY_TO_EMAIL", "support@zenstory.ai")
 
 # Only subscription facts go into these emails: never project names, word
-# counts or anything else the author wrote.
+# counts or anything else the author wrote, and never internal cost backstops.
 _RENEWAL_CONTENT: dict[str, dict[str, dict[str, str]]] = {
     RENEWAL_STAGE_BEFORE_EXPIRY: {
         "en": {
             "subject": "Your ZenStory Pro ends on {date}",
-            "body": "Your ZenStory Pro ends on {date}. Your account then moves to the Free plan with 3 AI messages a day, and all your projects and files stay ready to open and edit.",
+            "body_exhausted": "Your ZenStory Pro ends on {date}. Your Free AI message trial has already been used up, so AI writing will pause after expiry; all your projects and files stay ready to open and edit.",
+            "body_remaining": "Your ZenStory Pro ends on {date}. Your account then moves to the Free plan with {remaining} free trial AI {message_word} left (up to {daily} a day, {lifetime} total), and all your projects and files stay ready to open and edit.",
+            "body_remaining_low": "Your ZenStory Pro ends on {date}. Your account then moves to the Free plan with {remaining} free trial AI {message_word} left ({lifetime} total), and all your projects and files stay ready to open and edit.",
             "renewal": "If you renew before then, the new 30 days start on {date}.",
+            "renewal_exhausted": "If you renew before then, the new 30 days start on {date} with unlimited AI messages.",
             "action": "Renew Pro",
         },
         "zh": {
             "subject": "你的 ZenStory Pro 将在{date}到期",
-            "body": "你的 ZenStory Pro 将在{date}到期。到期后账号回到免费版，每天可以发 3 条 AI 消息，已有的作品和文件都会保留，照常可以打开和编辑。",
+            "body_exhausted": "你的 ZenStory Pro 将在{date}到期。你的免费 AI 消息体验额度已经用完，到期后将无法继续使用 AI 写作；已有的作品和文件都会保留，照常可以打开和编辑。",
+            "body_remaining": "你的 ZenStory Pro 将在{date}到期。到期后账号回到免费版，还剩 {remaining} 条免费 AI 体验消息（每天最多 {daily} 条，免费版共 {lifetime} 条上限），已有的作品和文件都会保留，照常可以打开和编辑。",
+            "body_remaining_low": "你的 ZenStory Pro 将在{date}到期。到期后账号回到免费版，仅剩 {remaining} 条免费 AI 体验消息（免费版共 {lifetime} 条上限），已有的作品和文件都会保留，照常可以打开和编辑。",
             "renewal": "到期前续费，新的 30 天从{date}接着算。",
+            "renewal_exhausted": "到期前续费，新的 30 天从{date}接着算，继续不限条数使用 AI 写作。",
             "action": "续费 Pro",
         },
     },
     RENEWAL_STAGE_AFTER_EXPIRY: {
         "en": {
             "subject": "Your ZenStory Pro has ended",
-            "body": "Your ZenStory Pro ended on {date}. Your account is now on the Free plan with 3 AI messages a day, and all your projects and files are still there to open and edit.",
+            "body_exhausted": "Your ZenStory Pro ended on {date}. Your Free AI message trial has been used up, so AI writing is currently paused; all your projects and files are still there to open and edit.",
+            "body_remaining": "Your ZenStory Pro ended on {date}. Your account is now on the Free plan with {remaining} free trial AI {message_word} left (up to {daily} a day, {lifetime} total), and all your projects and files are still there to open and edit.",
+            "body_remaining_low": "Your ZenStory Pro ended on {date}. Your account is now on the Free plan with {remaining} free trial AI {message_word} left ({lifetime} total), and all your projects and files are still there to open and edit.",
             "renewal": "If you renew, Pro runs for 30 days from the day you pay.",
+            "renewal_exhausted": "If you renew, Pro runs for 30 days from the day you pay and restores unlimited AI messages.",
             "action": "Renew Pro",
         },
         "zh": {
             "subject": "你的 ZenStory Pro 已到期",
-            "body": "你的 ZenStory Pro 已在{date}到期。账号现在是免费版，每天可以发 3 条 AI 消息，作品和文件都还在，照常可以打开和编辑。",
+            "body_exhausted": "你的 ZenStory Pro 已在{date}到期。你的免费 AI 消息体验额度已用完，目前无法继续使用 AI 写作；作品和文件都还在，照常可以打开和编辑。",
+            "body_remaining": "你的 ZenStory Pro 已在{date}到期。账号现在是免费版，还剩 {remaining} 条免费 AI 体验消息（每天最多 {daily} 条，免费版共 {lifetime} 条上限），作品和文件都还在，照常可以打开和编辑。",
+            "body_remaining_low": "你的 ZenStory Pro 已在{date}到期。账号现在是免费版，仅剩 {remaining} 条免费 AI 体验消息（免费版共 {lifetime} 条上限），作品和文件都还在，照常可以打开和编辑。",
             "renewal": "重新开通后，Pro 从付款当天起算 30 天。",
+            "renewal_exhausted": "重新开通后，Pro 从付款当天起算 30 天，立即恢复不限条数 AI 写作。",
             "action": "重新开通 Pro",
         },
     },
@@ -310,6 +322,36 @@ def _format_renewal_date(value: date, language: str) -> str:
     return f"{value.month}月{value.day}日"
 
 
+def _render_renewal_copy(
+    *,
+    stage: str,
+    language: str,
+    shown_date: str,
+    free_ai_lifetime_used: int,
+    free_ai_lifetime_limit: int,
+    free_ai_daily_limit: int,
+) -> tuple[str, str, str, str]:
+    content = _RENEWAL_CONTENT[stage][language]
+    lifetime_limit = max(0, free_ai_lifetime_limit)
+    daily_limit = max(1, free_ai_daily_limit)
+    remaining = max(0, lifetime_limit - max(0, free_ai_lifetime_used))
+    subject = content["subject"].format(date=shown_date)
+    if remaining == 0:
+        body = content["body_exhausted"].format(date=shown_date)
+        renewal = content["renewal_exhausted"].format(date=shown_date)
+    else:
+        body_key = "body_remaining" if remaining >= daily_limit else "body_remaining_low"
+        body = content[body_key].format(
+            date=shown_date,
+            remaining=remaining,
+            daily=daily_limit,
+            lifetime=lifetime_limit,
+            message_word="message" if remaining == 1 else "messages",
+        )
+        renewal = content["renewal"].format(date=shown_date)
+    return subject, body, renewal, content["action"]
+
+
 def send_renewal_reminder_email(
     *,
     email: str,
@@ -318,6 +360,9 @@ def send_renewal_reminder_email(
     renew_url: str,
     language: str,
     user_id: str,
+    free_ai_lifetime_used: int = 0,
+    free_ai_lifetime_limit: int = 12,
+    free_ai_daily_limit: int = 3,
 ) -> bool:
     """Send a Pro renewal reminder. Returns True when Resend accepted it.
 
@@ -328,10 +373,16 @@ def send_renewal_reminder_email(
         return False
 
     language = "en" if language == "en" else "zh"
-    content = _RENEWAL_CONTENT[stage][language]
     shared = _RENEWAL_SHARED[language]
     shown_date = _format_renewal_date(expires_on, language)
-    subject = content["subject"].format(date=shown_date)
+    subject, body, renewal, action = _render_renewal_copy(
+        stage=stage,
+        language=language,
+        shown_date=shown_date,
+        free_ai_lifetime_used=free_ai_lifetime_used,
+        free_ai_lifetime_limit=free_ai_lifetime_limit,
+        free_ai_daily_limit=free_ai_daily_limit,
+    )
     paragraph = 'style="margin:0;font-size:15px;color:#444444;line-height:1.7;"'
 
     html_content = f"""
@@ -349,11 +400,11 @@ def send_renewal_reminder_email(
                     <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="max-width:480px;margin:0 auto;">
                         <tr><td style="padding-bottom:40px;"><span style="font-size:20px;font-weight:600;color:#1a1a1a;letter-spacing:-0.3px;">ZenStory</span></td></tr>
                         <tr><td style="padding-bottom:24px;"><p style="margin:0;font-size:15px;color:#1a1a1a;">{escape(shared['greeting'])}</p></td></tr>
-                        <tr><td style="padding-bottom:16px;"><p {paragraph}>{escape(content['body'].format(date=shown_date))}</p></td></tr>
-                        <tr><td style="padding-bottom:32px;"><p {paragraph}>{escape(content['renewal'].format(date=shown_date))}</p></td></tr>
+                        <tr><td style="padding-bottom:16px;"><p {paragraph}>{escape(body)}</p></td></tr>
+                        <tr><td style="padding-bottom:32px;"><p {paragraph}>{escape(renewal)}</p></td></tr>
                         <tr>
                             <td style="padding-bottom:40px;">
-                                <a href="{escape(renew_url)}" style="display:inline-block;background-color:#1a1a1a;color:#ffffff;text-decoration:none;font-size:15px;font-weight:600;padding:12px 24px;border-radius:8px;">{escape(content['action'])}</a>
+                                <a href="{escape(renew_url)}" style="display:inline-block;background-color:#1a1a1a;color:#ffffff;text-decoration:none;font-size:15px;font-weight:600;padding:12px 24px;border-radius:8px;">{escape(action)}</a>
                             </td>
                         </tr>
                         <tr><td style="padding-bottom:24px;"><div style="height:1px;background-color:#eeeeee;"></div></td></tr>
@@ -371,14 +422,15 @@ def send_renewal_reminder_email(
     </html>
     """
 
-    params = {
-        "from": f"ZenStory <{RESEND_FROM_EMAIL}>",
-        "to": [validate_email(email, check_deliverability=False).ascii_email or email],
-        "reply_to": RENEWAL_REPLY_TO,
-        "subject": subject,
-        "html": html_content,
-    }
     try:
+        recipient = validate_email(email, check_deliverability=False).ascii_email or email
+        params = {
+            "from": f"ZenStory <{RESEND_FROM_EMAIL}>",
+            "to": [recipient],
+            "reply_to": RENEWAL_REPLY_TO,
+            "subject": subject,
+            "html": html_content,
+        }
         r = resend.Emails.send(params)  # type: ignore[arg-type]
     except Exception as e:
         log_with_context(

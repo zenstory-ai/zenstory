@@ -380,7 +380,7 @@ async def test_cannot_access_other_users_skill_resources(client: AsyncClient, db
     db_session.add(skill)
     db_session.commit()
     db_session.add(SkillResource(user_skill_id=skill.id, path="references/secret.md", content="机密", size=6))
-    public = PublicSkill(name="别人加的", description="d", instructions="i", status="approved")
+    public = PublicSkill(name="别人加的", description="d", instructions="i", status="approved", source="community")
     db_session.add(public)
     db_session.commit()
     others_added = UserAddedSkill(user_id=owner.id, public_skill_id=public.id)

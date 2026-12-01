@@ -922,7 +922,7 @@ class AgentService:
         先用 3 列索引查询（``id, role, created_at``）取最新消息 id 并查询 ``wire_prefix_cache``；
         命中且携带完整 ``history_meta`` 时直接复用缓存历史，完全跳过 ``load_loop_history`` 扫库。
         """
-        from models import ChatMessage, ChatSession
+        from models import ChatMessage, ChatSession, Project
 
         history = LoopHistory()
         owned_session_id: str | None = None
@@ -934,8 +934,10 @@ class AgentService:
         )
         if cancel_event is not None and cancel_event.is_set():
             return history, LoopTurnContext(), selected_skills, ""
+        project = session.get(Project, project_id) if project_id else None
+        project_type = (project.project_type or "novel") if project is not None else None
         skill_catalog = get_skill_context_injector().build_skill_catalog(
-            session, user_id, language=language
+            session, user_id, language=language, project_type=project_type
         )
         system_prompt = MessageManager(project_id=project_id, user_id=user_id).build_system_prompt(
             session=session, language=language, skill_catalog=skill_catalog

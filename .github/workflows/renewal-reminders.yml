@@ -1,13 +1,14 @@
 name: Renewal reminders
 
-# Sends Pro renewal reminder emails (3 days before and 1 day after expiry).
-# The schedule runs against production at 10:00 Beijing time, with a 14:00 run
-# that only picks up anything the first run missed: the API sends each
-# reminder once. Manual runs default to a staging dry run.
+# Sends Pro renewal reminder emails (1–3 days before and 1–3 days after expiry,
+# deduplicated per billing period). Schedules run off top-of-hour UTC peak
+# congestion at 09:17 and 13:23 Beijing time; the second run only picks up
+# anything the first run missed because the API sends each reminder once.
+# Manual runs default to a staging dry run.
 on:
   schedule:
-  - cron: '0 2 * * *'
-  - cron: '0 6 * * *'
+  - cron: '17 1 * * *'
+  - cron: '23 5 * * *'
   workflow_dispatch:
     inputs:
       target:

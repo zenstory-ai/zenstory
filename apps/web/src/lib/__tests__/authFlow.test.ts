@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
   consumeOAuthPlanIntent,
+  consumeOAuthReturnTarget,
   lastSignedInUser,
+  normalizeOAuthReturnPath,
   normalizePlanIntent,
   ownedReturnTarget,
   rememberSignedInUser,
+  resolveOAuthReturnPath,
   RETURN_OWNER_KEY,
   saveOAuthPlanIntent,
+  saveOAuthReturnTarget,
 } from "../authFlow";
 
 describe("ownedReturnTarget", () => {
@@ -68,5 +72,48 @@ describe("OAuth plan intent", () => {
     sessionStorage.clear();
     saveOAuthPlanIntent("enterprise");
     expect(consumeOAuthPlanIntent()).toBeNull();
+  });
+});
+
+describe("OAuth return path preservation", () => {
+  it("normalizes safe relative paths with query and hash while rejecting open redirects and auth loops", () => {
+    expect(normalizeOAuthReturnPath("/dashboard/billing?plan=pro&source=renewal_email")).toBe(
+      "/dashboard/billing?plan=pro&source=renewal_email",
+    );
+    expect(normalizeOAuthReturnPath("/project/p1?file=f1#section")).toBe("/project/p1?file=f1#section");
+    expect(normalizeOAuthReturnPath("https://evil.example/steal")).toBeNull();
+    expect(normalizeOAuthReturnPath("//evil.example/steal")).toBeNull();
+    expect(normalizeOAuthReturnPath("/\\evil.example/steal")).toBeNull();
+    expect(normalizeOAuthReturnPath("javascript:alert(1)")).toBeNull();
+    expect(normalizeOAuthReturnPath("/login?plan=pro")).toBeNull();
+    expect(normalizeOAuthReturnPath("/auth/callback")).toBeNull();
+    expect(normalizeOAuthReturnPath("/dashboard\n/evil")).toBeNull();
+    expect(normalizeOAuthReturnPath("")).toBeNull();
+  });
+
+  it("saves, consumes once, clears stale targets, and enforces account ownership", () => {
+    sessionStorage.clear();
+    saveOAuthReturnTarget({
+      from: { pathname: "/dashboard/billing", search: "?plan=pro&source=renewal_email" },
+    });
+    const cold = consumeOAuthReturnTarget();
+    expect(cold).toEqual({ path: "/dashboard/billing?plan=pro&source=renewal_email" });
+    expect(resolveOAuthReturnPath(cold, "any-user")).toBe("/dashboard/billing?plan=pro&source=renewal_email");
+    expect(consumeOAuthReturnTarget()).toBeNull();
+
+    // Owned target only resolves for the same signed-in user.
+    saveOAuthReturnTarget({
+      from: { pathname: "/project/p1", search: "?file=f1" },
+      [RETURN_OWNER_KEY]: "user-a",
+    });
+    const owned = consumeOAuthReturnTarget();
+    expect(resolveOAuthReturnPath(owned, "user-a")).toBe("/project/p1?file=f1");
+    expect(resolveOAuthReturnPath(owned, "user-b")).toBeNull();
+    expect(resolveOAuthReturnPath(owned, undefined)).toBeNull();
+
+    // Saving without `from` clears any stale value.
+    saveOAuthReturnTarget({ from: { pathname: "/dashboard/billing", search: "?plan=pro" } });
+    saveOAuthReturnTarget(null);
+    expect(consumeOAuthReturnTarget()).toBeNull();
   });
 });

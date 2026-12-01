@@ -1124,7 +1124,7 @@ async def test_batch_delete_added_skills_decrements_public_add_count(client: Asy
         instructions="Popular instructions",
         category="writing",
         tags="[]",
-        source="official",
+        source="community",
         status="approved",
         add_count=1,
     )

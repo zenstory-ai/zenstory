@@ -128,4 +128,48 @@ describe("DashboardBannerSlot", () => {
     renderSlot();
     expect(await screen.findByText("你的 Pro 快到期了")).toBeVisible();
   });
+
+  it("shows a dismissible post-expiry banner for recently expired Pro accounts", async () => {
+    localStorage.setItem("zenstory-language", "zh");
+    getStatus.mockResolvedValue({
+      tier: "free",
+      status: "active",
+      display_name: "免费版",
+      current_period_end: null,
+      days_remaining: null,
+      features: {},
+      last_expired_plan: "pro",
+      expired_at: "2026-11-17T08:00:00",
+    });
+
+    const first = renderSlot();
+    expect(await screen.findByText("你的 Pro 已于11月17日到期")).toBeVisible();
+    expect(screen.getByText(/续费恢复无限 AI 创作/)).toBeVisible();
+    const renew = screen.getByRole("link", { name: "续费 Pro" });
+    expect(renew).toHaveAttribute("href", "/dashboard/billing?plan=pro&source=renewal_reminder");
+    expect(screen.queryByText("功能更新")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "关闭提醒" }));
+    expect(await screen.findByText("功能更新")).toBeVisible();
+    first.unmount();
+
+    // Stays dismissed for the same expired_at, but resurfaces if a later billing period expires.
+    const second = renderSlot();
+    expect(await screen.findByText("功能更新")).toBeVisible();
+    expect(screen.queryByText("你的 Pro 已于11月17日到期")).not.toBeInTheDocument();
+    second.unmount();
+
+    getStatus.mockResolvedValue({
+      tier: "free",
+      status: "active",
+      display_name: "免费版",
+      current_period_end: null,
+      days_remaining: null,
+      features: {},
+      last_expired_plan: "pro",
+      expired_at: "2026-12-17T08:00:00",
+    });
+    renderSlot();
+    expect(await screen.findByText("你的 Pro 已于12月17日到期")).toBeVisible();
+  });
 });

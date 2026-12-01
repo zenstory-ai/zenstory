@@ -24,7 +24,11 @@ from core.i18n import get_accept_language
 from database import get_session
 from models import PublicSkill, User, UserAddedSkill
 from services.core.auth_service import get_current_active_user
-from services.skill_package_service import instructions_hidden_from_users, parse_skill_json_array
+from services.skill_package_service import (
+    instructions_hidden_from_users,
+    parse_skill_json_array,
+    set_official_skill_active,
+)
 from utils.logger import get_logger, log_with_context
 
 logger = get_logger(__name__)
@@ -209,18 +213,30 @@ async def list_public_skills(
     skills = session.exec(stmt).all()
     author_name_map = _get_author_name_map(session, skills)
 
-    # Get user's added skill IDs
-    added_stmt = select(UserAddedSkill.public_skill_id).where(
-        UserAddedSkill.user_id == current_user.id,
-        UserAddedSkill.is_active,
-    )
-    added_ids = set(session.exec(added_stmt).all())
+    # Get user's collection / official opt-out overrides
+    skill_ids = [skill.id for skill in skills]
+    link_by_public_id: dict[str, UserAddedSkill] = {}
+    if skill_ids:
+        link_stmt = select(UserAddedSkill).where(
+            UserAddedSkill.user_id == current_user.id,
+            col(UserAddedSkill.public_skill_id).in_(skill_ids),
+        )
+        link_by_public_id = {
+            row.public_skill_id: row for row in session.exec(link_stmt).all()
+        }
+
+    def _is_skill_active_for_user(skill: PublicSkill) -> bool:
+        link = link_by_public_id.get(skill.id)
+        if skill.source == "official":
+            # Approved official skills are built-in/active by default unless opted out.
+            return link is None or link.is_active
+        return link is not None and link.is_active
 
     # Convert to response
     skill_responses = [
         _skill_to_response(
             skill,
-            is_added=skill.id in added_ids,
+            is_added=_is_skill_active_for_user(skill),
             author_name=author_name_map.get(skill.author_id),
             preview_chars=LIST_INSTRUCTIONS_PREVIEW_CHARS,
             language=language,
@@ -261,13 +277,17 @@ async def get_public_skill(
             detail="Skill not found",
         )
 
-    # Check if user has added this skill
+    # Check if skill is active for user (official skills are active by default unless opted out)
     added_stmt = select(UserAddedSkill).where(
         UserAddedSkill.user_id == current_user.id,
         UserAddedSkill.public_skill_id == skill_id,
-        UserAddedSkill.is_active,
     )
-    is_added = session.exec(added_stmt).first() is not None
+    link = session.exec(added_stmt).first()
+    is_added = (
+        (link is None or link.is_active)
+        if skill.source == "official"
+        else (link is not None and link.is_active)
+    )
     author_name = None
     if skill.author_id:
         author = session.get(User, skill.author_id)
@@ -298,6 +318,38 @@ async def add_skill_to_collection(
         UserAddedSkill.public_skill_id == skill_id,
     )
     existing = session.exec(existing_stmt).first()
+
+    # Official skills are default-enabled built-ins: do not insert redundant rows or
+    # inflate add_count; only re-enable if the user previously opted out.
+    if skill.source == "official":
+        if existing is None:
+            return AddSkillResponse(
+                success=False,
+                message="Skill already added",
+                added_skill_id=skill.id,
+            )
+        if not existing.is_active:
+            existing.is_active = True
+            session.add(existing)
+            session.commit()
+            session.refresh(existing)
+
+            log_with_context(
+                logger, 20, "Official skill re-enabled in collection",
+                user_id=current_user.id,
+                skill_id=skill_id,
+                added_skill_id=existing.id,
+            )
+            return AddSkillResponse(
+                success=True,
+                message="Skill re-enabled successfully",
+                added_skill_id=existing.id,
+            )
+        return AddSkillResponse(
+            success=False,
+            message="Skill already added",
+            added_skill_id=existing.id,
+        )
 
     if existing:
         if not existing.is_active:
@@ -375,13 +427,43 @@ async def remove_skill_from_collection(
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_active_user),
 ) -> AddSkillResponse:
-    """Remove a public skill from user's collection."""
-    # Find the added skill
+    """Remove a public skill from user's collection (or persist opt-out for official skills)."""
+    skill = session.get(PublicSkill, skill_id)
+
+    # Find the added skill link if one exists
     stmt = select(UserAddedSkill).where(
         UserAddedSkill.user_id == current_user.id,
         UserAddedSkill.public_skill_id == skill_id,
     )
     added_skill = session.exec(stmt).first()
+
+    # Official skills are default-enabled built-ins: persist opt-out as is_active=False
+    # instead of deleting the row (otherwise it would immediately reappear as active).
+    if skill is not None and skill.source == "official":
+        if added_skill is not None and not added_skill.is_active:
+            raise APIException(
+                status_code=404,
+                error_code=ErrorCode.NOT_FOUND,
+                detail="Skill not in your collection",
+            )
+        if added_skill is None and skill.status != "approved":
+            raise APIException(
+                status_code=404,
+                error_code=ErrorCode.NOT_FOUND,
+                detail="Skill not in your collection",
+            )
+        set_official_skill_active(session, current_user.id, skill_id, is_active=False)
+        session.commit()
+
+        log_with_context(
+            logger, 20, "Official skill opted out from collection",
+            user_id=current_user.id,
+            skill_id=skill_id,
+        )
+        return AddSkillResponse(
+            success=True,
+            message="Skill removed successfully",
+        )
 
     if not added_skill:
         raise APIException(

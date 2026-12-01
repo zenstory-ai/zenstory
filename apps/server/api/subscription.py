@@ -4,7 +4,7 @@ Subscription API - User-facing subscription endpoints.
 
 import os
 import secrets
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
@@ -54,6 +54,8 @@ class SubscriptionStatusResponse(BaseModel):
     current_period_end: datetime | None = None
     days_remaining: int | None = None
     features: dict
+    last_expired_plan: str | None = None
+    expired_at: datetime | None = None
 
 
 class SubscriptionPlanResponse(BaseModel):
@@ -337,18 +339,40 @@ def _build_plan_response(plan: SubscriptionPlan) -> SubscriptionPlanResponse:
 # ============== Endpoints ==============
 
 
+RECENTLY_EXPIRED_WINDOW_DAYS = 30
+
+
 @router.get("/me", response_model=SubscriptionStatusResponse)
 def get_subscription_status(
     session: Session = Depends(get_session), current_user: User = Depends(get_current_active_user)
 ):
     """Get current user's subscription status."""
-    subscription = subscription_service.get_user_subscription(session, current_user.id)
+    # Resolve the effective plan first so any lapsed active subscription is
+    # transitioned to "expired" before we inspect the stored row.
     plan = quota_service.get_user_plan(session, current_user.id)
+    subscription = subscription_service.get_user_subscription(session, current_user.id)
     features = _normalize_plan_features_for_response(plan.features, plan.name)
+    now = utcnow()
 
+    last_expired_plan: str | None = None
+    expired_at: datetime | None = None
     # A lapsed paid subscription falls back to the free plan; report the plan
-    # the user is actually on instead of pairing "Free" with "expired".
+    # the user is actually on instead of pairing "Free" with "expired", while
+    # surfacing recently-expired paid plan info for post-expiry renewal prompts.
     if subscription and plan.id != subscription.plan_id:
+        if subscription.status == "expired" and subscription.current_period_end:
+            expired_plan = subscription_service.get_plan_by_id(session, subscription.plan_id)
+            period_end = subscription.current_period_end
+            if period_end.tzinfo is None:
+                period_end = period_end.replace(tzinfo=UTC)
+            elapsed = now - period_end
+            if (
+                expired_plan
+                and expired_plan.name != "free"
+                and timedelta(0) <= elapsed <= timedelta(days=RECENTLY_EXPIRED_WINDOW_DAYS)
+            ):
+                last_expired_plan = expired_plan.name
+                expired_at = subscription.current_period_end
         subscription = None
         status_value = "active"
     else:
@@ -359,7 +383,7 @@ def get_subscription_status(
         period_end = subscription.current_period_end
         if period_end.tzinfo is None:
             period_end = period_end.replace(tzinfo=UTC)
-        delta = period_end - utcnow()
+        delta = period_end - now
         days_remaining = max(0, delta.days)
 
     return SubscriptionStatusResponse(
@@ -370,6 +394,8 @@ def get_subscription_status(
         current_period_end=subscription.current_period_end if subscription else None,
         days_remaining=days_remaining,
         features=features,
+        last_expired_plan=last_expired_plan,
+        expired_at=expired_at,
     )
 
 

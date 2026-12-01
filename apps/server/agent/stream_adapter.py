@@ -1390,20 +1390,29 @@ class StreamAdapter:
         title: str | None = None,
     ) -> dict[str, Any]:
         from agent.tools.file_ops import FileToolExecutor
+        from agent.tools.file_ops.crud import prepare_ai_chapter_replacement_body
 
-        return _with_sync_session(
-            lambda session: FileToolExecutor(
+        def _commit(session: Any) -> dict[str, Any]:
+            cleaned = prepare_ai_chapter_replacement_body(
+                session,
+                file_id,
+                content,
+                title=title,
+                project_id=self.config.project_id,
+            )
+            return FileToolExecutor(
                 session=session,
                 user_id=self.config.user_id,
                 request_context=self.config.request_context,
             ).replace_body(
                 file_id,
-                content,
+                cleaned,
                 expected_updated_at=expected_updated_at,
                 title=title,
                 normalize_quotes=True,
             )
-        )
+
+        return _with_sync_session(_commit)
 
     async def _resume_file_body(self, request: Any) -> AsyncIterator[SSEEvent]:
         """单循环 agent 的空文件纠偏轮开始前：为同一个文件重新等待 <file> 正文，结果写回 request。
@@ -1536,7 +1545,11 @@ class StreamAdapter:
 
     def _start_abort_save(self, file_id: str, content: str, pending: PendingFileWrite | None) -> asyncio.Task:
         """取消收尾的补存任务：登记为 _abort_capture，settle_aborted_capture 等它的结果。"""
+        from agent.tools.file_ops.crud import strip_duplicate_leading_chapter_title
+
         file_type, baseline_updated_at = self._save_target(file_id, pending)
+        title = self._save_title(file_id, pending)
+        content = strip_duplicate_leading_chapter_title(content, title, file_type)
         task = asyncio.create_task(
             self._save_file_content(
                 file_id,
@@ -1912,16 +1925,19 @@ class StreamAdapter:
 
     async def _save_new_body(self, result: StreamResult, pending: PendingFileWrite | None) -> bool:
         """正常路径的新正文保存：在独立任务里跑并 shield，取消落在保存中途时交给 settle_aborted_capture 等结果。"""
+        from agent.tools.file_ops.crud import strip_duplicate_leading_chapter_title
+
         file_id = result.file_id
-        content = result.final_content
         file_type, baseline_updated_at = self._save_target(file_id, pending)
+        title = self._save_title(file_id, pending)
+        content = strip_duplicate_leading_chapter_title(result.final_content, title, file_type)
         save = asyncio.ensure_future(
             self._save_file_content(
                 file_id,
                 content,
                 file_type=file_type,
                 baseline_updated_at=baseline_updated_at,
-                complete_title=None if result.auto_completed else self._save_title(file_id, pending),
+                complete_title=None if result.auto_completed else title,
             )
         )
         try:
