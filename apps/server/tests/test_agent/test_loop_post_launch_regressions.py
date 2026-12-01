@@ -29,7 +29,7 @@ from agent.core.workflow_events import StreamEvent, StreamEventType
 from agent.loop.compaction import compact_history, should_compact
 from agent.loop.completion_evidence import unexecuted_tool_protocol
 from agent.loop.history import LoopHistory
-from agent.openai_agents.intra_run_trimmer import COMPACTION_REASON, IntraRunToolOutputTrimmer
+from agent.runtime.guards.intra_run_trimmer import COMPACTION_REASON, IntraRunToolOutputTrimmer
 from agent.utils.token_utils import estimate_text_tokens
 from core.error_codes import ErrorCode
 from models import ChatMessage, ChatSession, File, Project, User
@@ -216,7 +216,12 @@ async def test_process_stream_never_drops_chinese_history_below_real_provider_wi
 @pytest.mark.unit
 def test_intra_run_trimmer_stays_above_compaction_and_recognizes_write_chapter():
     """100 万字符（约 30 万实测 token）内不折叠任何历史；超安全阀时 write_chapter 也作为写工具折叠。"""
-    from agents.run_config import CallModelData, ModelInputData
+    from dataclasses import dataclass
+
+    @dataclass
+    class _ModelInputData:
+        input: list[Any]
+        instructions: str | None = None
 
     trimmer = IntraRunToolOutputTrimmer()
     assert trimmer.max_input_chars >= 1_500_000
@@ -252,12 +257,12 @@ def test_intra_run_trimmer_stays_above_compaction_and_recognizes_write_chapter()
         },
     ]
     # 常态安全阀下原样返回同一对象
-    md_normal = ModelInputData(input=items, instructions="系统" * 50_000)
-    assert trimmer(CallModelData(model_data=md_normal, agent=None, context=None)) is md_normal
+    md_normal = _ModelInputData(input=items, instructions="系统" * 50_000)
+    assert trimmer(SimpleNamespace(model_data=md_normal, agent=None, context=None)) is md_normal
 
     # 显式压低安全阀时，顶层 write_chapter 的参数与成功回执都可按写工具折叠
     tight = IntraRunToolOutputTrimmer(max_input_chars=6_000)
-    compacted = tight(CallModelData(model_data=ModelInputData(input=items, instructions=""), agent=None, context=None)).input
+    compacted = tight(SimpleNamespace(model_data=_ModelInputData(input=items, instructions=""), agent=None, context=None)).input
     assert COMPACTION_REASON in compacted[0]["arguments"]
     assert COMPACTION_REASON in compacted[1]["output"]
 

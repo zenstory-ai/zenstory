@@ -9,10 +9,14 @@ from agent.core.message_manager import MessageManager
 from agent.core.session_loader import SessionLoader
 from agent.core.workflow_events import StreamEventType
 from agent.loop.history import LOOP_ENGINE_METADATA_VALUE, _row_items, load_loop_history
-from agent.openai_agents.runner import normalize_messages_for_openai_agents
+from agent.runtime.runner import normalize_messages_for_agent
 from models import ChatMessage, ChatSession, Project, User
-from tests.test_agent.test_output_truncated_stop import _max_tokens, _reasoning_chunks, _unused_edit
-from tests.test_agent.test_tool_failure_breaker import _run_against_local_model
+from tests.test_agent.test_output_truncated_stop import (
+    _max_tokens,
+    _reasoning_chunks,
+    _run_against_local_model,
+    _unused_edit,
+)
 
 
 @pytest.mark.unit
@@ -89,7 +93,7 @@ async def test_repeat_classification_uses_prior_assistant_metadata(
 def test_other_stop_reasons_do_not_create_replay_text():
     history = [{"role": "assistant", "stop_reason": "end_turn",
                 "content": [{"type": "thinking", "thinking": "not model history"}]}]
-    assert normalize_messages_for_openai_agents(history) == []
+    assert normalize_messages_for_agent(history) == []
 
 
 @pytest.mark.unit

@@ -7,13 +7,13 @@ create_file(下一集)，StreamAdapter 却还没处理到 </file>、没落库清
 
 import time
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
-from agents import RunContextWrapper
 from openai.types.responses import ResponseOutputMessage, ResponseOutputText, ResponseReasoningItem
 from openai.types.responses.response_reasoning_item import Summary
 
+from agent.runtime.usage_metering import handle_post_call_file_state
 from agent.tools.tool_context import AgentRequestContext
 
 
@@ -33,10 +33,6 @@ def _reasoning(text: str) -> ResponseReasoningItem:
     )
 
 
-def _response(*items) -> SimpleNamespace:
-    return SimpleNamespace(output=list(items), usage=SimpleNamespace(total_tokens=1))
-
-
 @pytest.fixture
 def pending_ep1() -> AgentRequestContext:
     req_ctx = AgentRequestContext(session=None, user_id="u-1", project_id="p-1", session_id="s-1")
@@ -52,23 +48,14 @@ def _next_create_allowed(req_ctx: AgentRequestContext) -> bool:
     return ok
 
 
-def _hooks(req_ctx: AgentRequestContext):
-    from agent.openai_agents.usage_hooks import build_agent_run_hooks
-
-    return build_agent_run_hooks("deepseek-flash", request_context=req_ctx)
-
-
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_closed_file_block_marks_latest_pending_body(pending_ep1):
-    with patch("agent.openai_agents.usage_hooks.schedule_llm_usage_record") as meter:
-        await _hooks(pending_ep1).on_llm_end(
-            RunContextWrapper(pending_ep1),
-            None,
-            _response(_reasoning("先写正文"), _message("好的。<file>\n正文\n</file>")),
-        )
+    handle_post_call_file_state(
+        pending_ep1,
+        [_reasoning("先写正文"), _message("好的。<file>\n正文\n</file>")],
+    )
 
-    meter.assert_called_once()
     assert _next_create_allowed(pending_ep1) is True
     # 条目仍在，等 adapter 落库后清除
     assert pending_ep1.get_pending_empty_file() == {"file_id": "ep1", "title": "第1集"}
@@ -88,10 +75,8 @@ async def test_closed_file_block_marks_latest_pending_body(pending_ep1):
     ],
 )
 async def test_reply_without_real_closed_body_does_not_mark(pending_ep1, output):
-    with patch("agent.openai_agents.usage_hooks.schedule_llm_usage_record") as meter:
-        await _hooks(pending_ep1).on_llm_end(RunContextWrapper(pending_ep1), None, _response(*output))
+    handle_post_call_file_state(pending_ep1, output)
 
-    meter.assert_called_once()
     assert _next_create_allowed(pending_ep1) is False
 
 
@@ -100,12 +85,8 @@ async def test_reply_without_real_closed_body_does_not_mark(pending_ep1, output)
 async def test_no_pending_file_is_a_no_op():
     req_ctx = AgentRequestContext(session=None, user_id="u-1", project_id="p-1", session_id="s-1")
     try:
-        with (
-            patch("agent.openai_agents.usage_hooks.schedule_llm_usage_record") as meter,
-            patch.object(req_ctx, "mark_latest_pending_body_streamed") as mark,
-        ):
-            await _hooks(req_ctx).on_llm_end(RunContextWrapper(req_ctx), None, _response(_message("<file>正文</file>")))
-        meter.assert_called_once()
+        with patch.object(req_ctx, "mark_latest_pending_body_streamed") as mark:
+            handle_post_call_file_state(req_ctx, [_message("<file>正文</file>")])
         mark.assert_not_called()
     finally:
         req_ctx.clear()
@@ -114,15 +95,44 @@ async def test_no_pending_file_is_a_no_op():
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_check_failure_is_swallowed_and_usage_still_metered(pending_ep1):
+    from agent.runtime.runner import run_native_streaming_agent
+    from agent.runtime.types import ResponseDone, TextDelta
+
+    class _OneTurnClient:
+        served_model = "deepseek-flash"
+
+        async def stream_turn(self, _turn_input):
+            yield TextDelta(delta="<file>正文</file>")
+            yield ResponseDone(
+                output_items=[
+                    {
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [{"type": "output_text", "text": "<file>正文</file>"}],
+                    }
+                ],
+                usage=SimpleNamespace(input_tokens=10, output_tokens=5, total_tokens=15),
+            )
+
     with (
-        patch("agent.openai_agents.usage_hooks.schedule_llm_usage_record") as meter,
+        patch("agent.runtime.usage_metering.schedule_llm_usage_record") as meter,
+        patch("agent.runtime.runner._preferred_model_name", AsyncMock(return_value="deepseek-flash")),
         patch(
-            "agent.openai_agents.usage_hooks._reply_has_closed_file_block",
+            "agent.runtime.usage_metering._reply_has_closed_file_block",
             side_effect=RuntimeError("boom"),
         ),
     ):
-        # on_llm_end 抛出会让整个 SDK run 失败：检查失败只能记日志
-        await _hooks(pending_ep1).on_llm_end(RunContextWrapper(pending_ep1), None, _response(_message("<file>正文</file>")))
+        # Hook 3 抛出会让整个 run 失败：检查失败只能记日志，用量照常计量
+        _ = [
+            ev
+            async for ev in run_native_streaming_agent(
+                {"user_message": "写第1集", "messages": []},
+                "writer",
+                "x",
+                request_context=pending_ep1,
+                model_client=_OneTurnClient(),
+            )
+        ]
 
     meter.assert_called_once()
     assert _next_create_allowed(pending_ep1) is False
@@ -132,15 +142,37 @@ async def test_check_failure_is_swallowed_and_usage_still_metered(pending_ep1):
 @pytest.mark.asyncio
 async def test_read_promotion_failure_still_advances_the_reply_counter(pending_ep1):
     """读快照提升失败不能连带跳过回复计数：否则下一次回复认不出待写正文，守卫就会失效。"""
+    from agent.runtime.runner import run_native_streaming_agent
+    from agent.runtime.types import ResponseDone
+
+    class _EmptyTurnClient:
+        served_model = "deepseek-flash"
+
+        async def stream_turn(self, _turn_input):
+            yield ResponseDone(output_items=[], usage=SimpleNamespace(input_tokens=1, output_tokens=0))
+
     assert pending_ep1.overdue_file_bodies() == []  # ep1 建在第 0 次回复，这还是建它的那一次
-    with patch.object(pending_ep1, "promote_pending_reads", side_effect=RuntimeError("boom")):
-        await _hooks(pending_ep1).on_llm_start(RunContextWrapper(pending_ep1), None, None, [])
+    with (
+        patch.object(pending_ep1, "promote_pending_reads", side_effect=RuntimeError("boom")),
+        patch("agent.runtime.runner._preferred_model_name", AsyncMock(return_value="deepseek-flash")),
+        patch("agent.runtime.usage_metering.schedule_llm_usage_record"),
+    ):
+        _ = [
+            ev
+            async for ev in run_native_streaming_agent(
+                {"user_message": "写第1集", "messages": []},
+                "writer",
+                "x",
+                request_context=pending_ep1,
+                model_client=_EmptyTurnClient(),
+            )
+        ]
 
     assert [entry["id"] for entry in pending_ep1.overdue_file_bodies()] == ["ep1"]
 
 
 # ---------------------------------------------------------------------------
-# 真实 openai-agents run loop：钩子拿到的是 chat-completions 转换后的 ModelResponse
+# 真实 native runner + ChatCompletionsStreamAdapter：Hook 3 拿到转换后的 canonical output_items
 # ---------------------------------------------------------------------------
 
 
@@ -196,24 +228,37 @@ class _FakeCompletions:
     [("第1集如下。\n<file>\n雨夜，她推开门。\n</file>", True), ("第1集如下。\n<file>\n雨夜，", False)],
 )
 async def test_real_sdk_run_marks_body_from_model_response(pending_ep1, text, allowed):
-    from agents import Agent, OpenAIChatCompletionsModel, RunConfig, Runner
+    from agent.core import llm_failover, llm_providers
+    from agent.runtime.failover_client import FailoverStreamClient
+    from agent.runtime.runner import run_native_streaming_agent
 
-    client = SimpleNamespace(chat=SimpleNamespace(completions=_FakeCompletions(text)), base_url="http://fake")
-    agent = Agent(
-        name="writer",
-        instructions="x",
-        model=OpenAIChatCompletionsModel(model="deepseek-flash", openai_client=client),
+    provider = llm_providers.ModelProvider(
+        slot="primary",
+        kind=llm_providers.DEEPSEEK,
+        api_key="synthetic",
+        base_url="http://fake",
+        model="deepseek-flash",
+        reasoning_effort=None,
     )
-    with patch("agent.openai_agents.usage_hooks.schedule_llm_usage_record") as meter:
-        result = Runner.run_streamed(
-            agent,
-            input="写第1集",
-            context=pending_ep1,
-            hooks=_hooks(pending_ep1),
-            run_config=RunConfig(tracing_disabled=True),
-        )
-        async for _event in result.stream_events():
-            pass
+    client = SimpleNamespace(chat=SimpleNamespace(completions=_FakeCompletions(text)), base_url="http://fake")
+    model_client = FailoverStreamClient("s-1", client_factory=lambda _p: client)
+
+    with (
+        patch.object(llm_failover, "aordered_providers", AsyncMock(return_value=[provider])),
+        patch.object(llm_failover, "arecord_success", AsyncMock(return_value=None)),
+        patch("agent.runtime.runner._preferred_model_name", AsyncMock(return_value="deepseek-flash")),
+        patch("agent.runtime.usage_metering.schedule_llm_usage_record") as meter,
+    ):
+        _ = [
+            ev
+            async for ev in run_native_streaming_agent(
+                {"user_message": "写第1集", "messages": []},
+                "writer",
+                "x",
+                request_context=pending_ep1,
+                model_client=model_client,
+            )
+        ]
 
     meter.assert_called_once()
     assert _next_create_allowed(pending_ep1) is allowed

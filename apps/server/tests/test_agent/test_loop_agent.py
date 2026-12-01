@@ -41,18 +41,21 @@ def _user_project(db_session: Session, project_type: str = "novel") -> tuple[Use
 
 @pytest.mark.unit
 def test_loop_toolset_matches_exact_whitelist():
-    from agent.openai_agents.tools_adapter import build_agent_function_tools
+    from agent.runtime.tool_executor import ToolExecutor
+    from agent.runtime.wire import ItemWireConverter
     from agent.tools.registry import LOOP_TOOL_NAMES, get_exposed_tools, validate_registry_alignment
 
     exposed = [schema["name"] for schema in get_exposed_tools()]
-    built = [tool.name for tool in build_agent_function_tools()]
+    chat_tools = [tool["function"]["name"] for tool in ItemWireConverter.serialize_tools_chat()]
+    responses_tools = [tool["name"] for tool in ItemWireConverter.serialize_tools_responses()]
 
     # 顺序就是请求里的工具清单顺序（前缀缓存依赖它）。
-    assert exposed == built == LOOP_TOOL_NAMES == [
+    assert exposed == chat_tools == responses_tools == LOOP_TOOL_NAMES == [
         "create_file", "write_chapter", "edit_file", "delete_file", "rename_file",
         "read_files", "search_files", "update_project", "load_skill", "read_skill_resource",
         "batch_replace_files",
     ]
+    assert ToolExecutor().allowed_tool_names == frozenset(LOOP_TOOL_NAMES)
     # 单循环 agent 看到的 create_file 不建正文。
     [loop_create] = [schema for schema in get_exposed_tools() if schema["name"] == "create_file"]
     assert not {"draft", "script"} & set(loop_create["input_schema"]["properties"]["file_type"]["enum"])
@@ -316,9 +319,8 @@ async def test_compacted_prefix_stays_byte_identical_into_later_turns(db_session
     前三轮的作者消息很长、之后很短：第二次压缩时最老的保留原话已经被第一次截断过、又只留得下一部分，
     按行重新截断会把截断点挪走，前缀从第 0 条起全部 miss。
     """
-    from agents.models.chatcmpl_converter import Converter
-
     from agent.loop.history import load_loop_history
+    from agent.runtime.wire import ItemWireConverter
 
     user, project = _user_project(db_session)
     chat = _session_rows(db_session, user, project)
@@ -329,7 +331,7 @@ async def test_compacted_prefix_stays_byte_identical_into_later_turns(db_session
         )
 
     def messages(items):
-        return json.loads(json.dumps(Converter.items_to_messages(items), ensure_ascii=False))
+        return json.loads(json.dumps(ItemWireConverter.to_chat_messages(None, items), ensure_ascii=False))
 
     sent_prefix: list | None = None
     checked = 0
@@ -619,14 +621,12 @@ async def test_compaction_provider_error_skips_compaction():
 @pytest.mark.asyncio
 @pytest.mark.unit
 async def test_compaction_chat_tools_match_sdk_converter_output_and_disable_client_retries(monkeypatch):
-    """P2-5(c)：压缩请求的 tools 头部与 SDK Converter.tool_to_openai 完全一致（含 strict=False），且传 max_retries=0 禁用底层重复重发。"""
-    from agents.models.chatcmpl_converter import Converter
-
+    """P2-5(c)：压缩请求的 tools 头部与 ItemWireConverter.serialize_tools_chat 完全一致（含 strict=False），且传 max_retries=0 禁用底层重复重发。"""
     from agent.core import llm_failover, llm_providers
     from agent.loop.compaction import _chat_tools, compact_history
-    from agent.openai_agents.tools_adapter import build_agent_function_tools
+    from agent.runtime.wire import ItemWireConverter
 
-    expected_tools = [dict(Converter.tool_to_openai(tool)) for tool in build_agent_function_tools()]
+    expected_tools = ItemWireConverter.serialize_tools_chat()
     actual_tools = _chat_tools()
     assert json.dumps(actual_tools, sort_keys=True, ensure_ascii=False) == json.dumps(
         expected_tools, sort_keys=True, ensure_ascii=False
@@ -730,7 +730,7 @@ async def test_loop_runs_once_and_emits_no_router_or_agent_events(loop_tool_cont
     seen: list[dict] = []
     state = {"user_message": "写第1章", "messages": [], "system_prompt": "系统", "history_items": [{"role": "user", "content": "旧"}]}
     with patch(
-        "agent.loop.engine.run_openai_agents_streaming_agent",
+        "agent.loop.engine.run_native_streaming_agent",
         _fake_runner([[StreamEvent(type=StreamEventType.TEXT, data={"text": "好的。"})]], seen),
     ):
         events = await _collect(state)
@@ -757,7 +757,7 @@ async def test_loop_continues_once_for_steering_that_arrived_during_the_run(loop
 
     state = {"user_message": "写第1章", "messages": [], "system_prompt": "系统"}
     with patch(
-        "agent.loop.engine.run_openai_agents_streaming_agent",
+        "agent.loop.engine.run_native_streaming_agent",
         _fake_runner([[StreamEvent(type=StreamEventType.TEXT, data={"text": "写好了。"})], []], seen),
     ):
         events = await _collect(state, get_steering_messages=steering)
@@ -785,7 +785,7 @@ async def test_loop_stops_starting_runs_near_the_wall_clock(loop_tool_context):
 
     state = {"user_message": "写第1章", "messages": [], "system_prompt": "系统", "run_meter": meter}
     with (
-        patch("agent.loop.engine.run_openai_agents_streaming_agent", _fake_runner([[]], seen)),
+        patch("agent.loop.engine.run_native_streaming_agent", _fake_runner([[]], seen)),
         patch("agent.loop.run_support._ai_messages_left_today", return_value=True),
     ):
         events = await _collect(state, get_steering_messages=steering)
@@ -812,7 +812,7 @@ async def test_loop_continues_after_a_run_that_stopped_on_a_saved_file_body(loop
     ]
     state = {"user_message": "写第1章", "messages": [], "system_prompt": "系统"}
     with patch(
-        "agent.loop.engine.run_openai_agents_streaming_agent",
+        "agent.loop.engine.run_native_streaming_agent",
         _fake_runner([create, [StreamEvent(type=StreamEventType.TEXT, data={"text": "第1章写好了。"})]], seen),
     ):
         await _collect(state)
@@ -1008,7 +1008,7 @@ async def test_loop_asks_for_a_self_check_once_per_chapter(loop_tool_context, mo
     ]
     state = {"user_message": "写第1章", "messages": [], "system_prompt": "系统"}
     with patch(
-        "agent.loop.engine.run_openai_agents_streaming_agent",
+        "agent.loop.engine.run_native_streaming_agent",
         _fake_runner([write, list(write), [StreamEvent(type=StreamEventType.TEXT, data={"text": "第1章写好了。"})]], seen),
     ):
         await _collect(state)
@@ -1131,7 +1131,7 @@ async def test_loop_passes_the_truncation_resume_directive_to_the_first_run_only
         return steering.pop(0) if steering else []
 
     state = {"user_message": "继续", "messages": [], "system_prompt": "系统", "previous_output_truncations": 1}
-    with patch("agent.loop.engine.run_openai_agents_streaming_agent", fake):
+    with patch("agent.loop.engine.run_native_streaming_agent", fake):
         await _collect(state, get_steering_messages=get_steering)
 
     assert len(directives) == 2
@@ -1147,18 +1147,16 @@ async def test_loop_passes_the_truncation_resume_directive_to_the_first_run_only
 @pytest.mark.unit
 @pytest.mark.parametrize("trigger", ["turns", "time"])
 def test_landing_reminders_name_write_chapter(trigger):
-    from agents.run_config import ModelInputData
-
     from agent.core.run_meter import AgentRunMeter
-    from agent.openai_agents.runner import LOOP_SOFT_LANDING_PROMPT, LOOP_TIME_LANDING_PROMPT, _ModelCallCountingFilter
+    from agent.runtime.runner import LOOP_SOFT_LANDING_PROMPT, LOOP_TIME_LANDING_PROMPT, _TurnBudgetController
 
     if trigger == "turns":
         meter, max_turns = AgentRunMeter(max_model_calls=10, model_calls=8), 60
     else:
         meter, max_turns = AgentRunMeter(wrap_up_after_s=0), 60
-    turn_filter = _ModelCallCountingFilter(lambda data: data.model_data, meter, max_turns=max_turns)
-    sent = turn_filter(SimpleNamespace(model_data=ModelInputData(input=[], instructions="sys")))
-    text = sent.input[-1]["content"]
+    turn_budget = _TurnBudgetController(meter, max_turns=max_turns)
+    sent = turn_budget.prepare_call([], instructions_chars=len("sys"))
+    text = sent[-1]["content"]
 
     assert text == (LOOP_SOFT_LANDING_PROMPT.format(remaining=1) if trigger == "turns" else LOOP_TIME_LANDING_PROMPT)
 

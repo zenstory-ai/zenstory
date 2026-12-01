@@ -7,7 +7,7 @@ from unittest.mock import patch
 import pytest
 
 from agent.core.run_meter import AgentRunMeter
-from agent.openai_agents.usage_hooks import build_agent_run_hooks
+from agent.runtime.usage_metering import ModelCallTimer, agent_usage_attribution, record_turn_usage
 
 
 def test_stage_totals_max_and_interrupted_outcomes(monkeypatch):
@@ -48,19 +48,21 @@ def test_first_boundaries_are_idempotent_and_not_budget_start(monkeypatch):
 @pytest.mark.asyncio
 async def test_model_hooks_exclude_tool_gap_and_keep_real_usage(monkeypatch):
     now = [10.0]
-    monkeypatch.setattr("agent.openai_agents.usage_hooks.time.monotonic", lambda: now[0])
+    monkeypatch.setattr("agent.runtime.usage_metering.time.monotonic", lambda: now[0])
     meter = AgentRunMeter(started_at=0.0)
-    hooks = build_agent_run_hooks("synthetic-model", run_meter=meter)
+    timer = ModelCallTimer(meter)
+    attribution = agent_usage_attribution(None)
     response = SimpleNamespace(usage=SimpleNamespace(input_tokens=2, output_tokens=3))
-    with patch("agent.openai_agents.usage_hooks.schedule_llm_usage_record") as schedule:
-        await hooks.on_llm_start(None, None, "private-input", [])
+    with patch("agent.runtime.usage_metering.schedule_llm_usage_record") as schedule:
+        timer.start()
         now[0] = 12.0
-        await hooks.on_llm_end(None, None, response)
+        timer.finish("completed")
+        record_turn_usage(attribution, model="synthetic-model", usage=response.usage, run_meter=meter)
         now[0] = 90.0  # Tool execution is not model time.
-        await hooks.on_llm_start(None, None, "private-input", [])
+        timer.start()
         now[0] = 93.0
-        hooks.finish_timing("interrupted")
-        hooks.finish_timing("interrupted")  # Close is idempotent.
+        timer.finish("interrupted")
+        timer.finish("interrupted")  # Close is idempotent.
     assert schedule.call_count == 1
     assert schedule.call_args.kwargs["usage"] is response.usage
     assert meter.timing_report()["stage_timings"]["model"] == {
@@ -77,14 +79,25 @@ async def test_usage_hook_writes_the_answered_attempt_timing_once():
     from services.usage.llm_usage_service import CallTiming
 
     timing = CallTiming("success", 12_000, 1_500)
-    sdk_model = SimpleNamespace(served_model="deepseek-flash", take_call_timing=lambda: timing)
-    hooks = build_agent_run_hooks("synthetic-model", run_meter=AgentRunMeter(started_at=0.0))
+    meter = AgentRunMeter(started_at=0.0)
+    attribution = agent_usage_attribution(None)
     response = SimpleNamespace(usage=SimpleNamespace(input_tokens=2, output_tokens=3))
-    with patch("agent.openai_agents.usage_hooks.schedule_llm_usage_record") as schedule:
-        await hooks.on_llm_start(None, None, "private-input", [])
-        await hooks.on_llm_end(None, SimpleNamespace(model=sdk_model), response)
+    with patch("agent.runtime.usage_metering.schedule_llm_usage_record") as schedule:
+        record_turn_usage(
+            attribution,
+            model="deepseek-flash",
+            usage=response.usage,
+            timing=timing,
+            run_meter=meter,
+        )
         # An agent whose model reports no timing (tests, other models) keeps outcome NULL.
-        await hooks.on_llm_end(None, SimpleNamespace(model=SimpleNamespace(served_model=None)), response)
+        record_turn_usage(
+            attribution,
+            model="synthetic-model",
+            usage=response.usage,
+            timing=None,
+            run_meter=meter,
+        )
     assert schedule.call_args_list[0].kwargs["timing"] is timing
     assert schedule.call_args_list[0].kwargs["model"] == "deepseek-flash"
     assert schedule.call_args_list[1].kwargs["timing"] is None

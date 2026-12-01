@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 from typing import Any
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
@@ -71,12 +71,7 @@ def scripted():
     """把模型换成脚本：run 的每次模型调用按 Reply 输出，工具真实执行。"""
 
     def install(model: ScriptedModel):
-        return (
-            patch("agents.Runner.run_streamed", side_effect=model.run_streamed),
-            patch("agent.openai_agents.runner.build_failover_chat_model", return_value="synthetic-model"),
-            patch("agent.openai_agents.runner._preferred_model_name", AsyncMock(return_value="synthetic-model")),
-            patch("agent.openai_agents.usage_hooks.schedule_llm_usage_record"),
-        )
+        return model.patches()
 
     return install
 
@@ -666,13 +661,11 @@ async def test_loop_unrecovered_upstream_model_error_is_refunded_even_after_text
     client: AsyncClient, db_session: Session, shell_db, monkeypatch, error_kind
 ):
     """主备均挂或 4xx 上游模型报错终止整轮（即使已流出正文）：退还额度并补发 quota_refunded(kind=error)。"""
-    from types import SimpleNamespace
-
     import httpx
     import openai
 
     from agent.core import llm_failover
-    from agent.openai_agents import model as sdk_model
+    from agent.runtime.types import TextDelta
     from services.quota_service import quota_service
     from services.usage.cost_budget import notify_model_transport_start
 
@@ -689,19 +682,19 @@ async def test_loop_unrecovered_upstream_model_error_is_refunded_even_after_text
         else openai.BadRequestError("context length exceeded", response=httpx.Response(400, request=req), body=None)
     )
 
-    class _FailingSdkModel:
-        async def stream_response(self, *_a, **_kw):
+    class _FailingAdapter:
+        async def stream_turn(self, _turn_input, *, provider, client):
+            del provider, client
             notify_model_transport_start()
             if error_kind == "mid_stream_503":
-                yield SimpleNamespace(type="response.output_text.delta", delta="已经流出的正文" * 20)
+                yield TextDelta(delta="已经流出的正文" * 20)
             raise exc
 
     _user, token, project = await _login(client, db_session)
     real_release = quota_service.release_ai_conversation
     with (
-        patch.object(sdk_model, "_sdk_model_for", return_value=_FailingSdkModel()),
-        patch.object(sdk_model, "_settings_for", side_effect=lambda _p, s: s),
-        patch("agent.openai_agents.usage_hooks.schedule_llm_usage_record"),
+        patch("agent.runtime.failover_client.adapter_for_provider", return_value=_FailingAdapter()),
+        patch("agent.runtime.usage_metering.schedule_llm_usage_record"),
         patch.object(quota_service, "release_ai_conversation", side_effect=real_release) as release,
     ):
         response = await _post(client, token, project, "写第一章")

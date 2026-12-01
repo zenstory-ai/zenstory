@@ -12,6 +12,7 @@ create_file、StreamAdapter（捕获与落库）、计费与回合回执，以�
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -20,12 +21,14 @@ from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from agents import RunContextWrapper
 from sqlmodel import Session, select
 
 from agent.core.round_outcome import RoundWrittenFiles
 from agent.core.run_meter import AgentRunMeter
 from agent.core.stream_billing import StreamBillingTracker
+from agent.runtime import runner as native_runner
+from agent.runtime.tool_executor import ToolExecutor
+from agent.runtime.types import OUTPUT_CAP_RATIO, ResponseDone, ResponseStarted, TextDelta
 from agent.stream_adapter import StreamAdapter, StreamAdapterConfig
 from agent.tools.tool_context import AgentRequestContext
 from models import File, Project, User
@@ -47,7 +50,7 @@ class Reply:
     before: Callable[[], None] | None = None
     # 输出完 text 之后一直等着（模拟仍在途的模型调用），用来测取消。
     hang: asyncio.Event | None = None
-    # 这次调用的工具执行完后 SDK 撞上 max_turns（runner 据此发 tool_call 层的轮数耗尽）。
+    # 这次调用的工具执行完后撞上 max_turns（runner 据此发 tool_call 层的轮数耗尽）。
     exceeds_max_turns: bool = False
     # 这次调用的 output_tokens（usage）；写到 runner 的输出上限时模拟被 max_tokens 截断。
     output_tokens: int = 5
@@ -59,19 +62,155 @@ class ToolCall:
     output: dict[str, Any]
 
 
+class _RecordingToolExecutor(ToolExecutor):
+    """Real ToolExecutor that records every executed tool's parsed JSON output on ScriptedModel."""
+
+    def __init__(self, model: ScriptedModel, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self._model = model
+
+    async def execute(self, tool_name: str, raw_arguments: str, **kwargs: Any) -> str:
+        text = await super().execute(tool_name, raw_arguments, **kwargs)
+        self._model.tool_calls.append(ToolCall(tool_name, json.loads(text)))
+        return text
+
+
+class _ScriptedStreamClient:
+    """Per-run native model client serving scripted Reply turns."""
+
+    served_model = "synthetic-model"
+    served_provider_name = "synthetic"
+    served_key_slot = "primary"
+    unrecovered_provider_error = None
+
+    def __init__(self, model: ScriptedModel, replies: list[Reply]) -> None:
+        self._model = model
+        self._replies = list(replies)
+        self._turn_idx = 0
+        self.last_response_output_capped = False
+        self.last_response_stop_basis = ""
+
+    def take_call_timing(self):
+        return None
+
+    def take_thinking_before_answer(self):
+        return None
+
+    async def stream_turn(self, turn_input):
+        from services.usage.cost_budget import notify_model_transport_start
+
+        self._turn_idx += 1
+        if self._turn_idx == 1:
+            self._model.run_inputs.append(list(turn_input.items))
+
+        if not self._replies:
+            yield ResponseDone(output_items=[])
+            return
+
+        reply = self._replies.pop(0)
+        if reply.before is not None:
+            reply.before()
+        notify_model_transport_start()
+        if reply.exceeds_max_turns:
+            if self._model._saved_max_turns is None:
+                self._model._saved_max_turns = native_runner.AGENT_TOOL_CALL_MAX_ITERATIONS
+            native_runner.AGENT_TOOL_CALL_MAX_ITERATIONS = self._turn_idx
+
+        finished = False
+        chars = 0
+        try:
+            yield ResponseStarted()
+            for start in range(0, len(reply.text), 17):
+                piece = reply.text[start : start + 17]
+                chars += len(piece)
+                yield TextDelta(delta=piece)
+            if reply.hang is not None:
+                await reply.hang.wait()
+
+            output_items: list[dict[str, Any]] = [
+                {
+                    "type": "message",
+                    "role": "assistant",
+                    "status": "completed",
+                    "content": [{"type": "output_text", "text": reply.text, "annotations": []}],
+                }
+            ]
+            for name, arguments in reply.tools:
+                call_id = self._model.next_call_id()
+                output_items.append(
+                    {
+                        "type": "function_call",
+                        "call_id": call_id,
+                        "name": name,
+                        "arguments": json.dumps(arguments, ensure_ascii=False),
+                        "status": "completed",
+                    }
+                )
+
+            max_out = native_runner.AGENT_OPENAI_AGENTS_MAX_OUTPUT_TOKENS
+            output_capped = max_out > 0 and reply.output_tokens >= max_out * OUTPUT_CAP_RATIO
+            stop_basis = "usage_output_tokens_at_cap" if output_capped else "completed"
+            self.last_response_output_capped = output_capped
+            self.last_response_stop_basis = stop_basis
+            usage = SimpleNamespace(
+                input_tokens=10,
+                output_tokens=reply.output_tokens,
+                total_tokens=10 + reply.output_tokens,
+                input_tokens_details=SimpleNamespace(cached_tokens=0),
+            )
+            yield ResponseDone(
+                output_items=output_items,
+                usage=usage,
+                output_capped=output_capped,
+                stop_basis=stop_basis,
+            )
+            finished = True
+        finally:
+            if not finished:
+                self._model.closed_early_count += 1
+                self._model.streamed_chars_before_close.append(chars)
+
+
 @dataclass
 class ScriptedModel:
-    """每次 Runner.run_streamed 取下一组回复；工具调用走 SDK Agent 上真实的 FunctionTool。"""
+    """每次 run_native_streaming_agent 取下一组回复；工具调用走真实 ToolExecutor。"""
 
     runs: list[list[Reply]]
     tool_calls: list[ToolCall] = field(default_factory=list)
     run_inputs: list[Any] = field(default_factory=list)
+    closed_early_count: int = 0
+    streamed_chars_before_close: list[int] = field(default_factory=list)
     _call_seq: int = 0
+    _saved_max_turns: int | None = None
 
-    def run_streamed(self, agent, *_args, input=None, hooks=None, context=None, **_kwargs):  # noqa: A002 - SDK kwarg
-        self.run_inputs.append(input)
+    def _restore_max_turns(self) -> None:
+        if self._saved_max_turns is not None:
+            native_runner.AGENT_TOOL_CALL_MAX_ITERATIONS = self._saved_max_turns
+            self._saved_max_turns = None
+
+    def make_client(self, *_args: Any, **_kwargs: Any) -> _ScriptedStreamClient:
+        self._restore_max_turns()
         replies = self.runs.pop(0) if self.runs else [Reply(text="（脚本外的多余一轮）")]
-        return _ScriptedResult(self, agent, hooks, replies, context=context)
+        return _ScriptedStreamClient(self, replies)
+
+    def make_tool_executor(self, **kwargs: Any) -> _RecordingToolExecutor:
+        return _RecordingToolExecutor(self, **kwargs)
+
+    @contextlib.contextmanager
+    def client_patch(self):
+        with patch("agent.runtime.runner.FailoverStreamClient", side_effect=self.make_client):
+            try:
+                yield
+            finally:
+                self._restore_max_turns()
+
+    def patches(self):
+        return (
+            self.client_patch(),
+            patch("agent.runtime.runner.ToolExecutor", side_effect=self.make_tool_executor),
+            patch("agent.runtime.runner._preferred_model_name", AsyncMock(return_value="synthetic-model")),
+            patch("agent.runtime.usage_metering.schedule_llm_usage_record"),
+        )
 
     def next_call_id(self) -> str:
         self._call_seq += 1
@@ -79,81 +218,6 @@ class ScriptedModel:
 
     def errors(self, error_type: str) -> list[ToolCall]:
         return [call for call in self.tool_calls if call.output.get("error_type") == error_type]
-
-
-class _ScriptedResult:
-    def __init__(self, model: ScriptedModel, agent: Any, hooks: Any, replies: list[Reply], *, context: Any = None) -> None:
-        self._model = model
-        self._agent = agent
-        self._hooks = hooks
-        self._replies = replies
-        self._context = context
-        self.raw_responses: list[Any] = []
-
-    def cancel(self, mode: str = "immediate") -> None:
-        del mode
-
-    def to_input_list(self) -> list[Any]:
-        return []
-
-    async def stream_events(self):
-        from services.usage.cost_budget import notify_model_transport_start
-
-        run_ctx_wrapper = RunContextWrapper(self._context)
-        tools = {tool.name: tool for tool in self._agent.tools}
-        for reply in self._replies:
-            if reply.before is not None:
-                reply.before()
-            await self._hooks.on_llm_start(run_ctx_wrapper, self._agent, "", [])
-            notify_model_transport_start()
-            for start in range(0, len(reply.text), 17):
-                yield SimpleNamespace(
-                    type="raw_response_event",
-                    data=SimpleNamespace(type="response.output_text.delta", delta=reply.text[start : start + 17]),
-                )
-            if reply.hang is not None:
-                await reply.hang.wait()
-            output = [SimpleNamespace(type="message", content=[SimpleNamespace(type="output_text", text=reply.text)])]
-            output += [SimpleNamespace(type="function_call") for _ in reply.tools]
-            response = SimpleNamespace(
-                usage=SimpleNamespace(
-                    input_tokens=10, output_tokens=reply.output_tokens, total_tokens=10 + reply.output_tokens,
-                    input_tokens_details=SimpleNamespace(cached_tokens=0),
-                ),
-                output=output,
-            )
-            self.raw_responses.append(response)
-            await self._hooks.on_llm_end(run_ctx_wrapper, self._agent, response)
-            if not reply.tools:
-                return  # 没有工具调用的回复就是这次 run 的最终输出
-            results = []
-            for name, arguments in reply.tools:
-                call_id = self._model.next_call_id()
-                raw_arguments = json.dumps(arguments, ensure_ascii=False)
-                yield SimpleNamespace(
-                    type="run_item_stream_event",
-                    name="tool_called",
-                    item=SimpleNamespace(
-                        tool_name=name,
-                        call_id=call_id,
-                        raw_item={"name": name, "call_id": call_id, "arguments": raw_arguments},
-                    ),
-                )
-                tool_ctx = SimpleNamespace(context=self._context, tool_call_id=call_id)
-                text = await tools[name].on_invoke_tool(tool_ctx, raw_arguments)
-                self._model.tool_calls.append(ToolCall(name, json.loads(text)))
-                results.append(SimpleNamespace(tool=tools[name], output=text))
-                yield SimpleNamespace(
-                    type="run_item_stream_event",
-                    name="tool_output",
-                    item=SimpleNamespace(call_id=call_id, output=text),
-                )
-            if reply.exceeds_max_turns:
-                from agents.exceptions import MaxTurnsExceeded
-
-                raise MaxTurnsExceeded("synthetic max_turns")
-            if self._agent.tool_use_behavior(run_ctx_wrapper, results).is_final_output:
-                return  # 熔断 / 控制流工具：SDK 不再发起下一次模型调用
 
 
 @dataclass
@@ -258,12 +322,8 @@ async def _run(
         )
     )
     try:
-        with (
-            patch("agents.Runner.run_streamed", side_effect=model.run_streamed),
-            patch("agent.openai_agents.runner.build_failover_chat_model", return_value="synthetic-model"),
-            patch("agent.openai_agents.runner._preferred_model_name", AsyncMock(return_value="synthetic-model")),
-            patch("agent.openai_agents.usage_hooks.schedule_llm_usage_record"),
-        ):
+        patches = model.patches()
+        with patches[0], patches[1], patches[2], patches[3]:
             frames = [
                 frame async for frame in adapter.process_workflow_events(run_loop_agent_streaming(state))
             ]
@@ -360,28 +420,9 @@ async def test_second_correction_resumes_the_same_file_once(workspace):
     assert model.errors("file_body_pending") == []
 
 
-class _ContinuedInputResult(_ScriptedResult):
-    """to_input_list 像真实 SDK 一样返回这次的输入加上模型的回复（续跑走 _continued_run_input）。"""
-
-    def __init__(self, model, agent, hooks, replies, run_input, *, context=None):
-        super().__init__(model, agent, hooks, replies, context=context)
-        self._input = run_input
-
-    def to_input_list(self) -> list[Any]:
-        items = list(self._input) if isinstance(self._input, list) else [{"role": "user", "content": str(self._input)}]
-        return items + [{"role": "assistant", "content": reply.text} for reply in self._replies]
-
-
-class _ContinuedInputModel(ScriptedModel):
-    def run_streamed(self, agent, *_args, input=None, hooks=None, context=None, **_kwargs):  # noqa: A002 - SDK kwarg
-        self.run_inputs.append(input)
-        replies = self.runs.pop(0) if self.runs else [Reply(text="（脚本外的多余一轮）")]
-        return _ContinuedInputResult(self, agent, hooks, replies, input, context=context)
-
-
 async def test_every_correction_run_ends_on_a_fresh_instruction(workspace):
     """两次纠偏的说明文字相同：第二次续跑的输入仍以这条说明结尾，不停在上一条助手回复上。"""
-    model = _ContinuedInputModel(runs=[[CREATE, NARRATE_ONLY], [Reply(text="还在构思。")], [WRITE_BODY]])
+    model = ScriptedModel(runs=[[CREATE, NARRATE_ONLY], [Reply(text="还在构思。")], [WRITE_BODY]])
 
     await _run(workspace, model)
 
@@ -582,12 +623,8 @@ async def test_cancel_during_resumed_body_saves_only_the_streamed_part(workspace
                 body_started.set()
 
     try:
-        with (
-            patch("agents.Runner.run_streamed", side_effect=model.run_streamed),
-            patch("agent.openai_agents.runner.build_failover_chat_model", return_value="synthetic-model"),
-            patch("agent.openai_agents.runner._preferred_model_name", AsyncMock(return_value="synthetic-model")),
-            patch("agent.openai_agents.usage_hooks.schedule_llm_usage_record"),
-        ):
+        patches = model.patches()
+        with patches[0], patches[1], patches[2], patches[3]:
             task = asyncio.create_task(consume())
             await asyncio.wait_for(body_started.wait(), timeout=10)
             task.cancel()
@@ -1106,8 +1143,13 @@ async def test_no_resume_is_armed_when_the_round_is_out_of_time(workspace):
 
     模型调用预算在 run 内用完时由 runner 的上限终态结束（见下一个用例）。
     """
-    meter = AgentRunMeter(wrap_up_after_s=0)
-    model = ScriptedModel(runs=[[CREATE, NARRATE_ONLY], [WRITE_BODY]])
+    meter = AgentRunMeter(wrap_up_after_s=600)
+
+    def run_out_of_time() -> None:
+        meter.wrap_up_after_s = 0
+
+    narrate_at_deadline = Reply(text=NARRATE_ONLY.text, before=run_out_of_time)
+    model = ScriptedModel(runs=[[CREATE, narrate_at_deadline], [WRITE_BODY]])
 
     outcome = await _run(workspace, model, meter=meter)
 
@@ -1303,44 +1345,9 @@ async def test_armed_resume_tells_the_editor_again_that_the_file_is_streaming(gu
 async def test_leaked_tool_call_in_waiting_start_stops_early_and_recovers_via_file_body_resume(
     workspace, leaked_prefix
 ):
-    """WAITING_START 开头吐出泄漏 tool_call 协议头时立即早停取消，不消费后续上万字符，
+    """WAITING_START 开头吐出泄漏 tool_call 协议头时立即早停关闭流，不消费后续上万字符，
     立即走 FILE_BODY_RESUME 纠偏写完章节；聊天零泄漏、用量入账、wire_prefix_cache 干净。"""
     from agent.loop.wire_prefix_cache import is_well_formed_wire_prefix
-
-    cancelled_modes: list[str] = []
-    streamed_chars_before_cancel = 0
-
-    class _TrackingResult(_ScriptedResult):
-        is_complete: bool = False
-
-        def cancel(self, mode: str = "immediate") -> None:
-            cancelled_modes.append(mode)
-            if mode == "immediate":
-                self.is_complete = True
-
-        def to_input_list(self) -> list[Any]:
-            # Simulate SDK returning the completed turn-1 items (up through write_chapter output)
-            # without the cancelled in-flight turn-2 leaked text.
-            return [
-                {"role": "user", "content": "写第一章"},
-                {"type": "function_call", "call_id": "call-wc-1", "name": "write_chapter", "arguments": "{}"},
-                {"type": "function_call_output", "call_id": "call-wc-1", "output": '{"status":"success"}'},
-            ]
-
-        async def stream_events(self):
-            nonlocal streamed_chars_before_cancel
-            async for ev in super().stream_events():
-                if getattr(ev, "type", "") == "raw_response_event":
-                    delta = getattr(getattr(ev, "data", None), "delta", "")
-                    if isinstance(delta, str) and not cancelled_modes:
-                        streamed_chars_before_cancel += len(delta)
-                yield ev
-
-    class _TrackingModel(ScriptedModel):
-        def run_streamed(self, agent, *_args, input=None, hooks=None, context=None, **_kwargs):  # noqa: A002
-            self.run_inputs.append(input)
-            replies = self.runs.pop(0) if self.runs else [Reply(text="完成")]
-            return _TrackingResult(self, agent, hooks, replies, context=context)
 
     write_ch = Reply(tools=(("write_chapter", {"chapter": 1, "title": "第一章 开篇", "file_type": "draft"}),))
     # Simulate a 10,000-char silent black hole after the leaked marker
@@ -1348,15 +1355,16 @@ async def test_leaked_tool_call_in_waiting_start_stops_early_and_recovers_via_fi
     recovered_body = Reply(text=f"<file>\n{BODY}\n</file>\n\n第一章已写完。")
     self_check_done = Reply(text="自查过了，没有需要改的地方。")
 
-    model = _TrackingModel(runs=[[write_ch, leaked_reply], [recovered_body], [self_check_done]])
+    model = ScriptedModel(runs=[[write_ch, leaked_reply], [recovered_body], [self_check_done]])
     outcome = await _run(workspace, model)
 
-    assert cancelled_modes == ["immediate"], "应在命中泄漏协议头时立即取消当前流"
+    assert model.closed_early_count == 1, "应在命中泄漏协议头时立即关闭当前流"
+    streamed_chars_before_cancel = model.streamed_chars_before_close[0]
     assert streamed_chars_before_cancel < 120, f"应远早于 10k 字符黑洞早停，实际读了 {streamed_chars_before_cancel} 字"
     assert len(model.run_inputs) >= 2, "早停后应立即进入 FILE_BODY_RESUME 纠偏轮"
     # Second run input keeps turn-1 wire items + correction prompt
     assert any(
-        isinstance(item, dict) and item.get("type") == "function_call_output" and item.get("call_id") == "call-wc-1"
+        isinstance(item, dict) and item.get("type") == "function_call_output" and item.get("call_id") == "call-1"
         for item in model.run_inputs[1]
     )
     assert leaked_prefix not in outcome.chat_text
@@ -1389,27 +1397,15 @@ async def test_leaked_tool_call_in_waiting_start_stops_early_and_recovers_via_fi
 
 async def test_legitimate_file_prose_mentioning_tool_call_never_triggers_early_stop(workspace):
     """合法 <file> 正文里提到 <tool_call>（或代码围栏里的示例）绝不触发早停。"""
-    cancelled_modes: list[str] = []
-
-    class _NoCancelResult(_ScriptedResult):
-        def cancel(self, mode: str = "immediate") -> None:
-            cancelled_modes.append(mode)
-
-    class _NoCancelModel(ScriptedModel):
-        def run_streamed(self, agent, *_args, input=None, hooks=None, context=None, **_kwargs):  # noqa: A002
-            self.run_inputs.append(input)
-            replies = self.runs.pop(0) if self.runs else [Reply(text="完成")]
-            return _NoCancelResult(self, agent, hooks, replies, context=context)
-
     write_ch = Reply(tools=(("write_chapter", {"chapter": 1, "title": "第一章 日志", "file_type": "draft"}),))
     prose_with_tag = f"{BODY}\n屏幕上闪过一行 <tool_call> 的调试字样。"
     legit_reply = Reply(text=f"<file>\n{prose_with_tag}\n</file>\n\n写完了。")
     self_check_done = Reply(text="自查过了，没有需要改的地方。")
 
-    model = _NoCancelModel(runs=[[write_ch, legit_reply], [self_check_done]])
+    model = ScriptedModel(runs=[[write_ch, legit_reply], [self_check_done]])
     outcome = await _run(workspace, model)
 
-    assert cancelled_modes == []
+    assert model.closed_early_count == 0
     wc_call = next(call for call in model.tool_calls if call.name == "write_chapter")
     file_id = wc_call.output["data"]["id"]
     workspace.session.expire_all()
@@ -1429,31 +1425,15 @@ async def test_write_chapter_replace_next_step_includes_short_thinking_guidance_
     workspace.session.commit()
     workspace.session.refresh(existing)
 
-    cancelled_modes: list[str] = []
-
-    class _TrackingResult(_ScriptedResult):
-        is_complete: bool = False
-
-        def cancel(self, mode: str = "immediate") -> None:
-            cancelled_modes.append(mode)
-            if mode == "immediate":
-                self.is_complete = True
-
-    class _TrackingModel(ScriptedModel):
-        def run_streamed(self, agent, *_args, input=None, hooks=None, context=None, **_kwargs):  # noqa: A002
-            self.run_inputs.append(input)
-            replies = self.runs.pop(0) if self.runs else [Reply(text="完成")]
-            return _TrackingResult(self, agent, hooks, replies, context=context)
-
     replace_call = Reply(tools=(("write_chapter", {"chapter": 1, "title": "第一章 重写", "file_type": "draft"}),))
     leaked_reply = Reply(text="]<]minimax[>[<tool_call>\n" + ("x" * 4000))
     recovered_body = Reply(text=f"<file>\n{BODY}\n</file>\n\n第一章已整章替换。")
     self_check_done = Reply(text="自查过了，没有需要改的地方。")
 
-    model = _TrackingModel(runs=[[replace_call, leaked_reply], [recovered_body], [self_check_done]])
+    model = ScriptedModel(runs=[[replace_call, leaked_reply], [recovered_body], [self_check_done]])
     outcome = await _run(workspace, model)
 
-    assert cancelled_modes == ["immediate"]
+    assert model.closed_early_count == 1
     wc_call = next(call for call in model.tool_calls if call.name == "write_chapter")
     assert wc_call.output["data"]["action"] == "replaced"
     next_step = wc_call.output["data"]["next_step"]
@@ -1471,57 +1451,33 @@ async def test_write_chapter_replace_next_step_includes_short_thinking_guidance_
 async def test_leaked_tool_call_early_stop_preserves_original_author_message_when_to_input_list_is_unbalanced(
     workspace,
 ):
-    """早停时即便 SDK to_input_list 含未配对尾项或抛错，FILE_BODY_RESUME 纠偏轮也绝不丢失作者原话。"""
-    from agent.openai_agents.runner import _sanitized_early_stop_items
-
-    class _UnbalancedResult:
-        def __init__(self, items):
-            self._items = items
-
-        def to_input_list(self):
-            return self._items
+    """早停时即便 transcript 含未配对尾项或退回 run_input，FILE_BODY_RESUME 纠偏轮也绝不丢失作者原话。"""
+    from agent.runtime.runner import _sanitized_early_stop_items
 
     # 尾段有未配对的 function_call 与悬空 reasoning：保留最长成对前缀而非整表返回 None
     trimmed = _sanitized_early_stop_items(
-        _UnbalancedResult(
-            [
-                {"role": "user", "content": "写宁宸第一章"},
-                {"type": "function_call", "call_id": "c1", "name": "create_file", "arguments": "{}"},
-                {"type": "function_call_output", "call_id": "c1", "output": '{"status":"success"}'},
-                {"type": "reasoning", "summary": [{"type": "summary_text", "text": "未完成思考"}]},
-                {"type": "function_call", "call_id": "c2", "name": "query_files", "arguments": "{}"},
-            ]
-        )
+        [
+            {"role": "user", "content": "写宁宸第一章"},
+            {"type": "function_call", "call_id": "c1", "name": "create_file", "arguments": "{}"},
+            {"type": "function_call_output", "call_id": "c1", "output": '{"status":"success"}'},
+            {"type": "reasoning", "summary": [{"type": "summary_text", "text": "未完成思考"}]},
+            {"type": "function_call", "call_id": "c2", "name": "query_files", "arguments": "{}"},
+        ]
     )
     assert trimmed is not None
     assert len(trimmed) == 3
     assert trimmed[0] == {"role": "user", "content": "写宁宸第一章"}
     assert trimmed[-1]["call_id"] == "c1"
 
-    # 即便 to_input_list() 在取消后直接失败，早停回退到 run_input 后纠偏轮仍保留作者原话
-    class _BrokenInputListResult(_ScriptedResult):
-        is_complete: bool = False
-
-        def cancel(self, mode: str = "immediate") -> None:
-            if mode == "immediate":
-                self.is_complete = True
-
-        def to_input_list(self) -> list[Any]:
-            raise RuntimeError("cancelled mid-turn")
-
-    class _TrackingModel(ScriptedModel):
-        def run_streamed(self, agent, *_args, input=None, hooks=None, context=None, **_kwargs):  # noqa: A002
-            self.run_inputs.append(input)
-            replies = self.runs.pop(0) if self.runs else [Reply(text="完成")]
-            return _BrokenInputListResult(self, agent, hooks, replies, context=context)
-
+    # 即便 _sanitized_early_stop_items 返回 None，早停回退到 run_input 后纠偏轮仍保留作者原话
     write_ch = Reply(tools=(("write_chapter", {"chapter": 1, "title": "第一章 开篇", "file_type": "draft"}),))
     leaked_reply = Reply(text="]<]minimax[>[<tool_call>\n" + ("x" * 2000))
     recovered_body = Reply(text=f"<file>\n{BODY}\n</file>")
     self_check_done = Reply(text="第一章已写完。")
 
-    model = _TrackingModel(runs=[[write_ch, leaked_reply], [recovered_body], [self_check_done]])
-    outcome = await _run(workspace, model, message="我想写《阁下不讲道理》，主角宁宸穿越到大玄皇朝，写第1章。")
+    model = ScriptedModel(runs=[[write_ch, leaked_reply], [recovered_body], [self_check_done]])
+    with patch("agent.runtime.runner._sanitized_early_stop_items", return_value=None):
+        outcome = await _run(workspace, model, message="我想写《阁下不讲道理》，主角宁宸穿越到大玄皇朝，写第1章。")
 
     assert len(model.run_inputs) >= 2
     second_run_text = "\n".join(

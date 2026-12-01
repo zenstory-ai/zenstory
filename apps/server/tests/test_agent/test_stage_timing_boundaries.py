@@ -37,7 +37,7 @@ class RecordingMeter:
 @pytest.mark.asyncio
 @pytest.mark.unit
 async def test_tool_timing_records_the_executed_tool_once():
-    from agent.openai_agents.tools_adapter import build_agent_function_tools
+    from agent.runtime.tool_executor import ToolExecutor
 
     meter = RecordingMeter()
     executed: list[dict] = []
@@ -54,12 +54,12 @@ async def test_tool_timing_records_the_executed_tool_once():
         }
 
     with patch.dict(
-        "agent.openai_agents.tools_adapter.TOOL_FUNCTIONS",
+        "agent.runtime.tool_executor.TOOL_FUNCTIONS",
         {"edit_file": fake_tool, "read_files": fake_tool},
     ):
-        tools = {tool.name: tool for tool in build_agent_function_tools(run_meter=meter)}
-        allowed = await tools["read_files"].on_invoke_tool(
-            None,
+        executor = ToolExecutor(run_meter=meter)
+        allowed = await executor.execute(
+            "read_files",
             '{"ids":["draft-1"]}',
         )
 
@@ -73,7 +73,7 @@ async def test_tool_timing_records_the_executed_tool_once():
 @pytest.mark.unit
 async def test_tool_timing_closes_when_execution_raises_internally():
     from agent.core.run_meter import AgentRunMeter
-    from agent.openai_agents.tools_adapter import invoke_project_tool
+    from agent.runtime.tool_executor import invoke_project_tool
 
     meter = AgentRunMeter()
 
@@ -81,7 +81,7 @@ async def test_tool_timing_closes_when_execution_raises_internally():
         raise RuntimeError("synthetic failure")
 
     with patch.dict(
-        "agent.openai_agents.tools_adapter.TOOL_FUNCTIONS",
+        "agent.runtime.tool_executor.TOOL_FUNCTIONS",
         {"synthetic_tool": failing_tool},
         clear=True,
     ):
@@ -99,7 +99,7 @@ async def test_tool_timing_closes_when_execution_raises_internally():
 @pytest.mark.asyncio
 @pytest.mark.unit
 async def test_invalid_tool_input_and_unknown_handler_do_not_start_tool_timing():
-    from agent.openai_agents.tools_adapter import invoke_project_tool
+    from agent.runtime.tool_executor import invoke_project_tool
 
     meter = RecordingMeter()
     executed: list[dict] = []
@@ -109,7 +109,7 @@ async def test_invalid_tool_input_and_unknown_handler_do_not_start_tool_timing()
         return {"status": "success"}
 
     with patch.dict(
-        "agent.openai_agents.tools_adapter.TOOL_FUNCTIONS",
+        "agent.runtime.tool_executor.TOOL_FUNCTIONS",
         {"synthetic_tool": fake_tool},
         clear=True,
     ):
@@ -134,7 +134,7 @@ async def test_invalid_tool_input_and_unknown_handler_do_not_start_tool_timing()
 @pytest.mark.asyncio
 @pytest.mark.unit
 async def test_repaired_tool_input_starts_timing_and_executes_handler():
-    from agent.openai_agents.tools_adapter import invoke_project_tool
+    from agent.runtime.tool_executor import invoke_project_tool
 
     meter = RecordingMeter()
     executed: list[dict] = []
@@ -144,7 +144,7 @@ async def test_repaired_tool_input_starts_timing_and_executes_handler():
         return {"status": "success"}
 
     with patch.dict(
-        "agent.openai_agents.tools_adapter.TOOL_FUNCTIONS",
+        "agent.runtime.tool_executor.TOOL_FUNCTIONS",
         {"synthetic_tool": fake_tool},
         clear=True,
     ):
@@ -163,7 +163,7 @@ async def test_repaired_tool_input_starts_timing_and_executes_handler():
 @pytest.mark.asyncio
 @pytest.mark.unit
 async def test_tool_timing_ignores_circuit_and_read_guard_short_circuits():
-    from agent.openai_agents.tools_adapter import build_agent_function_tools
+    from agent.runtime.tool_executor import ToolExecutor
 
     class OpenBreaker:
         is_open = True
@@ -183,23 +183,17 @@ async def test_tool_timing_ignores_circuit_and_read_guard_short_circuits():
             )
 
     meter = RecordingMeter()
-    breaker_tools = {
-        tool.name: tool
-        for tool in build_agent_function_tools(
-            failure_breaker=OpenBreaker(),
-            run_meter=meter,
-        )
-    }
-    guard_tools = {
-        tool.name: tool
-        for tool in build_agent_function_tools(
-            read_guard=BlockingReadGuard(),
-            run_meter=meter,
-        )
-    }
+    breaker_executor = ToolExecutor(
+        failure_breaker=OpenBreaker(),
+        run_meter=meter,
+    )
+    guard_executor = ToolExecutor(
+        read_guard=BlockingReadGuard(),
+        run_meter=meter,
+    )
 
-    assert json.loads(await breaker_tools["read_files"].on_invoke_tool(None, "{}"))["status"] == "error"
-    assert json.loads(await guard_tools["read_files"].on_invoke_tool(None, "{}"))["status"] == "error"
+    assert json.loads(await breaker_executor.execute("read_files", "{}"))["status"] == "error"
+    assert json.loads(await guard_executor.execute("read_files", "{}"))["status"] == "error"
     assert meter.first_tool_marks == 0
     assert meter.stages == []
 
@@ -327,7 +321,7 @@ async def test_file_save_timing_closes_on_cancellation(monkeypatch):
 async def test_executed_tool_business_failures_reach_the_run_summary_without_content():
     """edit_file failures (an explicit continue_on_error=False batch rolls back as a whole) are counted, not their text."""
     from agent.core.run_meter import AgentRunMeter
-    from agent.openai_agents.tools_adapter import invoke_project_tool
+    from agent.runtime.tool_executor import invoke_project_tool
 
     meter = AgentRunMeter()
     results = iter([
@@ -342,7 +336,7 @@ async def test_executed_tool_business_failures_reach_the_run_summary_without_con
     async def fake_edit(_args):
         return next(results)
 
-    with patch.dict("agent.openai_agents.tools_adapter.TOOL_FUNCTIONS", {"edit_file": fake_edit}, clear=True):
+    with patch.dict("agent.runtime.tool_executor.TOOL_FUNCTIONS", {"edit_file": fake_edit}, clear=True):
         batch = json.dumps({
             "id": "draft-1",
             "continue_on_error": False,

@@ -58,12 +58,6 @@ from agent.loop.prompts import (
 from agent.loop.run_support import STEERING_FOLLOWUP_CONTEXT_EN
 from agent.loop.turn_context import build_loop_turn_context
 from agent.loop.ui_actions import build_ui_action_turn_section
-from agent.openai_agents.runner import (
-    LOOP_SOFT_LANDING_PROMPT_EN,
-    LOOP_TIME_LANDING_PROMPT_EN,
-    _format_tool_error,
-    _ModelCallCountingFilter,
-)
 from agent.prompts import (
     GENRE_NORMS_EN,
     get_genre_norms,
@@ -79,6 +73,12 @@ from agent.prompts.base import (
     PRODUCT_IDENTITY_PROTOCOL_EN,
     UNIFIED_EXECUTION_PROTOCOL_EN,
 )
+from agent.runtime.runner import (
+    LOOP_SOFT_LANDING_PROMPT_EN,
+    LOOP_TIME_LANDING_PROMPT_EN,
+    _TurnBudgetController,
+)
+from agent.runtime.tool_executor import tool_not_found_text
 from agent.schemas.context import ContextItem, ContextPriority
 from agent.service import (
     DEFAULT_CHAT_SESSION_TITLE_EN,
@@ -454,7 +454,7 @@ async def test_loop_engine_drops_cjk_pre_tool_chatter_for_non_cjk_authors(author
         "messages": [],
     }
     texts: list[str] = []
-    with patch("agent.loop.engine.run_openai_agents_streaming_agent", side_effect=fake_runner):
+    with patch("agent.loop.engine.run_native_streaming_agent", side_effect=fake_runner):
         async for ev in run_loop_agent_streaming(state):
             if ev.type == StreamEventType.TEXT:
                 texts.append(ev.data["text"])
@@ -496,7 +496,7 @@ async def test_loop_engine_keeps_chinese_pre_tool_narration_for_zh_session_short
         "messages": [],
     }
     texts: list[str] = []
-    with patch("agent.loop.engine.run_openai_agents_streaming_agent", side_effect=fake_runner):
+    with patch("agent.loop.engine.run_native_streaming_agent", side_effect=fake_runner):
         async for ev in run_loop_agent_streaming(state):
             if ev.type == StreamEventType.TEXT:
                 texts.append(ev.data["text"])
@@ -544,7 +544,7 @@ async def test_loop_engine_english_truncation_and_steering_directives():
         "system_prompt": "EN SYS",
         "previous_output_truncations": 1,
     }
-    with patch("agent.loop.engine.run_openai_agents_streaming_agent", side_effect=fake_runner):
+    with patch("agent.loop.engine.run_native_streaming_agent", side_effect=fake_runner):
         async for _ev in run_loop_agent_streaming(state, get_steering_messages=get_steering):
             pass
 
@@ -558,25 +558,19 @@ async def test_loop_engine_english_truncation_and_steering_directives():
 @pytest.mark.unit
 @pytest.mark.parametrize("trigger", ["turns", "time"])
 def test_runner_landing_reminders_and_tool_not_found_use_english(trigger: str):
-    from agents.run_config import ModelInputData
-
     if trigger == "turns":
         meter, max_turns = AgentRunMeter(max_model_calls=10, model_calls=8), 60
     else:
         meter, max_turns = AgentRunMeter(wrap_up_after_s=0), 60
 
-    turn_filter = _ModelCallCountingFilter(
-        lambda data: data.model_data, meter, max_turns=max_turns, english=True
-    )
-    sent = turn_filter(SimpleNamespace(model_data=ModelInputData(input=[], instructions="sys")))
-    text = sent.input[-1]["content"]
+    turn_budget = _TurnBudgetController(meter, max_turns=max_turns, english=True)
+    sent = turn_budget.prepare_call([], instructions_chars=len("sys"))
+    text = sent[-1]["content"]
     expected = LOOP_SOFT_LANDING_PROMPT_EN.format(remaining=1) if trigger == "turns" else LOOP_TIME_LANDING_PROMPT_EN
     assert text == expected
     assert not text_contains_cjk(text)
 
-    err = _format_tool_error(
-        SimpleNamespace(kind="tool_not_found", tool_name="legacy_tool"), english=True
-    )
+    err = tool_not_found_text("legacy_tool", english=True)
     assert err is not None
     assert "legacy_tool" in err
     assert not text_contains_cjk(err)
