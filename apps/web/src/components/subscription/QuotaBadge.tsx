@@ -1,10 +1,13 @@
+import { CalendarClock } from "lucide-react";
 import { aiQuotaPeriodKey, isAiMessageLifetimeQuotaExhausted } from "../../hooks/useAiMessageQuota";
 import { useMobileLayout } from "../../contexts/MobileLayoutContext";
 import { useIsMobile } from "../../hooks/useMediaQuery";
+import { useOnlineCheckoutKnownOff } from "../../hooks/useOnlineCheckoutKnownOff";
 import { usePaidPlanWhenOpen } from "../../hooks/usePaidPlanWhenOpen";
 import { useUpgradeExposure } from "../../hooks/useUpgradeExposure";
 import { useQuery } from '@tanstack/react-query';
 import { subscriptionApi, subscriptionQueryKeys } from '../../lib/subscriptionApi';
+import { formatBeijingMonthDay } from "../../lib/dateUtils";
 import { useTranslation } from 'react-i18next';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -14,6 +17,8 @@ import {
   buildStagedUpgradeSource,
   resolveUpgradeTriggerStage,
 } from "../../lib/upgradeTriggerStrategy";
+
+const EDITOR_RENEWAL_SOURCE = "renewal_reminder_editor";
 
 interface QuotaBadgeProps {
   /**
@@ -33,6 +38,15 @@ export function QuotaBadge({ compact = false }: QuotaBadgeProps = {}) {
     queryFn: () => subscriptionApi.getQuota(),
     refetchInterval: 60000,
   });
+  // In the compact workbench chat header, check subscription status to surface
+  // subtle Pro expiry countdown (<= 7 days) or recent post-expiry renew cue.
+  const { data: subscriptionStatus } = useQuery({
+    queryKey: subscriptionQueryKeys.status(),
+    queryFn: () => subscriptionApi.getStatus(),
+    enabled: compact && Boolean(quota),
+    staleTime: 60_000,
+    retry: false,
+  });
 
   const used = quota?.ai_conversations.used ?? 0;
   const limit = quota?.ai_conversations.limit ?? -1;
@@ -41,6 +55,21 @@ export function QuotaBadge({ compact = false }: QuotaBadgeProps = {}) {
   const hasLifetimeCap = typeof lifetimeLimit === "number" && lifetimeLimit > 0;
   const lifetimeExhausted = isAiMessageLifetimeQuotaExhausted(quota?.ai_conversations);
   const isUnlimited = limit === -1;
+  const isExpiringPro = compact && Boolean(
+    subscriptionStatus
+    && subscriptionStatus.tier !== "free"
+    && subscriptionStatus.status === "active"
+    && subscriptionStatus.days_remaining != null
+    && subscriptionStatus.days_remaining <= 7,
+  );
+  const isRecentlyExpiredPro = compact && Boolean(
+    subscriptionStatus
+    && subscriptionStatus.tier === "free"
+    && subscriptionStatus.last_expired_plan
+    && subscriptionStatus.expired_at,
+  );
+  const showEditorRenewalPill = isExpiringPro || isRecentlyExpiredPro;
+  const checkoutOff = useOnlineCheckoutKnownOff(showEditorRenewalPill);
   const dailyStage = resolveUpgradeTriggerStage({ used, limit });
   const lifetimeStage =
     hasLifetimeCap && typeof lifetimeUsed === "number"
@@ -59,16 +88,73 @@ export function QuotaBadge({ compact = false }: QuotaBadgeProps = {}) {
 
   const { isMobile, activePanel } = useMobileLayout();
   const isNarrowViewport = useIsMobile();
-  const { isPaid, resolved } = usePaidPlanWhenOpen(Boolean(quota) && stage !== "normal" && !isUnlimited);
+  const { isPaid, resolved } = usePaidPlanWhenOpen(Boolean(quota) && stage !== "normal" && !isUnlimited && !showEditorRenewalPill);
   const canUpgrade = resolved && !isPaid;
   const exposureRef = useUpgradeExposure({
-    enabled: Boolean(quota) && stage !== "normal" && !isUnlimited && canUpgrade && (!compact || !isMobile || activePanel === "chat"),
-    source: stagedSource, surface: "badge",
+    enabled: showEditorRenewalPill
+      ? Boolean(quota) && (!isMobile || activePanel === "chat")
+      : Boolean(quota) && stage !== "normal" && !isUnlimited && canUpgrade && (!compact || !isMobile || activePanel === "chat"),
+    source: showEditorRenewalPill ? EDITOR_RENEWAL_SOURCE : stagedSource,
+    surface: "badge",
     placement: compact ? "chat-header" : "page-header",
-    period: lifetimeExhausted ? "lifetime" : aiQuotaPeriodKey(quota?.ai_conversations.reset_at),
+    period: showEditorRenewalPill
+      ? (isExpiringPro
+          ? subscriptionStatus?.current_period_end ?? "expiring"
+          : subscriptionStatus?.expired_at ?? "expired")
+      : (lifetimeExhausted ? "lifetime" : aiQuotaPeriodKey(quota?.ai_conversations.reset_at)),
   });
 
   if (!quota) return null;
+
+  if (showEditorRenewalPill) {
+    const daysLeft = isExpiringPro ? Math.max(0, subscriptionStatus?.days_remaining ?? 0) : null;
+    const expiredDate = isRecentlyExpiredPro && subscriptionStatus?.expired_at
+      ? formatBeijingMonthDay(subscriptionStatus.expired_at)
+      : "";
+    const compactLabel = isRecentlyExpiredPro
+      ? t('subscription.proExpiredCompact', 'Pro 已到期')
+      : daysLeft === 0
+        ? t('subscription.proExpiringTodayCompact', '今日到期')
+        : t('subscription.proDaysLeftCompact', 'Pro 剩 {{days}} 天', { days: daysLeft });
+    const fullLabel = isRecentlyExpiredPro
+      ? t('subscription.proExpiredTitle', 'Pro 已于 {{date}} 到期 · 续费 Pro', { date: expiredDate })
+      : daysLeft === 0
+        ? t('subscription.proExpiringTodayTitle', 'Pro 今日到期 · 续费 Pro')
+        : t('subscription.proDaysLeftTitle', 'Pro 剩余 {{days}} 天 · 续费 Pro', { days: daysLeft });
+    const renewBasePath = checkoutOff ? "/dashboard/billing" : "/dashboard/billing?plan=pro";
+    const renewHref = buildUpgradeUrl(renewBasePath, EDITOR_RENEWAL_SOURCE);
+    const pillVariant: 'warning' | 'error' = isRecentlyExpiredPro && lifetimeExhausted ? 'error' : 'warning';
+
+    return (
+      <div ref={exposureRef} className="flex items-center text-xs shrink-0 gap-1">
+        <a
+          href={renewHref}
+          data-testid="quota-badge-compact"
+          onClick={() => {
+            trackUpgradeClick(EDITOR_RENEWAL_SOURCE, "primary", "billing", "badge");
+            try {
+              sessionStorage.setItem("payment_cycle_intent", "month");
+            } catch {
+              // Without storage the checkout keeps its usual default.
+            }
+          }}
+          title={fullLabel}
+          aria-label={fullLabel}
+          className="inline-flex min-h-11 min-w-11 md:min-h-0 md:min-w-0 items-center justify-center rounded-full transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--accent-primary))] focus-visible:ring-offset-1 focus-visible:ring-offset-[hsl(var(--bg-rail))]"
+        >
+          <span aria-hidden="true" className="inline-flex">
+            <Badge
+              variant={pillVariant}
+              className="whitespace-nowrap tabular-nums"
+              icon={<CalendarClock className="w-3 h-3" aria-hidden="true" />}
+            >
+              {compactLabel}
+            </Badge>
+          </span>
+        </a>
+      </div>
+    );
+  }
 
   const getVariant = (): 'neutral' | 'warning' | 'error' | 'info' => {
     if (stage === 'blocked') return 'error';

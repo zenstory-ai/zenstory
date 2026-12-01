@@ -184,6 +184,52 @@ describe("OAuthCallback", () => {
     expect(sessionStorage.getItem("oauth_plan_intent")).toBeNull();
   });
 
+  it("consumes preserved relative return path (e.g. renewal email billing link) after OAuth", async () => {
+    mockHandleOAuthCallback.mockResolvedValue(undefined);
+    sessionStorage.setItem(
+      "oauth_return_to",
+      JSON.stringify({ path: "/dashboard/billing?plan=pro&source=renewal_email" }),
+    );
+    Object.assign(window.location, { hash: "#access_token=access&refresh_token=refresh" });
+
+    render(<MemoryRouter><OAuthCallback /></MemoryRouter>);
+
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(
+      "/dashboard/billing?plan=pro&source=renewal_email", { replace: true },
+    ));
+    expect(sessionStorage.getItem("oauth_return_to")).toBeNull();
+  });
+
+  it("ignores unsafe external URLs in oauth_return_to and preserves planIntent fallback", async () => {
+    mockHandleOAuthCallback.mockResolvedValue(undefined);
+    sessionStorage.setItem("oauth_return_to", JSON.stringify({ path: "https://evil.example/phish" }));
+    sessionStorage.setItem("oauth_plan_intent", "pro");
+    Object.assign(window.location, { hash: "#access_token=access&refresh_token=refresh" });
+
+    render(<MemoryRouter><OAuthCallback /></MemoryRouter>);
+
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(
+      "/dashboard/billing?plan=pro&source=auth_plan_intent", { replace: true },
+    ));
+    expect(sessionStorage.getItem("oauth_return_to")).toBeNull();
+  });
+
+  it("drops an owned oauth_return_to when a different account completes OAuth", async () => {
+    mockHandleOAuthCallback.mockImplementation(async () => {
+      localStorage.setItem("user", JSON.stringify({ id: "user-b" }));
+    });
+    sessionStorage.setItem(
+      "oauth_return_to",
+      JSON.stringify({ path: "/project/secret-a", owner: "user-a" }),
+    );
+    Object.assign(window.location, { hash: "#access_token=access&refresh_token=refresh" });
+
+    render(<MemoryRouter><OAuthCallback /></MemoryRouter>);
+
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/dashboard", { replace: true }));
+    expect(sessionStorage.getItem("oauth_return_to")).toBeNull();
+  });
+
   it("sends an already signed-in author to the dashboard when a stale callback has no OAuth state", async () => {
     localStorage.setItem("access_token", "current-access");
     window.location.search = "?error_code=ERR_AUTH_TOKEN_INVALID&error_stage=state_mismatch&request_id=597f6c6f";

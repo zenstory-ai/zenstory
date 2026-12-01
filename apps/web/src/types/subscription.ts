@@ -120,6 +120,9 @@ export interface SubscriptionStatusResponse {
   current_period_end: string | null;
   days_remaining: number | null;
   features: SubscriptionFeatures;
+  /** Set when a paid plan expired within the recent post-expiry window (30 days). */
+  last_expired_plan?: SubscriptionTier | string | null;
+  expired_at?: string | null;
 }
 
 export interface QuotaResponse {

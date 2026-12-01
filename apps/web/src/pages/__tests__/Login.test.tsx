@@ -218,6 +218,28 @@ describe("Login", () => {
     expect(mockGoogleLogin).toHaveBeenCalledWith({ planIntent: "pro" });
   });
 
+  it("persists validated state.from across Google OAuth and clears stale targets when absent", () => {
+    sessionStorage.clear();
+    mockOAuthEnabled.google = true;
+    const { unmount } = renderPageAt("/login", {
+      from: {
+        pathname: "/dashboard/billing",
+        search: "?plan=pro&source=renewal_email",
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "auth:login.googleLogin" }));
+    expect(mockGoogleLogin).toHaveBeenCalledWith({ planIntent: null });
+    expect(JSON.parse(sessionStorage.getItem("oauth_return_to") ?? "null")).toEqual({
+      path: "/dashboard/billing?plan=pro&source=renewal_email",
+    });
+    unmount();
+
+    // Starting Google login without state.from clears any previous stored target.
+    renderPageAt("/login");
+    fireEvent.click(screen.getByRole("button", { name: "auth:login.googleLogin" }));
+    expect(sessionStorage.getItem("oauth_return_to")).toBeNull();
+  });
+
   it("shows loading spinner and busy state while login request is pending", async () => {
     mockLogin.mockReturnValue(new Promise<void>(() => {}));
     const user = userEvent.setup();

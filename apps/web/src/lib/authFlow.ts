@@ -4,6 +4,15 @@ export type PlanIntent = (typeof PLAN_INTENTS)[number];
 
 const PLAN_INTENT_SET = new Set<string>(PLAN_INTENTS);
 const OAUTH_PLAN_INTENT_KEY = 'oauth_plan_intent';
+const OAUTH_RETURN_TO_KEY = 'oauth_return_to';
+const AUTH_LOOP_PATHS = new Set([
+  '/login',
+  '/register',
+  '/auth/callback',
+  '/verify-email',
+  '/forgot-password',
+  '/reset-password',
+]);
 
 /**
  * Normalize plan intent query param into a known value.
@@ -43,6 +52,100 @@ export function consumeOAuthPlanIntent(): PlanIntent | null {
   const plan = normalizePlanIntent(sessionStorage.getItem(OAUTH_PLAN_INTENT_KEY));
   sessionStorage.removeItem(OAUTH_PLAN_INTENT_KEY);
   return plan;
+}
+
+export type SavedOAuthReturnTarget = {
+  path: string;
+  owner?: string;
+};
+
+/**
+ * Validate and normalize a relative in-app return path (pathname + search + hash).
+ * Rejects protocol-relative URLs, external origins, backslashes, control chars,
+ * and auth pages that would create a redirect loop.
+ */
+export function normalizeOAuthReturnPath(raw: string | null | undefined): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || !trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.startsWith('/\\')) {
+    return null;
+  }
+  if (trimmed.includes('\\')) return null;
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const code = trimmed.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return null;
+  }
+  try {
+    const parsed = new URL(trimmed, 'https://app.invalid');
+    if (parsed.origin !== 'https://app.invalid') return null;
+    if (!parsed.pathname.startsWith('/') || parsed.pathname.startsWith('//')) return null;
+    if (AUTH_LOOP_PATHS.has(parsed.pathname.toLowerCase())) return null;
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Persist a safe relative return target from Login's router state before
+ * leaving the SPA for Google OAuth. Clears any stale stored target when absent
+ * or invalid so unrelated logins never inherit an old redirect.
+ */
+export function saveOAuthReturnTarget(state: Record<string, unknown> | null | undefined): void {
+  const from = state?.from as Partial<ReturnTarget> | undefined;
+  const raw =
+    from && typeof from.pathname === 'string'
+      ? `${from.pathname}${typeof from.search === 'string' ? from.search : ''}${typeof from.hash === 'string' ? from.hash : ''}`
+      : null;
+  const normalized = normalizeOAuthReturnPath(raw);
+  try {
+    if (!normalized) {
+      sessionStorage.removeItem(OAUTH_RETURN_TO_KEY);
+      return;
+    }
+    const owner = typeof state?.[RETURN_OWNER_KEY] === 'string' ? state[RETURN_OWNER_KEY] : undefined;
+    const payload: SavedOAuthReturnTarget = owner ? { path: normalized, owner } : { path: normalized };
+    sessionStorage.setItem(OAUTH_RETURN_TO_KEY, JSON.stringify(payload));
+  } catch {
+    // Storage unavailable; OAuth login still completes and falls back to dashboard.
+  }
+}
+
+/** Read and remove the stored OAuth return target once. */
+export function consumeOAuthReturnTarget(): SavedOAuthReturnTarget | null {
+  let raw: string | null = null;
+  try {
+    raw = sessionStorage.getItem(OAUTH_RETURN_TO_KEY);
+    sessionStorage.removeItem(OAUTH_RETURN_TO_KEY);
+  } catch {
+    return null;
+  }
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as { path?: unknown; owner?: unknown } | null;
+    if (parsed && typeof parsed === 'object' && typeof parsed.path === 'string') {
+      const path = normalizeOAuthReturnPath(parsed.path);
+      if (!path) return null;
+      const owner = typeof parsed.owner === 'string' ? parsed.owner : undefined;
+      return owner ? { path, owner } : { path };
+    }
+  } catch {
+    // Allow plain relative path strings in sessionStorage as well.
+  }
+  const path = normalizeOAuthReturnPath(raw);
+  return path ? { path } : null;
+}
+
+/** Return the validated path only when unowned (cold deep-link) or owned by the signed-in account. */
+export function resolveOAuthReturnPath(
+  target: SavedOAuthReturnTarget | null | undefined,
+  userId: string | null | undefined,
+): string | null {
+  if (!target) return null;
+  const path = normalizeOAuthReturnPath(target.path);
+  if (!path) return null;
+  if (target.owner !== undefined && target.owner !== userId) return null;
+  return path;
 }
 
 // Private router-entry provenance for a successful Login continuation.

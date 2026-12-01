@@ -8,7 +8,7 @@ import { projectApi } from "../lib/api";
 import { authConfig, hasOAuthProviders } from "../config/auth";
 import { PublicHeader } from "../components/PublicHeader";
 import { Button } from "../components/ui/Button";
-import { LOGIN_ATTEMPT_KEY, normalizePlanIntent, ownedReturnTarget, planIntentBillingPath, type LoginAttempt } from "../lib/authFlow";
+import { LOGIN_ATTEMPT_KEY, normalizePlanIntent, ownedReturnTarget, planIntentBillingPath, saveOAuthReturnTarget, type LoginAttempt } from "../lib/authFlow";
 import { handleSsoRedirect } from '../lib/ssoRedirect';
 import { ApiError, resolveOwnedAuthSession } from '../lib/apiClient';
 
@@ -196,6 +196,7 @@ export const Login: React.FC = () => {
 
   const handleGoogleLogin = () => {
     setError("");
+    saveOAuthReturnTarget(location.state as Record<string, unknown> | null);
     googleLogin({ planIntent });
   };
 

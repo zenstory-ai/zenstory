@@ -100,6 +100,41 @@ describe("getSubscriptionStatusLine", () => {
       getSubscriptionStatusLine({ tier: "pro", status: "expired", current_period_end: null, days_remaining: null }, t),
     ).toBe("已到期，现在是免费版");
   });
+
+  it("shows post-expiry status on Free when last_expired_plan and expired_at are returned", () => {
+    localStorage.setItem("zenstory-language", "zh");
+    try {
+      expect(
+        getSubscriptionStatusLine(
+          {
+            tier: "free",
+            status: "active",
+            current_period_end: null,
+            days_remaining: null,
+            last_expired_plan: "pro",
+            expired_at: "2026-11-17T08:00:00Z",
+          },
+          t,
+        ),
+      ).toBe("Pro 已于 11月17日 到期，现在是免费版");
+
+      expect(
+        getSubscriptionStatusLine(
+          {
+            tier: "free",
+            status: "active",
+            current_period_end: null,
+            days_remaining: null,
+            last_expired_plan: "pro",
+            expired_at: null,
+          },
+          t,
+        ),
+      ).toBe("已到期，现在是免费版");
+    } finally {
+      localStorage.clear();
+    }
+  });
 });
 
 describe("filterAvailableMetrics", () => {

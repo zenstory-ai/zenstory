@@ -14,7 +14,7 @@ from sqlmodel import Session, select
 from config.datetime_utils import BEIJING_TIMEZONE, beijing_date, normalize_datetime_to_utc, utcnow
 from models.entities import User
 from models.payment import PaymentOrder
-from models.subscription import SubscriptionHistory, SubscriptionPlan, UserSubscription
+from models.subscription import SubscriptionHistory, SubscriptionPlan, UsageQuota, UserSubscription
 from models.user_preference import UserPreference
 from services.features.user_preference_service import normalize_ui_language
 from services.infra.email_client import (
@@ -24,6 +24,7 @@ from services.infra.email_client import (
     RENEWAL_STAGE_BEFORE_EXPIRY as STAGE_BEFORE_EXPIRY,
 )
 from services.infra.email_client import send_renewal_reminder_email
+from services.subscription.defaults import DEFAULT_FREE_PLAN_FEATURES
 from utils.logger import get_logger, log_with_context
 
 logger = get_logger(__name__)
@@ -32,8 +33,14 @@ logger = get_logger(__name__)
 # plan changes, so the author-facing history endpoint leaves them out.
 RENEWAL_REMINDER_ACTION = "renewal_reminder"
 
-# Beijing calendar days between today and the expiry date for each stage.
-_STAGE_DAY_OFFSETS = {STAGE_BEFORE_EXPIRY: 3, STAGE_AFTER_EXPIRY: -1}
+# Inclusive Beijing calendar day offsets relative to today for each stage.
+# A 3-day catch-up window (1..3 days before expiry; 1..3 days after expiry)
+# ensures a delayed or missed scheduled run never silently drops a cohort,
+# while per-period SubscriptionHistory claims still guarantee at-most-once sends.
+_STAGE_DAY_WINDOWS: dict[str, tuple[int, int]] = {
+    STAGE_BEFORE_EXPIRY: (1, 3),
+    STAGE_AFTER_EXPIRY: (-3, -1),
+}
 # After expiry the row may still read "active" until the author's next request
 # marks it expired. Cancelled rows were revoked and get no reminder.
 _STAGE_STATUSES = {STAGE_BEFORE_EXPIRY: ("active",), STAGE_AFTER_EXPIRY: ("active", "expired")}
@@ -59,11 +66,13 @@ class _Candidate:
     email: str
     period_end: datetime
     language: str
+    free_ai_lifetime_used: int = 0
 
 
-def _beijing_day_window(day: date) -> tuple[datetime, datetime]:
-    start = datetime.combine(day, datetime.min.time(), tzinfo=BEIJING_TIMEZONE).astimezone(UTC)
-    return start, start + timedelta(days=1)
+def _beijing_date_range_window(start_day: date, end_day: date) -> tuple[datetime, datetime]:
+    start = datetime.combine(start_day, datetime.min.time(), tzinfo=BEIJING_TIMEZONE).astimezone(UTC)
+    end = datetime.combine(end_day + timedelta(days=1), datetime.min.time(), tzinfo=BEIJING_TIMEZONE).astimezone(UTC)
+    return start, end
 
 
 def _naive_utc(value: datetime) -> datetime:
@@ -110,16 +119,26 @@ def _resolve_reminder_language(
 
 
 def _find_candidates(session: Session, stage: str, today: date) -> list[_Candidate]:
-    start, end = _beijing_day_window(today + timedelta(days=_STAGE_DAY_OFFSETS[stage]))
+    start_offset, end_offset = _STAGE_DAY_WINDOWS[stage]
+    start, end = _beijing_date_range_window(
+        today + timedelta(days=start_offset),
+        today + timedelta(days=end_offset),
+    )
     paid_order = select(PaymentOrder.id).where(
         PaymentOrder.user_id == UserSubscription.user_id,
         PaymentOrder.status == "paid",
     )
     rows = session.exec(
-        select(UserSubscription, User, UserPreference.ui_language)
+        select(
+            UserSubscription,
+            User,
+            UserPreference.ui_language,
+            UsageQuota.ai_conversations_lifetime_used,
+        )
         .join(SubscriptionPlan, SubscriptionPlan.id == UserSubscription.plan_id)
         .join(User, User.id == UserSubscription.user_id)
         .outerjoin(UserPreference, UserPreference.user_id == UserSubscription.user_id)
+        .outerjoin(UsageQuota, UsageQuota.user_id == UserSubscription.user_id)
         .where(
             SubscriptionPlan.name == "pro",
             UserSubscription.status.in_(_STAGE_STATUSES[stage]),
@@ -140,8 +159,9 @@ def _find_candidates(session: Session, stage: str, today: date) -> list[_Candida
             email=user.email,
             period_end=subscription.current_period_end,
             language=_resolve_reminder_language(session, user.id, ui_language),
+            free_ai_lifetime_used=max(0, int(lifetime_used or 0)),
         )
-        for subscription, user, ui_language in rows
+        for subscription, user, ui_language, lifetime_used in rows
     ]
 
 
@@ -149,7 +169,8 @@ def _claim(session: Session, candidate: _Candidate, stage: str) -> SubscriptionH
     """Record the reminder before sending; return None when it was already claimed.
 
     The subscription row lock serializes overlapping runs for the same author.
-    A renewal moves current_period_end, so the reminder no longer applies.
+    A renewal moves current_period_end (or a cancellation changes status), so
+    the reminder no longer applies.
     """
     subscription = session.exec(
         select(UserSubscription)
@@ -157,7 +178,11 @@ def _claim(session: Session, candidate: _Candidate, stage: str) -> SubscriptionH
         .with_for_update()
         .execution_options(populate_existing=True)
     ).first()
-    if subscription is None or subscription.current_period_end != candidate.period_end:
+    if (
+        subscription is None
+        or subscription.status not in _STAGE_STATUSES[stage]
+        or subscription.current_period_end != candidate.period_end
+    ):
         session.rollback()
         return None
 
@@ -193,7 +218,7 @@ def send_due_renewal_reminders(
     dry_run: bool = False,
     now: datetime | None = None,
 ) -> ReminderRunResult:
-    """Send every reminder due on the current Beijing date.
+    """Send every reminder due within the bounded Beijing-day catch-up window.
 
     A failed send keeps its claim and is not retried: a missed reminder is
     better than a duplicate one.
@@ -201,8 +226,10 @@ def send_due_renewal_reminders(
     today = beijing_date(now or utcnow())
     result = ReminderRunResult(dry_run=dry_run)
     renew_url = f"{frontend_url.rstrip('/')}/dashboard/billing?plan=pro&source=renewal_email"
+    free_ai_lifetime_limit = int(DEFAULT_FREE_PLAN_FEATURES["ai_conversations_lifetime"])
+    free_ai_daily_limit = int(DEFAULT_FREE_PLAN_FEATURES["ai_conversations_per_day"])
 
-    for stage in _STAGE_DAY_OFFSETS:
+    for stage in _STAGE_DAY_WINDOWS:
         stage_result = result.stages.setdefault(stage, StageResult())
         candidates = _find_candidates(session, stage, today)
         stage_result.due = len(candidates)
@@ -222,6 +249,9 @@ def send_due_renewal_reminders(
                 renew_url=renew_url,
                 language=candidate.language,
                 user_id=candidate.user_id,
+                free_ai_lifetime_used=candidate.free_ai_lifetime_used,
+                free_ai_lifetime_limit=free_ai_lifetime_limit,
+                free_ai_daily_limit=free_ai_daily_limit,
             )
             record.event_metadata = {**record.event_metadata, "delivered": delivered}
             session.add(record)

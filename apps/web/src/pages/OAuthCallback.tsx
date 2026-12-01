@@ -11,7 +11,7 @@ import { AUTH_CALLBACK_PATH, takeAuthCallbackParams } from "../lib/authCallbackP
 import { logger } from "../lib/logger";
 import { captureException } from "../lib/analytics";
 import { toUserErrorMessage } from "../lib/errorHandler";
-import { consumeOAuthPlanIntent, planIntentBillingPath } from "../lib/authFlow";
+import { consumeOAuthPlanIntent, consumeOAuthReturnTarget, planIntentBillingPath, resolveOAuthReturnPath } from "../lib/authFlow";
 import { getAccessToken } from "../lib/apiClient";
 
 // Failures whose raw message (provider codes such as access_denied, internal
@@ -119,6 +119,7 @@ export default function OAuthCallback() {
         callbackInFlight = true;
         ownsAttempt = true;
         const planIntent = consumeOAuthPlanIntent();
+        const returnTarget = consumeOAuthReturnTarget();
         await handleOAuthCallback(accessToken, refreshToken, { isNewUser });
         if (window.location.pathname !== AUTH_CALLBACK_PATH) {
           throw new DOMException('OAuth callback superseded', 'AbortError');
@@ -133,6 +134,21 @@ export default function OAuthCallback() {
           const redirectUrlWithToken = new URL(redirectUrl);
           redirectUrlWithToken.searchParams.set('token', accessToken);
           window.location.href = redirectUrlWithToken.toString();
+          return;
+        }
+
+        // Restore validated in-app deep link preserved across Google OAuth
+        // (e.g. renewal email link /dashboard/billing?plan=pro&source=renewal_email).
+        const rawUser = localStorage.getItem("user");
+        let signedInUserId: string | undefined;
+        try {
+          signedInUserId = rawUser ? (JSON.parse(rawUser) as { id?: string }).id : undefined;
+        } catch {
+          signedInUserId = undefined;
+        }
+        const returnPath = resolveOAuthReturnPath(returnTarget, signedInUserId);
+        if (returnPath) {
+          navigate(returnPath, { replace: true });
           return;
         }
 
