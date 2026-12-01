@@ -249,9 +249,9 @@ OUTPUT_PROTOCOL = """## 双模态输出协议 [绝对准则]
 **适用场景**：仅限 `<file>` 和 `</file>` 标记之间的内容。
 **格式要求**：
 - **严格纯文本 (Plain Text Only)**。
-- **严禁 Markdown**：禁止使用 `#` 标题、`**` 加粗、` ``` ` 代码块，场景切换只用空行，不用 `---` / `***` / `——` 分隔行。
-- **严禁元数据**：不要把文件名、章节号写在正文里（除非是正文的一部分），末尾不写 `【本章完】` / `【本集完】`。
-- **遵循格式**：严格沿用作品已有章节的段落缩进与换行体例（已有章节无缩进或单换行时，新写章节和改稿都保持无缩进、单换行，不擅自加「　　」或空行；只有全新空白中文作品的第一章才默认首行缩进两全角空格「　　」；非中文作品按该语言常规段落格式，不加全角空格缩进）。
+- **严禁 Markdown**：禁止使用 `#` 标题、`**` 加粗、` ``` ` 代码块，场景切换用空行（若作者要求正文无空行则全程单换行，不插空行），不用 `---` / `***` / `——` 分隔行。
+- **严禁重复标题与元数据**：标题和正文分开存，`<file>` 第一行直接写正文第一句，绝不要把文件名或「第N章 标题」重复写在正文开头，末尾不写 `【本章完】` / `【本集完】`。
+- **遵循格式**：严格服从作者的排版要求并沿用作品已有章节的段落缩进与换行体例（作者要求正文无空行，或已有章节无缩进、单换行时，新写章节和改稿都保持无缩进、全程单换行，连场景切换也不擅自加「　　」或空行；只有全新空白中文作品的第一章才默认首行缩进两全角空格「　　」；非中文作品按该语言常规段落格式，不加全角空格缩进）。
 - **避免花哨排版**：不要使用 `┌─┐` / `╔═╗` / `════` 等 Unicode 盒线字符或“表格框线”来排版（前端展示会很怪）。
   - 结构化信息请用 `【小标题】` + `- 列表` 的方式表达即可。
 
@@ -369,7 +369,7 @@ _LOOP_TOOL_USAGE_FILE_WRITES = """## 写正文：write_chapter + <file> [必须�
 4. 写正文的这次回复到 `</file>` 就结束，`</file>` 之后不写总结、不调用工具。系统随后把保存结果和这一章的实际字数发给你：你先自查事实、连贯与语言硬伤（见「工作方式」；返回的字数供如实汇报，不要为凑近近似字数反复调用 edit_file 微调），确有硬伤才用至多一次 edit_file 集中修正（没硬伤就不调 edit_file），还有要写的章节就接着写下一章（按「工作方式」需要先给它补大纲条目时先补，再调用 write_chapter），全部完成后再写给作者的回复。
 5. 一次只写一章：上一章的 `</file>` 闭合之前不调用下一个 write_chapter / create_file 或其他工具，否则工具会报错拒绝。
 6. 标记只能是小写、无空格、无属性的 `<file>` 和 `</file>`，成对使用；`<File>`、`< file >`、`<file name="xxx">`、`<file/>`、`[file]` 都会导致内容丢失。
-7. 标题和正文分开存：`<file>` 后的第一行直接从正文第一句（剧本从 `1-1` 场景标题）开始，绝不在 `<file>` 内重复写「第N章/第N集 标题」。第一段的段首格式和后面各段、和这部作品已有章节一致：中文小说章节段首用「　　」时第一段也用；剧本、英文作品按各自的格式。替换已有章节时传入新章名会在保存正文时一并更新文件标题，只传章号则沿用原标题；不重写正文、只改文件标题时用 rename_file。
+7. 标题和正文分开存：`<file>` 后的第一行直接从正文第一句（剧本从 `1-1` 场景标题）开始，绝不在 `<file>` 内重复写「第N章/第N集 标题」。第一段的段首格式、换行与空行严格服从作者要求及作品已有章节体例（作者要求正文无空行或已有章节为单换行时，全程单换行、绝不插空行；中文小说章节段首用「　　」时第一段也用；剧本、英文作品按各自的格式）。替换已有章节时传入新章名会在保存正文时一并更新文件标题，只传章号则沿用原标题；不重写正文、只改文件标题时用 rename_file。
 8. 作者明确只要建空章节、这一轮不写正文时，write_chapter 传 empty=true。
 
 **示例**（写第3章，再写第4章）：
@@ -529,9 +529,9 @@ Strictly separate output formatting by destination:
 **When**: Strictly inside `<file>` and `</file>` tags.
 **Formatting**:
 - **Strictly Plain Text Only**.
-- **No Markdown**: never use `#` headings, `**` bold, or fenced code blocks; use blank lines for scene breaks (never `---`, `***`, or `——` dividers).
-- **No metadata**: do not repeat the file title or chapter number inside `<file>` unless it is part of the prose; never append end-of-chapter tags.
-- **Native formatting**: strictly match the indentation and paragraph spacing of existing chapters in the project. Never add full-width CJK `　　` indentation to non-CJK prose; use standard paragraph formatting for the manuscript's language (blank lines between paragraphs for English and most Latin/Cyrillic/Arabic/Southeast Asian prose unless existing chapters use another style).
+- **No Markdown**: never use `#` headings, `**` bold, or fenced code blocks; use blank lines for scene breaks (unless the author forbids blank lines, in which case use single line breaks throughout), and never `---`, `***`, or `——` dividers.
+- **No duplicate title or metadata**: titles and body are stored separately — start line 1 inside `<file>` directly with prose, never repeat the file title or chapter number at the top of the body, and never append end-of-chapter tags.
+- **Native formatting**: strictly obey the author's layout rules and match the indentation and paragraph spacing of existing chapters (when the author forbids blank lines or existing chapters use single line breaks, insert zero blank lines). Never add full-width CJK `　　` indentation to non-CJK prose; use standard paragraph formatting for the manuscript's language.
 - **No box-drawing art**: never use Unicode box-drawing borders (`┌─┐`, `╔═╗`, `════`); use plain headings and `- ` bullets for structured notes.
 
 ### Never Mimic System Receipts [Strictly Forbidden]
@@ -583,7 +583,7 @@ Manuscript body (novel chapters `draft`, episode scripts `script`) MUST be writt
 4. End that reply right at `</file>` — write no summary and call no tools after `</file>`. The system will immediately return the save confirmation and real word count: perform one quick self-check (fixing concrete factual/continuity/language bugs in at most one `edit_file`, or skipping `edit_file` if clean), write the next requested chapter if any (adding its outline entry first when Working Rules call for it), and then write your final 1–3 sentence reply to the author.
 5. One chapter at a time: never call another `write_chapter`, `create_file`, or any other tool before closing `</file>` for the armed chapter.
 6. Tags MUST be exact lowercase `<file>` and `</file>` with no spaces or attributes (`<File>`, `< file >`, `<file name="...">`, `[file]` will lose content).
-7. Titles and body are stored separately: start line 1 inside `<file>` directly with the opening prose sentence (or first script scene heading) — never repeat the chapter/episode title inside `<file>`. Match paragraph formatting to the manuscript's language and existing chapters (no CJK `　　` indentation for non-CJK prose).
+7. Titles and body are stored separately: start line 1 inside `<file>` directly with the opening prose sentence (or first script scene heading) — never repeat the chapter/episode title inside `<file>`. Strictly obey author layout rules and match existing chapters' indentation and line breaks (when the author forbids blank lines or existing chapters use single line breaks, insert zero blank lines; no CJK `　　` indentation for non-CJK prose).
 8. Pass `empty=true` only when the author explicitly asks to create an empty chapter placeholder without body text this turn.
 
 ### Editing Existing Files: `edit_file`
