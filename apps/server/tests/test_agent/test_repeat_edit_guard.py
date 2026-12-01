@@ -7,8 +7,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from agent.openai_agents import repeat_edit_guard as guard_mod
-from agent.openai_agents.repeat_edit_guard import (
+from agent.runtime.guards import repeat_edit_guard as guard_mod
+from agent.runtime.guards.repeat_edit_guard import (
     BULK_EDIT_MIN_ITEMS,
     EDIT_GUARD_ESCALATED_ERROR_TYPE,
     EDIT_REPEAT_LIMIT_ERROR_TYPE,
@@ -21,9 +21,9 @@ from agent.openai_agents.repeat_edit_guard import (
     POST_WRITE_HINT_AT,
     RepeatEditGuard,
 )
-from agent.openai_agents.repeat_read_guard import RepeatReadGuard
-from agent.openai_agents.tool_failure_breaker import ToolFailureBreaker
-from agent.openai_agents.tools_adapter import build_agent_function_tools
+from agent.runtime.guards.repeat_read_guard import RepeatReadGuard
+from agent.runtime.guards.tool_failure_breaker import ToolFailureBreaker
+from agent.runtime.tool_executor import ToolExecutor
 from agent.tools.tool_context import AgentRequestContext, _ReadSnapshots
 
 
@@ -228,26 +228,24 @@ async def test_edit_repeat_limit_excluded_from_tool_failure_breaker_and_adapter(
             executed += 1
             return {"content": [{"type": "text", "text": _edit_ok("ch1", new_length=2100 - executed * 10, new_word_count=2050 - executed * 10)}]}
 
-        with patch.dict("agent.openai_agents.tools_adapter.TOOL_FUNCTIONS", {"edit_file": fake_edit}):
-            tools = {
-                t.name: t
-                for t in build_agent_function_tools(
-                    failure_breaker=breaker,
-                    read_guard=read_guard,
-                    edit_guard=edit_guard,
-                )
-            }
+        with patch.dict("agent.runtime.tool_executor.TOOL_FUNCTIONS", {"edit_file": fake_edit}):
+            executor = ToolExecutor(
+                request_context=req_ctx,
+                failure_breaker=breaker,
+                read_guard=read_guard,
+                edit_guard=edit_guard,
+            )
             raw = _edit_args("ch1", [{"op": "replace", "old": "旧句", "new": "新句"}])
             # 1st and 2nd execute cleanly
-            r1 = json.loads(await tools["edit_file"].on_invoke_tool(req_ctx, raw))
-            r2 = json.loads(await tools["edit_file"].on_invoke_tool(req_ctx, raw))
+            r1 = json.loads(await executor.execute("edit_file", raw))
+            r2 = json.loads(await executor.execute("edit_file", raw))
             assert r1["status"] == "success" and "edit_hint" not in r1
             assert r2["status"] == "success" and "edit_hint" in r2
             assert executed == 2
 
             # First 2 blocked calls are soft-skipped and never trip ToolFailureBreaker.
             for _ in range(MAX_CONSECUTIVE_GUARD_INTERCEPTS - 1):
-                rb = json.loads(await tools["edit_file"].on_invoke_tool(req_ctx, raw))
+                rb = json.loads(await executor.execute("edit_file", raw))
                 assert rb["status"] == "skipped"
                 assert rb["guard_skipped"] is True
                 assert rb["error_type"] == EDIT_REPEAT_LIMIT_ERROR_TYPE
@@ -260,15 +258,15 @@ async def test_edit_repeat_limit_excluded_from_tool_failure_breaker_and_adapter(
 
             # 3rd consecutive blocked call hits the hard cap and escalates to a breaker-counted error,
             # so a stubborn model hammering edit_file trips ToolFailureBreaker instead of spinning 60 turns.
-            escalated_1 = json.loads(await tools["edit_file"].on_invoke_tool(req_ctx, raw))
+            escalated_1 = json.loads(await executor.execute("edit_file", raw))
             assert escalated_1["status"] == "error"
             assert escalated_1["error_type"] == EDIT_GUARD_ESCALATED_ERROR_TYPE
             assert escalated_1["guard_escalated"] is True
             assert escalated_1["stop_calling_tools"] is True
             assert breaker.total_failures == 1
 
-            await tools["edit_file"].on_invoke_tool(req_ctx, raw)
-            await tools["edit_file"].on_invoke_tool(req_ctx, raw)
+            await executor.execute("edit_file", raw)
+            await executor.execute("edit_file", raw)
             assert executed == 2, "escalated blocked edits must never invoke underlying tool handler"
             assert breaker.is_open is True
             assert edit_guard.escalated_intercepts >= 3
@@ -316,19 +314,17 @@ async def test_self_read_guard_after_write_chapter_and_anchor_recovery():
             return {"content": [{"type": "text", "text": _edit_err("anchor_not_found", error="找不到锚点")}]}
 
         with patch.dict(
-            "agent.openai_agents.tools_adapter.TOOL_FUNCTIONS",
+            "agent.runtime.tool_executor.TOOL_FUNCTIONS",
             {"read_files": fake_query, "search_files": fake_query, "edit_file": fake_edit},
         ):
-            tools = {
-                t.name: t
-                for t in build_agent_function_tools(
-                    failure_breaker=breaker,
-                    read_guard=read_guard,
-                    edit_guard=edit_guard,
-                )
-            }
+            executor = ToolExecutor(
+                request_context=req_ctx,
+                failure_breaker=breaker,
+                read_guard=read_guard,
+                edit_guard=edit_guard,
+            )
             # 1) Full self-read guarded (never hits DB/tool)
-            res_full = json.loads(await tools["read_files"].on_invoke_tool(req_ctx, json.dumps({"ids": ["ch1"]})))
+            res_full = json.loads(await executor.execute("read_files", json.dumps({"ids": ["ch1"]})))
             assert res_full["status"] == "success"
             assert res_full["self_read_guarded"] is True
             assert res_full["data"][0]["content_omitted"] is True
@@ -338,8 +334,8 @@ async def test_self_read_guard_after_write_chapter_and_anchor_recovery():
 
             # 2) start_char=0 self-read also guarded
             res_zero = json.loads(
-                await tools["read_files"].on_invoke_tool(
-                    req_ctx, json.dumps({"ids": ["ch1"], "start_char": 0, "max_chars": 6000})
+                await executor.execute(
+                    "read_files", json.dumps({"ids": ["ch1"], "start_char": 0, "max_chars": 6000})
                 )
             )
             assert res_zero["self_read_guarded"] is True
@@ -348,10 +344,10 @@ async def test_self_read_guard_after_write_chapter_and_anchor_recovery():
 
             # 3) Existing file & keyword search execute normally; mixed multi-file ids executes
             # for outline-1 while stripping the just-written ch1 body (closing the multi-ID bypass).
-            await tools["read_files"].on_invoke_tool(req_ctx, json.dumps({"ids": ["outline-1"]}))
-            await tools["search_files"].on_invoke_tool(req_ctx, json.dumps({"ids": ["ch1"], "query": "长安"}))
+            await executor.execute("read_files", json.dumps({"ids": ["outline-1"]}))
+            await executor.execute("search_files", json.dumps({"ids": ["ch1"], "query": "长安"}))
             mixed = json.loads(
-                await tools["read_files"].on_invoke_tool(req_ctx, json.dumps({"ids": ["ch1", "outline-1"]}))
+                await executor.execute("read_files", json.dumps({"ids": ["ch1", "outline-1"]}))
             )
             assert len(query_calls) == 3
             assert mixed["self_read_guarded_ids"] == ["ch1"]
@@ -362,18 +358,18 @@ async def test_self_read_guard_after_write_chapter_and_anchor_recovery():
 
             # 4) After anchor_not_found on ch1, ONE recovery read is allowed, then guarded again
             err_out = json.loads(
-                await tools["edit_file"].on_invoke_tool(
-                    req_ctx, _edit_args("ch1", [{"op": "replace", "old": "不存在", "new": "新"}])
+                await executor.execute(
+                    "edit_file", _edit_args("ch1", [{"op": "replace", "old": "不存在", "new": "新"}])
                 )
             )
             assert err_out["error_type"] == "anchor_not_found"
 
-            rec_read = json.loads(await tools["read_files"].on_invoke_tool(req_ctx, json.dumps({"ids": ["ch1"]})))
+            rec_read = json.loads(await executor.execute("read_files", json.dumps({"ids": ["ch1"]})))
             assert rec_read.get("self_read_guarded") is not True
             assert len(query_calls) == 4
 
             # Subsequent redundant self-read is blocked (hits per-file cap=4 and escalates, 0 DB query)
-            after_rec = json.loads(await tools["read_files"].on_invoke_tool(req_ctx, json.dumps({"ids": ["ch1"]})))
+            after_rec = json.loads(await executor.execute("read_files", json.dumps({"ids": ["ch1"]})))
             assert after_rec["status"] == "error"
             assert after_rec["error_type"] == EDIT_GUARD_ESCALATED_ERROR_TYPE
             assert after_rec["guard_escalated"] is True
@@ -567,20 +563,18 @@ async def test_self_read_multi_id_all_written_blocked_and_consecutive_cap_trips_
             executed += 1
             return {"content": [{"type": "text", "text": json.dumps({"status": "success", "data": []})}]}
 
-        with patch.dict("agent.openai_agents.tools_adapter.TOOL_FUNCTIONS", {"read_files": fake_query}):
-            tools = {
-                t.name: t
-                for t in build_agent_function_tools(
-                    failure_breaker=breaker,
-                    read_guard=read_guard,
-                    edit_guard=edit_guard,
-                )
-            }
+        with patch.dict("agent.runtime.tool_executor.TOOL_FUNCTIONS", {"read_files": fake_query}):
+            executor = ToolExecutor(
+                request_context=req_ctx,
+                failure_breaker=breaker,
+                read_guard=read_guard,
+                edit_guard=edit_guard,
+            )
             raw_batch = json.dumps({"ids": ["ch1", "ch2"]})
 
             # Intercept 1 & 2: soft self_read_guarded with metadata for both chapters, 0 DB calls
-            r1 = json.loads(await tools["read_files"].on_invoke_tool(req_ctx, raw_batch))
-            r2 = json.loads(await tools["read_files"].on_invoke_tool(req_ctx, raw_batch))
+            r1 = json.loads(await executor.execute("read_files", raw_batch))
+            r2 = json.loads(await executor.execute("read_files", raw_batch))
             assert r1["status"] == "success" and r1["self_read_guarded"] is True
             assert [row["id"] for row in r1["data"]] == ["ch1", "ch2"]
             assert all(row["content_omitted"] is True for row in r1["data"])
@@ -589,7 +583,7 @@ async def test_self_read_multi_id_all_written_blocked_and_consecutive_cap_trips_
             assert breaker.total_failures == 0
 
             # Intercept 3 (hits MAX_CONSECUTIVE_GUARD_INTERCEPTS=3): escalates to error counted by breaker
-            r3 = json.loads(await tools["read_files"].on_invoke_tool(req_ctx, raw_batch))
+            r3 = json.loads(await executor.execute("read_files", raw_batch))
             assert r3["status"] == "error"
             assert r3["error_type"] == EDIT_GUARD_ESCALATED_ERROR_TYPE
             assert r3["guard_escalated"] is True
@@ -597,8 +591,8 @@ async def test_self_read_multi_id_all_written_blocked_and_consecutive_cap_trips_
             assert breaker.total_failures == 1
 
             # Hammering 2 more times trips ToolFailureBreaker immediately!
-            await tools["read_files"].on_invoke_tool(req_ctx, raw_batch)
-            await tools["read_files"].on_invoke_tool(req_ctx, raw_batch)
+            await executor.execute("read_files", raw_batch)
+            await executor.execute("read_files", raw_batch)
             assert executed == 0
             assert breaker.is_open is True
     finally:
@@ -957,18 +951,16 @@ async def test_w3_p0_3_tools_adapter_wires_edit_plan_arguments_for_mixed_batch_q
                 ]
             }
 
-        with patch.dict("agent.openai_agents.tools_adapter.TOOL_FUNCTIONS", {"read_files": fake_query}):
-            tools = {
-                t.name: t
-                for t in build_agent_function_tools(
-                    failure_breaker=breaker,
-                    read_guard=read_guard,
-                    edit_guard=edit_guard,
-                )
-            }
+        with patch.dict("agent.runtime.tool_executor.TOOL_FUNCTIONS", {"read_files": fake_query}):
+            executor = ToolExecutor(
+                request_context=req_ctx,
+                failure_breaker=breaker,
+                read_guard=read_guard,
+                edit_guard=edit_guard,
+            )
             out = json.loads(
-                await tools["read_files"].on_invoke_tool(
-                    req_ctx, json.dumps({"ids": ["ch1", "outline-1"]})
+                await executor.execute(
+                    "read_files", json.dumps({"ids": ["ch1", "outline-1"]})
                 )
             )
             # Underlying handler MUST only receive ["outline-1"], NEVER the guarded "ch1"!

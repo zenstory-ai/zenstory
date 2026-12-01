@@ -20,10 +20,10 @@ from sqlmodel import Session, select
 
 from agent.core.workflow_events import StreamEvent as WorkflowStreamEvent
 from agent.core.workflow_events import StreamEventType
-from agent.openai_agents.events import mcp_text_result
-from agent.openai_agents.repeat_read_guard import RepeatReadGuard
-from agent.openai_agents.tool_failure_breaker import ToolFailureBreaker
-from agent.openai_agents.tools_adapter import build_agent_function_tools
+from agent.runtime.guards.events import mcp_text_result
+from agent.runtime.guards.repeat_read_guard import RepeatReadGuard
+from agent.runtime.guards.tool_failure_breaker import ToolFailureBreaker
+from agent.runtime.tool_executor import ToolExecutor
 from agent.stream_adapter import StreamAdapter, StreamAdapterConfig
 from agent.tools import mcp_tools
 from agent.tools.file_ops.edit import FileEditor
@@ -527,19 +527,17 @@ async def test_batch_replace_adapter_guards_breaker_reset_read_guard_and_stream_
     breaker = ToolFailureBreaker()
     read_guard = RepeatReadGuard(request_context=req_ctx)
 
-    tools = {t.name: t for t in build_agent_function_tools(failure_breaker=breaker, read_guard=read_guard)}
-    assert "batch_replace_files" in tools
-
-    class _RunCtx:
-        context = req_ctx
-        tool_call_id = "call-batch-1"
+    executor = ToolExecutor(request_context=req_ctx, failure_breaker=breaker, read_guard=read_guard)
+    assert "batch_replace_files" in executor.allowed_tool_names
 
     # 1) Blocked during overdue pending <file> body just like edit_file.
     req_ctx.begin_model_reply()
     req_ctx.set_pending_empty_file("pending-ch", "第9章 待写")
     req_ctx.begin_model_reply()
-    blocked_text = await tools["batch_replace_files"].on_invoke_tool(
-        _RunCtx(), json.dumps({"old_text": "旧名字", "new_text": "新名字"})
+    blocked_text = await executor.execute(
+        "batch_replace_files",
+        json.dumps({"old_text": "旧名字", "new_text": "新名字"}),
+        tool_call_id="call-batch-1",
     )
     blocked = json.loads(blocked_text)
     assert blocked["status"] == "error"
@@ -548,22 +546,26 @@ async def test_batch_replace_adapter_guards_breaker_reset_read_guard_and_stream_
 
     # 2) Pre-read f1 twice so RepeatReadGuard has read counts; simulate prior consecutive failures in breaker.
     read_args = json.dumps({"ids": [f1.id]})
-    await tools["read_files"].on_invoke_tool(_RunCtx(), read_args)
-    await tools["read_files"].on_invoke_tool(_RunCtx(), read_args)
+    await executor.execute("read_files", read_args, tool_call_id="call-batch-1")
+    await executor.execute("read_files", read_args, tool_call_id="call-batch-1")
     assert read_guard._read_counts[("query_files", f1.id, "full")] == 2
     breaker.consecutive_failures = 4
 
     # dry_run does NOT reset breaker and does NOT count as a write in RepeatReadGuard.
-    dry_text = await tools["batch_replace_files"].on_invoke_tool(
-        _RunCtx(), json.dumps({"old_text": "旧名字", "new_text": "新名字", "dry_run": True})
+    dry_text = await executor.execute(
+        "batch_replace_files",
+        json.dumps({"old_text": "旧名字", "new_text": "新名字", "dry_run": True}),
+        tool_call_id="call-batch-1",
     )
     assert json.loads(dry_text)["mutation_applied"] is False
     assert breaker.consecutive_failures == 4
     assert read_guard.write_succeeded is False
 
     # Real batch replace resets breaker.consecutive_failures AND records writes + forgets reads in RepeatReadGuard.
-    live_text = await tools["batch_replace_files"].on_invoke_tool(
-        _RunCtx(), json.dumps({"old_text": "旧名字", "new_text": "新名字"})
+    live_text = await executor.execute(
+        "batch_replace_files",
+        json.dumps({"old_text": "旧名字", "new_text": "新名字"}),
+        tool_call_id="call-batch-1",
     )
     live = json.loads(live_text)
     assert live["status"] == "success"

@@ -8,16 +8,17 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from agent.openai_agents.tool_failure_breaker import (
+from agent.runtime.guards.tool_failure_breaker import (
     MAX_IDENTICAL_TOOL_FAILURES,
     TRIP_REASON_IDENTICAL,
     ToolFailureBreaker,
 )
-from agent.openai_agents.tools_adapter import (
+from agent.runtime.tool_executor import (
+    ToolExecutor,
     _cancels_overdue_file,
-    build_agent_function_tools,
     invoke_project_tool,
 )
+from agent.runtime.wire import ItemWireConverter
 from agent.tools import mcp_tools
 from agent.tools.registry import LOOP_TOOL_NAMES
 from agent.tools.tool_context import AgentRequestContext
@@ -486,12 +487,20 @@ def test_validation_error_payload_is_compatible_with_tool_failure_breaker():
 
 
 @pytest.mark.unit
-def test_sdk_function_tools_keep_strict_json_schema_false_and_clean_params():
-    tools = build_agent_function_tools()
-    assert [tool.name for tool in tools] == LOOP_TOOL_NAMES
-    for tool in tools:
-        assert tool.strict_json_schema is False
-        assert tool.params_json_schema == export_tool_schema(TOOL_INPUT_MODELS[tool.name])
+def test_native_function_tools_keep_strict_json_schema_false_and_clean_params():
+    responses_tools = ItemWireConverter.serialize_tools_responses()
+    assert [tool["name"] for tool in responses_tools] == LOOP_TOOL_NAMES
+    for tool in responses_tools:
+        assert tool["strict"] is False
+        assert tool["parameters"] == export_tool_schema(TOOL_INPUT_MODELS[tool["name"]])
+
+    chat_tools = ItemWireConverter.serialize_tools_chat()
+    assert [tool["function"]["name"] for tool in chat_tools] == LOOP_TOOL_NAMES
+    for tool in chat_tools:
+        assert tool["function"]["strict"] is False
+        assert tool["function"]["parameters"] == export_tool_schema(TOOL_INPUT_MODELS[tool["function"]["name"]])
+
+    assert ToolExecutor().allowed_tool_names == frozenset(LOOP_TOOL_NAMES)
 
 
 @pytest.mark.asyncio

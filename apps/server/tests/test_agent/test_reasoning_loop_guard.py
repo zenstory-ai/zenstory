@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from agent.openai_agents.reasoning_loop_guard import (
+from agent.runtime.guards.reasoning_loop_guard import (
     LOOP_DISTINCT,
     LOOP_WINDOW,
     RUN_ON_UNITS,

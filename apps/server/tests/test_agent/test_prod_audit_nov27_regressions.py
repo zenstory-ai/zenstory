@@ -29,8 +29,6 @@ from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 import pytest
-from agents import RunContextWrapper
-from agents.run_config import ModelInputData
 from sqlmodel import Session, select
 
 from agent.core.author_facing_text import AgentTextShaper
@@ -39,18 +37,18 @@ from agent.core.run_meter import AgentRunMeter
 from agent.core.stream_errors import REPETITION_LOOP_STOP_REASON
 from agent.core.stream_processor import find_repetition_start
 from agent.core.workflow_events import StreamEvent, StreamEventType
-from agent.openai_agents.repeat_read_guard import RepeatReadGuard
-from agent.openai_agents.runner import (
-    LOOP_SOFT_LANDING_PROMPT,
-    LOOP_TIME_LANDING_PROMPT,
-    _ModelCallCountingFilter,
-)
-from agent.openai_agents.tool_failure_breaker import (
+from agent.runtime.guards.repeat_read_guard import RepeatReadGuard
+from agent.runtime.guards.tool_failure_breaker import (
     MAX_TOOL_FAILURES_PER_REQUEST,
     TRIP_REASON_TOTAL,
     ToolFailureBreaker,
 )
-from agent.openai_agents.tools_adapter import build_agent_function_tools
+from agent.runtime.runner import (
+    LOOP_SOFT_LANDING_PROMPT,
+    LOOP_TIME_LANDING_PROMPT,
+    _TurnBudgetController,
+)
+from agent.runtime.tool_executor import ToolExecutor
 from agent.stream_adapter import create_stream_adapter
 from agent.tools import mcp_tools
 from agent.tools.file_ops.edit import EDIT_ERROR_ANCHOR_NOT_FOUND, EditFileError, FileEditor
@@ -139,13 +137,11 @@ async def test_tools_adapter_parallel_delete_file_while_body_overdue_keeps_break
 
     breaker = ToolFailureBreaker()
     meter = AgentRunMeter()
-    tools = {t.name: t for t in build_agent_function_tools(failure_breaker=breaker, run_meter=meter)}
-    delete_tool = tools["delete_file"]
-    ctx = RunContextWrapper(req_ctx)
+    executor = ToolExecutor(request_context=req_ctx, failure_breaker=breaker, run_meter=meter)
 
     outputs = []
     for idx in range(11):
-        raw = await delete_tool.on_invoke_tool(ctx, json.dumps({"id": f"old-{idx}"}))
+        raw = await executor.execute("delete_file", json.dumps({"id": f"old-{idx}"}))
         outputs.append(json.loads(raw))
 
     assert breaker.is_open is False
@@ -476,15 +472,14 @@ def test_landing_prompt_injects_factual_written_files_or_zero_writes(trigger: st
     read_guard = RepeatReadGuard(request_context=req_ctx)
 
     def _run_filter(meter: AgentRunMeter) -> str:
-        flt = _ModelCallCountingFilter(
-            lambda data: data.model_data,
+        ctrl = _TurnBudgetController(
             meter,
             max_turns=60,
             read_guard=read_guard,
             request_context=req_ctx,
         )
-        sent = flt(SimpleNamespace(model_data=ModelInputData(input=[], instructions="sys")))
-        return sent.input[-1]["content"]
+        sent = ctrl.prepare_call([], instructions_chars=len("sys"))
+        return sent[-1]["content"]
 
     def _meter() -> AgentRunMeter:
         return (
@@ -519,7 +514,7 @@ def test_landing_prompt_injects_factual_written_files_or_zero_writes(trigger: st
 @pytest.mark.unit
 def test_landing_write_facts_edge_cases_pending_only_deleted_unidentified_and_english():
     """Verify non-contradictory pending-only, delete-only, unidentified-write, overflow, and EN facts."""
-    from agent.openai_agents.runner import _landing_write_facts
+    from agent.runtime.runner import _landing_write_facts
 
     # 1) Pending-only (0 saved bodies, 1 file awaiting <file>): must NOT tell model "only inspected/no writes".
     req_ctx = AgentRequestContext(session=None, user_id="u", project_id="p", session_id="s")
@@ -703,7 +698,7 @@ async def test_collaboration_cap_excludes_deleted_unsaved_and_pending_files_and_
 
     state = {"user_message": "整理章节", "messages": [], "system_prompt": "系统", "request_context": req_ctx}
     with (
-        patch("agent.loop.engine.run_openai_agents_streaming_agent", fake_runner),
+        patch("agent.loop.engine.run_native_streaming_agent", fake_runner),
         patch("agent.loop.run_support._ai_messages_left_today", return_value=True),
     ):
         events = [e async for e in run_loop_agent_streaming(state, max_runs=1)]
@@ -929,7 +924,7 @@ async def test_collaboration_cap_emits_factual_closing_text_so_reply_is_not_blan
         "request_context": req_ctx,
     }
     with (
-        patch("agent.loop.engine.run_openai_agents_streaming_agent", fake_runner),
+        patch("agent.loop.engine.run_native_streaming_agent", fake_runner),
         patch("agent.loop.run_support._ai_messages_left_today", return_value=True),
     ):
         events = [e async for e in run_loop_agent_streaming(state, max_runs=1)]

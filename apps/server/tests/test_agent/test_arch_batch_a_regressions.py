@@ -6,8 +6,7 @@ import asyncio
 import json
 import threading
 from datetime import UTC, datetime
-from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 import httpx
@@ -208,12 +207,11 @@ async def test_p0_5_normal_prestart_error_hands_off_without_double_refund(db_ses
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_p0_6_runner_generator_exit_does_not_raise_runtime_error(monkeypatch):
-    from agent.openai_agents import runner
+    from agent.runtime import TextDelta, runner
 
     aclose_finished = asyncio.Event()
-    cancelled_modes: list[str] = []
 
-    class _SuspendingSdkEvents:
+    class _SuspendingModelStream:
         def __init__(self) -> None:
             self._step = 0
 
@@ -223,10 +221,7 @@ async def test_p0_6_runner_generator_exit_does_not_raise_runtime_error(monkeypat
         async def __anext__(self):
             if self._step == 0:
                 self._step += 1
-                return SimpleNamespace(
-                    type="raw_response_event",
-                    data=SimpleNamespace(type="response.output_text.delta", delta="hello"),
-                )
+                return TextDelta("hello")
             await asyncio.sleep(10)
             raise StopAsyncIteration
 
@@ -236,21 +231,31 @@ async def test_p0_6_runner_generator_exit_does_not_raise_runtime_error(monkeypat
             await asyncio.sleep(0)
             aclose_finished.set()
 
-    fake_result = SimpleNamespace(
-        stream_events=lambda: _SuspendingSdkEvents(),
-        cancel=lambda *, mode="immediate": cancelled_modes.append(mode),
-        raw_responses=[],
-        to_input_list=lambda: [],
-    )
+    class _FakeModelClient:
+        served_model = "synthetic-model"
+        served_key_slot = None
+        unrecovered_provider_error = None
+        last_response_output_capped = False
+        last_response_stop_basis = "completed"
 
-    import agents
+        def take_call_timing(self):
+            return None
+
+        def take_thinking_before_answer(self):
+            return None
+
+        def stream_turn(self, _turn_input):
+            return _SuspendingModelStream()
 
     monkeypatch.setattr(runner, "_preferred_model_name", AsyncMock(return_value="synthetic-model"))
-    monkeypatch.setattr(runner, "_build_agent", lambda *_a, **_kw: MagicMock())
-    monkeypatch.setattr(agents.Runner, "run_streamed", staticmethod(lambda *_a, **_kw: fake_result))
 
     state = {"user_message": "hi", "messages": [], "system_prompt": "sys"}
-    gen = runner.run_openai_agents_streaming_agent(state=state, agent_type="loop", system_prompt="sys")
+    gen = runner.run_native_streaming_agent(
+        state=state,
+        agent_type="loop",
+        system_prompt="sys",
+        model_client=_FakeModelClient(),
+    )
     first = await gen.__anext__()
     assert first.type == StreamEventType.MESSAGE_START
     second = await gen.__anext__()
@@ -259,7 +264,6 @@ async def test_p0_6_runner_generator_exit_does_not_raise_runtime_error(monkeypat
     # Closing the async generator mid-stream injects GeneratorExit; must NOT raise RuntimeError.
     await gen.aclose()
     await asyncio.wait_for(aclose_finished.wait(), timeout=2.0)
-    assert "immediate" in cancelled_modes
 
 
 # ---------------------------------------------------------------------------
@@ -476,7 +480,7 @@ async def test_p1_3_english_loop_continuation_uses_english_titles_and_counts(mon
         "session_id": "s1",
         "request_context": req_ctx,
     }
-    with patch("agent.loop.engine.run_openai_agents_streaming_agent", _fake_runner):
+    with patch("agent.loop.engine.run_native_streaming_agent", _fake_runner):
         _ = [ev async for ev in engine.run_loop_agent_streaming(state, request_context=req_ctx)]
 
     assert len(seen) == 2
