@@ -14,16 +14,15 @@ from typing import Any
 
 from agent.core.run_meter import AgentRunMeter, TimingOutcome
 from agent.core.stream_processor import StreamProcessor, extract_reply_prebody
+from agent.core.usage import agent_usage_attribution
 from agent.runtime.failover_client import log_thinking_before_answer
 from agent.tools.tool_context import AgentRequestContext
-from models.llm_usage import LLM_USAGE_SOURCE_AGENT
 from services.usage.llm_usage_service import (
     CallTiming,
     LLMUsageAttribution,
     schedule_llm_usage_record,
 )
 from utils.logger import get_logger
-from utils.request_context import get_agent_run_id
 
 logger = get_logger(__name__)
 
@@ -89,18 +88,6 @@ class ModelCallTimer:
                     outcome=outcome,
                 )
             self._started_at = None
-
-
-def agent_usage_attribution(
-    request_context: AgentRequestContext | None = None,
-) -> LLMUsageAttribution:
-    """The current request's user/project/run id (read at run start)."""
-    return LLMUsageAttribution(
-        user_id=request_context.user_id if request_context is not None else None,
-        source=LLM_USAGE_SOURCE_AGENT,
-        project_id=request_context.project_id if request_context is not None else None,
-        correlation_id=get_agent_run_id(),
-    )
 
 
 def record_turn_usage(

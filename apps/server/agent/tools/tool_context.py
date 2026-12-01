@@ -36,8 +36,8 @@ _current_tool_call_id_var: contextvars.ContextVar[str | None] = contextvars.Cont
 class _PendingEmptyFileState:
     """待写入空文件标记的可变持有者，随 ``AgentRequestContext`` 在所有子任务与工作线程间共享。
 
-    ``AgentRequestContext`` 作为单一对象实例通过 ``RunContextWrapper[AgentRequestContext]``
-    及显式参数传给 SDK 回调、工具工作线程、``StreamAdapter`` 与 ``loop/engine``；状态变更
+    ``AgentRequestContext`` 作为单一对象实例通过显式参数传给原生运行时循环、
+    工具执行器、工具工作线程、``StreamAdapter`` 与 ``loop/engine``；状态变更
     原地写入本容器并由同一把 ``threading.Lock`` 保护，天然跨 ``asyncio.create_task`` 与
     ``asyncio.to_thread`` 可见。
 
@@ -52,11 +52,10 @@ class _PendingEmptyFileState:
        ``try_reserve``（占坑）+ ``bind``（回填真实 file_id）/``release``（回滚）
        这一组原子操作，调用方不得再自己"先查后置"。
 
-    另有一层"正文已在模型回复里写完"的标记（_streamed）：SDK 的 run loop 在
-    执行本轮工具之前就 await 了 on_llm_end，而 StreamAdapter 是在消费侧滞后
-    处理 </file>、落库后才按 file_id 清条目。同一条回复里"<file>A</file> +
-    create_file(B)"时，create_file(B) 跑在 adapter 落库之前，会被 A 的条目误拒。
-    on_llm_end 钩子确认本条回复里有闭合的 <file> 块后调 mark_body_streamed，
+    另有一层"正文已在模型回复里写完"的标记（_streamed）：当调用方直接消费
+    ``run_native_streaming_agent``（无 StreamAdapter）、``process_file_markers=False``
+    或 ``</file>`` 在尾缓冲尚未在 TEXT 阶段落库时，Hook 3（``handle_post_call_file_state``）
+    确认本条回复里有闭合的 <file> 块后调 mark_body_streamed 作为幂等防御层，
     try_reserve 只被尚未写出正文的条目挡住；条目本身仍由 adapter 落库后清除，
     has_pending / latest / snapshot 的语义不变（单循环 agent 的 run 边界核验照旧兜底）。
     """
@@ -942,12 +941,9 @@ class _ReadSnapshots:
 class AgentRequestContext:
     """Strong-typed, request-scoped execution context for the writing agent.
 
-    Instantiated once in ``AgentService.process_stream`` and threaded natively
-    through OpenAI Agents SDK ``RunContextWrapper[AgentRequestContext]`` (for
-    ``FunctionTool.on_invoke_tool``, ``RunHooks``, ``call_model_input_filter``,
-    ``tool_use_behavior``, and ``tool_error_formatter``) as well as explicitly
-    into ``StreamAdapter``, ``loop/engine.py``, ``runner.py``, and MCP tool
-    functions.
+    Instantiated once in ``AgentService.process_stream`` and passed explicitly
+    into ``StreamAdapter``, ``loop/engine.py``, ``agent/runtime/runner.py``,
+    ``agent/runtime/tool_executor.py``, and MCP tool functions.
 
     Session lifecycle:
       - When ``create_session_func`` is configured (production path and
@@ -1378,13 +1374,11 @@ class AgentRequestContext:
 
 
 def unwrap_request_context(source: Any) -> AgentRequestContext | None:
-    """Extract an ``AgentRequestContext`` from itself or an SDK wrapper.
+    """Extract an ``AgentRequestContext`` from itself or a wrapper carrying ``.context``.
 
     Handles:
       - ``AgentRequestContext`` directly
-      - ``RunContextWrapper[AgentRequestContext]`` / SDK ``ToolContext`` (``.context``)
-      - ``CallModelData[AgentRequestContext]`` (``.context``)
-      - ``ToolErrorFormatterArgs[AgentRequestContext]`` (``.run_context.context``)
+      - Wrapper objects exposing ``.context`` or ``.run_context.context``
     """
     if isinstance(source, AgentRequestContext):
         return source

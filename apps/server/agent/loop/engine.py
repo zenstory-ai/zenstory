@@ -2,13 +2,13 @@
 
 它接在 ``AgentService.process_stream`` 的同一个生成器接口上（产出 ``core.workflow_events.StreamEvent``），
 SSE 外壳、计费 / 退还、停止 / 插话、残稿补存、文件版本并发保护都沿用。一轮里同一个 agent 可能再跑几次
-（都从上一次完整的 SDK 输入项 ``state["run_items"]`` 接着来，见 ``runner.build_run_input``），只因为结构化事实：
+（都从上一次完整的线格式输入项 ``state["run_items"]`` 接着来，见 ``runner.build_run_input``），只因为结构化事实：
 
 - 空文件纠偏：create_file / write_chapter 建了文件、正文没用 <file> 写成（落库核验），为同一个文件恢复正文写入后
   再跑一次；补不成就回滚能确认的空文件并发 ``empty_file_correction`` 卡。write_chapter 定位到已有非空章节的
   整章替换不算空文件：没收到正文时原文不动，在纠偏次数内为这一章恢复正文捕获再跑一次（核对定位时的版本），
   补不成就作废定位。
-- 文件流续写：这一次 run 建文件或定位章节成功、回复停在写完的 </file> 上（SDK 把它当最终输出），接着跑一次。
+- 文件流续写：这一次 run 建文件或定位章节成功、回复停在写完的 </file> 上（不带工具调用的回复直接结束本次 run），接着跑一次。
 - 运行中插话：工具边界或 run 边界消费到作者的插话，接着跑一次让它在本轮生效。
 
 请求墙钟、模型调用预算、工具轮数上限与失控退还都由 runner / run_meter / stream_billing 原样执行；
@@ -36,16 +36,16 @@ from agent.core.stream_errors import classify_stream_exception, log_stream_excep
 from agent.core.stream_processor import LEAKED_TOOL_CALL_STOP_REASON
 from agent.core.workflow_events import FileBodyResume, StreamEvent, StreamEventType
 from agent.core.writing_state import WritingState
-from agent.openai_agents.events import parse_mcp_tool_payload
-from agent.openai_agents.repeat_edit_guard import RepeatEditGuard
-from agent.openai_agents.repeat_read_guard import RepeatReadGuard
-from agent.openai_agents.runner import (
+from agent.runtime.guards.events import parse_mcp_tool_payload
+from agent.runtime.guards.repeat_edit_guard import RepeatEditGuard
+from agent.runtime.guards.repeat_read_guard import RepeatReadGuard
+from agent.runtime.guards.tool_failure_breaker import ToolFailureBreaker
+from agent.runtime.runner import (
     OUTPUT_CAPPED_KEY,
     RunExecutionPolicy,
     append_pending_steering,
-    run_openai_agents_streaming_agent,
+    run_native_streaming_agent,
 )
-from agent.openai_agents.tool_failure_breaker import ToolFailureBreaker
 from agent.tools.registry import LOOP_AGENT_TYPE, LOOP_TOOL_NAMES
 from agent.tools.tool_context import AgentRequestContext
 from config.agent_runtime import AGENT_COLLABORATION_MAX_ITERATIONS
@@ -647,7 +647,7 @@ async def run_loop_agent_streaming(
             )
 
             async for event in run_support.shape_agent_text(
-                run_openai_agents_streaming_agent(
+                run_native_streaming_agent(
                     state=state,
                     agent_type=LOOP_AGENT_TYPE,
                     system_prompt=system_prompt,

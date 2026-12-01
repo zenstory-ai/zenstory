@@ -2,9 +2,9 @@
 
 Different boundaries inside the agent subsystem receive usage payloads in two
 key families:
-- OpenAI Chat Completions (``compaction.py``, legacy callers):
+- OpenAI Chat Completions (``compaction.py``, ``ChatCompletionsStreamAdapter``):
   ``prompt_tokens`` / ``completion_tokens`` / ``prompt_tokens_details.cached_tokens``
-- OpenAI Agents SDK / Responses (``openai_agents/runner.py``):
+- OpenAI Responses API (``ResponsesStreamAdapter``, ``agent/runtime/runner.py``):
   ``input_tokens`` / ``output_tokens`` / ``input_tokens_details.cached_tokens``
 
 Downstream accounting and UI display expect canonical keys where
@@ -50,7 +50,7 @@ def extract_response_usage(usage: Any) -> dict[str, int]:
     """Normalize a single LLM response usage object/mapping into canonical token counts.
 
     Accepts both Chat Completions (``prompt_tokens`` / ``completion_tokens`` /
-    ``prompt_tokens_details.cached_tokens``) and openai-agents SDK ``Usage``
+    ``prompt_tokens_details.cached_tokens``) and Responses API ``Usage``
     (``input_tokens`` / ``output_tokens`` / ``input_tokens_details.cached_tokens``).
 
     ``cached_tokens`` is a subset of prompt/input tokens and is clamped to

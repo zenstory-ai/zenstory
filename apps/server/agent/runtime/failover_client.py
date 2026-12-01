@@ -1,11 +1,8 @@
 """Primary/backup streaming failover client for the native ZenStory agent runtime.
 
-Preserves exact failover, dual-key stickiness, preamble holdback, reasoning-only
+Implements failover, dual-key stickiness, preamble holdback, reasoning-only
 failover, two-branch error handling, served-identity callbacks, and 0-token failed
-attempt ledger semantics from ``agent/openai_agents/model.py`` without any
-``openai-agents`` SDK dependency.
-
-Zero ``agents.*`` imports.
+attempt ledger semantics directly on ``AsyncOpenAI`` stream adapters.
 """
 
 from __future__ import annotations

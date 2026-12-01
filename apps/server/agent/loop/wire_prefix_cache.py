@@ -1,4 +1,4 @@
-"""Short-TTL Redis cache of the exact SDK wire-format prefix for active loop sessions.
+"""Short-TTL Redis cache of the exact wire-format prefix for active loop sessions.
 
 Why this exists:
 - DB chat persistence intentionally normalizes Turn N for UI rendering: ``<turn_context>``
@@ -8,7 +8,7 @@ Why this exists:
 - When Turn N+1 arrives within the provider's KV-cache window (~20 min on MiniMax),
   replaying from DB diverges at the very first token of Turn N, wasting 100% of Turn N's
   cached tokens (and breaking pre-run compaction prefix reuse).
-- Caching the exact ``completed_items`` from ``Runner.run_streamed`` in Redis for a short
+- Caching the exact ``completed_items`` from ``run_native_streaming_agent`` in Redis for a short
   TTL preserves a byte-identical prefix across consecutive turns while failing open cleanly
   to ``load_loop_history`` whenever anything changes (new/deleted/mutated DB rows, system
   prompt change, provider/model/key switch, TTL expiry, size cap, or Redis outage).

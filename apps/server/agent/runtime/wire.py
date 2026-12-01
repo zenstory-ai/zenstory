@@ -1,11 +1,9 @@
 """Single source of truth for Responses and Chat Completions wire serialization.
 
-Shared by the native runtime stream adapters, failover prechecks, and (in PR 2)
+Shared by the native runtime stream adapters, failover prechecks, and
 ``agent/loop/compaction.py``. Preserves exact key order and field parity with
-``openai-agents 0.21`` so KV prompt-prefix caches and rolling-deploy Redis
-``wire_prefix_cache`` entries remain byte-compatible across backends.
-
-Zero ``agents.*`` imports.
+frozen ``wire_parity_golden.json`` so KV prompt-prefix caches and rolling-deploy
+Redis ``wire_prefix_cache`` entries remain byte-compatible.
 """
 
 from __future__ import annotations

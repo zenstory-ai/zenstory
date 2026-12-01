@@ -15,35 +15,35 @@ ZenStory 服务端写作 agent 在过去一年中先后经历了三代技术栈�
    - `Runner.run_streamed` 不支持运行中插话注入，且 `Agent.as_tool` 吞掉子 agent 的流式 SSE 事件并合并轮次预算，直接阻塞后续 `#502` 子循环能力。
 4. **“150 行循环税”**：在多角色图编排已删除、付费向量检索已暂停、持久化/压缩/缓存/限流/计费全部由 ZenStory 自持（PostgreSQL + Redis `wire_prefix_cache`）的前提下，第三方 SDK 实际只承担了约 150 行 `while` 工具循环和两套 OpenAI 线协议 SSE 解析器，却强加了 ~1,200–1,600 行对抗型胶水/补丁代码、私有内部耦合与不可升级的依赖锁死。
 
-**Phase 1 严格边界**：本阶段仅以轻量显式的 pi 风格原生 Agent Core 替换 `openai-agents` 运行时（直接构建在已安装的 `openai>=3.0.0,<4` `AsyncOpenAI` 之上），**不改数据库表结构、不改前端 SSE 协议（`core/events.py` / `StreamAdapter`）、不改 Redis `wire_prefix_cache` 外壳格式、不改既有配额/成本兜底/计费退还规则**，先通过环境变量开关灰度切换与实网验证，再彻底移除 `openai-agents` 依赖。
+**Phase 1 严格边界**：本阶段仅以轻量显式的 pi 风格原生 Agent Core 替换 `openai-agents` 运行时（直接构建在已安装的 `openai>=3.0.0,<4` `AsyncOpenAI` 之上），**不改数据库表结构、不改前端 SSE 协议（`core/events.py` / `StreamAdapter`）、不改 Redis `wire_prefix_cache` 外壳格式、不改既有配额/成本兜底/计费退还规则**；以冻结黄金字节契约（`wire_parity_golden.json`）锁死与旧 `openai-agents 0.21.1` 的逐字节线格式等价，在单次受控切换中直接切流至 `agent/runtime/` 并移除 `openai-agents` 依赖，再经 Railway Staging 实网验收后随 `prod-v*` 发布至生产。
 
 ---
 
-## Proposal
+## Decision
 
-构建极简、显式、单协程拉取（pull-based single coroutine）的原生运行时 `apps/server/agent/runtime/`，将原有与 SDK 无关的业务守卫从 `agent/openai_agents/` 解耦迁出，以单一事实源的线协议转换器与两套薄 SSE 适配器直连 `AsyncOpenAI`，并通过 `AGENT_RUNTIME_BACKEND=openai_agents|native` 实现零风险分阶段切换与秒级回滚。
+构建极简、显式、单协程拉取（pull-based single coroutine）的原生运行时 `apps/server/agent/runtime/`，将原有与 SDK 无关的业务守卫迁入 `agent/runtime/guards/`，以单一事实源的线协议转换器（`ItemWireConverter`）与两套薄 SSE 适配器直连 `AsyncOpenAI`，直接切流并删除 `apps/server/agent/openai_agents/` 及 `requirements.txt` 中的 `openai-agents` 依赖（不保留 `AGENT_RUNTIME_BACKEND` 双后端开关，回滚走标准 Git/镜像发布回退）。
 
 ### 1. 模块布局与公共边界
 
-#### 目标目录结构
+#### 目录结构
 
 ```text
 apps/server/agent/runtime/
-├── __init__.py                  # 公共入口：run_agent_streaming()（按 AGENT_RUNTIME_BACKEND 分发）
+├── __init__.py                  # 公共入口：导出 run_native_streaming_agent 及核心运行时契约/组件
 ├── types.py                     # 强类型内部契约：ModelTurnInput、ProviderStreamEvent 联合类型、
 │                                # ProviderTurnResult、ProviderIncompleteResponseError、RunExecutionPolicy、
 │                                # StreamModelAdapter 协议
 ├── wire.py                      # ItemWireConverter：主循环与 compaction.py 共用的单一线格式事实源
-├── stream_timeouts.py           # 两级流超时（first_event / idle）+ 2s 后台异步 teardown（脱离 SDK ContextVar）
+├── stream_timeouts.py           # 两级流超时（first_event / idle，扣除下游 yield 耗时）+ 2s 后台异步 teardown
 ├── adapters/
 │   ├── __init__.py
 │   ├── responses.py             # ResponsesStreamAdapter（MiniMax /v1/responses）
 │   └── chat_completions.py      # ChatCompletionsStreamAdapter（DeepSeek /v1/chat/completions 与 MiniMax 回滚）
 ├── failover_client.py           # FailoverStreamClient（主备路由、双 Key 粘性、preamble 扣留、纯思考 failover、零 token 失败记账）
 ├── tool_executor.py             # 顺序工具执行器（concurrency=1）、5 层同步守卫管道、tool_not_found 处理
-├── usage_metering.py            # 单次模型调用记账、agent_usage_attribution、log_thinking_before_answer、闭合 <file> 探针
+├── usage_metering.py            # 单次模型调用记账、计时与 Hook 3 闭合 <file> 探针（复用 agent.core.usage.agent_usage_attribution）
 ├── runner.py                    # run_native_streaming_agent：显式单协程拉取循环、7 个生命周期钩子、软着陆与早停
-└── guards/                      # 从 agent/openai_agents/ 迁出的纯业务模块（零 agents.* 依赖）
+└── guards/                      # 零 SDK 依赖纯业务守卫模块
     ├── __init__.py
     ├── events.py                # MCP payload 解析、tool_error_text、parse_json_object（含 json_repair）
     ├── intra_run_trimmer.py     # IntraRunToolOutputTrimmer（直接操作 list[dict] + instructions_chars）
@@ -58,9 +58,10 @@ apps/server/agent/runtime/
 - **保持完全不变的上游/下游契约**：
   - `agent/core/workflow_events.py`：`StreamEvent` / `StreamEventType` / `FileBodyResume` 零改动；`StreamAdapter` 消费同一事件流，前端 SSE 帧零变更。
   - `agent/core/writing_state.py`：`WritingState` 键集合不变（`history_items`、`run_items`、`pending_steering`、`request_context`、`run_meter`、`run_outcome`、`tool_failure_breaker`、`repeat_read_guard`、`repeat_edit_guard`）。
-  - `agent/tools/tool_context.py`：`AgentRequestContext` 直接透传至原生循环、工具执行器与守卫，**彻底不再依赖 `RunContextWrapper`**；过渡期（PR 1–3）保留 `unwrap_request_context` 兼容旧后端。
-  - `RunExecutionPolicy` 迁入 `agent/runtime/types.py`，PR 1–3 在 `agent/openai_agents/runner.py` 保留同名 re-export，避免破坏任何现有调用方。
-- **过渡期 re-export 策略**：PR 1–3 期间，`agent/openai_agents/{events,intra_run_trimmer,repeat_read_guard,repeat_edit_guard,tool_failure_breaker,reasoning_loop_guard}.py` 保留为指向 `agent/runtime/guards/` 的薄 re-export shim，确保现有 21 个 Bucket D 测试文件与旧后端零破坏；PR 4 删除 `agent/openai_agents/` 整目录。
+  - `agent/tools/tool_context.py`：`AgentRequestContext` 直接透传至原生循环、工具执行器与守卫，不再依赖 `RunContextWrapper`；保留无 SDK 依赖的 `unwrap_request_context` 以兼容直接传入或带 `.context` 包装对象。
+  - `config/agent_runtime.py`：保留环境变量名 `AGENT_OPENAI_AGENTS_MAX_OUTPUT_TOKENS` 不变，避免破坏已部署的 Railway 环境配置。
+  - `agent/core/usage.py` 与 `agent/runtime/usage_metering.py`：`agent_usage_attribution` 单一定义在 `agent/core/usage.py`，由 `usage_metering.py` 导入并 re-export。
+- **直接切流与目录清理**：所有生产调用方（`agent/loop/engine.py`、`agent/loop/compaction.py`、`agent/service.py`）均已直连 `agent/runtime/*`，`apps/server/agent/openai_agents/` 整目录与 `requirements.txt` 中的 `openai-agents` 行已彻底删除。
 
 ---
 
@@ -249,53 +250,49 @@ flowchart TD
 
 ---
 
-### 5. 灰度发布、回滚策略与测试迁移计划
+### 5. 直接切流落地、黄金字节冻结与 Staging 实网验收
 
-#### 5.1 运行时切换与零发版回滚
+#### 5.1 直接切流（不引入 `AGENT_RUNTIME_BACKEND` 双后端开关）与回滚路径
 
-- 在 `apps/server/config/agent_runtime.py` 新增环境变量开关：
-  - `AGENT_RUNTIME_BACKEND`（合法值 `openai_agents` | `native`，非法值安全回退默认值）。
-  - PR 1–2 默认 `openai_agents`；Staging 全量实网验证通过后，PR 3 将默认值切为 `native`，生产上线保留即时将环境变量改回 `openai_agents` 的秒级零发版回滚通道；完成稳定观察期后由 PR 4 移除旧后端与 `openai-agents` 依赖。
-- **滚动发布 Redis `wire_prefix_cache` 防碰撞保障**：
-  - 现行 `tools_schema_sha256()` 哈希的是 provider-neutral 的 `get_exposed_tools()` 而非最终线格式 JSON；若 `native` 与 `openai_agents` 的线格式存在哪怕 1 字节差异，仍会通过 Redis 校验却导致上游 KV 缓存 miss。
-  - 因此 Phase 1 **强制要求双后端字节级等价**（含 `/v1/responses` 的 `tools` 键序、`strict: false`、`include: []` 与 `/v1/chat/completions` 的 `content: null`、`strict: false`），并由自动化差异测试锁死；如后续某次优化需要有意改变顶层请求字段，必须同步在 `wire_prefix_cache` 校验键上追加线格式版本号盐值。
+实施阶段评估后确认：在 `feat/native-agent-core-phase1` 分支内已完成 `agent/runtime/` 全量实现并与原 `openai-agents 0.21.1` 完成真实 `httpx.Request.content` 逐字节对拍验证，无需额外维护 `AGENT_RUNTIME_BACKEND` 运行时双后端切换开关和长期过渡 shim，采用**直接切流 + 冻结黄金字节契约 + Staging 全量实网验证**的单向落地路径：
 
-#### 5.2 分阶段 PR 拆分（PR 1 – PR 4）
+- **为何不保留双后端开关**：
+  - 同时维护两套运行时分发、`agent/openai_agents/` shim 与双后端参数化测试会显著增加分支复杂度和代码漂移风险，且只要 `openai-agents` 仍留在 `requirements.txt` 中，`starlette` 依赖锁死就无法解除；
+  - ZenStory 本身已有严格的 `main → Railway Staging 实网验证 → prod-v* 标签受控发生产` 发布闸门；若生产出现意外，直接通过 Railway / Git 回滚至上一版已验证的 `prod-v*` 镜像即可恢复，与保留环境开关相比无冗余运行期状态。
+- **滚动发布 Redis `wire_prefix_cache` 零碰撞保障**：
+  - 现行 `tools_schema_sha256()` 哈希的是 provider-neutral 的 `get_exposed_tools()` 而非最终线格式 JSON；为确保滚动发布期间旧版（`openai-agents 0.21.1`）与新版（`agent/runtime/`）共享 Redis `wire_prefix_cache` 时不出现 1 字节偏差，移除 SDK 前已将旧 SDK 产生的真实 HTTP 请求体逐字节冻结为 `apps/server/tests/test_agent/fixtures/wire_parity_golden.json`，并由 `tests/test_agent/test_wire_parity_golden.py` 永久作为回归门禁（覆盖 `/v1/responses` 的 `tools` 键序、`strict: false`、`include: []`，`/v1/chat/completions` 的 `content: null`、`strict: false`，多轮 `encrypted_content`/`reasoning_content` 回放，`compaction.py` 摘要请求前缀一致，以及剥离旧缓存残留的 `__fake_id__` / `provider_data`）。
+  - 如后续优化需要有意改变顶层请求字段，必须同步在 `wire_prefix_cache` 校验键上追加线格式版本号盐值。
 
-| 阶段 | 范围与改动 | 默认后端 | 验收门禁 |
-|---|---|---|---|
-| **PR 1：纯业务解耦 + 原生 Core 实现** | 1) 将 6 个零 SDK 依赖模块迁入 `agent/runtime/guards/`，在 `agent/openai_agents/` 留 re-export shim；<br>2) 实现 `agent/runtime/{types,wire,stream_timeouts,adapters/*,failover_client,tool_executor,usage_metering,runner}.py` 与 `AGENT_RUNTIME_BACKEND` 分发；<br>3) 落地双后端字节等价套件 `test_wire_parity_native_vs_sdk.py` 与全部 10 项隐藏回归缺口用例。 | `openai_agents` | 全部现有测试零修改通过 + 原生单测 + 双后端原始请求字节 100% 一致（含滚动发布 Redis 双向跨读） |
-| **PR 2：压缩统一 + Bucket A/B 测试迁移** | 1) `loop/compaction.py` 在 `native` 后端下切换至 `ItemWireConverter`（校验前缀逐字节一致）；<br>2) Bucket A（10 个真实 HTTP/SSE 测试文件）参数化覆盖 `("openai_agents", "native")`；<br>3) Bucket B（12 个轻量类型替身文件）去除 `RunContextWrapper`/`ModelInputData` 依赖；<br>4) 部署 Railway Staging 并开启 `AGENT_RUNTIME_BACKEND=native`。 | `openai_agents`（Staging 显式设为 `native`） | Bucket A 双后端全绿 + Bucket B 全绿 + Staging 冒烟通过 |
-| **PR 3：Staging 实网验收 + 生产灰度切流** | 在 Staging 针对真实 MiniMax `/v1/responses` 与 DeepSeek `/v1/chat/completions` 跑完完整实网清单（见 5.4）；验收通过后将默认后端切为 `native` 并随受控发布上线生产，保留 `AGENT_RUNTIME_BACKEND=openai_agents` 即时回滚能力。 | `native` | Staging 实网清单全项留证 + 生产观察期 KV 缓存命中率、TTFT、错误/退费率无回归 |
-| **PR 4：移除 `openai-agents` SDK 与收尾** | 1) 迁移 Bucket C（13 个 SDK 内部/monkeypatch 测试文件）与 Bucket D（21 个纯 import 路径文件）；<br>2) 将 PR 1–3 验证过的原始线报文冻结为 `tests/test_agent/fixtures/wire_parity_golden.json`；<br>3) 删除 `agent/openai_agents/` 目录与 `requirements.txt` 中的 `openai-agents` 行；<br>4) 更新 `apps/server/agent/AGENTS.md` 并将本决策记录移至 `implemented/`。 | 仅 `native` | 全量 `pytest` + `ruff check` + 零 `import agents` 静态检查 + 黄金字节契约全绿 |
+#### 5.2 实施落地步骤
 
-#### 5.3 存量 56 个测试文件分桶迁移方案与 10 项必补缺口
+| 阶段 | 已落地改动 | 验收门禁 |
+|---|---|---|
+| **1. 纯业务守卫解耦** | 将 6 个零 SDK 依赖模块迁入 `agent/runtime/guards/`（`events`、`intra_run_trimmer`、`repeat_read_guard`、`repeat_edit_guard`、`tool_failure_breaker`、`reasoning_loop_guard`）。 | 守卫单测与现有测试全绿 |
+| **2. 线协议转换、流适配器与故障切换** | 实现 `agent/runtime/{types,wire,stream_timeouts,failover_client}.py` 与 `adapters/{responses,chat_completions}.py`；`loop/compaction.py` 切至 `ItemWireConverter`；采集 `openai-agents 0.21.1` 原始请求字节冻结为 `wire_parity_golden.json`。 | 双协议字节等价 + `test_wire_parity_golden.py` 全绿 |
+| **3. 原生执行循环与 10 项高风险回归** | 实现 `agent/runtime/{tool_executor,usage_metering,runner,__init__}.py`，完整落地 7 个生命周期钩子与 5 层同步守卫管道，并补齐 10 项高风险回归用例（`test_native_runner_core.py`）。 | `test_native_runner_core.py` 全绿 |
+| **4. 生产切流、移除 SDK 与测试迁移** | 生产调用方（`loop/engine.py`、`service.py`、`usage_metering.py` 去重）切至 `agent/runtime/`；删除 `agent/openai_agents/` 整目录与 `requirements.txt` 中的 `openai-agents` 行；全量迁移既有测试去除 `agents.*` / `agent.openai_agents.*` 引用；更新 `agent/AGENTS.md` 与本决策记录。 | 全量 `pytest` + `ruff check` + 零 `import agents` / `openai_agents` 静态检查 + 黄金字节契约全绿 |
+| **5. Staging 实网验收与受控发生产** | 合并至 `main` 部署 Railway Staging，针对真实 MiniMax `/v1/responses` 与 DeepSeek `/v1/chat/completions` 完成下方实网验收清单留证后，再按 `prod-v*` 流程发布至生产。 | Staging 实网清单全项留证 + 生产观察期 KV 缓存命中率、TTFT、错误/退费率无回归 |
 
-盘点全仓共 15 个生产文件（其中仅 6 个直接导入 `agents.*`）与 56 个测试文件（27 个含 `agents.*`，29 个仅含 `agent.openai_agents.*`）：
+#### 5.3 核心回归防护（10 项必覆盖高风险场景）
 
-- **Bucket A（10 个真实 HTTP/SSE 测试，最高价值防护网）**：`test_minimax_responses_api`、`test_wire_prefix_cache`、`test_cost_budget`、`test_tool_failure_breaker`、`test_round3_runner`、`test_llm_failover`、`test_repeat_read_guard`、`test_repetition_loop`、`test_output_truncated_stop`、`test_output_truncation_continuation`。PR 1–3 参数化双后端并行跑，移植其中 4–5 个小 SDK 类型子用例。
-- **Bucket B（12 个轻量 SDK 类型替身测试）**：去除 `RunContextWrapper`（直传 `AgentRequestContext`）、替换 `ModelInputData`/`CallModelData`/`MaxTurnsExceeded` 为原生类型，将 `test_loop_agent_e2e` 与 `test_file_body_resume` 的 scripted model 迁移至原生 `StreamModelAdapter` 替身。
-- **Bucket C（13 个 SDK 内部与 monkeypatch 测试）**：`Converter` 断言迁移至 `ItemWireConverter` 契约测试；`Runner.run_streamed` / `_build_agent` / `build_failover_chat_model` 补丁改为注入原生适配器替身；PR 4 删除 SDK 专属的 `TracingProcessor` 与 `provider_managed_retries_disabled` 子用例，保留并行工具参数 `output_index` 追踪验证。
-- **Bucket D（21 个纯业务守卫/事件/超时测试）**：借 PR 1 的 re-export shim 零改动保绿，PR 4 批量更新导入路径至 `agent.runtime.guards.*`。
-
-**PR 1 必须同步补齐的 10 项高风险回归用例**（覆盖现有单测盲区）：
+在迁移存量全部测试套件的同时，原生运行时新增套件（`test_native_runner_core.py` + `test_wire_parity_golden.py`）覆盖以下 10 项高风险回归缺口：
 1. **成本守卫非绕过验证**：真实 `AsyncOpenAI` + `install_async_cost_guard` + `MockTransport` 驱动两套原生适配器，验证创建 `AICostReservation`、传输前置 `provider_attempted=True`、402 成本兜底拦截及完成结算（严防误调 `.stream()`）。
 2. **`GeneratorExit` / `CancelledError` / 早停一体化收尾**：在真实成本守卫流中分别以 `aclose()`、`task.cancel()` 与 `leaked_tool_call`/`repetition_loop` 中断，同时断言零 `RuntimeError`、2s 内后台关流、`AICostReservation.settled_units` 保守结算、0-token `llm_usage_event` 落账及失效 `wire_prefix_cache` 清理。
 3. **端到端 `response.incomplete(reason="max_output_tokens")` + `<file>` 残稿落库与续写**：联动 `loop/engine` + `StreamAdapter`，覆盖新建章节截断补存 + `_BODY_CUT_CONTEXT(op=append)` 以及整章替换保护原文 + `_CHAPTER_REPLACE_CUT_RETRY_CONTEXT`。
-4. **非 token 上限 `response.incomplete`（如 `content_filter`）**：验证原生 `ProviderIncompleteResponseError` 不触发 failover、不置 `unrecovered_provider_error` / `error_source="model"`，映射为 `ErrorCode.AGENT_RUN_FAILED`、`retryable=True`，且在 `provider_attempted=True` 时 `refundable=False`（同时在双后端测试中显式标注 ChatCompletions `finish_reason="content_filter"` 相对 `0.21` 的预期收紧差异）。
+4. **非 token 上限 `response.incomplete`（如 `content_filter`）**：验证原生 `ProviderIncompleteResponseError` 不触发 failover、不置 `unrecovered_provider_error` / `error_source="model"`，映射为 `ErrorCode.AGENT_RUN_FAILED`、`retryable=True`，且在 `provider_attempted=True` 时 `refundable=False`。
 5. **MiniMax 双 Key 粘性 + 单 Key 429 冷却 + 备源切换**：验证 `key_cooled=True` 阻止 `arecord_success` 将会话 pin 至 DeepSeek，且 `served_key_slot` 正确写入 `provider_cache_key`。
 6. **单轮多工具调用（`concurrency=1`）+ 途中触发守卫 + `session_scope()` 隔离**：验证严格串行、每工具独立开关 DB Session（异常回滚关闭）、`tool_call_scope(call_id)` UI 侧通道隔离，以及第 1 个工具熔断时后续调用短路并保持 `completed_items` 成对。
 7. **拉取单协程下 `<file>` 与 `offer_reply_prebody` 交错**：全链路验证（a）`<file>第1章</file> + create_file(第2章)` 不误报 `file_body_pending`，与（b）无待写文件时 `<file>正文</file> + create_file` 正确触发 `offer_reply_prebody` 并由 `StreamAdapter` 绑定落库，同时验证 `StreamAdapter` 慢落库不误触发上游 `stream_idle_timeout_s`。
 8. **Chat Completions `finish_reason == "length"` + 尾帧/重复 usage + 空 role 过滤**：验证真实截断检测、不因 `finish_reason` 提前终止而丢失末尾 `choices=[]` usage、重复 usage 不双倍累加、空 role chunk 不误置 `ttft_ms`/`answered`。
-9. **双后端字节级 KV 前缀等价与 Redis 跨读**：捕获真实 `httpx.Request.content` 原始 UTF-8 字节，覆盖两协议 `tools` JSON（主循环与 `compaction.py` 一致）、多轮 `encrypted_content`/`reasoning_content` 连续性、跨协议双向 failover、Stage 1 `tool_archive` / Stage 2 压缩前缀匹配，以及 `openai_agents` ↔ `native` Redis 双向跨读。
+9. **黄金字节级 KV 前缀等价与旧缓存兼容**：对照冻结的 `wire_parity_golden.json` 校验真实 `httpx.Request.content` 原始 UTF-8 字节，覆盖两协议 `tools` JSON（主循环与 `compaction.py` 一致）、多轮 `encrypted_content`/`reasoning_content` 连续性、跨协议双向 failover、Stage 1 `tool_archive` / Stage 2 压缩前缀匹配，以及滚动发布期间兼容读取旧 SDK 写入 Redis 的缓存项。
 10. **流中早停（`leaked_tool_call` / `repetition_loop` / `reasoning_loop`）状态洁净**：验证 `leaked_tool_call` 仅保留平衡前缀供 `FILE_BODY_RESUME` 复用、绝不写入 `wire_prefix_cache` 且正确结算中止流成本。
 
-#### 5.4 Staging 实网验收清单（PR 3 切默认前必须完成）
+#### 5.4 Staging 实网验收清单（切生产前必须完成）
 
 - MiniMax `/v1/responses` 连续多轮写作（含工具调用与 `<file>` 正文）：核对 `prompt_cache_key`、`wire_prefix_cache` 命中与上游 `cached_tokens` 命中率维持 >=96%、无副本断崖，且紧接 Stage 2 压缩命中同一 KV 缓存树。
 - 人工构造低 `max_output_tokens` 触发真实 `response.incomplete(reason="max_output_tokens")` 与 DeepSeek `finish_reason="length"`：确认残稿保存与断点续写全链路无异常。
 - 模拟主源失败/流内 `response.failed`：确认未出正文及仅思考阶段自动无缝切至 DeepSeek 备源（`reasoning_content` 完整回放），已出正文阶段触发 `terminal_model_failure=True` 并准确退还额度。
-- 免费账号验证每日 3 条 / 终身 12 条 / 同 IP 共享 9 条与内部 ¥5 成本兜底拦截及中止流保守结算均与旧后端口径一致。
+- 免费账号验证每日 3 条 / 终身 12 条 / 同 IP 共享 9 条与内部 ¥5 成本兜底拦截及中止流保守结算均与既有口径一致。
 
 ---
 
@@ -329,7 +326,12 @@ flowchart TD
 ### 6. 在 Phase 1 同步重写 `loop/engine.py`、`StreamAdapter` 或引入全新的自研消息 IR
 
 - **最强论点**：借本次替换一次性把 `loop/engine.py` 的外层续跑循环、`<file>` 捕获和原生运行时合为一体，结构更紧凑。
-- **放弃原因**：改动面过大且难以做双后端字节级对拍验证。`loop/engine.py` 与 `StreamAdapter` 承载了大量经过生产事故打磨的落库并发、残稿补存、整章替换撤销与计费边界逻辑；Phase 1 保持 `StreamEvent` / `WritingState` / Responses item dict IR 稳定，才能用 `AGENT_RUNTIME_BACKEND` 做原子级灰度切换和零风险回滚，也为后续 Phase 2 演进留出清晰分界。
+- **放弃原因**：改动面过大且难以做字节级对拍验证。`loop/engine.py` 与 `StreamAdapter` 承载了大量经过生产事故打磨的落库并发、残稿补存、整章替换撤销与计费边界逻辑；Phase 1 保持 `StreamEvent` / `WritingState` / Responses item dict IR 稳定，才能通过 `wire_parity_golden.json` 锁死线格式等价并安全完成直接切流，也为后续 Phase 2 演进留出清晰分界。
+
+### 7. 保留 `AGENT_RUNTIME_BACKEND` 双后端运行期开关分 4 个 PR 灰度切流
+
+- **最强论点**：生产上线后可在不重新发版的前提下通过修改环境变量秒级回切 `openai-agents` 后端。
+- **放弃原因**：双后端并存意味着在过渡期内继续把 `openai-agents` 留在 `requirements.txt`（无法立即解除依赖锁死），且需额外维护分发层、`agent/openai_agents/` shim 与双后端测试矩阵；在已用真实 `httpx.Request.content` 对拍冻结 `wire_parity_golden.json` 且具备独立 Railway Staging 实网验收与 `prod-v*` 镜像回滚链路的前提下，直接切流收益更高、架构更干净。
 
 ---
 
@@ -337,10 +339,10 @@ flowchart TD
 
 ### 收益
 
-- **彻底解除依赖锁死**：PR 4 移除 `openai-agents` 后，不再受 `starlette>=1.3.1` 牵制，服务端依赖树更轻且零新增第三方包（直接复用已有 `openai>=3.0.0,<4`）。
-- **架构净减与行为显式**：现有 `agent/openai_agents/` 4 个核心适配文件共 ~3,786 行，其中很大一部分（`tools_adapter.py` 中 ~85% 的 5 层业务守卫、`runner.py` 中约 900–1,000 行中英文软着陆模板 / `_landing_write_facts` / 工具参数进度 / 早停与终态矩阵）属于 ZenStory 领域逻辑而非 SDK 样板，将如实迁入 `agent/runtime/`。整体评估 `agent/runtime/`（不含原封不动迁出的 `guards/`）规模约为 **2,000–2,600 行**（净删约 **1,200–1,600 行** 与 SDK 对抗的胶水、伪造事件与竞态补丁，并消除全部 `Converter` / `FAKE_RESPONSES_ID` / `_materialize_responses_tool_params` 私有导入），代码量实事求是而控制流彻底显式。
+- **彻底解除依赖锁死**：移除 `openai-agents` 后，不再受 `starlette>=1.3.1` 牵制，服务端依赖树更轻且零新增第三方包（直接复用已有 `openai>=3.0.0,<4`）。
+- **架构净减与行为显式**：删除了原 `agent/openai_agents/` 整目录及所有对抗 SDK 的胶水、伪造事件、竞态补丁与私有符号导入（`Converter` / `FAKE_RESPONSES_ID` / `_materialize_responses_tool_params`），将 ZenStory 领域逻辑显式收敛至 `agent/runtime/`（含迁出的 `guards/`）。
 - **协议能力与健壮性实质提升**：
-  - Chat Completions 路径拿到真实 `finish_reason == "length"`，告别 `OUTPUT_CAP_RATIO = 0.98` 猜测；
+  - Chat Completions 路径拿到真实 `finish_reason == "length"`，告别仅依赖 `OUTPUT_CAP_RATIO = 0.98` 猜测；
   - Responses 路径原生非致命处理 `response.incomplete(reason="max_output_tokens")`，不再伪造事件或拦截 `ModelBehaviorError`；
   - 单协程拉取消除异步队列 Producer/Consumer 竞态、消除 `ContextVar` span 跨上下文报错，同步停机检查成为自然的一等控制流；
   - 主循环与 `compaction.py` 共享单一 `ItemWireConverter`，杜绝工具 schema 或历史格式漂移击穿 KV 缓存。
@@ -348,7 +350,7 @@ flowchart TD
 
 ### 代价与风险
 
-- **自维护两套薄协议适配器**：ZenStory 需自行维护 `ResponsesStreamAdapter`、`ChatCompletionsStreamAdapter` 与 `ItemWireConverter`（约 400–500 行），应对上游 MiniMax/DeepSeek 流式分片边界变化；通过 PR 1 落地的 `httpx.MockTransport` 差异测试与 PR 4 冻结的 `wire_parity_golden.json` 黄金契约进行长期防护。
+- **自维护两套薄协议适配器**：ZenStory 需自行维护 `ResponsesStreamAdapter`、`ChatCompletionsStreamAdapter` 与 `ItemWireConverter`，应对上游 MiniMax/DeepSeek 流式分片边界变化；通过 `httpx.MockTransport` 测试与冻结的 `wire_parity_golden.json` 黄金契约进行长期防护。
 - **未来接入非 OpenAI 线协议供应商需补写适配器**：若未来引入原生 Anthropic Messages 或 Gemini 协议，需新增一个约 150 行的 `StreamModelAdapter` 实现，而非框架内切换字符串；因适配器接口已抽象收敛，扩展成本可控且不污染上层循环。
-- **单协程拉取对超时与成本守卫提出显式约束**：必须在 `stream_timeouts.py` 中严格区分“上游等待静默时间”与“下游 `yield` 落库耗时”，并坚持调用 `client.*.create(..., stream=True)` 以防绕过 `install_async_cost_guard`；上述约束均已纳入 PR 1 的 10 项强制回归用例。
-- **过渡期维护双后端开关**：PR 1–3 期间需短暂维护 `AGENT_RUNTIME_BACKEND` 与 `agent/openai_agents/` shim，严格限定在 Staging 与生产观察期结束后由 PR 4 清理，不长期并存两套实现。
+- **单协程拉取对超时与成本守卫提出显式约束**：必须在 `stream_timeouts.py` 中严格区分“上游等待静默时间”与“下游 `yield` 落库耗时”，并坚持调用 `client.*.create(..., stream=True)` 以防绕过 `install_async_cost_guard`；上述约束均已纳入 `test_native_runner_core.py` 回归用例。
+- **生产回滚依赖镜像/发布回退而非环境变量开关**：因直接移除了旧后端，若生产切流后发现未预期问题需通过回滚至上一版 `prod-v*` 部署解决，因此合并前必须完成全量 CI 且上线前必须在 Staging 完整跑通 5.4 实网验收清单。

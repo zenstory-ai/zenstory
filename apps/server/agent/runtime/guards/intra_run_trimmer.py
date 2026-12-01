@@ -1,4 +1,4 @@
-"""Intra-run context safety valve (pure-Python item trimmer + SDK call_model_input_filter adapter).
+"""Intra-run context safety valve (pure-Python wire-item trimmer).
 
 为什么这里**默认什么都不做**
 ---------------------------
@@ -35,11 +35,8 @@ DeepSeek（deepseek-flash，1M token 上下文）有自动前缀缓存：与上�
 - 折叠摘要保留 call/output 配对、文件 id/标题等 trace，并用中文 ``note`` 告诉模型
   这是「被折叠」而非「没读过」，指引它最多按 id 全文重读一次，而不是整篇重读。
 
-为什么不用 agents.extensions.ToolOutputTrimmer：SDK 自带的裁剪器只处理倒数第 N 个
-``user`` 消息之前的工具输出。本项目 ``normalize_messages_for_openai_agents`` 会把跨请求
-的工具块转成纯文本，而本轮的工具输出总在本轮 user 消息之后，所以它在这里恒为 no-op。
-
-过滤器只修改发给下一次模型调用的副本；原始输入与已用于执行工具的参数从不被修改。
+本裁剪器直接操作规范化线格式项列表（``list[dict]``），按字符总预算从最旧工具输出起
+量化折叠，只修改发给下一次模型调用的副本；原始输入与已用于执行工具的参数从不被修改。
 """
 
 from __future__ import annotations
