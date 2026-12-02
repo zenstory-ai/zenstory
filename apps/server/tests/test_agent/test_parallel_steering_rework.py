@@ -1,9 +1,7 @@
 """Tests for runner steering injection + steering persistence."""
 
 import asyncio
-import sys
-import types
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -20,85 +18,50 @@ def _event_value(event) -> str:
 # ---------------------------------------------------------------------------
 # runner integration: steering injection
 # ---------------------------------------------------------------------------
-class _RawDelta:
-    """Mimics a raw_response_event payload carrying a text delta."""
+class _FakeModelClient:
+    """Minimal native model client returning two streamed text deltas."""
 
-    def __init__(self, delta: str):
-        self.type = "response.output_text.delta"
-        self.delta = delta
+    served_model = "synthetic-model"
 
+    async def stream_turn(self, _turn_input):
+        from agent.runtime.types import ResponseDone, ResponseStarted, TextDelta
 
-class _RawResponseEvent:
-    def __init__(self, delta: str):
-        self.type = "raw_response_event"
-        self.data = _RawDelta(delta)
-
-
-class _FakeRunResult:
-    def __init__(self, events):
-        self._events = events
-        self.raw_responses = []
-
-    async def stream_events(self):
-        for event in self._events:
+        yield ResponseStarted()
+        for delta in ("hello ", "world"):
             await asyncio.sleep(0)
-            yield event
-
-    def cancel(self, mode=None):  # pragma: no cover - not exercised here
-        pass
-
-
-def _install_fake_agents(monkeypatch):
-    """Install a fake openai-agents SDK returning two streamed text deltas."""
-    fake_agents = types.ModuleType("agents")
-
-    class _Runner:
-        @staticmethod
-        def run_streamed(agent, input, max_turns, run_config, hooks=None):  # noqa: A002 - mirror SDK kwarg
-            return _FakeRunResult([_RawResponseEvent("hello "), _RawResponseEvent("world")])
-
-    def _run_config(**kwargs):
-        return {"run_config": kwargs}
-
-    def _tool_execution_config(**kwargs):
-        return {"tool_execution": kwargs}
-
-    class _RunHooks:
-        def __class_getitem__(cls, _item):
-            return cls
-
-    fake_agents.Runner = _Runner
-    fake_agents.RunHooks = _RunHooks
-    fake_agents.RunConfig = _run_config
-    fake_agents.ToolExecutionConfig = _tool_execution_config
-
-    fake_exceptions = types.ModuleType("agents.exceptions")
-
-    class _MaxTurnsExceeded(Exception):
-        pass
-
-    fake_exceptions.MaxTurnsExceeded = _MaxTurnsExceeded
-
-    monkeypatch.setitem(sys.modules, "agents", fake_agents)
-    monkeypatch.setitem(sys.modules, "agents.exceptions", fake_exceptions)
+            yield TextDelta(delta=delta)
+        yield ResponseDone(
+            output_items=[
+                {
+                    "type": "message",
+                    "role": "assistant",
+                    "content": [{"type": "output_text", "text": "hello world"}],
+                }
+            ]
+        )
 
 
 @pytest.mark.unit
 class TestRunnerIntegration:
-    async def test_steering_injected_before_message_start(self, monkeypatch):
-        from agent.openai_agents.runner import run_openai_agents_streaming_agent
-
-        _install_fake_agents(monkeypatch)
+    async def test_steering_injected_before_message_start(self):
+        from agent.runtime.runner import run_native_streaming_agent
 
         async def get_steering_messages():
             return [{"id": "s1", "content": "把主角改名为林川"}]
 
-        with patch("agent.openai_agents.runner._build_agent", return_value=object()):
+        with (
+            patch("agent.runtime.runner._preferred_model_name", AsyncMock(return_value="synthetic-model")),
+            patch("agent.runtime.usage_metering.schedule_llm_usage_record"),
+        ):
             state = {"messages": [], "user_message": "继续写"}
             collected = [
                 event
-                async for event in run_openai_agents_streaming_agent(
-                    state, "loop", "sys", get_steering_messages=get_steering_messages
+                async for event in run_native_streaming_agent(
+                    state,
+                    "loop",
+                    "sys",
+                    get_steering_messages=get_steering_messages,
+                    model_client=_FakeModelClient(),
                 )
             ]
 

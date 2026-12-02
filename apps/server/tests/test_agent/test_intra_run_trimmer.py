@@ -8,16 +8,29 @@ from __future__ import annotations
 
 import copy
 import json
+from dataclasses import dataclass
 from typing import Any
 
 import pytest
-from agents.run_config import CallModelData, ModelInputData
 
-from agent.openai_agents.intra_run_trimmer import (
+from agent.runtime.guards.intra_run_trimmer import (
     COMPACTION_REASON,
     DEFAULT_MAX_INPUT_CHARS,
     IntraRunToolOutputTrimmer,
 )
+
+
+@dataclass
+class ModelInputData:
+    input: list[Any]
+    instructions: str | None = None
+
+
+@dataclass
+class CallModelData:
+    model_data: ModelInputData
+    agent: Any = None
+    context: Any = None
 
 BIG = "X" * 5000
 

@@ -14,12 +14,12 @@ from sqlmodel import Session
 from agent.core.events import EventType
 from agent.core.workflow_events import StreamEvent as WorkflowStreamEvent
 from agent.core.workflow_events import StreamEventType
-from agent.openai_agents.tool_failure_breaker import (
+from agent.prompts.base import LOOP_TOOL_USAGE_PROTOCOL, LOOP_TOOL_USAGE_PROTOCOL_EN
+from agent.runtime.guards.tool_failure_breaker import (
     SOFT_STOP_REASON_PROJECT_FIELD_TOO_LONG,
     TRIP_REASON_IDENTICAL,
     ToolFailureBreaker,
 )
-from agent.prompts.base import LOOP_TOOL_USAGE_PROTOCOL, LOOP_TOOL_USAGE_PROTOCOL_EN
 from agent.stream_adapter import StreamAdapter, StreamAdapterConfig
 from agent.tools import mcp_tools
 from agent.tools.file_ops.content_range import ContentRangeError, apply_content_range

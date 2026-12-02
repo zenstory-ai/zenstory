@@ -2,9 +2,9 @@
 
 Different boundaries inside the agent subsystem receive usage payloads in two
 key families:
-- OpenAI Chat Completions (``compaction.py``, legacy callers):
+- OpenAI Chat Completions (``compaction.py``, ``ChatCompletionsStreamAdapter``):
   ``prompt_tokens`` / ``completion_tokens`` / ``prompt_tokens_details.cached_tokens``
-- OpenAI Agents SDK / Responses (``openai_agents/runner.py``):
+- OpenAI Responses API (``ResponsesStreamAdapter``, ``agent/runtime/runner.py``):
   ``input_tokens`` / ``output_tokens`` / ``input_tokens_details.cached_tokens``
 
 Downstream accounting and UI display expect canonical keys where
@@ -16,7 +16,10 @@ tokens are never double-counted at full input price + cache-read price):
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from services.usage.llm_usage_service import LLMUsageAttribution
 
 USAGE_KEY_ALIASES: dict[str, str] = {
     "prompt_tokens": "input_tokens",
@@ -47,7 +50,7 @@ def extract_response_usage(usage: Any) -> dict[str, int]:
     """Normalize a single LLM response usage object/mapping into canonical token counts.
 
     Accepts both Chat Completions (``prompt_tokens`` / ``completion_tokens`` /
-    ``prompt_tokens_details.cached_tokens``) and openai-agents SDK ``Usage``
+    ``prompt_tokens_details.cached_tokens``) and Responses API ``Usage``
     (``input_tokens`` / ``output_tokens`` / ``input_tokens_details.cached_tokens``).
 
     ``cached_tokens`` is a subset of prompt/input tokens and is clamped to
@@ -128,3 +131,17 @@ def merge_usage_dicts(
         else:
             merged[key] = value
     return merged
+
+
+def agent_usage_attribution(request_context: Any = None) -> LLMUsageAttribution:
+    """The current request's user/project/run id (read before an agent task starts)."""
+    from models.llm_usage import LLM_USAGE_SOURCE_AGENT
+    from services.usage.llm_usage_service import LLMUsageAttribution
+    from utils.request_context import get_agent_run_id
+
+    return LLMUsageAttribution(
+        user_id=request_context.user_id if request_context is not None else None,
+        source=LLM_USAGE_SOURCE_AGENT,
+        project_id=request_context.project_id if request_context is not None else None,
+        correlation_id=get_agent_run_id(),
+    )

@@ -7,10 +7,10 @@ Single source of truth for:
 2. Runtime argument validation, alias resolution (``AliasChoices``), loose-bool
    coercion (``BeforeValidator(coerce_bool)``), strict non-bool integer checks,
    and uniform structured Chinese validation errors for ``mcp_tools.py`` and
-   ``openai_agents/tools_adapter.py``.
+   ``agent/runtime/tool_executor.py``.
 
 Important invariants:
-- ``strict_json_schema=False`` + ``json_repair`` in ``tools_adapter.py`` remain
+- ``strict=False`` + ``json_repair`` in ``agent/runtime/tool_executor.py`` remain
   intact for DeepSeek / MiniMax Chat Completions compatibility.
 - Open ``metadata: dict[str, Any]`` and ``minimum`` / ``maxLength`` constraints
   are preserved without strict-mode rejection.

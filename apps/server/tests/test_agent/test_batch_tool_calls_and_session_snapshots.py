@@ -16,9 +16,9 @@ from agent.loop.engine import (
     _BODY_SAVED_REPLIED_CONTEXT,
 )
 from agent.loop.turn_context import build_loop_turn_context
-from agent.openai_agents.repeat_read_guard import RepeatReadGuard
-from agent.openai_agents.tool_failure_breaker import _with_recovery_hint
 from agent.prompts.base import LOOP_TOOL_USAGE_PROTOCOL, UNIFIED_EXECUTION_PROTOCOL
+from agent.runtime.guards.repeat_read_guard import RepeatReadGuard
+from agent.runtime.guards.tool_failure_breaker import _with_recovery_hint
 from agent.tools import mcp_tools
 from agent.tools.file_ops.edit import _approximate_not_found_advice
 from agent.tools.tool_schemas import EDIT_FILE_TOOL

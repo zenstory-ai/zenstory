@@ -3,10 +3,10 @@ Unit tests for strong-typed AgentRequestContext and per-tool session_scope isola
 """
 
 import asyncio
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
-from agents import RunContextWrapper
 
 from agent.tools.tool_context import AgentRequestContext, unwrap_request_context
 
@@ -15,7 +15,7 @@ class TestAgentRequestContextBasic:
     """Basic functionality tests for AgentRequestContext."""
 
     def test_typed_fields_and_unwrap(self):
-        """验证强类型字段与 RunContextWrapper 解包"""
+        """验证强类型字段与 wrapper 解包"""
         req_ctx = AgentRequestContext(
             session=None,
             user_id="user-1",
@@ -26,7 +26,7 @@ class TestAgentRequestContextBasic:
         assert req_ctx.user_id == "user-1"
         assert req_ctx.session_id == "session-1"
         assert unwrap_request_context(req_ctx) is req_ctx
-        assert unwrap_request_context(RunContextWrapper(req_ctx)) is req_ctx
+        assert unwrap_request_context(SimpleNamespace(context=req_ctx)) is req_ctx
         assert unwrap_request_context(None) is None
 
     def test_context_cleanup(self):

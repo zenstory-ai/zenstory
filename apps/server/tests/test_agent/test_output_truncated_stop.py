@@ -8,23 +8,167 @@ finish_reason，被 max_tokens 截断的响应与正常结束无从区分。一�
 """
 
 import json
+import socket
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest.mock import patch
 
 import pytest
 
+from agent.core import llm_failover, llm_providers
 from agent.core.stream_billing import StreamBillingTracker
 from agent.core.workflow_events import StreamEventType
 from core.error_codes import ErrorCode, get_error_message
-from tests.test_agent.test_tool_failure_breaker import (
-    _chunk,
-    _run_against_local_model,
-    _tool_call_chunks,
-)
 
 THINKING = "Let me plan the edits. "
 
 
+def _wait_until_serving(host: str, port: int, timeout_s: float = 5.0) -> None:
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        try:
+            with socket.create_connection((host, port), timeout=0.2):
+                return
+        except OSError:
+            time.sleep(0.02)
+    raise AssertionError(f"local test server never started listening on {host}:{port}")
+
+
+def _chunk(delta: dict, finish_reason: str | None = None, usage: dict | None = None) -> dict:
+    payload = {
+        "id": "chatcmpl-local",
+        "object": "chat.completion.chunk",
+        "created": 1,
+        "model": "deepseek-flash",
+        "choices": [{"index": 0, "delta": delta, "finish_reason": finish_reason}],
+    }
+    if usage is not None:
+        payload["usage"] = usage
+    return payload
+
+
+def _tool_call_chunks(call_id: str, name: str, arguments: str) -> list[dict]:
+    return [
+        _chunk({"role": "assistant", "content": ""}),
+        _chunk(
+            {
+                "tool_calls": [
+                    {
+                        "index": 0,
+                        "id": call_id,
+                        "type": "function",
+                        "function": {"name": name, "arguments": arguments},
+                    }
+                ]
+            }
+        ),
+        _chunk({}, "tool_calls", {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}),
+    ]
+
+
+async def _run_against_local_model(
+    monkeypatch,
+    script,
+    edit_impl,
+    *,
+    state_extra: dict | None = None,
+    tool_impls: dict | None = None,
+    agent_type: str = "writer",
+    followups: list[dict] | None = None,
+    run_starts: list[int] | None = None,
+    client_may_disconnect: bool = False,
+):
+    """script(request_index) -> 该次模型调用要返回的 chunk 列表（走真实 native runner + 本地 HTTP SSE）。"""
+    from agent.runtime.runner import run_native_streaming_agent
+
+    requests: list[dict] = []
+    server_errors: list[str] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, format, *args):  # noqa: A002
+            return
+
+        def do_POST(self):
+            try:
+                length = int(self.headers.get("content-length") or "0")
+                body = json.loads(self.rfile.read(length) or b"{}")
+                requests.append(body)
+                chunks = script(len(requests) - 1)
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                for chunk in chunks:
+                    self.wfile.write(f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n".encode())
+                    self.wfile.flush()
+                self.wfile.write(b"data: [DONE]\n\n")
+                self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError) as exc:
+                if not client_may_disconnect:  # pragma: no cover - surfaced via assertion
+                    server_errors.append(f"{type(exc).__name__}: {exc}")
+            except Exception as exc:  # pragma: no cover - surfaced via assertion
+                server_errors.append(f"{type(exc).__name__}: {exc}")
+                self.send_response(500)
+                self.end_headers()
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    _wait_until_serving("127.0.0.1", port)
+
+    monkeypatch.delenv("REDIS_URL", raising=False)
+    monkeypatch.setenv("LLM_PRIMARY_PROVIDER", "deepseek")
+    monkeypatch.delenv("LLM_BACKUP_PROVIDER", raising=False)
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "dummy-local-test-key")
+    monkeypatch.setenv("DEEPSEEK_BASE_URL", f"http://127.0.0.1:{port}")
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
+    monkeypatch.setenv("no_proxy", "127.0.0.1,localhost")
+    for proxy_var in ("HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"):
+        monkeypatch.delenv(proxy_var, raising=False)
+    llm_failover.reset_failover_state()
+    llm_providers.reset_provider_client_cache()
+    llm_providers.reset_key_routing_state()
+
+    state = {"user_message": "把第一章的甲改成乙", "messages": [], "system_prompt": "base"}
+    state.update(state_extra or {})
+    impls = {"edit_file": edit_impl, **(tool_impls or {})}
+    try:
+        with (
+            patch.dict("agent.runtime.tool_executor.TOOL_FUNCTIONS", impls),
+            patch("agent.runtime.usage_metering.schedule_llm_usage_record"),
+        ):
+            events = []
+            for run in [{"agent_type": agent_type, "state": {}}, *(followups or [])]:
+                state.update(run.get("state") or {})
+                if run_starts is not None:
+                    run_starts.append(len(requests))
+                events.extend([
+                    event
+                    async for event in run_native_streaming_agent(
+                        state=state,
+                        agent_type=run["agent_type"],
+                        system_prompt="你是测试助手",
+                    )
+                ])
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+        llm_failover.reset_failover_state()
+        llm_providers.reset_provider_client_cache()
+        llm_providers.reset_key_routing_state()
+
+    assert not server_errors, f"local model server errors: {server_errors}"
+    return events, requests, state
+
+
 def _max_tokens() -> int:
-    from agent.openai_agents import runner
+    from agent.runtime import runner
 
     return runner.AGENT_OPENAI_AGENTS_MAX_OUTPUT_TOKENS
 
@@ -62,16 +206,18 @@ async def _unused_edit(_args):  # pragma: no cover - 这些场景不调用 edit_
 
 @pytest.fixture(autouse=True)
 def _reset_model_cache():
-    from agent.openai_agents.model import reset_sdk_model_cache
-
-    reset_sdk_model_cache()
+    llm_failover.reset_failover_state()
+    llm_providers.reset_provider_client_cache()
+    llm_providers.reset_key_routing_state()
     yield
-    reset_sdk_model_cache()
+    llm_failover.reset_failover_state()
+    llm_providers.reset_provider_client_cache()
+    llm_providers.reset_key_routing_state()
 
 
 @pytest.fixture
 def warnings(monkeypatch):
-    from agent.openai_agents import runner
+    from agent.runtime import runner
 
     captured: list[tuple[str, dict]] = []
     original = runner.log_with_context
@@ -92,7 +238,7 @@ def _types(events) -> list[StreamEventType]:
 @pytest.mark.asyncio
 @pytest.mark.unit
 async def test_reasoning_only_run_at_output_cap_ends_with_continue_error(monkeypatch, warnings):
-    from agent.openai_agents.runner import OUTPUT_TRUNCATED_STOP_REASON
+    from agent.runtime.runner import OUTPUT_TRUNCATED_STOP_REASON
 
     events, requests, state = await _run_against_local_model(
         monkeypatch,
@@ -127,7 +273,7 @@ async def test_reasoning_only_run_at_output_cap_ends_with_continue_error(monkeyp
     assert fields["output_tokens"] == _max_tokens()
     assert fields["max_output_tokens"] == _max_tokens()
     assert fields["thinking_chars"] == len(THINKING) * 2
-    assert fields["stop_basis"] == "usage_output_tokens_at_cap"
+    assert fields["stop_basis"] == "finish_reason_length"
 
     # 思考已通过 THINKING 事件流出，且截断终态不留残缺的 run_items。
     streamed_thinking = "".join(
@@ -172,12 +318,16 @@ async def test_run_with_reply_text_at_cap_is_not_an_error(monkeypatch):
 @pytest.mark.unit
 @pytest.mark.parametrize("at_cap", [True, False])
 async def test_reply_text_at_cap_marks_message_end_as_output_capped(monkeypatch, at_cap):
-    """写了正文、最后一次响应的 output_tokens 达到上限：照常 end_turn，MESSAGE_END 带结构化的
+    """写了正文、最后一次响应撞上输出上限：照常 end_turn，MESSAGE_END 带结构化的
     output_capped，loop 引擎据此区分「正文被输出上限截断」与「正文写完」（不看文字内容）。"""
     tokens = _max_tokens() if at_cap else 1000
     events, _requests, _state = await _run_against_local_model(
         monkeypatch,
-        lambda _index: _reasoning_chunks(tokens, text="<file>\n合成正文写到一半", finish_reason="length"),
+        lambda _index: _reasoning_chunks(
+            tokens,
+            text="<file>\n合成正文写到一半",
+            finish_reason="length" if at_cap else "stop",
+        ),
         _unused_edit,
     )
 
@@ -193,16 +343,16 @@ async def test_tool_call_then_thinking_only_truncated_turn_ends_as_truncated(mon
     """交接后的 writer 常先调工具重读稿件，最后那次响应只剩思考并撞上输出上限：
     只看最后一次响应，这种情况同样不能当作正常结束。"""
 
-    async def query_files(_args):
+    async def read_files(_args):
         return {"content": [{"type": "text", "text": json.dumps({"status": "success", "data": []})}]}
 
     def script(index: int) -> list[dict]:
         if index == 0:
-            return _tool_call_chunks("call-0", "query_files", json.dumps({"query": "第三章"}))
+            return _tool_call_chunks("call-0", "read_files", json.dumps({"ids": ["f1"]}))
         return _reasoning_chunks(_max_tokens())
 
     events, requests, _state = await _run_against_local_model(
-        monkeypatch, script, _unused_edit, tool_impls={"query_files": query_files}
+        monkeypatch, script, _unused_edit, tool_impls={"read_files": read_files}
     )
 
     assert len(requests) == 2

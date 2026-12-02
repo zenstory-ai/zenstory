@@ -16,7 +16,6 @@ from sqlmodel import Session
 from agent.core import llm_failover, llm_providers
 from agent.loop import compaction, wire_prefix_cache
 from agent.loop.history import LoopHistory, estimate_provider_items_tokens
-from agent.openai_agents import model as sdk_model
 from models import ChatMessage, ChatSession, File, Project, User
 from services.core.auth_service import hash_password
 
@@ -501,7 +500,7 @@ async def test_turn_n_plus_1_exact_wire_prefix_round_trip_through_agent_service(
     monkeypatch.setenv("MINIMAX_API_SURFACE", "chat_completions")
     monkeypatch.delenv("LLM_BACKUP_PROVIDER", raising=False)
     monkeypatch.delenv("MINIMAX_SECONDARY_API_KEY", raising=False)
-    sdk_model.reset_sdk_model_cache()
+    llm_providers.reset_provider_client_cache()
     llm_failover.reset_failover_state()
 
     user = User(
@@ -573,7 +572,7 @@ async def test_turn_n_plus_1_exact_wire_prefix_round_trip_through_agent_service(
         return client
 
     monkeypatch.setattr(llm_providers, "get_async_client", fake_client_for)
-    monkeypatch.setattr("agent.openai_agents.usage_hooks.schedule_llm_usage_record", lambda *_a, **_kw: None)
+    monkeypatch.setattr("agent.runtime.usage_metering.schedule_llm_usage_record", lambda *_a, **_kw: None)
 
     service = AgentService()
     try:
@@ -601,7 +600,7 @@ async def test_turn_n_plus_1_exact_wire_prefix_round_trip_through_agent_service(
         ):
             pass
     finally:
-        sdk_model.reset_sdk_model_cache()
+        llm_providers.reset_provider_client_cache()
         llm_failover.reset_failover_state()
 
     assert len(recorded_calls) == 3
@@ -691,7 +690,7 @@ async def test_dual_key_slot_switch_misses_wire_prefix_cache_and_falls_back_to_d
     monkeypatch.setenv("MINIMAX_SECONDARY_API_KEY", "sk-secondary-key")
     monkeypatch.setenv("MINIMAX_SECONDARY_KEY_WEIGHT_PERCENT", "0")
     monkeypatch.delenv("LLM_BACKUP_PROVIDER", raising=False)
-    sdk_model.reset_sdk_model_cache()
+    llm_providers.reset_provider_client_cache()
     llm_failover.reset_failover_state()
     llm_providers.reset_key_routing_state()
 
@@ -769,7 +768,7 @@ async def test_dual_key_slot_switch_misses_wire_prefix_cache_and_falls_back_to_d
             assert not any("LIVE_WIRE_MARKER" in str(item.get("content") or "") for item in seen_histories[-1])
             assert any(item == {"role": "user", "content": "第一轮"} for item in seen_histories[-1])
     finally:
-        sdk_model.reset_sdk_model_cache()
+        llm_providers.reset_provider_client_cache()
         llm_failover.reset_failover_state()
         llm_providers.reset_key_routing_state()
 
@@ -1038,7 +1037,7 @@ async def test_soft_landed_wall_clock_run_stores_wire_prefix_and_turn_n_plus_1_h
     monkeypatch.setenv("MINIMAX_API_SURFACE", "chat_completions")
     monkeypatch.delenv("LLM_BACKUP_PROVIDER", raising=False)
     monkeypatch.delenv("MINIMAX_SECONDARY_API_KEY", raising=False)
-    sdk_model.reset_sdk_model_cache()
+    llm_providers.reset_provider_client_cache()
     llm_failover.reset_failover_state()
     llm_providers.reset_key_routing_state()
 
@@ -1117,7 +1116,7 @@ async def test_soft_landed_wall_clock_run_stores_wire_prefix_and_turn_n_plus_1_h
         return client
 
     monkeypatch.setattr(llm_providers, "get_async_client", fake_client_for)
-    monkeypatch.setattr("agent.openai_agents.usage_hooks.schedule_llm_usage_record", lambda *_a, **_kw: None)
+    monkeypatch.setattr("agent.runtime.usage_metering.schedule_llm_usage_record", lambda *_a, **_kw: None)
 
     service = AgentService()
     try:
@@ -1155,7 +1154,7 @@ async def test_soft_landed_wall_clock_run_stores_wire_prefix_and_turn_n_plus_1_h
         ):
             pass
     finally:
-        sdk_model.reset_sdk_model_cache()
+        llm_providers.reset_provider_client_cache()
         llm_failover.reset_failover_state()
         llm_providers.reset_key_routing_state()
 
@@ -1883,7 +1882,7 @@ async def test_wall_clock_wrap_up_blocks_disobedient_tool_calls_and_preserves_wi
     monkeypatch.setenv("MINIMAX_API_SURFACE", "chat_completions")
     monkeypatch.delenv("LLM_BACKUP_PROVIDER", raising=False)
     monkeypatch.delenv("MINIMAX_SECONDARY_API_KEY", raising=False)
-    sdk_model.reset_sdk_model_cache()
+    llm_providers.reset_provider_client_cache()
     llm_failover.reset_failover_state()
     llm_providers.reset_key_routing_state()
 
@@ -1997,7 +1996,7 @@ async def test_wall_clock_wrap_up_blocks_disobedient_tool_calls_and_preserves_wi
         return client
 
     monkeypatch.setattr(llm_providers, "get_async_client", fake_client_for)
-    monkeypatch.setattr("agent.openai_agents.usage_hooks.schedule_llm_usage_record", lambda *_a, **_kw: None)
+    monkeypatch.setattr("agent.runtime.usage_metering.schedule_llm_usage_record", lambda *_a, **_kw: None)
 
     service = AgentService()
     turn1_frames: list[str] = []
@@ -2049,7 +2048,7 @@ async def test_wall_clock_wrap_up_blocks_disobedient_tool_calls_and_preserves_wi
             ):
                 pass
     finally:
-        sdk_model.reset_sdk_model_cache()
+        llm_providers.reset_provider_client_cache()
         llm_failover.reset_failover_state()
         llm_providers.reset_key_routing_state()
 
@@ -2082,7 +2081,7 @@ async def test_wall_clock_wrap_up_hard_stops_stubborn_tool_loop_and_skips_malfor
     monkeypatch.setenv("MINIMAX_API_SURFACE", "chat_completions")
     monkeypatch.delenv("LLM_BACKUP_PROVIDER", raising=False)
     monkeypatch.delenv("MINIMAX_SECONDARY_API_KEY", raising=False)
-    sdk_model.reset_sdk_model_cache()
+    llm_providers.reset_provider_client_cache()
     llm_failover.reset_failover_state()
     llm_providers.reset_key_routing_state()
 
@@ -2144,7 +2143,7 @@ async def test_wall_clock_wrap_up_hard_stops_stubborn_tool_loop_and_skips_malfor
         return client
 
     monkeypatch.setattr(llm_providers, "get_async_client", fake_client_for)
-    monkeypatch.setattr("agent.openai_agents.usage_hooks.schedule_llm_usage_record", lambda *_a, **_kw: None)
+    monkeypatch.setattr("agent.runtime.usage_metering.schedule_llm_usage_record", lambda *_a, **_kw: None)
 
     frames: list[str] = []
     try:
@@ -2157,7 +2156,7 @@ async def test_wall_clock_wrap_up_hard_stops_stubborn_tool_loop_and_skips_malfor
         ):
             frames.append(frame)
     finally:
-        sdk_model.reset_sdk_model_cache()
+        llm_providers.reset_provider_client_cache()
         llm_failover.reset_failover_state()
         llm_providers.reset_key_routing_state()
 
@@ -2171,15 +2170,13 @@ async def test_wall_clock_wrap_up_hard_stops_stubborn_tool_loop_and_skips_malfor
 @pytest.mark.asyncio
 @pytest.mark.unit
 async def test_wall_clock_wrap_up_preserves_file_body_pending_and_overdue_delete_precedence(monkeypatch):
-    """tools_adapter guard precedence:
+    """ToolExecutor guard precedence:
     1. Overdue empty file + non-delete tool -> `file_body_pending` wins over `wall_clock_wrap_up`;
     2. Overdue empty file created in this turn + exact non-recursive `delete_file` -> allowed through;
     3. No overdue file + `wall_clock_landing_injected=True` -> blocked with `wall_clock_wrap_up` without invoking tool."""
-    from agents import RunContextWrapper
-
     from agent.core.run_meter import AgentRunMeter
-    from agent.openai_agents import tools_adapter
-    from agent.openai_agents.tool_failure_breaker import ToolFailureBreaker
+    from agent.runtime import tool_executor as tool_executor_mod
+    from agent.runtime.guards.tool_failure_breaker import ToolFailureBreaker
     from agent.tools.tool_context import AgentRequestContext
 
     meter = AgentRunMeter()
@@ -2200,33 +2197,35 @@ async def test_wall_clock_wrap_up_preserves_file_body_pending_and_overdue_delete
         invoked.append((tool_name, raw_arguments))
         return json.dumps({"status": "success", "mutation_applied": True, "data": {"id": "file-empty-1"}})
 
-    monkeypatch.setattr(tools_adapter, "invoke_project_tool", fake_invoke)
+    monkeypatch.setattr(tool_executor_mod, "invoke_project_tool", fake_invoke)
 
     breaker = ToolFailureBreaker()
-    tools = {
-        t.name: t
-        for t in tools_adapter.build_agent_function_tools(failure_breaker=breaker, run_meter=meter)
-    }
-    ctx = RunContextWrapper(context=req_ctx)
+    executor = tool_executor_mod.ToolExecutor(
+        request_context=req_ctx,
+        failure_breaker=breaker,
+        run_meter=meter,
+    )
 
     # 1. Overdue file + edit_file -> file_body_pending (NOT wall_clock_wrap_up).
-    out_overdue = json.loads(await tools["edit_file"].on_invoke_tool(ctx, '{"id":"other","edits":[]}'))
+    out_overdue = json.loads(await executor.execute("edit_file", '{"id":"other","edits":[]}'))
     assert out_overdue["error_type"] == "file_body_pending"
     assert invoked == []
     failures_before_wrap_up = breaker.total_failures
     assert failures_before_wrap_up == 1
 
     # 2. Overdue file + exact non-recursive delete_file -> allowed through and clears overdue guard!
-    out_del = json.loads(await tools["delete_file"].on_invoke_tool(ctx, '{"id":"file-empty-1","recursive":false}'))
+    out_del = json.loads(
+        await executor.execute("delete_file", '{"id":"file-empty-1","recursive":false}')
+    )
     assert out_del["status"] == "success"
     assert len(invoked) == 1 and invoked[0][0] == "delete_file"
     assert not req_ctx.has_pending_empty_file()
 
     # 3. No overdue file + wall_clock_landing_injected -> blocked by wall_clock_wrap_up, never invokes tool or trips breaker.
     for _ in range(5):
-        out_blocked = json.loads(await tools["read_files"].on_invoke_tool(ctx, '{"ids":["f1"]}'))
+        out_blocked = json.loads(await executor.execute("read_files", '{"ids":["f1"]}'))
         assert out_blocked["status"] == "error"
-        assert out_blocked["error_type"] == tools_adapter.WALL_CLOCK_WRAP_UP_ERROR_TYPE
+        assert out_blocked["error_type"] == tool_executor_mod.WALL_CLOCK_WRAP_UP_ERROR_TYPE
         assert out_blocked["user_message"]
     assert len(invoked) == 1
     assert breaker.is_open is False
@@ -2336,7 +2335,7 @@ async def test_turn_n_plus_1_wire_prefix_round_trip_on_default_responses_api_and
     monkeypatch.delenv("MINIMAX_API_SURFACE", raising=False)
     monkeypatch.delenv("LLM_BACKUP_PROVIDER", raising=False)
     monkeypatch.delenv("MINIMAX_SECONDARY_API_KEY", raising=False)
-    sdk_model.reset_sdk_model_cache()
+    llm_providers.reset_provider_client_cache()
     llm_failover.reset_failover_state()
 
     user = User(
@@ -2459,7 +2458,7 @@ async def test_turn_n_plus_1_wire_prefix_round_trip_on_default_responses_api_and
         body = scripted_bodies.pop(0)
         return httpx2.Response(200, headers={"content-type": "text/event-stream"}, content=body)
 
-    monkeypatch.setattr("agent.openai_agents.usage_hooks.schedule_llm_usage_record", lambda *_a, **_kw: None)
+    monkeypatch.setattr("agent.runtime.usage_metering.schedule_llm_usage_record", lambda *_a, **_kw: None)
 
     service = AgentService()
     cache_key = wire_prefix_cache.wire_prefix_cache_key(chat.id)
@@ -2509,7 +2508,7 @@ async def test_turn_n_plus_1_wire_prefix_round_trip_on_default_responses_api_and
             ):
                 pass
     finally:
-        sdk_model.reset_sdk_model_cache()
+        llm_providers.reset_provider_client_cache()
         llm_failover.reset_failover_state()
 
     # 1. All 3 calls hit /v1/responses with store=False and identical prompt_cache_key.

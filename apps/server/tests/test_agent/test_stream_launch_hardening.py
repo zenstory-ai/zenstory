@@ -273,7 +273,7 @@ def test_classify_stream_exception(exc, code, retryable, refundable):
 
 
 def test_tool_failure_event_data_is_non_refundable():
-    from agent.openai_agents.tool_failure_breaker import ToolFailureBreaker
+    from agent.runtime.guards.tool_failure_breaker import ToolFailureBreaker
 
     breaker = ToolFailureBreaker()
     failure = json.dumps({"status": "error", "error": "database is locked", "error_type": "db"})
@@ -308,18 +308,24 @@ async def test_stream_adapter_error_frame_is_sanitized_and_carries_flags():
     assert "503" not in error.data["message"]
 
 
-async def test_runner_exception_is_sanitized(monkeypatch):
+async def test_runner_exception_is_sanitized():
     """runner 捕获的上游异常只以错误码与固定文案发出。"""
-    from agent.openai_agents import runner
+    from agent.runtime import runner
 
-    def boom(*_args, **_kwargs):
-        raise _api_status_error(openai.RateLimitError, 429, "Error code: 429 - {'error': 'quota'}")
+    class _FailingClient:
+        served_model = "mock-model"
 
-    monkeypatch.setattr(runner, "_build_agent", boom)
+        async def stream_turn(self, _turn_input):
+            raise _api_status_error(openai.RateLimitError, 429, "Error code: 429 - {'error': 'quota'}")
+            yield  # pragma: no cover
+
     events = [
         event
-        async for event in runner.run_openai_agents_streaming_agent(
-            {"messages": [], "user_message": "写"}, "writer", "system"
+        async for event in runner.run_native_streaming_agent(
+            {"messages": [], "user_message": "写"},
+            "writer",
+            "system",
+            model_client=_FailingClient(),
         )
     ]
     error = [event for event in events if event.type == StreamEventType.ERROR][-1]
@@ -331,44 +337,83 @@ async def test_runner_exception_is_sanitized(monkeypatch):
 # ------------------------------------------------------------------ 模型调用预算
 
 
-def test_tool_use_behavior_stops_run_when_budget_exhausted():
-    from agent.openai_agents.runner import _stop_run_after_tools
+async def test_runner_post_tool_hook_stops_run_when_budget_exhausted(monkeypatch):
+    from agent.runtime import runner, tool_executor
+    from agent.runtime.types import ResponseDone
+
+    monkeypatch.setattr("agent.runtime.usage_metering.schedule_llm_usage_record", lambda *_a, **_kw: None)
+
+    async def fake_invoke(_name: str, _raw_args: str, **_kw) -> str:
+        return json.dumps({"status": "success", "data": {}})
+
+    monkeypatch.setattr(tool_executor, "invoke_project_tool", fake_invoke)
+
+    calls = 0
+
+    class _ToolLoopClient:
+        served_model = "mock-model"
+
+        async def stream_turn(self, _turn_input):
+            nonlocal calls
+            calls += 1
+            yield ResponseDone(
+                output_items=[
+                    {
+                        "type": "function_call",
+                        "call_id": f"call_{calls}",
+                        "name": "query_files",
+                        "arguments": "{}",
+                    }
+                ]
+            )
 
     meter = AgentRunMeter(max_model_calls=2)
-    meter.record_model_call()
-    not_yet = _stop_run_after_tools(None, [], run_meter=meter)
-    assert not_yet.is_final_output is False
-
-    meter.record_model_call()
-    stopped = _stop_run_after_tools(None, [], run_meter=meter)
-    assert stopped.is_final_output is True
+    events = [
+        ev
+        async for ev in runner.run_native_streaming_agent(
+            {"messages": [], "user_message": "写", "run_meter": meter},
+            "writer",
+            "system",
+            model_client=_ToolLoopClient(),
+        )
+    ]
+    assert calls == 2
+    assert meter.model_calls == 2
     assert meter.budget_stopped is True
+    end_ev = next(ev for ev in events if ev.type == StreamEventType.MESSAGE_END)
+    err_ev = next(ev for ev in events if ev.type == StreamEventType.ERROR)
+    assert end_ev.data["stop_reason"] == runner.MODEL_CALL_BUDGET_STOP_REASON
+    assert err_ev.data["code"] == "ERR_AGENT_MODEL_CALL_LIMIT"
 
 
-def test_counting_filter_records_each_model_call():
-    from agent.openai_agents.runner import _ModelCallCountingFilter
+def test_turn_budget_controller_records_each_model_call():
+    from agent.runtime.runner import _TurnBudgetController
 
     meter = AgentRunMeter(max_model_calls=10)
-    seen = []
-    model_filter = _ModelCallCountingFilter(lambda data: seen.append(data) or data, meter)
-    model_filter("call-1")
-    model_filter("call-2")
+    controller = _TurnBudgetController(meter, max_turns=10)
+    out1 = controller.prepare_call([{"role": "user", "content": "call-1"}])
+    out2 = controller.prepare_call([{"role": "user", "content": "call-2"}])
     assert meter.model_calls == 2
-    assert seen == ["call-1", "call-2"]
+    assert controller.calls == 2
+    assert out1[-1]["content"] == "call-1"
+    assert out2[-1]["content"] == "call-2"
 
 
-async def test_runner_refuses_to_start_when_budget_already_exhausted(monkeypatch):
-    from agent.openai_agents import runner
+async def test_runner_refuses_to_start_when_budget_already_exhausted():
+    from agent.runtime import runner
 
-    def must_not_build(*_args, **_kwargs):  # pragma: no cover - 断言不会被调用
-        raise AssertionError("model must not be called once the budget is spent")
+    class _MustNotCallClient:
+        def stream_turn(self, _turn_input):  # pragma: no cover - 断言不会被调用
+            raise AssertionError("model must not be called once the budget is spent")
 
-    monkeypatch.setattr(runner, "_build_agent", must_not_build)
     meter = AgentRunMeter(max_model_calls=3, model_calls=3)
     events = [
         event
-        async for event in runner.run_openai_agents_streaming_agent(
-            {"messages": [], "user_message": "写", "run_meter": meter}, "writer", "system"
+        async for event in runner.run_native_streaming_agent(
+            {"messages": [], "user_message": "写", "run_meter": meter},
+            "writer",
+            "system",
+            model_client=_MustNotCallClient(),
         )
     ]
     assert [event.type for event in events] == [StreamEventType.ERROR]

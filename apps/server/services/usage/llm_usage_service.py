@@ -126,7 +126,7 @@ def extract_usage_tokens(usage: Any) -> UsageTokens:
     """Split any usage object/dict into cache-hit, cache-miss and output tokens.
 
     Accepts Chat Completions usage (``prompt_tokens`` / ``completion_tokens``)
-    and the openai-agents ``Usage`` (``input_tokens`` / ``output_tokens``).
+    and Responses API usage (``input_tokens`` / ``output_tokens``).
     DeepSeek's ``prompt_cache_hit_tokens`` / ``prompt_cache_miss_tokens`` win
     when present; otherwise the hit count comes from
     ``prompt_tokens_details.cached_tokens`` (or ``input_tokens_details``) and
@@ -286,7 +286,7 @@ def schedule_llm_usage_record(
 
     Tokens and the timestamp are taken now; the database write runs in a
     background task (``asyncio.to_thread``) so the caller never waits on it.
-    Every call site on the loop (agent hooks and ``FailoverChatModel``,
+    Every call site on the loop (native runtime usage metering and ``FailoverStreamClient``,
     ``llm_failover.acreate_chat_completion`` for routing, suggestions and polish)
     sits in a request path, and suggest wraps its model call in
     ``asyncio.wait_for``, so none of them may wait on the database. Returns

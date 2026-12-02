@@ -30,11 +30,11 @@ from agent.loop.history import (
     build_tool_archive_receipt,
     slim_client_tool_result,
 )
-from agent.openai_agents import tools_adapter
-from agent.openai_agents.intra_run_trimmer import DEFAULT_TRIMMABLE_TOOLS, DEFAULT_WRITE_TOOLS
-from agent.openai_agents.repeat_edit_guard import RepeatEditGuard
-from agent.openai_agents.repeat_read_guard import RepeatReadGuard
-from agent.openai_agents.tool_failure_breaker import ToolFailureBreaker
+from agent.runtime import tool_executor
+from agent.runtime.guards.intra_run_trimmer import DEFAULT_TRIMMABLE_TOOLS, DEFAULT_WRITE_TOOLS
+from agent.runtime.guards.repeat_edit_guard import RepeatEditGuard
+from agent.runtime.guards.repeat_read_guard import RepeatReadGuard
+from agent.runtime.guards.tool_failure_breaker import ToolFailureBreaker
 from agent.service import _applied_file_mutations_for_fingerprints
 from agent.tools import mcp_tools
 from agent.tools.file_ops.edit import FileEditor
@@ -408,29 +408,27 @@ async def test_p1_4_single_json_parse_and_edit_plan_arguments_threading(monkeypa
         return {"content": [{"type": "text", "text": json.dumps({"status": "success", "data": rows}, ensure_ascii=False)}]}
 
     parse_calls = 0
-    orig_parse = tools_adapter._parse_json_dict
+    orig_parse = tool_executor._parse_json_dict
 
     def spy_parse(raw: str):
         nonlocal parse_calls
         parse_calls += 1
         return orig_parse(raw)
 
-    monkeypatch.setattr(tools_adapter, "_parse_json_dict", spy_parse)
+    monkeypatch.setattr(tool_executor, "_parse_json_dict", spy_parse)
 
     try:
-        with patch.dict("agent.openai_agents.tools_adapter.TOOL_FUNCTIONS", {"read_files": fake_read}):
-            tools = {
-                t.name: t
-                for t in tools_adapter.build_agent_function_tools(
-                    failure_breaker=breaker,
-                    read_guard=read_guard,
-                    edit_guard=edit_guard,
-                    run_meter=meter,
-                )
-            }
+        with patch.dict("agent.runtime.tool_executor.TOOL_FUNCTIONS", {"read_files": fake_read}):
+            executor = tool_executor.ToolExecutor(
+                request_context=req_ctx,
+                failure_breaker=breaker,
+                read_guard=read_guard,
+                edit_guard=edit_guard,
+                run_meter=meter,
+            )
             # Mixed batch: ch1 (just written -> stripped by edit_guard) + outline-1 (allowed)
-            out_raw = await tools["read_files"].on_invoke_tool(
-                req_ctx, json.dumps({"ids": ["ch1", "outline-1"]})
+            out_raw = await executor.execute(
+                "read_files", json.dumps({"ids": ["ch1", "outline-1"]})
             )
             out = json.loads(out_raw)
 
@@ -472,13 +470,13 @@ async def test_p1_5_overdue_non_conflicting_tools_capped_at_two_and_clear_all_re
         req_ctx.begin_model_reply()  # Now overdue!
 
         with patch.dict(
-            "agent.openai_agents.tools_adapter.TOOL_FUNCTIONS",
+            "agent.runtime.tool_executor.TOOL_FUNCTIONS",
             {"read_files": fake_ok, "search_files": fake_ok, "update_project": fake_ok},
         ):
-            tools = {t.name: t for t in tools_adapter.build_agent_function_tools()}
-            r1 = json.loads(await tools["read_files"].on_invoke_tool(req_ctx, '{"ids": ["o1"]}'))
-            r2 = json.loads(await tools["search_files"].on_invoke_tool(req_ctx, '{"query": "大纲"}'))
-            r3 = json.loads(await tools["update_project"].on_invoke_tool(req_ctx, '{"current_phase": "第1章"}'))
+            executor = tool_executor.ToolExecutor(request_context=req_ctx)
+            r1 = json.loads(await executor.execute("read_files", '{"ids": ["o1"]}'))
+            r2 = json.loads(await executor.execute("search_files", '{"query": "大纲"}'))
+            r3 = json.loads(await executor.execute("update_project", '{"current_phase": "第1章"}'))
 
         assert r1["status"] == "success" and "pending_file_reminder" in r1
         assert r2["status"] == "success" and "pending_file_reminder" in r2
@@ -795,19 +793,18 @@ async def test_p2_4_overdue_malformed_json_does_not_burn_non_conflicting_quota(m
     async def fake_read_files(_args, **_kwargs):
         return {"content": [{"type": "text", "text": json.dumps({"status": "success", "data": []})}]}
 
-    monkeypatch.setitem(tools_adapter.TOOL_FUNCTIONS, "read_files", fake_read_files)
-    tools = {t.name: t for t in tools_adapter.build_agent_function_tools()}
-    ctx = SimpleNamespace(context=req_ctx, tool_call_id="tc-overdue-json")
+    monkeypatch.setitem(tool_executor.TOOL_FUNCTIONS, "read_files", fake_read_files)
+    executor = tool_executor.ToolExecutor(request_context=req_ctx)
 
     # Malformed JSON returns invalid_tool_input_json and consumes 0 quota.
-    bad_out = json.loads(await tools["read_files"].on_invoke_tool(ctx, "{not-valid-json"))
+    bad_out = json.loads(await executor.execute("read_files", "{not-valid-json", tool_call_id="tc-overdue-json"))
     assert bad_out["status"] == "error"
     assert bad_out["error_type"] == "invalid_tool_input_json"
 
     # Both legitimate non-conflicting calls still succeed; only the 3rd hits file_body_pending.
-    ok1 = json.loads(await tools["read_files"].on_invoke_tool(ctx, '{"ids":["f1"]}'))
-    ok2 = json.loads(await tools["read_files"].on_invoke_tool(ctx, '{"ids":["f2"]}'))
-    blocked3 = json.loads(await tools["read_files"].on_invoke_tool(ctx, '{"ids":["f3"]}'))
+    ok1 = json.loads(await executor.execute("read_files", '{"ids":["f1"]}', tool_call_id="tc-overdue-json"))
+    ok2 = json.loads(await executor.execute("read_files", '{"ids":["f2"]}', tool_call_id="tc-overdue-json"))
+    blocked3 = json.loads(await executor.execute("read_files", '{"ids":["f3"]}', tool_call_id="tc-overdue-json"))
     assert ok1["status"] == "success" and "pending_file_reminder" in ok1
     assert ok2["status"] == "success" and "pending_file_reminder" in ok2
     assert blocked3["status"] == "error" and blocked3["error_type"] == "file_body_pending"

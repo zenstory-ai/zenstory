@@ -1,4 +1,4 @@
-"""Event and payload helpers for the OpenAI Agents SDK adapter."""
+"""Event and payload helpers for the ZenStory agent runtime."""
 
 from __future__ import annotations
 
@@ -113,3 +113,12 @@ def parse_json_object(raw: str, *, tool_name: str = "") -> tuple[dict[str, Any],
             "repair_error": f"{type(repair_exc).__name__}: {repair_exc}",
             "tool_name": tool_name,
         }
+
+
+__all__ = [
+    "extract_tool_result_text",
+    "mcp_text_result",
+    "parse_json_object",
+    "parse_mcp_tool_payload",
+    "tool_error_text",
+]

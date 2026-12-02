@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from agent.core.message_manager import AGENT_DIRECTIVE_HEADER, AGENT_DIRECTIVE_HEADER_EN
-from agent.core.usage import extract_response_usage, merge_usage_dicts
+from agent.core.usage import agent_usage_attribution, extract_response_usage, merge_usage_dicts
 from config import agent_runtime
 from config.agent_runtime import (
     AGENT_LOOP_COMPACT_INPUT_MAX_TOKENS,
@@ -457,27 +457,17 @@ def skipped_record(
 
 
 def _chat_tools() -> list[dict[str, Any]]:
-    """压缩请求带上与 SDK 完全一致的工具清单与默认 tool_choice：历史里的工具调用合法，且保持前缀缓存一致。"""
-    from agents.models.chatcmpl_converter import Converter
+    """压缩请求带上与主循环完全一致的工具清单与默认 tool_choice：历史里的工具调用合法，且保持前缀缓存一致。"""
+    from agent.runtime.wire import ItemWireConverter
 
-    from agent.openai_agents.tools_adapter import build_agent_function_tools
-
-    return [dict(Converter.tool_to_openai(tool)) for tool in build_agent_function_tools()]
+    return ItemWireConverter.serialize_tools_chat()
 
 
 def _responses_tools() -> list[dict[str, Any]]:
-    """Responses API 压缩请求的工具清单：与 ``OpenAIResponsesModel`` 序列化结果逐字节一致以复用前缀缓存。"""
-    from agents.models.openai_responses import (
-        Converter as ResponsesConverter,
-    )
-    from agents.models.openai_responses import (
-        _materialize_responses_tool_params,
-    )
+    """Responses API 压缩请求的工具清单：与 ``ResponsesStreamAdapter`` 序列化结果逐字节一致以复用前缀缓存。"""
+    from agent.runtime.wire import ItemWireConverter
 
-    from agent.openai_agents.tools_adapter import build_agent_function_tools
-
-    converted = ResponsesConverter.convert_tools(build_agent_function_tools(), [])
-    return [dict(tool) for tool in _materialize_responses_tool_params(converted.tools)]
+    return ItemWireConverter.serialize_tools_responses()
 
 
 def _responses_input(
@@ -486,29 +476,13 @@ def _responses_input(
     retry_prompt: bool = False,
     english: bool = False,
 ) -> list[dict[str, Any]]:
-    """构造 Responses API 压缩输入（清理 fake id / provider_data，末尾追加压缩指令）。"""
-    from agents.items import ItemHelpers
-    from agents.models.fake_id import FAKE_RESPONSES_ID
-    from agents.util._json import _to_dump_compatible
+    """构造 Responses API 压缩输入（清理 fake id / provider_data / 无密文合成 reasoning，末尾追加压缩指令）。"""
+    from agent.runtime.wire import ItemWireConverter
 
     base_prompt = COMPACT_PROMPT_EN if english else COMPACT_PROMPT
     retry_note = _COMPACT_RETRY_NOTE_EN if english else _COMPACT_RETRY_NOTE
     prompt = f"{base_prompt}{retry_note}" if retry_prompt else base_prompt
-    raw_list = _to_dump_compatible(ItemHelpers.input_to_new_input_list(items))  # type: ignore[arg-type]
-    cleaned: list[dict[str, Any]] = []
-    for item in raw_list:
-        if not isinstance(item, dict):
-            cleaned.append(item)
-            continue
-        if item.get("type") == "reasoning" and item.get("provider_data"):
-            continue
-        if item.get("id") == FAKE_RESPONSES_ID or "provider_data" in item:
-            item = {
-                k: v
-                for k, v in item.items()
-                if k != "provider_data" and not (k == "id" and v == FAKE_RESPONSES_ID)
-            }
-        cleaned.append(item)
+    cleaned = ItemWireConverter.to_responses_input(items)
     cleaned.append({"role": "user", "content": prompt})
     return cleaned
 
@@ -521,28 +495,13 @@ def _request_messages(
     model: str | None = None,
     english: bool = False,
 ) -> list[dict[str, Any]]:
-    from agents.models.chatcmpl_converter import Converter
+    from agent.runtime.wire import ItemWireConverter
 
-    from agent.core.llm_providers import primary_model_name
-    from agent.openai_agents.model import (
-        _replay_reasoning_content,
-        bridge_responses_reasoning_for_chat_completions,
-    )
-
+    del model
     base_prompt = COMPACT_PROMPT_EN if english else COMPACT_PROMPT
     retry_note = _COMPACT_RETRY_NOTE_EN if english else _COMPACT_RETRY_NOTE
     prompt = f"{base_prompt}{retry_note}" if retry_prompt else base_prompt
-    messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}]
-    # Converter.items_to_messages only invokes should_replay_reasoning_content when ``model`` is non-None.
-    effective_model = model or primary_model_name() or "agent"
-    bridged_items = bridge_responses_reasoning_for_chat_completions(items)
-    messages.extend(
-        Converter.items_to_messages(
-            bridged_items,  # type: ignore[arg-type]
-            model=effective_model,
-            should_replay_reasoning_content=_replay_reasoning_content,
-        )
-    )
+    messages = ItemWireConverter.to_chat_messages(system_prompt, items, replay_reasoning=True)
     messages.append({"role": "user", "content": prompt})
     return messages
 
@@ -583,8 +542,7 @@ async def compact_history(
     ``_MAX_COMPACTION_ATTEMPTS`` 限定、发生在这一轮开始前，所以这里不看预算是否用完。
     """
     from agent.core import llm_failover
-    from agent.openai_agents.intra_run_trimmer import IntraRunToolOutputTrimmer
-    from agent.openai_agents.usage_hooks import agent_usage_attribution
+    from agent.runtime.guards.intra_run_trimmer import IntraRunToolOutputTrimmer
     from core.error_handler import APIException
     from services.usage.cost_budget import budget_attribution
 

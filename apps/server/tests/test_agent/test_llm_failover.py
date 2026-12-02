@@ -4,13 +4,25 @@ from __future__ import annotations
 
 import asyncio
 from types import SimpleNamespace
+from typing import Any
 
 import httpx
 import openai
 import pytest
 
 from agent.core import llm_failover, llm_providers
-from agent.openai_agents import model as sdk_model
+from agent.runtime import failover_client as failover_mod
+from agent.runtime.failover_client import FailoverStreamClient
+from agent.runtime.types import (
+    ModelTurnInput,
+    ReasoningDelta,
+    ResponseDone,
+    ResponseStarted,
+    TextDelta,
+    ToolCallArgsDelta,
+    ToolCallStart,
+)
+from agent.runtime.wire import ItemWireConverter
 from core.error_handler import APIException
 
 
@@ -214,16 +226,16 @@ def test_backup_without_key_is_skipped_and_primary_without_key_fails(monkeypatch
         llm_providers.configured_providers()
 
 
-# --------------------------------------------------------------- agent SDK model
+# --------------------------------------------------------------- native FailoverStreamClient
 
 
-class _StreamingModel:
+class _StreamingAdapter:
     def __init__(self, events: list[object], error: BaseException | None = None):
         self._events = events
         self._error = error
         self.calls = 0
 
-    async def stream_response(self, *_args, **_kwargs):
+    async def stream_turn(self, *_args, **_kwargs):
         self.calls += 1
         for event in self._events:
             yield event
@@ -231,50 +243,66 @@ class _StreamingModel:
             raise self._error
 
 
-async def _drain(model) -> list[object]:
-    settings = SimpleNamespace(reasoning=None)
-    return [event async for event in model.stream_response("sys", [], settings, [], None, [], None)]
+async def _drain(client: FailoverStreamClient, items: list[dict] | None = None) -> list[object]:
+    turn_input = ModelTurnInput(system_prompt="sys", items=items or [])
+    return [event async for event in client.stream_turn(turn_input)]
 
 
 @pytest.fixture
-def sdk_models(endpoints, monkeypatch):
-    models: dict[str, _StreamingModel] = {}
-    monkeypatch.setattr(sdk_model, "_sdk_model_for", lambda provider: models[provider.name])
-    monkeypatch.setattr(sdk_model, "_settings_for", lambda _provider, settings: settings)
-    return models
+def stream_adapters(endpoints):
+    adapters: dict[str, _StreamingAdapter] = {}
+    return adapters
+
+
+def _failover_client(
+    session_id: str | None,
+    adapters: dict[str, Any] | None = None,
+    **kwargs,
+) -> FailoverStreamClient:
+    if adapters is not None:
+        return FailoverStreamClient(
+            session_id,
+            adapter_factory=lambda provider: adapters[provider.name],
+            client_factory=lambda _provider: None,
+            **kwargs,
+        )
+    return FailoverStreamClient(session_id, **kwargs)
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_agent_stream_fails_over_only_before_output(sdk_models):
+async def test_agent_stream_fails_over_only_before_output(stream_adapters):
     down = _status_error(openai.InternalServerError, 503)
-    sdk_models["minimax"] = _StreamingModel([], error=down)
-    sdk_models["deepseek"] = _StreamingModel(["d1", "d2"])
-    model = sdk_model.build_failover_chat_model("before-output")
+    d1, d2 = TextDelta(delta="d1"), TextDelta(delta="d2")
+    done = ResponseDone(output_items=[])
+    stream_adapters["minimax"] = _StreamingAdapter([], error=down)
+    stream_adapters["deepseek"] = _StreamingAdapter([d1, d2, done])
+    client = _failover_client("before-output", stream_adapters)
 
-    assert await _drain(model) == ["d1", "d2"]
-    assert model.served_model == "deepseek-flash"
+    assert await _drain(client) == [d1, d2, done]
+    assert client.served_model == "deepseek-flash"
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_agent_stream_failure_after_output_raises_and_pins_the_retry(sdk_models):
-    m1 = SimpleNamespace(type="response.output_text.delta")
-    sdk_models["minimax"] = _StreamingModel([m1], error=openai.APIConnectionError(
-        request=httpx.Request("POST", "https://llm.test")
-    ))
-    sdk_models["deepseek"] = _StreamingModel(["d1"])
-    model = sdk_model.build_failover_chat_model("mid-stream")
+async def test_agent_stream_failure_after_output_raises_and_pins_the_retry(stream_adapters):
+    d1, done = TextDelta(delta="d1"), ResponseDone(output_items=[])
+    stream_adapters["minimax"] = _StreamingAdapter(
+        [TextDelta(delta="m1")],
+        error=openai.APIConnectionError(request=httpx.Request("POST", "https://llm.test")),
+    )
+    stream_adapters["deepseek"] = _StreamingAdapter([d1, done])
+    client = _failover_client("mid-stream", stream_adapters)
 
     with pytest.raises(openai.APIConnectionError):
-        await _drain(model)
-    assert sdk_models["deepseek"].calls == 0  # output had started: nothing generated twice
+        await _drain(client)
+    assert stream_adapters["deepseek"].calls == 0  # output had started: nothing generated twice
 
     # The author's retry in the same chat window goes to the backup.
-    assert await _drain(sdk_model.build_failover_chat_model("mid-stream")) == ["d1"]
+    assert await _drain(_failover_client("mid-stream", stream_adapters)) == [d1, done]
 
 
-# --------------------------------------------------------------- real SDK stream handler
+# --------------------------------------------------------------- real ChatCompletionsStreamAdapter
 
 
 def _chunk(*, role: str | None = None, content: str | None = None, finish_reason: str | None = None):
@@ -291,7 +319,7 @@ def _chunk(*, role: str | None = None, content: str | None = None, finish_reason
 
 @pytest.fixture
 def chunk_endpoints(endpoints, monkeypatch):
-    """Real SDK Chat Completions models whose clients stream scripted chunks, then optionally fail."""
+    """Real ChatCompletionsStreamAdapter clients streaming scripted chunks, then optionally failing."""
     monkeypatch.setenv("MINIMAX_API_SURFACE", "chat_completions")
     scripts: dict[str, tuple[list, BaseException | None]] = {}
     calls: dict[str, int] = {"minimax": 0, "deepseek": 0}
@@ -318,18 +346,17 @@ def chunk_endpoints(endpoints, monkeypatch):
         return clients[provider.name]
 
     monkeypatch.setattr(llm_providers, "get_async_client", client_for)
-    sdk_model._models.clear()
+    llm_providers.reset_provider_client_cache()
     yield scripts, calls
-    sdk_model._models.clear()
+    llm_providers.reset_provider_client_cache()
 
 
-async def _drain_real(model) -> list[object]:
-    from agents import ModelSettings
-    from agents.models.interface import ModelTracing
-
+async def _drain_real(client: FailoverStreamClient) -> list[object]:
     return [
         event
-        async for event in model.stream_response("sys", "hi", ModelSettings(), [], None, [], ModelTracing.DISABLED)
+        async for event in client.stream_turn(
+            ModelTurnInput(system_prompt="sys", items=[{"role": "user", "content": "hi"}])
+        )
     ]
 
 
@@ -341,22 +368,21 @@ def _read_timeout():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("first_content", [None, ""], ids=["no_content", "empty_content"])
 async def test_a_role_only_chunk_then_a_stall_still_fails_over(chunk_endpoints, first_content):
-    """The SDK emits ``response.created`` on the first chunk of any kind; that is not output.
+    """The adapter emits ``ResponseStarted`` on the first chunk of any kind; that is not output.
 
-    DeepSeek-style providers send ``content: ""`` with the role; openai-agents 0.17.6 turns that
-    into an empty ``output_text.delta``, which is not output either."""
+    DeepSeek-style providers send ``content: ""`` with the role; empty deltas are not output either."""
     scripts, calls = chunk_endpoints
     scripts["minimax"] = ([_chunk(role="assistant", content=first_content)], _read_timeout())
     scripts["deepseek"] = ([_chunk(role="assistant"), _chunk(content="答"), _chunk(finish_reason="stop")], None)
-    model = sdk_model.build_failover_chat_model("role-only")
+    client = _failover_client("role-only")
 
-    events = await _drain_real(model)
+    events = await _drain_real(client)
 
-    types = [event.type for event in events]
-    assert types.count("response.created") == 1  # the stalled attempt's preamble never reached the runner
-    assert "response.output_text.delta" in types and types[-1] == "response.completed"
+    assert sum(isinstance(event, ResponseStarted) for event in events) == 1
+    assert any(isinstance(event, TextDelta) and event.delta == "答" for event in events)
+    assert isinstance(events[-1], ResponseDone)
     assert calls == {"minimax": 1, "deepseek": 1}
-    assert model.served_model == "deepseek-flash"
+    assert client.served_model == "deepseek-flash"
 
 
 @pytest.mark.unit
@@ -365,10 +391,10 @@ async def test_a_stall_after_real_output_does_not_fail_over(chunk_endpoints):
     scripts, calls = chunk_endpoints
     scripts["minimax"] = ([_chunk(role="assistant"), _chunk(content="写了一半")], _read_timeout())
     scripts["deepseek"] = ([_chunk(content="不该出现"), _chunk(finish_reason="stop")], None)
-    model = sdk_model.build_failover_chat_model("after-output")
+    client = _failover_client("after-output")
 
     with pytest.raises(openai.APITimeoutError):
-        await _drain_real(model)
+        await _drain_real(client)
     assert calls == {"minimax": 1, "deepseek": 0}
 
 
@@ -377,13 +403,13 @@ async def test_a_stall_after_real_output_does_not_fail_over(chunk_endpoints):
 async def test_an_empty_normal_completion_is_a_success(chunk_endpoints):
     scripts, calls = chunk_endpoints
     scripts["minimax"] = ([_chunk(role="assistant"), _chunk(finish_reason="stop")], None)
-    model = sdk_model.build_failover_chat_model("empty")
+    client = _failover_client("empty")
 
-    events = await _drain_real(model)
+    events = await _drain_real(client)
 
-    assert [event.type for event in events] == ["response.created", "response.completed"]
+    assert [type(event) for event in events] == [ResponseStarted, ResponseDone]
     assert calls == {"minimax": 1, "deepseek": 0}
-    assert model.served_model == "MiniMax-M3.1-Flash"
+    assert client.served_model == "MiniMax-M3.1-Flash"
 
 
 @pytest.mark.unit
@@ -418,29 +444,25 @@ def test_each_provider_gets_its_own_read_timeout(monkeypatch, env, expected):
 # --------------------------------------------------------------- per-attempt model metrics
 
 
-def _event(event_type: str):
-    return SimpleNamespace(type=event_type)
+class _ClockedStreamingAdapter:
+    """Streams (seconds offset, event) steps against a fake monotonic clock."""
 
-
-class _ClockedStreamingModel:
-    """Streams (seconds offset, event type) steps against a fake monotonic clock."""
-
-    def __init__(self, clock: list[float], steps: list[tuple[float, str]], error: BaseException | None = None):
+    def __init__(self, clock: list[float], steps: list[tuple[float, object]], error: BaseException | None = None):
         self._clock = clock
         self._steps = steps
         self._error = error
 
-    async def stream_response(self, *_args, **_kwargs):
-        for at, event_type in self._steps:
+    async def stream_turn(self, *_args, **_kwargs):
+        for at, event in self._steps:
             self._clock[0] = at
-            yield _event(event_type)
+            yield event
         if self._error is not None:
             raise self._error
 
 
 @pytest.fixture
 def attempts(monkeypatch):
-    """Ledger rows the model would schedule, as (model, outcome, duration_ms, ttft_ms, tokens)."""
+    """Ledger rows the client would schedule, as (model, outcome, duration_ms, ttft_ms, tokens)."""
     from services.usage import llm_usage_service
 
     rows: list[tuple] = []
@@ -455,74 +477,74 @@ def attempts(monkeypatch):
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_first_token_is_the_first_output_delta_not_response_created(sdk_models, monkeypatch, attempts):
+async def test_first_token_is_the_first_output_delta_not_response_started(stream_adapters, monkeypatch, attempts):
     from services.usage.llm_usage_service import LLMUsageAttribution
 
     clock = [100.0]
-    monkeypatch.setattr(sdk_model.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(failover_mod.time, "monotonic", lambda: clock[0])
     monkeypatch.setattr("services.usage.llm_usage_service.time.monotonic", lambda: clock[0])
-    sdk_models["minimax"] = _ClockedStreamingModel(clock, [
-        (101.0, "response.created"),  # first chunk of any kind (role only)
-        (104.0, "response.output_item.added"),
-        (106.5, "response.function_call_arguments.delta"),  # first generated output: tool arguments
-        (110.0, "response.output_text.delta"),
-        (120.0, "response.completed"),
+    stream_adapters["minimax"] = _ClockedStreamingAdapter(clock, [
+        (101.0, ResponseStarted()),  # first chunk of any kind (role only)
+        (104.0, ToolCallStart(output_index=0, item_id="", call_id="c1", name="read_files")),
+        (106.5, ToolCallArgsDelta(output_index=0, item_id="", delta="{}")),  # first generated output: tool arguments
+        (110.0, TextDelta(delta="正文")),
+        (120.0, ResponseDone(output_items=[])),
     ])
-    model = sdk_model.build_failover_chat_model(
-        "ttft", usage_attribution=LLMUsageAttribution(user_id="u", source="agent")
+    client = _failover_client(
+        "ttft", stream_adapters, usage_attribution=LLMUsageAttribution(user_id="u", source="agent")
     )
-    await _drain(model)
-    clock[0] = 130.0  # the SDK consumes the completed event later; the call already ended
+    await _drain(client)
+    clock[0] = 130.0  # downstream consumes the completed event later; the call already ended
 
-    timing = model.take_call_timing()
+    timing = client.take_call_timing()
     assert (timing.outcome, timing.duration_ms, timing.ttft_ms) == ("success", 20_000, 6_500)
-    assert model.take_call_timing() is None  # taken once by the usage hook
-    assert attempts == []  # the answered attempt's row is written by the usage hook, with its tokens
+    assert client.take_call_timing() is None  # taken once by usage metering
+    assert attempts == []  # the answered attempt's row is written by usage metering, with its tokens
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_failover_records_the_failed_attempt_under_its_own_model(sdk_models, monkeypatch, attempts):
+async def test_failover_records_the_failed_attempt_under_its_own_model(stream_adapters, monkeypatch, attempts):
     from services.usage.llm_usage_service import LLMUsageAttribution
 
     clock = [0.0]
-    monkeypatch.setattr(sdk_model.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(failover_mod.time, "monotonic", lambda: clock[0])
     monkeypatch.setattr("services.usage.llm_usage_service.time.monotonic", lambda: clock[0])
     down = openai.APITimeoutError(request=httpx.Request("POST", "https://llm.test"))
-    sdk_models["minimax"] = _ClockedStreamingModel(clock, [], error=down)
-    sdk_models["deepseek"] = _ClockedStreamingModel(clock, [(2.0, "response.reasoning_text.delta"), (5.0, "response.completed")])
-    model = sdk_model.build_failover_chat_model(
-        "failover", usage_attribution=LLMUsageAttribution(user_id="u", source="agent")
+    stream_adapters["minimax"] = _ClockedStreamingAdapter(clock, [], error=down)
+    stream_adapters["deepseek"] = _ClockedStreamingAdapter(
+        clock, [(2.0, ReasoningDelta(delta="想")), (5.0, ResponseDone(output_items=[]))]
     )
-    await _drain(model)
+    client = _failover_client(
+        "failover", stream_adapters, usage_attribution=LLMUsageAttribution(user_id="u", source="agent")
+    )
+    await _drain(client)
 
     # One logical call, two attempts: the timed-out primary and the backup that answered.
     assert attempts == [("MiniMax-M3.1-Flash", "timeout", 0, None, 0)]
-    timing = model.take_call_timing()
+    timing = client.take_call_timing()
     assert (timing.outcome, timing.ttft_ms) == ("success", 2_000)
-    assert model.served_model == "deepseek-flash"
+    assert client.served_model == "deepseek-flash"
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_mid_stream_error_and_cancellation_are_recorded_without_tokens(sdk_models, attempts):
-    import asyncio
-
+async def test_mid_stream_error_and_cancellation_are_recorded_without_tokens(stream_adapters, attempts):
     from services.usage.llm_usage_service import LLMUsageAttribution
 
     attribution = LLMUsageAttribution(user_id="u", source="agent")
-    sdk_models["minimax"] = _StreamingModel(
-        [_event("response.created"), _event("response.output_text.delta")],
+    stream_adapters["minimax"] = _StreamingAdapter(
+        [ResponseStarted(), TextDelta(delta="a")],
         error=openai.APIConnectionError(request=httpx.Request("POST", "https://llm.test")),
     )
     with pytest.raises(openai.APIConnectionError):
-        await _drain(sdk_model.build_failover_chat_model("mid", usage_attribution=attribution))
+        await _drain(_failover_client("mid", stream_adapters, usage_attribution=attribution))
     assert [(row[1], row[3] is not None, row[4]) for row in attempts] == [("error", True, 0)]
 
     attempts.clear()
-    sdk_models["deepseek"] = _StreamingModel([_event("response.created")], error=asyncio.CancelledError())
+    stream_adapters["deepseek"] = _StreamingAdapter([ResponseStarted()], error=asyncio.CancelledError())
     with pytest.raises(asyncio.CancelledError):
-        await _drain(sdk_model.build_failover_chat_model("mid", usage_attribution=attribution))
+        await _drain(_failover_client("mid", stream_adapters, usage_attribution=attribution))
     assert [(row[0], row[1], row[4]) for row in attempts] == [("deepseek-flash", "cancelled", 0)]
 
 
@@ -551,33 +573,35 @@ async def test_single_shot_calls_record_every_attempt(endpoints, attempts):
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_a_stream_closed_after_it_completed_is_not_also_a_cancelled_attempt(sdk_models, attempts):
+async def test_a_stream_closed_after_it_completed_is_not_also_a_cancelled_attempt(stream_adapters, attempts):
     from services.usage.llm_usage_service import LLMUsageAttribution
 
-    sdk_models["minimax"] = _StreamingModel(
-        [_event("response.output_text.delta"), _event("response.completed"), _event("response.output_item.done")]
+    stream_adapters["minimax"] = _StreamingAdapter(
+        [TextDelta(delta="a"), ResponseDone(output_items=[]), TextDelta(delta="trailing")]
     )
-    model = sdk_model.build_failover_chat_model("closed", usage_attribution=LLMUsageAttribution(user_id="u", source="agent"))
-    stream = model.stream_response("sys", [], SimpleNamespace(reasoning=None), [], None, [], None)
+    client = _failover_client(
+        "closed", stream_adapters, usage_attribution=LLMUsageAttribution(user_id="u", source="agent")
+    )
+    stream = client.stream_turn(ModelTurnInput(system_prompt="sys", items=[]))
     async for event in stream:
-        if event.type == "response.completed":
+        if isinstance(event, ResponseDone):
             break
     await stream.aclose()  # GeneratorExit after the provider finished
 
-    assert attempts == []  # only the usage hook writes this call, as a success
-    assert model.take_call_timing().outcome == "success"
+    assert attempts == []  # only usage metering writes this call, as a success
+    assert client.take_call_timing().outcome == "success"
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_our_own_budget_refusal_is_not_a_provider_attempt(sdk_models, endpoints, attempts):
+async def test_our_own_budget_refusal_is_not_a_provider_attempt(stream_adapters, endpoints, attempts):
     from services.usage.llm_usage_service import LLMUsageAttribution
 
     attribution = LLMUsageAttribution(user_id="u", source="agent")
     refusal = APIException(error_code="ERR_QUOTA_AI_DAILY_COST_EXCEEDED", status_code=402)
-    sdk_models["minimax"] = _StreamingModel([], error=refusal)
+    stream_adapters["minimax"] = _StreamingAdapter([], error=refusal)
     with pytest.raises(APIException):
-        await _drain(sdk_model.build_failover_chat_model("budget", usage_attribution=attribution))
+        await _drain(_failover_client("budget", stream_adapters, usage_attribution=attribution))
 
     endpoints["minimax"].script = [refusal]
     with pytest.raises(APIException):
@@ -587,15 +611,17 @@ async def test_our_own_budget_refusal_is_not_a_provider_attempt(sdk_models, endp
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_a_read_timeout_in_the_middle_of_a_stream_is_a_timeout(sdk_models, attempts):
+async def test_a_read_timeout_in_the_middle_of_a_stream_is_a_timeout(stream_adapters, attempts):
     from services.usage.llm_usage_service import LLMUsageAttribution
 
     # The OpenAI client wraps timeouts only while sending; mid-stream it surfaces httpx's own error.
-    sdk_models["minimax"] = _StreamingModel(
-        [_event("response.output_text.delta")], error=httpx.ReadTimeout("read timed out")
+    stream_adapters["minimax"] = _StreamingAdapter(
+        [TextDelta(delta="a")], error=httpx.ReadTimeout("read timed out")
     )
     with pytest.raises(httpx.ReadTimeout):
-        await _drain(sdk_model.build_failover_chat_model("slow", usage_attribution=LLMUsageAttribution(user_id="u", source="agent")))
+        await _drain(
+            _failover_client("slow", stream_adapters, usage_attribution=LLMUsageAttribution(user_id="u", source="agent"))
+        )
     assert [row[1] for row in attempts] == ["timeout"]
 
 
@@ -717,19 +743,23 @@ async def test_provider_http_reasons_are_not_guessed_from_messages(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("started", [False, True])
 @pytest.mark.parametrize("provider", ["deepseek", "minimax"])
-async def test_sdk_stream_failure_is_observed_before_and_after_output(
-    sdk_models, endpoints, monkeypatch, caplog, attempts, started, provider,
+async def test_native_stream_failure_is_observed_before_and_after_output(
+    stream_adapters, endpoints, monkeypatch, caplog, attempts, started, provider,
 ):
     from services.usage.llm_usage_service import LLMUsageAttribution
 
     monkeypatch.setenv("LLM_PRIMARY_PROVIDER", provider)
     monkeypatch.delenv("LLM_BACKUP_PROVIDER")
     error = httpx.ReadTimeout("PRIVATE_TIMEOUT")
-    sdk_models[provider] = _StreamingModel([_event("response.output_text.delta")] if started else [], error)
+    stream_adapters[provider] = _StreamingAdapter([TextDelta(delta="a")] if started else [], error)
     with pytest.raises(httpx.ReadTimeout) as raised:
-        await _drain(sdk_model.build_failover_chat_model(
-            "PRIVATE_SESSION", usage_attribution=LLMUsageAttribution(user_id="PRIVATE_ACCOUNT", source="agent"),
-        ))
+        await _drain(
+            _failover_client(
+                "PRIVATE_SESSION",
+                stream_adapters,
+                usage_attribution=LLMUsageAttribution(user_id="PRIVATE_ACCOUNT", source="agent"),
+            )
+        )
     assert raised.value is error
     record, = _diagnostics(caplog)
     _assert_private_failure(record)
@@ -741,15 +771,11 @@ async def test_sdk_stream_failure_is_observed_before_and_after_output(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_sdk_nonstream_failure_has_diagnostics(sdk_models, caplog):
+async def test_nonstream_invalid_characters_failure_has_diagnostics(endpoints, caplog):
     error = _private_status_error(body={"base_resp": {"status_code": 1042}})
-
-    async def get_response(*_args, **_kwargs):
-        raise error
-
-    sdk_models["minimax"] = SimpleNamespace(get_response=get_response)
+    endpoints["minimax"].script = [error]
     with pytest.raises(openai.APIStatusError):
-        await sdk_model.build_failover_chat_model("synthetic").get_response("s", [], SimpleNamespace(reasoning=None))
+        await llm_failover.acreate_chat_completion(call_site="agent", session_id="synthetic", messages=[])
     record, = _diagnostics(caplog)
     _assert_private_failure(record)
     assert record.custom_fields["phase"] == "request"
@@ -804,12 +830,12 @@ async def test_polish_failure_uses_its_existing_source_label(endpoints, caplog):
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_httpx2_midstream_timeout_is_classified_without_reading_its_text(sdk_models, caplog):
+async def test_httpx2_midstream_timeout_is_classified_without_reading_its_text(stream_adapters, caplog):
     import httpx2
 
-    sdk_models["minimax"] = _StreamingModel([_event("response.output_text.delta")], httpx2.ReadTimeout("PRIVATE_TIMEOUT"))
+    stream_adapters["minimax"] = _StreamingAdapter([TextDelta(delta="a")], httpx2.ReadTimeout("PRIVATE_TIMEOUT"))
     with pytest.raises(httpx2.ReadTimeout):
-        await _drain(sdk_model.build_failover_chat_model("synthetic"))
+        await _drain(_failover_client("synthetic", stream_adapters))
     record, = _diagnostics(caplog)
     _assert_private_failure(record)
     assert record.custom_fields["failure_category"] == "timeout"
@@ -891,17 +917,16 @@ async def test_a_call_that_streamed_only_reasoning_is_served_by_the_backup(chunk
     scripts, calls = chunk_endpoints
     scripts["minimax"] = ([_chunk(role="assistant"), _reasoning_chunk("先想想第一章")], _read_timeout())
     scripts["deepseek"] = ([_chunk(role="assistant"), _chunk(content="答"), _chunk(finish_reason="stop")], None)
-    model = sdk_model.build_failover_chat_model("reasoning-only")
+    client = _failover_client("reasoning-only")
 
     with caplog.at_level("WARNING"):
-        events = await _drain_real(model)
+        events = await _drain_real(client)
 
-    types = [event.type for event in events]
-    assert "response.reasoning_summary_text.delta" in types  # the reasoning already shown stays
-    assert types[-1] == "response.completed"
-    assert events[-1].response.output[-1].content[0].text == "答"
+    assert any(isinstance(event, ReasoningDelta) for event in events)  # the reasoning already shown stays
+    assert isinstance(events[-1], ResponseDone)
+    assert events[-1].output_items[-1]["content"][0]["text"] == "答"
     assert calls == {"minimax": 1, "deepseek": 1}
-    assert model.served_model == "deepseek-flash"
+    assert client.served_model == "deepseek-flash"
     failover = [r for r in caplog.records if r.getMessage() == "LLM call failing over to the other provider"]
     assert failover and failover[0].custom_fields["after_reasoning"] is True
     # The author's next call in this chat goes to the backup as well.
@@ -921,9 +946,9 @@ async def test_an_error_event_inside_the_stream_is_answered_by_the_backup(chunk_
     scripts["minimax"] = ([_chunk(role="assistant"), _reasoning_chunk("想")], in_band)
     scripts["deepseek"] = ([_chunk(content="答"), _chunk(finish_reason="stop")], None)
 
-    events = await _drain_real(sdk_model.build_failover_chat_model("in-band"))
+    events = await _drain_real(_failover_client("in-band"))
 
-    assert events[-1].type == "response.completed"
+    assert isinstance(events[-1], ResponseDone)
     assert calls == {"minimax": 1, "deepseek": 1}
 
 
@@ -944,7 +969,7 @@ async def test_stream_error_explains_why_failover_cannot_run(chunk_endpoints, mo
     scripts["deepseek"] = ([_reasoning_chunk("PRIVATE_THOUGHT")], error)
 
     with caplog.at_level("WARNING"), pytest.raises(openai.APIError) as raised:
-        await _drain_real(sdk_model.build_failover_chat_model("unavailable-backup"))
+        await _drain_real(_failover_client("unavailable-backup"))
 
     assert raised.value is error
     assert calls == {"minimax": 1, "deepseek": int(case == "providers_exhausted")}
@@ -970,7 +995,7 @@ async def test_in_stream_errors_never_open_the_circuit_for_other_authors(chunk_e
     for session in ("author-a", "author-b", "author-c"):
         scripts["minimax"] = ([_chunk(role="assistant"), _reasoning_chunk("想")], in_band)
         scripts["deepseek"] = ([_chunk(content="答"), _chunk(finish_reason="stop")], None)
-        await _drain_real(sdk_model.build_failover_chat_model(session))
+        await _drain_real(_failover_client(session))
 
     assert llm_failover.ordered_providers("author-a")[0].name == "deepseek"  # that session moved
     assert llm_failover.ordered_providers("someone-else")[0].name == "minimax"  # nobody else did
@@ -986,14 +1011,14 @@ async def test_each_call_records_how_much_it_thought_before_answering(chunk_endp
     scripts, _calls = chunk_endpoints
     scripts["minimax"] = ([_chunk(role="assistant"), _reasoning_chunk("先想"), _reasoning_chunk("再想想"),
                            _chunk(content="答"), _reasoning_chunk("答完又想"), _chunk(finish_reason="stop")], None)
-    model = sdk_model.build_failover_chat_model("observe")
+    client = _failover_client("observe")
 
-    await _drain_real(model)
+    await _drain_real(client)
 
-    chars, first_answer_ms = model.take_thinking_before_answer()
+    chars, first_answer_ms = client.take_thinking_before_answer()
     assert chars == len("先想再想想")  # reasoning after the answer started is not counted
     assert isinstance(first_answer_ms, int)
-    assert model.take_thinking_before_answer() is None  # taken once, by the usage hook
+    assert client.take_thinking_before_answer() is None  # taken once, by usage metering
 
 
 @pytest.mark.unit
@@ -1004,7 +1029,7 @@ async def test_a_call_that_failed_while_thinking_is_logged_with_what_it_thought(
     scripts["deepseek"] = ([_chunk(content="答"), _chunk(finish_reason="stop")], None)
 
     with caplog.at_level("INFO"):
-        await _drain_real(sdk_model.build_failover_chat_model("observe-fail"))
+        await _drain_real(_failover_client("observe-fail"))
 
     lines = [r.custom_fields for r in caplog.records if r.getMessage() == "LLM call thinking before answer"]
     assert lines and lines[0]["outcome"] == "failed"
@@ -1014,24 +1039,22 @@ async def test_a_call_that_failed_while_thinking_is_logged_with_what_it_thought(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_usage_hook_logs_reasoning_tokens_with_the_thinking_observation(caplog):
-    from agent.openai_agents.usage_hooks import build_agent_run_hooks
+async def test_usage_metering_logs_reasoning_tokens_with_the_thinking_observation(caplog, monkeypatch):
+    from agent.runtime.usage_metering import record_turn_usage
+    from services.usage.llm_usage_service import CallTiming, LLMUsageAttribution
 
-    class _Model:
-        served_model = "MiniMax-M3.1-Flash"
-        served_key_slot = "secondary"
-
-        def take_call_timing(self):
-            return SimpleNamespace(duration_ms=4200, outcome="success", ttft_ms=900)
-
-        def take_thinking_before_answer(self):
-            return (1234, 3100)
-
+    monkeypatch.setattr("agent.runtime.usage_metering.schedule_llm_usage_record", lambda *_a, **_kw: None)
     usage = SimpleNamespace(output_tokens=900, output_tokens_details=SimpleNamespace(reasoning_tokens=700),
                             input_tokens=10, input_tokens_details=None, total_tokens=910)
-    hooks = build_agent_run_hooks("MiniMax-M3.1-Flash")
     with caplog.at_level("INFO"):
-        await hooks.on_llm_end(None, SimpleNamespace(model=_Model()), SimpleNamespace(usage=usage, output=[]))
+        record_turn_usage(
+            LLMUsageAttribution(user_id="u", source="agent"),
+            model="MiniMax-M3.1-Flash",
+            usage=usage,
+            timing=CallTiming(outcome="success", duration_ms=4200, ttft_ms=900),
+            thinking_before_answer=(1234, 3100),
+            key_slot="secondary",
+        )
 
     line = next(r.custom_fields for r in caplog.records if r.getMessage() == "LLM call thinking before answer")
     assert (line["outcome"], line["thinking_chars_before_answer"], line["first_answer_ms"]) == ("completed", 1234, 3100)
@@ -1041,21 +1064,23 @@ async def test_usage_hook_logs_reasoning_tokens_with_the_thinking_observation(ca
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_a_broken_thinking_observation_never_fails_the_run(caplog):
-    from agent.openai_agents.usage_hooks import build_agent_run_hooks
+async def test_a_broken_thinking_observation_never_fails_the_run(caplog, monkeypatch):
+    from agent.runtime import usage_metering
+    from services.usage.llm_usage_service import LLMUsageAttribution
 
-    class _Model:
-        served_model = "MiniMax-M3.1-Flash"
+    monkeypatch.setattr(usage_metering, "schedule_llm_usage_record", lambda *_a, **_kw: None)
 
-        def take_call_timing(self):
-            return None
+    def broken_log(*_args, **_kwargs):
+        raise RuntimeError("observation broke")
 
-        def take_thinking_before_answer(self):
-            raise RuntimeError("observation broke")
-
-    hooks = build_agent_run_hooks("MiniMax-M3.1-Flash")
+    monkeypatch.setattr(usage_metering, "log_thinking_before_answer", broken_log)
     with caplog.at_level("WARNING"):
-        await hooks.on_llm_end(None, SimpleNamespace(model=_Model()), SimpleNamespace(usage=None, output=[]))
+        usage_metering.record_turn_usage(
+            LLMUsageAttribution(user_id="u", source="agent"),
+            model="MiniMax-M3.1-Flash",
+            usage=None,
+            thinking_before_answer=(10, 5),
+        )
 
     assert any(
         "Thinking observation after model call failed: observation broke" in r.getMessage()
@@ -1070,18 +1095,15 @@ def _tool_turn(call_id: str, *, reasoning: str | None) -> list[dict]:
     items: list[dict] = []
     if reasoning is not None:
         items.append({"type": "reasoning", "id": f"r-{call_id}", "summary": [{"type": "summary_text", "text": reasoning}]})
-    items.append({"type": "function_call", "call_id": call_id, "name": "query_files", "arguments": "{}"})
+    items.append({"type": "function_call", "call_id": call_id, "name": "read_files", "arguments": "{}"})
     items.append({"type": "function_call_output", "call_id": call_id, "output": "[]"})
     return items
 
 
-async def _drain_input(model, run_input) -> list[object]:
-    from agents import ModelSettings
-    from agents.models.interface import ModelTracing
-
+async def _drain_input(client: FailoverStreamClient, run_input) -> list[object]:
     return [
         event
-        async for event in model.stream_response("sys", run_input, ModelSettings(), [], None, [], ModelTracing.DISABLED)
+        async for event in client.stream_turn(ModelTurnInput(system_prompt="sys", items=run_input))
     ]
 
 
@@ -1101,7 +1123,7 @@ async def test_no_failover_when_the_backup_would_reject_a_tool_turn_without_reas
     run_input = [{"role": "user", "content": "写第三章"}, *_tool_turn("c1", reasoning=None)]
 
     with caplog.at_level("WARNING"), pytest.raises(openai.APIError):
-        await _drain_input(sdk_model.build_failover_chat_model("gap"), run_input)
+        await _drain_input(_failover_client("gap"), run_input)
 
     assert calls == {"minimax": 1, "deepseek": 0}
     assert [r for r in caplog.records if r.getMessage().startswith("LLM failover skipped")]
@@ -1125,48 +1147,36 @@ async def test_failover_still_happens_when_the_backup_accepts_the_input(chunk_en
     scripts["minimax"] = ([_chunk(role="assistant"), _reasoning_chunk("想")], _in_band_error())
     scripts["deepseek"] = ([_chunk(content="答"), _chunk(finish_reason="stop")], None)
 
-    events = await _drain_input(sdk_model.build_failover_chat_model("no-gap"), run_input)
+    events = await _drain_input(_failover_client("no-gap"), run_input)
 
-    assert events[-1].type == "response.completed"
+    assert isinstance(events[-1], ResponseDone)
     assert calls == {"minimax": 1, "deepseek": 1}
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_single_shot_agent_calls_skip_a_failover_the_backup_would_reject(sdk_models):
-    calls = {"minimax": 0, "deepseek": 0}
-
-    def answer(name, outcome):
-        async def get_response(*_args, **_kwargs):
-            calls[name] += 1
-            if isinstance(outcome, BaseException):
-                raise outcome
-            return outcome
-
-        return SimpleNamespace(get_response=get_response)
-
-    sdk_models["minimax"] = answer("minimax", _status_error(openai.InternalServerError, 503))
-    sdk_models["deepseek"] = answer("deepseek", "ok")
+async def test_pre_stream_503_also_skips_a_failover_the_backup_would_reject(stream_adapters):
+    stream_adapters["minimax"] = _StreamingAdapter([], error=_status_error(openai.InternalServerError, 503))
+    stream_adapters["deepseek"] = _StreamingAdapter([TextDelta(delta="ok"), ResponseDone(output_items=[])])
     run_input = [{"role": "user", "content": "写第三章"}, *_tool_turn("c1", reasoning=None)]
 
     with pytest.raises(openai.InternalServerError):
-        await sdk_model.build_failover_chat_model("gap-single").get_response("s", run_input, SimpleNamespace(reasoning=None))
-    assert calls == {"minimax": 1, "deepseek": 0}
+        await _drain(_failover_client("gap-prestream", stream_adapters), items=run_input)
+    assert stream_adapters["minimax"].calls == 1
+    assert stream_adapters["deepseek"].calls == 0
 
 
 @pytest.mark.unit
-def test_an_input_the_sdk_cannot_convert_keeps_the_existing_failover(monkeypatch):
-    from agents.models.chatcmpl_converter import Converter
-
+def test_an_input_the_converter_cannot_convert_keeps_the_existing_failover(monkeypatch):
     def broken(*_args, **_kwargs):
         raise ValueError("unsupported item")
 
-    monkeypatch.setattr(Converter, "items_to_messages", broken)
+    monkeypatch.setattr(ItemWireConverter, "to_chat_messages", classmethod(broken))
     deepseek = llm_providers.ModelProvider(
         slot="backup", kind=llm_providers.DEEPSEEK, model="deepseek-flash", api_key="synthetic",
         base_url="https://llm.test", reasoning_effort=None,
     )
-    assert sdk_model._rejects_missing_tool_turn_reasoning(deepseek, [{"type": "unknown"}]) is False
+    assert ItemWireConverter.rejects_missing_tool_turn_reasoning(deepseek, [{"type": "unknown"}]) is False
 
 
 # ------------------------------------------- the reply that must be a pending file's body
@@ -1184,33 +1194,14 @@ def request_tools():
         req_ctx.clear()
 
 
-def _settings(tool_choice=None):
-    from agents import ModelSettings
-
-    return ModelSettings(tool_choice=tool_choice)
-
-
-def _tool():
-    from agents import FunctionTool
-
-    async def _invoke(_ctx, _args):
-        return "{}"
-
-    return FunctionTool(
-        name="update_project", description="d",
-        params_json_schema={"type": "object", "properties": {}, "additionalProperties": False},
-        on_invoke_tool=_invoke,
-    )
-
-
 @pytest.fixture
 def recorded_requests(endpoints, monkeypatch):
-    """Real SDK models on clients that record each request's arguments and stream a short answer."""
+    """Real ChatCompletionsStreamAdapter on clients that record each request's arguments and stream an answer."""
     monkeypatch.setenv("MINIMAX_API_SURFACE", "chat_completions")
     requests: list[tuple[str, dict]] = []
     failures: dict[str, BaseException] = {}
-    # Non-streaming answers, in order (default: a <file> body).
-    replies: list[dict] = []
+    # Scripted streaming chunk lists, in order (default: a <file> body).
+    stream_scripts: list[list] = []
 
     def client_for(provider):
         client = openai.AsyncOpenAI(api_key="synthetic", base_url="https://llm.test/v1", max_retries=0)
@@ -1219,19 +1210,15 @@ def recorded_requests(endpoints, monkeypatch):
             requests.append((provider.name, kwargs))
             if provider.name in failures:
                 raise failures.pop(provider.name)
-            if not kwargs.get("stream"):
-                from openai.types.chat import ChatCompletion
-
-                return ChatCompletion.model_validate({
-                    "id": "c", "object": "chat.completion", "created": 0, "model": "synthetic",
-                    "choices": [{"index": 0, "finish_reason": "stop", "message": (
-                        replies.pop(0) if replies else {"role": "assistant", "content": "<file>正文</file>"}
-                    )}],
-                })
+            chunks = (
+                stream_scripts.pop(0)
+                if stream_scripts
+                else [_chunk(role="assistant", content="<file>正文</file>"), _chunk(finish_reason="stop")]
+            )
 
             async def stream():
-                yield _chunk(role="assistant", content="<file>正文</file>")
-                yield _chunk(finish_reason="stop")
+                for chunk in chunks:
+                    yield chunk
 
             return stream()
 
@@ -1239,25 +1226,23 @@ def recorded_requests(endpoints, monkeypatch):
         return client
 
     monkeypatch.setattr(llm_providers, "get_async_client", client_for)
-    sdk_model._models.clear()
-    yield requests, failures, replies
-    sdk_model._models.clear()
+    llm_providers.reset_provider_client_cache()
+    yield requests, failures, stream_scripts
+    llm_providers.reset_provider_client_cache()
 
 
-async def _model_call(model, *, stream: bool, tool_choice=None):
-    from agents.models.interface import ModelTracing
-
-    args = ("sys", "写第一章", _settings(tool_choice), [_tool()], None, [], ModelTracing.DISABLED)
-    if stream:
-        return [event async for event in model.stream_response(*args)]
-    return await model.get_response(*args, previous_response_id=None, conversation_id=None, prompt=None)
+async def _model_call(client: FailoverStreamClient):
+    turn_input = ModelTurnInput(
+        system_prompt="sys",
+        items=[{"role": "user", "content": "写第一章"}],
+    )
+    return [event async for event in client.stream_turn(turn_input)]
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-@pytest.mark.parametrize("stream", [True, False])
 async def test_pending_file_body_reply_keeps_default_tool_choice_for_prompt_cache(
-    request_tools, recorded_requests, stream
+    request_tools, recorded_requests
 ):
     """MiniMax strips its ~4.3k tools block on tool_choice='none', breaking the cached prefix.
 
@@ -1266,7 +1251,7 @@ async def test_pending_file_body_reply_keeps_default_tool_choice_for_prompt_cach
     """
     requests, _, _ = recorded_requests
     served_providers: list[str] = []
-    model = sdk_model.build_failover_chat_model(
+    client = _failover_client(
         "body-reply",
         on_served_provider=lambda p: served_providers.append(f"{p.name}:{p.model}:{p.key_slot}"),
     )
@@ -1274,14 +1259,14 @@ async def test_pending_file_body_reply_keeps_default_tool_choice_for_prompt_cach
     request_tools.begin_model_reply()  # reply 1 creates the file
     request_tools.set_pending_empty_file("f1", "第一章", "v1")
     request_tools.begin_model_reply()  # reply 2: pending <file> body
-    await _model_call(model, stream=stream)
+    await _model_call(client)
     request_tools.mark_latest_pending_body_streamed()
     assert request_tools.rearm_pending_file_body("f1") is True
     request_tools.begin_model_reply()  # FILE_BODY_RESUME correction call
-    await _model_call(model, stream=stream)
+    await _model_call(client)
     request_tools.clear_pending_empty_file("f1")  # body saved
     request_tools.begin_model_reply()  # reply 3: self-check / next write_chapter
-    await _model_call(model, stream=stream)
+    await _model_call(client)
 
     assert len(requests) == 3
     for _name, kwargs in requests:
@@ -1297,9 +1282,8 @@ async def test_pending_file_body_reply_keeps_default_tool_choice_for_prompt_cach
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-@pytest.mark.parametrize("stream", [True, False])
 async def test_failover_during_body_reply_keeps_tool_choice_and_reports_backup_provider(
-    request_tools, recorded_requests, stream
+    request_tools, recorded_requests
 ):
     requests, failures, _ = recorded_requests
     failures["minimax"] = _status_error(openai.InternalServerError, 503)
@@ -1309,72 +1293,79 @@ async def test_failover_during_body_reply_keeps_tool_choice_and_reports_backup_p
     request_tools.set_pending_empty_file("f1", "第一章", "v1")
     request_tools.begin_model_reply()
     await _model_call(
-        sdk_model.build_failover_chat_model(
+        _failover_client(
             "body-reply-failover",
             on_served_provider=lambda p: served_providers.append(f"{p.name}:{p.model}:{p.key_slot}"),
-        ),
-        stream=stream,
-        tool_choice="auto",
+        )
     )
 
-    assert [(name, kwargs["tool_choice"]) for name, kwargs in requests] == [
-        ("minimax", "auto"),
-        ("deepseek", "auto"),
-    ]
+    assert [name for name, _kwargs in requests] == ["minimax", "deepseek"]
+    assert all(kwargs.get("tool_choice") != "none" for _name, kwargs in requests)
     assert served_providers == ["deepseek:deepseek-flash:primary"]
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_pending_body_guard_and_stop_hook_enforce_two_reply_protocol_without_tool_choice_none(
-    request_tools, recorded_requests
+    request_tools, recorded_requests, monkeypatch
 ):
     """Without tool_choice='none', if the model attempts a tool call while a file body is pending,
-    the synchronous file_body_pending guard rejects it and _stop_run_after_tools ends the run."""
-    from agents import Agent, ModelSettings, Runner
+    the synchronous file_body_pending guard rejects it and Hook 5 ends the run."""
+    from openai.types.chat import ChatCompletionChunk
 
-    from agent.openai_agents.runner import _stop_run_after_tools
-    from agent.openai_agents.tools_adapter import build_agent_function_tools
-    from agent.openai_agents.usage_hooks import build_agent_run_hooks
+    from agent.runtime.runner import run_native_streaming_agent
 
-    requests, _, replies = recorded_requests
+    monkeypatch.setattr("agent.runtime.usage_metering.schedule_llm_usage_record", lambda *_a, **_kw: None)
+    requests, _, stream_scripts = recorded_requests
 
     request_tools.begin_model_reply()  # reply 1 created f1
     request_tools.set_pending_empty_file("f1", "第一章", "v1")
 
-    agent = Agent(
-        name="loop",
-        instructions="sys",
-        model=sdk_model.build_failover_chat_model("guard-enforcement"),
-        model_settings=ModelSettings(),
-        tools=build_agent_function_tools(),
-        tool_use_behavior=_stop_run_after_tools,
-    )
     # Model ignores prompt and tries to call conflicting write tool edit_file instead of writing <file> body.
-    replies.append({
-        "role": "assistant",
-        "content": None,
-        "tool_calls": [
-            {
-                "id": "call_rogue",
-                "type": "function",
-                "function": {
-                    "name": "edit_file",
-                    "arguments": '{"id":"f1","edits":[{"op":"replace","old":"a","new":"b"}]}',
+    stream_scripts.append([
+        ChatCompletionChunk.model_validate({
+            "id": "c1",
+            "object": "chat.completion.chunk",
+            "created": 0,
+            "model": "MiniMax-M3.1-Flash",
+            "choices": [{
+                "index": 0,
+                "delta": {
+                    "role": "assistant",
+                    "tool_calls": [{
+                        "index": 0,
+                        "id": "call_rogue",
+                        "type": "function",
+                        "function": {
+                            "name": "edit_file",
+                            "arguments": '{"id":"f1","edits":[{"op":"replace","old":"a","new":"b"}]}',
+                        },
+                    }],
                 },
-            },
-        ],
-    })
-    hooks = build_agent_run_hooks("MiniMax-M3.1-Flash", request_context=request_tools)
-    result = await Runner.run(agent, "写第一章正文", context=request_tools, hooks=hooks)
+                "finish_reason": None,
+            }],
+        }),
+        _chunk(finish_reason="tool_calls"),
+    ])
 
-    # Only 1 model call happened: _stop_run_after_tools synchronously ended the run after rejection.
+    state = {"user_message": "写第一章正文", "history_items": [], "request_context": request_tools}
+    _ = [
+        ev
+        async for ev in run_native_streaming_agent(
+            state=state,
+            agent_type="loop",
+            system_prompt="sys",
+            request_context=request_tools,
+        )
+    ]
+
+    # Only 1 model call happened: Hook 5 synchronously ended the run after file_body_pending rejection.
     assert len(requests) == 1
     assert requests[0][1].get("tool_choice") != "none"
     # Tool output carried file_body_pending rejection and f1 remains pending for FILE_BODY_RESUME.
     outputs = [
         item["output"]
-        for item in result.to_input_list()
+        for item in (state.get("run_items") or [])
         if isinstance(item, dict) and item.get("type") == "function_call_output"
     ]
     assert len(outputs) == 1
@@ -1384,128 +1375,127 @@ async def test_pending_body_guard_and_stop_hook_enforce_two_reply_protocol_witho
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_agent_stream_stalled_during_reasoning_times_out_and_fails_over(sdk_models, monkeypatch):
+async def test_agent_stream_stalled_during_reasoning_times_out_and_fails_over(stream_adapters, monkeypatch):
     """A stream that stalls mid-reasoning (even while emitting empty keepalive frames) must
     time out cleanly and fail over to the backup while no answer output has started."""
     monkeypatch.setenv("MINIMAX_CLIENT_TIMEOUT_S", "0.05")
     closed = False
 
-    class _StalledReasoningModel:
+    class _StalledReasoningAdapter:
         calls = 0
 
-        async def stream_response(self, *_args, **_kwargs):
+        async def stream_turn(self, *_args, **_kwargs):
             nonlocal closed
             self.calls += 1
             try:
-                yield SimpleNamespace(type="response.created")
-                yield SimpleNamespace(type="response.reasoning_text.delta", delta="先思考一下")
+                yield ResponseStarted()
+                yield ReasoningDelta(delta="先思考一下")
                 # Keep emitting empty keepalive frames faster than the 50ms timeout:
                 # raw byte timeouts would keep resetting, but meaningful-delta idle timeout must fire.
                 for _ in range(10):
                     await asyncio.sleep(0.015)
-                    yield SimpleNamespace(type="response.output_text.delta", delta="")
+                    yield TextDelta(delta="")
             finally:
                 closed = True
 
-    sdk_models["minimax"] = _StalledReasoningModel()
-    sdk_models["deepseek"] = _StreamingModel([
-        SimpleNamespace(type="response.output_text.delta", delta="备源回复"),
-        SimpleNamespace(type="response.completed"),
+    stream_adapters["minimax"] = _StalledReasoningAdapter()
+    stream_adapters["deepseek"] = _StreamingAdapter([
+        TextDelta(delta="备源回复"),
+        ResponseDone(output_items=[]),
     ])
-    model = sdk_model.build_failover_chat_model("stalled-reasoning")
+    client = _failover_client("stalled-reasoning", stream_adapters)
 
-    events = await _drain(model)
+    events = await _drain(client)
 
     assert closed is True
-    assert model.served_model == "deepseek-flash"
-    assert any(getattr(e, "delta", None) == "备源回复" for e in events)
+    assert client.served_model == "deepseek-flash"
+    assert any(isinstance(e, TextDelta) and e.delta == "备源回复" for e in events)
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_agent_stream_stalled_after_answer_raises_timeout_and_marks_unrecovered_provider_error(
-    sdk_models, monkeypatch
+    stream_adapters, monkeypatch
 ):
     """Once answer text has started, a stalled stream raises TimeoutError without duplicating
     output on the backup, records unrecovered_provider_error, and pins the retry."""
     monkeypatch.setenv("MINIMAX_CLIENT_TIMEOUT_S", "0.05")
 
-    class _StalledAfterAnswerModel:
+    class _StalledAfterAnswerAdapter:
         calls = 0
 
-        async def stream_response(self, *_args, **_kwargs):
+        async def stream_turn(self, *_args, **_kwargs):
             self.calls += 1
-            yield SimpleNamespace(type="response.output_text.delta", delta="已开始写正文")
+            yield TextDelta(delta="已开始写正文")
             await asyncio.sleep(0.5)
 
-    sdk_models["minimax"] = _StalledAfterAnswerModel()
-    sdk_models["deepseek"] = _StreamingModel([SimpleNamespace(type="response.output_text.delta", delta="retry-ok")])
-    model = sdk_model.build_failover_chat_model("stalled-after-answer")
+    stream_adapters["minimax"] = _StalledAfterAnswerAdapter()
+    stream_adapters["deepseek"] = _StreamingAdapter([TextDelta(delta="retry-ok"), ResponseDone(output_items=[])])
+    client = _failover_client("stalled-after-answer", stream_adapters)
 
     with pytest.raises(TimeoutError, match="minimax stream produced no output"):
-        await _drain(model)
+        await _drain(client)
 
-    assert sdk_models["deepseek"].calls == 0
-    assert isinstance(model.unrecovered_provider_error, TimeoutError)
+    assert stream_adapters["deepseek"].calls == 0
+    assert isinstance(client.unrecovered_provider_error, TimeoutError)
     # Next turn in the same session routes directly to the backup.
-    retry_events = await _drain(sdk_model.build_failover_chat_model("stalled-after-answer"))
-    assert [getattr(e, "delta", None) for e in retry_events] == ["retry-ok"]
+    retry_events = await _drain(_failover_client("stalled-after-answer", stream_adapters))
+    assert [e.delta for e in retry_events if isinstance(e, TextDelta)] == ["retry-ok"]
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_agent_stream_continuous_meaningful_deltas_do_not_hit_idle_timeout(sdk_models, monkeypatch):
+async def test_agent_stream_continuous_meaningful_deltas_do_not_hit_idle_timeout(stream_adapters, monkeypatch):
     """Ongoing reasoning/text deltas keep resetting the idle timer even when total duration exceeds it."""
     monkeypatch.setenv("MINIMAX_CLIENT_TIMEOUT_S", "0.2")
 
-    class _SlowHealthyModel:
+    class _SlowHealthyAdapter:
         calls = 0
 
-        async def stream_response(self, *_args, **_kwargs):
+        async def stream_turn(self, *_args, **_kwargs):
             self.calls += 1
             for idx in range(5):
                 await asyncio.sleep(0.05)
-                yield SimpleNamespace(type="response.reasoning_text.delta", delta=f"r{idx}")
-            yield SimpleNamespace(type="response.output_text.delta", delta="done")
-            yield SimpleNamespace(type="response.completed")
+                yield ReasoningDelta(delta=f"r{idx}")
+            yield TextDelta(delta="done")
+            yield ResponseDone(output_items=[])
 
-    sdk_models["minimax"] = _SlowHealthyModel()
-    sdk_models["deepseek"] = _StreamingModel([])
-    model = sdk_model.build_failover_chat_model("slow-healthy")
+    stream_adapters["minimax"] = _SlowHealthyAdapter()
+    stream_adapters["deepseek"] = _StreamingAdapter([])
+    client = _failover_client("slow-healthy", stream_adapters)
 
-    events = await _drain(model)
+    events = await _drain(client)
 
-    assert model.served_model == "MiniMax-M3.1-Flash"
-    assert sdk_models["deepseek"].calls == 0
-    assert any(getattr(e, "delta", None) == "done" for e in events)
+    assert client.served_model == "MiniMax-M3.1-Flash"
+    assert stream_adapters["deepseek"].calls == 0
+    assert any(isinstance(e, TextDelta) and e.delta == "done" for e in events)
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_agent_stream_closes_inner_generator_immediately_on_caller_aclose(sdk_models):
-    """Exiting FailoverChatModel.stream_response at a yield deterministically closes the inner stream."""
+async def test_agent_stream_closes_inner_generator_immediately_on_caller_aclose(stream_adapters):
+    """Exiting FailoverStreamClient.stream_turn at a yield deterministically closes the inner stream."""
     closed = False
 
-    class _InfiniteStreamModel:
+    class _InfiniteStreamAdapter:
         calls = 0
 
-        async def stream_response(self, *_args, **_kwargs):
+        async def stream_turn(self, *_args, **_kwargs):
             nonlocal closed
             self.calls += 1
             try:
-                yield SimpleNamespace(type="response.output_text.delta", delta="first")
-                yield SimpleNamespace(type="response.output_text.delta", delta="second")
+                yield TextDelta(delta="first")
+                yield TextDelta(delta="second")
             finally:
                 closed = True
 
-    sdk_models["minimax"] = _InfiniteStreamModel()
-    sdk_models["deepseek"] = _StreamingModel([])
-    model = sdk_model.build_failover_chat_model("caller-aclose")
-    settings = SimpleNamespace(reasoning=None)
+    stream_adapters["minimax"] = _InfiniteStreamAdapter()
+    stream_adapters["deepseek"] = _StreamingAdapter([])
+    client = _failover_client("caller-aclose", stream_adapters)
 
-    stream = model.stream_response("sys", [], settings, [], None, [], None)
+    stream = client.stream_turn(ModelTurnInput(system_prompt="sys", items=[]))
     first = await stream.__anext__()
-    assert getattr(first, "delta", None) == "first"
+    assert isinstance(first, TextDelta) and first.delta == "first"
     assert closed is False
 
     await stream.aclose()
@@ -1517,15 +1507,15 @@ async def test_agent_stream_closes_inner_generator_immediately_on_caller_aclose(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_agent_stream_preserves_inner_timeout_error_message(sdk_models):
+async def test_agent_stream_preserves_inner_timeout_error_message(stream_adapters):
     """A TimeoutError raised directly by the upstream iterator before idle expiry is not masked."""
     inner_err = TimeoutError("upstream read socket timed out")
-    sdk_models["minimax"] = _StreamingModel(
-        [SimpleNamespace(type="response.output_text.delta", delta="partial")],
+    stream_adapters["minimax"] = _StreamingAdapter(
+        [TextDelta(delta="partial")],
         error=inner_err,
     )
-    sdk_models["deepseek"] = _StreamingModel([])
-    model = sdk_model.build_failover_chat_model("inner-timeout")
+    stream_adapters["deepseek"] = _StreamingAdapter([])
+    client = _failover_client("inner-timeout", stream_adapters)
 
     with pytest.raises(TimeoutError, match="upstream read socket timed out"):
-        await _drain(model)
+        await _drain(client)

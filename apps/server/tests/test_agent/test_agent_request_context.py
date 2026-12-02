@@ -31,23 +31,19 @@ from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 import pytest
-from agents import Model, RunContextWrapper
-from openai.types.responses import (
-    Response,
-    ResponseCompletedEvent,
-    ResponseFunctionToolCall,
-    ResponseOutputMessage,
-    ResponseOutputText,
-    ResponseTextDeltaEvent,
-    ResponseUsage,
-)
-from openai.types.responses.response_usage import InputTokensDetails, OutputTokensDetails
 from sqlmodel import Session
 
 from agent.core.workflow_events import StreamEventType
-from agent.openai_agents import model as model_module
-from agent.openai_agents import runner as runner_module
-from agent.openai_agents.tools_adapter import build_agent_function_tools
+from agent.runtime import (
+    ModelTurnInput,
+    ResponseDone,
+    TextDelta,
+    ToolCallDone,
+    ToolCallStart,
+    ToolExecutor,
+)
+from agent.runtime import failover_client as failover_client_module
+from agent.runtime import runner as runner_module
 from agent.tools.tool_context import AgentRequestContext, unwrap_request_context
 from models import File, Project, User
 from tests.conftest import TestSessionLocal
@@ -55,84 +51,60 @@ from tests.conftest import TestSessionLocal
 pytestmark = [pytest.mark.unit, pytest.mark.asyncio]
 
 
-def _make_response(resp_id: str, output: list[Any]) -> Response:
-    return Response(
-        id=resp_id,
-        created_at=0.0,
-        model="synthetic-sdk-model",
-        object="response",
-        output=output,
-        parallel_tool_calls=True,
-        tool_choice="auto",
-        tools=[],
-        status="completed",
-        usage=ResponseUsage(
-            input_tokens=12,
-            input_tokens_details=InputTokensDetails(cached_tokens=0, cache_write_tokens=0),
-            output_tokens=6,
-            output_tokens_details=OutputTokensDetails(reasoning_tokens=0),
-            total_tokens=18,
-        ),
+def _make_usage() -> Any:
+    return SimpleNamespace(
+        input_tokens=12,
+        input_tokens_details=SimpleNamespace(cached_tokens=0, cache_write_tokens=0),
+        output_tokens=6,
+        output_tokens_details=SimpleNamespace(reasoning_tokens=0),
+        total_tokens=18,
     )
 
 
-class _ScriptedSdkModel(Model):
-    """Minimal real ``agents.Model`` subclass to drive genuine ``Runner.run_streamed``."""
+class _ScriptedNativeClient:
+    """Minimal scripted native model client to drive genuine ``run_native_streaming_agent``."""
 
-    def __init__(self, turns: list[list[Any]]) -> None:
+    def __init__(self, turns: list[list[dict[str, Any]]]) -> None:
         self._turns = list(turns)
-        self.calls: list[dict[str, Any]] = []
+        self.calls: list[ModelTurnInput] = []
+        self.served_model = "synthetic-native-model"
+        self.served_key_slot = None
+        self.unrecovered_provider_error = None
+        self.last_response_output_capped = False
+        self.last_response_stop_basis = "completed"
 
-    async def get_response(self, *args: Any, **kwargs: Any) -> Any:  # pragma: no cover
-        raise NotImplementedError("streaming path only")
+    def take_call_timing(self) -> Any:
+        return None
 
-    def stream_response(
-        self,
-        system_instructions: str | None,
-        input: Any,
-        model_settings: Any,
-        tools: list[Any],
-        output_schema: Any,
-        handoffs: list[Any],
-        tracing: Any,
-        *,
-        previous_response_id: str | None = None,
-        conversation_id: str | None = None,
-        prompt: Any = None,
-    ) -> AsyncIterator[Any]:
+    def take_thinking_before_answer(self) -> Any:
+        return None
+
+    def stream_turn(self, turn_input: ModelTurnInput) -> AsyncIterator[Any]:
         turn_index = len(self.calls)
-        self.calls.append(
-            {
-                "system_instructions": system_instructions,
-                "input": input,
-                "model_settings": model_settings,
-                "tools": tools,
-            }
-        )
+        self.calls.append(turn_input)
         output_items = self._turns[turn_index] if turn_index < len(self._turns) else []
 
         async def _events() -> AsyncIterator[Any]:
-            seq = 0
-            for item in output_items:
-                if isinstance(item, ResponseOutputMessage):
-                    for part in item.content:
-                        if isinstance(part, ResponseOutputText) and part.text:
-                            yield ResponseTextDeltaEvent(
-                                type="response.output_text.delta",
-                                content_index=0,
-                                delta=part.text,
-                                item_id=item.id,
-                                output_index=0,
-                                sequence_number=seq,
-                                logprobs=[],
-                            )
-                            seq += 1
-            resp = _make_response(f"resp-{turn_index}", output_items)
-            yield ResponseCompletedEvent(
-                type="response.completed",
-                response=resp,
-                sequence_number=seq,
-            )
+            for idx, item in enumerate(output_items):
+                if item.get("type") == "message":
+                    for part in item.get("content", []):
+                        if part.get("type") == "output_text" and part.get("text"):
+                            yield TextDelta(part["text"])
+                elif item.get("type") == "function_call":
+                    yield ToolCallStart(
+                        output_index=idx,
+                        item_id=str(item.get("id") or f"fc-{idx}"),
+                        call_id=item["call_id"],
+                        name=item["name"],
+                    )
+                    yield ToolCallDone(
+                        output_index=idx,
+                        item_id=str(item.get("id") or f"fc-{idx}"),
+                        call_id=item["call_id"],
+                        name=item["name"],
+                        arguments=item["arguments"],
+                    )
+            yield ResponseDone(output_items=output_items, usage=_make_usage())
 
         return _events()
 
@@ -186,36 +158,36 @@ async def test_real_sdk_runner_threads_agent_request_context_through_hooks_tools
         read_snapshots={},
     )
 
-    scripted_model = _ScriptedSdkModel(
+    scripted_model = _ScriptedNativeClient(
         turns=[
             [
-                ResponseFunctionToolCall(
-                    id="fc-1",
-                    call_id="call-sdk-read-1",
-                    name="read_files",
-                    arguments=json.dumps({"ids": [chapter.id]}),
-                    type="function_call",
-                    status="completed",
-                )
+                {
+                    "id": "fc-1",
+                    "call_id": "call-sdk-read-1",
+                    "name": "read_files",
+                    "arguments": json.dumps({"ids": [chapter.id]}),
+                    "type": "function_call",
+                    "status": "completed",
+                }
             ],
             [
-                ResponseOutputMessage(
-                    id="msg-2",
-                    type="message",
-                    role="assistant",
-                    status="completed",
-                    content=[ResponseOutputText(type="output_text", text="已读取第一章。", annotations=[])],
-                )
+                {
+                    "id": "msg-2",
+                    "type": "message",
+                    "role": "assistant",
+                    "status": "completed",
+                    "content": [{"type": "output_text", "text": "已读取第一章。", "annotations": []}],
+                }
             ],
         ]
     )
 
     observed_filter_contexts: list[AgentRequestContext | None] = []
-    orig_filter_call = runner_module._ModelCallCountingFilter.__call__
+    orig_prepare_call = runner_module._TurnBudgetController.prepare_call
 
-    def _spy_filter(self, filter_data):
-        observed_filter_contexts.append(unwrap_request_context(getattr(filter_data, "context", None)))
-        return orig_filter_call(self, filter_data)
+    def _spy_prepare_call(self, transcript_items, *, instructions_chars=0):
+        observed_filter_contexts.append(self._request_context)
+        return orig_prepare_call(self, transcript_items, instructions_chars=instructions_chars)
 
     state: dict[str, Any] = {
         "user_message": "读第一章",
@@ -227,18 +199,18 @@ async def test_real_sdk_runner_threads_agent_request_context_through_hooks_tools
         "request_context": req_ctx,
     }
     with (
-        patch("agent.openai_agents.runner.build_failover_chat_model", return_value=scripted_model),
-        patch("agent.openai_agents.runner._preferred_model_name", AsyncMock(return_value="synthetic-sdk-model")),
-        patch("agent.openai_agents.usage_hooks.schedule_llm_usage_record"),
-        patch.object(runner_module._ModelCallCountingFilter, "__call__", _spy_filter),
+        patch("agent.runtime.runner._preferred_model_name", AsyncMock(return_value="synthetic-native-model")),
+        patch("agent.runtime.usage_metering.schedule_llm_usage_record"),
+        patch.object(runner_module._TurnBudgetController, "prepare_call", _spy_prepare_call),
     ):
         events = [
             ev
-            async for ev in runner_module.run_openai_agents_streaming_agent(
+            async for ev in runner_module.run_native_streaming_agent(
                 state,
                 agent_type="loop",
                 system_prompt="synthetic system",
                 request_context=req_ctx,
+                model_client=scripted_model,
             )
         ]
 
@@ -276,26 +248,26 @@ async def test_real_sdk_runner_stops_on_overdue_file_body_via_run_context_wrappe
     # Arm a pending empty file at reply_seq=0; the first LLM call increments reply_seq to 1 (> 0 -> overdue).
     req_ctx.set_pending_empty_file("file-pending-1", "第一章")
 
-    scripted_model = _ScriptedSdkModel(
+    scripted_model = _ScriptedNativeClient(
         turns=[
             [
-                ResponseFunctionToolCall(
-                    id="fc-overdue",
-                    call_id="call-overdue-1",
-                    name="edit_file",
-                    arguments='{"id": "file-pending-1", "edits": []}',
-                    type="function_call",
-                    status="completed",
-                )
+                {
+                    "id": "fc-overdue",
+                    "call_id": "call-overdue-1",
+                    "name": "edit_file",
+                    "arguments": '{"id": "file-pending-1", "edits": []}',
+                    "type": "function_call",
+                    "status": "completed",
+                }
             ],
             [
-                ResponseOutputMessage(
-                    id="msg-unreachable",
-                    type="message",
-                    role="assistant",
-                    status="completed",
-                    content=[ResponseOutputText(type="output_text", text="不应进入第二次模型调用", annotations=[])],
-                )
+                {
+                    "id": "msg-unreachable",
+                    "type": "message",
+                    "role": "assistant",
+                    "status": "completed",
+                    "content": [{"type": "output_text", "text": "不应进入第二次模型调用", "annotations": []}],
+                }
             ],
         ]
     )
@@ -310,24 +282,24 @@ async def test_real_sdk_runner_stops_on_overdue_file_body_via_run_context_wrappe
         "request_context": req_ctx,
     }
     with (
-        patch("agent.openai_agents.runner.build_failover_chat_model", return_value=scripted_model),
-        patch("agent.openai_agents.runner._preferred_model_name", AsyncMock(return_value="synthetic-sdk-model")),
-        patch("agent.openai_agents.usage_hooks.schedule_llm_usage_record"),
+        patch("agent.runtime.runner._preferred_model_name", AsyncMock(return_value="synthetic-native-model")),
+        patch("agent.runtime.usage_metering.schedule_llm_usage_record"),
     ):
         events = [
             ev
-            async for ev in runner_module.run_openai_agents_streaming_agent(
+            async for ev in runner_module.run_native_streaming_agent(
                 state,
                 agent_type="loop",
                 system_prompt="synthetic system",
                 request_context=req_ctx,
+                model_client=scripted_model,
             )
         ]
 
-    # _stop_run_after_tools stopped the SDK run right after the overdue refusal (never called model turn 2).
+    # Hook 5 stopped the native run right after the overdue refusal (never called model turn 2).
     assert len(scripted_model.calls) == 1
-    # Never injects tool_choice="none" (preserves prompt-prefix cache stability).
-    assert getattr(scripted_model.calls[0]["model_settings"], "tool_choice", None) != "none"
+    # Never disables/overrides exposed tools (None -> full default tool catalog for prompt-prefix cache stability).
+    assert scripted_model.calls[0].tools is None
 
     tool_results = [ev for ev in events if ev.type == StreamEventType.TOOL_RESULT]
     assert len(tool_results) == 1
@@ -482,11 +454,7 @@ async def test_parallel_edit_file_calls_isolate_tool_ui_payloads_per_call_id(
         create_session_func=session_factory,
         read_snapshots={"file-A": "甲段原文。", "file-B": "乙段原文。"},
     )
-    tools = {t.name: t for t in build_agent_function_tools()}
-    edit_tool = tools["edit_file"]
-
-    ctx_a = SimpleNamespace(context=req_ctx, tool_call_id="call-parallel-A")
-    ctx_b = SimpleNamespace(context=req_ctx, tool_call_id="call-parallel-B")
+    executor = ToolExecutor(request_context=req_ctx)
     args_a = json.dumps(
         {"id": "file-A", "edits": [{"op": "replace", "old": "甲段原文。", "new": "甲段新文。"}]},
         ensure_ascii=False,
@@ -497,8 +465,8 @@ async def test_parallel_edit_file_calls_isolate_tool_ui_payloads_per_call_id(
     )
 
     out_a, out_b = await asyncio.gather(
-        edit_tool.on_invoke_tool(ctx_a, args_a),
-        edit_tool.on_invoke_tool(ctx_b, args_b),
+        executor.execute("edit_file", args_a, tool_call_id="call-parallel-A"),
+        executor.execute("edit_file", args_b, tool_call_id="call-parallel-B"),
     )
 
     assert json.loads(out_a)["status"] == "success"
@@ -523,8 +491,8 @@ async def test_parallel_edit_file_calls_isolate_tool_ui_payloads_per_call_id(
 
 
 async def test_failover_chat_model_is_decoupled_from_request_context_and_overdue_guard_is_isolated():
-    # FailoverChatModel module must not reference AgentRequestContext or legacy ToolContext.
-    source = inspect.getsource(model_module)
+    # FailoverStreamClient module must not reference AgentRequestContext or legacy ToolContext.
+    source = inspect.getsource(failover_client_module)
     assert "ToolContext" not in source
     assert "AgentRequestContext" not in source
     assert "_body_reply_settings" not in source
@@ -541,11 +509,12 @@ async def test_failover_chat_model_is_decoupled_from_request_context_and_overdue
     )
     ctx_clean.begin_model_reply()
 
-    tools = {t.name: t for t in build_agent_function_tools()}
+    overdue_executor = ToolExecutor(request_context=ctx_overdue)
     overdue_out = json.loads(
-        await tools["edit_file"].on_invoke_tool(
-            SimpleNamespace(context=ctx_overdue, tool_call_id="call-ov"),
+        await overdue_executor.execute(
+            "edit_file",
             '{"id": "file-1", "edits": []}',
+            tool_call_id="call-ov",
         )
     )
     assert overdue_out["status"] == "error"
@@ -556,31 +525,26 @@ async def test_failover_chat_model_is_decoupled_from_request_context_and_overdue
         return_value={"content": [{"type": "text", "text": '{"status":"success","data":{}}'}]}
     )
     with patch.dict(
-        "agent.openai_agents.tools_adapter.TOOL_FUNCTIONS",
+        "agent.runtime.tool_executor.TOOL_FUNCTIONS",
         {"edit_file": mock_edit},
     ):
-        fresh_tools = {t.name: t for t in build_agent_function_tools()}
+        clean_executor = ToolExecutor(request_context=ctx_clean)
         clean_out = json.loads(
-            await fresh_tools["edit_file"].on_invoke_tool(
-                SimpleNamespace(context=ctx_clean, tool_call_id="call-cl"),
+            await clean_executor.execute(
+                "edit_file",
                 '{"id": "file-2", "edits": []}',
+                tool_call_id="call-cl",
             )
         )
     assert clean_out["status"] == "success"
     assert mock_edit.await_args.kwargs["request_context"] is ctx_clean
 
-    # _stop_run_after_tools checks ctx.context independently for each wrapper.
-    stop_res = runner_module._stop_run_after_tools(
-        RunContextWrapper(ctx_overdue),
-        [SimpleNamespace(output=json.dumps(overdue_out, ensure_ascii=False))],
-    )
-    assert stop_res.is_final_output is True
+    # Hook 5 overdue-stop detector checks each request's output and overdue state independently.
+    assert runner_module._is_file_body_pending_output(json.dumps(overdue_out, ensure_ascii=False)) is True
+    assert bool(ctx_overdue.overdue_file_bodies()) is True
 
-    continue_res = runner_module._stop_run_after_tools(
-        RunContextWrapper(ctx_clean),
-        [SimpleNamespace(output=json.dumps(clean_out, ensure_ascii=False))],
-    )
-    assert continue_res.is_final_output is False
+    assert runner_module._is_file_body_pending_output(json.dumps(clean_out, ensure_ascii=False)) is False
+    assert bool(ctx_clean.overdue_file_bodies()) is False
 
 
 # ---------------------------------------------------------------------------
@@ -591,11 +555,11 @@ async def test_failover_chat_model_is_decoupled_from_request_context_and_overdue
 def test_agent_request_context_scopes_and_unwrap_contracts():
     from services.usage.cost_budget import current_user_id
 
-    # 1) unwrap_request_context handles direct, RunContextWrapper, ToolErrorFormatterArgs, None, unknown.
+    # 1) unwrap_request_context handles direct, wrapper(.context), nested(.run_context.context), None, unknown.
     req_ctx = AgentRequestContext(user_id="u-contract", project_id="p-contract", session_id="s-contract")
     assert unwrap_request_context(req_ctx) is req_ctx
-    assert unwrap_request_context(RunContextWrapper(req_ctx)) is req_ctx
-    assert unwrap_request_context(SimpleNamespace(run_context=RunContextWrapper(req_ctx))) is req_ctx
+    assert unwrap_request_context(SimpleNamespace(context=req_ctx)) is req_ctx
+    assert unwrap_request_context(SimpleNamespace(run_context=SimpleNamespace(context=req_ctx))) is req_ctx
     assert unwrap_request_context(SimpleNamespace(run_context=SimpleNamespace(context="not-a-ctx"))) is None
     assert unwrap_request_context("not-a-ctx") is None
     assert unwrap_request_context(None) is None

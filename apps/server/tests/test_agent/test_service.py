@@ -1223,7 +1223,7 @@ class TestAgentServiceProcessStream:
             patch("agent.service.should_compact", return_value=False),
             patch("agent.service.effective_history_provider_tokens", return_value=900_000),
             patch(
-                "agent.openai_agents.intra_run_trimmer.IntraRunToolOutputTrimmer.trim_items",
+                "agent.runtime.guards.intra_run_trimmer.IntraRunToolOutputTrimmer.trim_items",
                 return_value=folded_items,
             ),
             patch("agent.service.run_loop_agent_streaming", side_effect=workflow),

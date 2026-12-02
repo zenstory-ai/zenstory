@@ -39,7 +39,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from agent.constants import coerce_bool
-from agent.openai_agents.events import parse_json_object
+from agent.runtime.guards.events import parse_json_object
 from agent.tools.file_ops.serialization import (
     QUERY_FILES_MAX_BATCH_IDS,
     normalize_query_file_ids,

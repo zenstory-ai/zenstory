@@ -546,13 +546,12 @@ async def test_cost_guard_transport_hook_distinguishes_call1_vs_call2_budget_blo
 @pytest.mark.asyncio
 async def test_failover_model_marks_unrecovered_provider_error_only_on_terminal_escape(monkeypatch):
     """主备切换成功或平台 APIException 不标记失败；主备均挂、流中报错与 4xx 上游拒收均记录 unrecovered_provider_error。"""
-    from types import SimpleNamespace
-
     import httpx
     import openai
 
     from agent.core import llm_failover
-    from agent.openai_agents import model as sdk_model
+    from agent.runtime.failover_client import FailoverStreamClient
+    from agent.runtime.types import ModelTurnInput, TextDelta
     from core.error_handler import APIException
 
     monkeypatch.delenv("REDIS_URL", raising=False)
@@ -562,23 +561,29 @@ async def test_failover_model_marks_unrecovered_provider_error_only_on_terminal_
     monkeypatch.setenv("DEEPSEEK_API_KEY", "synthetic-deepseek")
     llm_failover.reset_failover_state()
 
-    class _FakeStream:
+    class _FakeAdapter:
         def __init__(self, events, exc=None):
             self._events = events
             self._exc = exc
 
-        async def stream_response(self, *_a, **_kw):
+        async def stream_turn(self, _turn_input, *, provider, client):
+            del provider, client
             for ev in self._events:
                 yield ev
             if self._exc is not None:
                 raise self._exc
 
-    models: dict[str, _FakeStream] = {}
-    monkeypatch.setattr(sdk_model, "_sdk_model_for", lambda p: models[p.name])
-    monkeypatch.setattr(sdk_model, "_settings_for", lambda _p, s: s)
+    adapters: dict[str, _FakeAdapter] = {}
 
-    async def drain(m):
-        return [ev async for ev in m.stream_response("sys", [], SimpleNamespace(reasoning=None), [], None, [], None)]
+    def make_client(session_id: str) -> FailoverStreamClient:
+        return FailoverStreamClient(
+            session_id,
+            adapter_factory=lambda p: adapters[p.name],
+            client_factory=lambda _p: None,
+        )
+
+    async def drain(m: FailoverStreamClient):
+        return [ev async for ev in m.stream_turn(ModelTurnInput(system_prompt="sys", items=[]))]
 
     req = httpx.Request("POST", "https://llm.test")
     err_503 = openai.InternalServerError("503", response=httpx.Response(503, request=req), body=None)
@@ -588,37 +593,37 @@ async def test_failover_model_marks_unrecovered_provider_error_only_on_terminal_
 
     try:
         # Primary fails -> backup succeeds -> unrecovered_provider_error is None
-        models["minimax"] = _FakeStream([], err_503)
-        models["deepseek"] = _FakeStream([SimpleNamespace(type="response.output_text.delta", delta="ok")])
-        m = sdk_model.build_failover_chat_model("s-failover-ok")
+        adapters["minimax"] = _FakeAdapter([], err_503)
+        adapters["deepseek"] = _FakeAdapter([TextDelta(delta="ok")])
+        m = make_client("s-failover-ok")
         assert len(await drain(m)) == 1
         assert m.unrecovered_provider_error is None
 
         # Primary + backup both fail -> marked
-        models["minimax"] = _FakeStream([], err_503)
-        models["deepseek"] = _FakeStream([], err_503)
-        m = sdk_model.build_failover_chat_model("s-both-fail")
+        adapters["minimax"] = _FakeAdapter([], err_503)
+        adapters["deepseek"] = _FakeAdapter([], err_503)
+        m = make_client("s-both-fail")
         with pytest.raises(openai.InternalServerError):
             await drain(m)
         assert m.unrecovered_provider_error is err_503
 
         # Mid-stream error after text -> marked
-        models["minimax"] = _FakeStream([SimpleNamespace(type="response.output_text.delta", delta="正文")], err_mid)
-        m = sdk_model.build_failover_chat_model("s-mid-fail")
+        adapters["minimax"] = _FakeAdapter([TextDelta(delta="正文")], err_mid)
+        m = make_client("s-mid-fail")
         with pytest.raises(openai.APIConnectionError):
             await drain(m)
         assert m.unrecovered_provider_error is err_mid
 
         # 4xx BadRequestError (context too long) -> marked
-        models["minimax"] = _FakeStream([], err_400)
-        m = sdk_model.build_failover_chat_model("s-400")
+        adapters["minimax"] = _FakeAdapter([], err_400)
+        m = make_client("s-400")
         with pytest.raises(openai.BadRequestError):
             await drain(m)
         assert m.unrecovered_provider_error is err_400
 
         # Platform APIException (cost budget) -> NOT marked
-        models["minimax"] = _FakeStream([], err_budget)
-        m = sdk_model.build_failover_chat_model("s-budget")
+        adapters["minimax"] = _FakeAdapter([], err_budget)
+        m = make_client("s-budget")
         with pytest.raises(APIException):
             await drain(m)
         assert m.unrecovered_provider_error is None

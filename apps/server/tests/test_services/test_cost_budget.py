@@ -279,15 +279,20 @@ async def test_cancellation_keeps_inflight_reservation(db_session):
 
 
 @pytest.mark.asyncio
-async def test_real_async_sdk_stream_settles_terminal_usage_and_preserves_start(db_session, monkeypatch):
+async def test_real_async_native_stream_settles_terminal_usage_and_preserves_start(db_session, monkeypatch):
     import json
 
     import httpx
-    from agents import ModelSettings, OpenAIChatCompletionsModel
-    from agents.models._retry_runtime import provider_managed_retries_disabled
-    from agents.models.interface import ModelTracing
     from openai import AsyncOpenAI
 
+    from agent.core.llm_providers import (
+        API_SURFACE_CHAT_COMPLETIONS,
+        DEEPSEEK,
+        SLOT_PRIMARY,
+        ModelProvider,
+    )
+    from agent.runtime.adapters import ChatCompletionsStreamAdapter
+    from agent.runtime.types import ModelTurnInput, ResponseDone
     from services.usage.llm_usage_service import record_llm_usage
     from services.usage.model_call_guard import install_async_cost_guard
 
@@ -316,31 +321,42 @@ async def test_real_async_sdk_stream_settles_terminal_usage_and_preserves_start(
         body = "".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks) + "data: [DONE]\n\n"
         return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=body)
 
+    provider = ModelProvider(
+        slot=SLOT_PRIMARY,
+        kind=DEEPSEEK,
+        model="deepseek-flash",
+        api_key="test-key",
+        base_url="https://mock.invalid",
+        reasoning_effort=None,
+        api_surface=API_SURFACE_CHAT_COMPLETIONS,
+    )
+    turn_input = ModelTurnInput(
+        system_prompt="写作",
+        items=[{"role": "user", "content": "继续"}],
+        tools=[],
+        max_output_tokens=1000,
+    )
+
     async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http_client:
         client = install_async_cost_guard(
             AsyncOpenAI(api_key="test-key", base_url="https://mock.invalid", http_client=http_client, max_retries=2)
         )
-        model = OpenAIChatCompletionsModel(model="deepseek-flash", openai_client=client)
+        adapter = ChatCompletionsStreamAdapter()
         attribution = LLMUsageAttribution(user_id=account.id, source="agent")
 
         async def stream():
             return [
                 event
-                async for event in model.stream_response(
-                    system_instructions="写作",
-                    input="继续",
-                    model_settings=ModelSettings(max_tokens=1000),
-                    tools=[],
-                    output_schema=None,
-                    handoffs=[],
-                    tracing=ModelTracing.DISABLED,
+                async for event in adapter.stream_turn(
+                    turn_input,
+                    provider=provider,
+                    client=client,
                 )
             ]
 
-        # Exercise the SDK's with_options client clone as well as its stream parser.
-        with provider_managed_retries_disabled(True), budget.budget_attribution(attribution):
+        with budget.budget_attribution(attribution):
             events = await stream()
-            assert any(event.type == "response.completed" for event in events)
+            assert any(isinstance(event, ResponseDone) for event in events)
             assert budget.call_started_at(account.id) == NOW.replace(tzinfo=None)
             monkeypatch.setattr(budget, "utcnow", lambda: NOW + timedelta(hours=2))
             assert record_llm_usage(attribution, model="deepseek-flash", usage=usage)
@@ -360,9 +376,15 @@ async def test_real_async_sdk_stream_settles_terminal_usage_and_preserves_start(
 
 
 @pytest.mark.asyncio
-async def test_sdk_model_call_is_guarded_before_transport(db_session):
-    from agents import Agent, ModelSettings, OpenAIChatCompletionsModel, RunConfig, Runner
-
+async def test_native_model_call_is_guarded_before_transport(db_session):
+    from agent.core.llm_providers import (
+        API_SURFACE_CHAT_COMPLETIONS,
+        DEEPSEEK,
+        SLOT_PRIMARY,
+        ModelProvider,
+    )
+    from agent.runtime.adapters import ChatCompletionsStreamAdapter
+    from agent.runtime.types import ModelTurnInput
     from agent.tools.tool_context import AgentRequestContext
     from services.usage.model_call_guard import install_async_cost_guard
 
@@ -379,18 +401,26 @@ async def test_sdk_model_call_is_guarded_before_transport(db_session):
     client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)), base_url="http://fake")
     install_async_cost_guard(client)
     req_ctx = AgentRequestContext(session=None, user_id=account.id, project_id=None, session_id=None)
-    agent = Agent(
-        name="writer",
-        instructions="写作",
-        model=OpenAIChatCompletionsModel(model="deepseek-flash", openai_client=client),
-        model_settings=ModelSettings(max_tokens=1000),
+    provider = ModelProvider(
+        slot=SLOT_PRIMARY,
+        kind=DEEPSEEK,
+        model="deepseek-flash",
+        api_key="test-key",
+        base_url="http://fake",
+        reasoning_effort=None,
+        api_surface=API_SURFACE_CHAT_COMPLETIONS,
+    )
+    turn_input = ModelTurnInput(
+        system_prompt="写作",
+        items=[{"role": "user", "content": "继续写作"}],
+        tools=[],
+        max_output_tokens=1000,
     )
     with req_ctx.bind_cost_budget_user():
-        result = Runner.run_streamed(
-            agent, input="继续写作", context=req_ctx, run_config=RunConfig(tracing_disabled=True)
-        )
         with pytest.raises(APIException) as error:
-            async for _ in result.stream_events():
+            async for _ in ChatCompletionsStreamAdapter().stream_turn(
+                turn_input, provider=provider, client=client
+            ):
                 pass
     assert error.value.error_code == budget.COST_LIMIT_CODE
     create.assert_not_called()

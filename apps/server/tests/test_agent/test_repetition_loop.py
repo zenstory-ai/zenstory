@@ -78,8 +78,7 @@ async def test_adapter_saves_only_the_text_before_the_repeat():
 @pytest.mark.asyncio
 @pytest.mark.unit
 async def test_sdk_run_stops_as_soon_as_the_model_repeats_a_long_passage(monkeypatch):
-    from agent.openai_agents.model import reset_sdk_model_cache
-    from tests.test_agent.test_tool_failure_breaker import _chunk, _run_against_local_model
+    from tests.test_agent.test_output_truncated_stop import _chunk, _run_against_local_model
 
     opening, cycle = _prose(1500, 5), _prose(1200, 6)
     pieces = [opening[i:i + 100] for i in range(0, len(opening), 100)]
@@ -92,13 +91,9 @@ async def test_sdk_run_stops_as_soon_as_the_model_repeats_a_long_passage(monkeyp
     async def _unused_edit(_args):  # pragma: no cover - the script calls no tools
         raise AssertionError("edit_file should not be called")
 
-    reset_sdk_model_cache()
-    try:
-        events, requests, _state = await _run_against_local_model(
-            monkeypatch, script, _unused_edit, client_may_disconnect=True
-        )
-    finally:
-        reset_sdk_model_cache()
+    events, requests, _state = await _run_against_local_model(
+        monkeypatch, script, _unused_edit, client_may_disconnect=True
+    )
 
     text = "".join(e.data["text"] for e in events if e.type == StreamEventType.TEXT)
     assert len(text) < len(opening) + len(cycle) * 3  # stopped during the third copy, not after six
@@ -113,8 +108,23 @@ async def test_sdk_run_stops_as_soon_as_the_model_repeats_a_long_passage(monkeyp
 
 @pytest.mark.unit
 def test_a_repetition_loop_is_charged_after_model_start_whether_or_not_it_wrote():
+    import json
+
+    from agent.core.stream_billing import StreamBillingTracker
     from agent.core.stream_errors import repetition_loop_error
-    from tests.test_agent.test_repeat_read_guard import _decide, _sse
+
+    def _sse(event: str, data: dict) -> str:
+        return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+    def _decide(frames: list[str], *, provider_attempted: bool = True) -> tuple[str, bool]:
+        tracker = StreamBillingTracker()
+        for frame in frames:
+            tracker.observe(frame)
+        return tracker.decide(
+            client_disconnected=False,
+            unexpected_exception=False,
+            provider_attempted=provider_attempted,
+        )
 
     assert repetition_loop_error().refundable is False
     error = _sse("error", {"message": "x", "code": "ERR_AGENT_REPETITION_LOOP", "refundable": False,
@@ -134,57 +144,43 @@ def test_a_repetition_loop_is_charged_after_model_start_whether_or_not_it_wrote(
 
 @pytest.mark.asyncio
 @pytest.mark.unit
-@pytest.mark.parametrize(
-    "reasoning_event_type",
-    ["response.reasoning_text.delta", "response.reasoning_summary_text.delta"],
-)
 async def test_runner_stops_streaming_reasoning_repetition_with_zero_text_and_logs_source(
-    monkeypatch, caplog, reasoning_event_type: str
+    monkeypatch, caplog
 ):
     import logging
-    from types import SimpleNamespace
-    from typing import Any
-    from unittest.mock import patch
 
-    from agents import Runner
-
-    from agent.openai_agents.reasoning_loop_guard import LOOP_WINDOW
-    from agent.openai_agents.runner import run_openai_agents_streaming_agent
+    from agent.runtime.guards.reasoning_loop_guard import LOOP_WINDOW
+    from agent.runtime.runner import run_native_streaming_agent
+    from agent.runtime.types import ReasoningDelta, ResponseStarted
 
     phrase = "Now. Let me check. OK. "
     # 3 units per delta -> 120 deltas = 360 units; should trip at unit 256 (~86th delta).
     deltas = [phrase for _ in range(120)]
 
-    class _FakeStreamResult:
+    class _FakeReasoningClient:
+        served_model = "MiniMax-M3.1-Flash"
+
         def __init__(self) -> None:
-            self.cancelled_modes: list[str] = []
-            self.raw_responses: list[Any] = []
-            self.is_complete = False
+            self.closed_early = False
 
-        def cancel(self, *, mode: str = "immediate") -> None:
-            self.cancelled_modes.append(mode)
+        async def stream_turn(self, _turn_input):
+            completed = False
+            try:
+                yield ResponseStarted()
+                for piece in deltas:
+                    yield ReasoningDelta(delta=piece)
+                completed = True
+            finally:
+                if not completed:
+                    self.closed_early = True
 
-        def to_input_list(self) -> list[dict]:
-            return [{"role": "user", "content": "继续写"}, {"type": "reasoning", "summary": []}]
-
-        async def stream_events(self):
-            yield SimpleNamespace(
-                type="raw_response_event",
-                data=SimpleNamespace(type="response.created"),
-            )
-            for piece in deltas:
-                yield SimpleNamespace(
-                    type="raw_response_event",
-                    data=SimpleNamespace(type=reasoning_event_type, delta=piece),
-                )
-
-    fake_result = _FakeStreamResult()
+    fake_client = _FakeReasoningClient()
 
     monkeypatch.setattr(
-        "agent.openai_agents.runner._preferred_model_name",
+        "agent.runtime.runner._preferred_model_name",
         AsyncMock(return_value="MiniMax-M3.1-Flash"),
     )
-    monkeypatch.setattr("agent.openai_agents.runner._build_agent", lambda *_a, **_kw: SimpleNamespace(model=None))
+    monkeypatch.setattr("agent.runtime.usage_metering.schedule_llm_usage_record", lambda *_a, **_k: None)
 
     state: dict = {
         "user_message": "继续写第一章",
@@ -195,25 +191,23 @@ async def test_runner_stops_streaming_reasoning_repetition_with_zero_text_and_lo
         "run_items": [{"role": "user", "content": "stale"}],
     }
 
-    with (
-        patch.object(Runner, "run_streamed", return_value=fake_result),
-        caplog.at_level(logging.WARNING),
-    ):
+    with caplog.at_level(logging.WARNING):
         events = [
             ev
-            async for ev in run_openai_agents_streaming_agent(
+            async for ev in run_native_streaming_agent(
                 state=state,
                 agent_type="loop",
                 system_prompt="sys",
+                model_client=fake_client,
             )
         ]
 
-    # Stopped early (at ~86 deltas instead of 120), zero TEXT events emitted, cancelled immediately.
+    # Stopped early (at ~86 deltas instead of 120), zero TEXT events emitted, stream closed immediately.
     thinking_events = [e for e in events if e.type == StreamEventType.THINKING]
     text_events = [e for e in events if e.type == StreamEventType.TEXT]
     assert 0 < len(thinking_events) < len(deltas)
     assert text_events == []
-    assert fake_result.cancelled_modes and fake_result.cancelled_modes[0] == "immediate"
+    assert fake_client.closed_early is True
 
     # Terminal events: MESSAGE_END(repetition_loop) + ERROR(ERR_AGENT_REPETITION_LOOP).
     assert [e.type for e in events][-2:] == [StreamEventType.MESSAGE_END, StreamEventType.ERROR]
@@ -248,101 +242,95 @@ async def test_runner_stops_streaming_reasoning_repetition_with_zero_text_and_lo
 @pytest.mark.unit
 async def test_runner_resets_reasoning_guard_on_response_created_and_catches_run_on_loop(monkeypatch, caplog):
     import logging
-    from types import SimpleNamespace
-    from typing import Any
-    from unittest.mock import patch
 
-    from agents import Runner
+    from agent.runtime.guards.reasoning_loop_guard import RUN_ON_UNITS, UNIT_MOST
+    from agent.runtime.runner import run_native_streaming_agent
+    from agent.runtime.types import ReasoningDelta, ResponseDone, ResponseStarted, TextDelta
 
-    from agent.openai_agents.reasoning_loop_guard import RUN_ON_UNITS, UNIT_MOST
-    from agent.openai_agents.runner import run_openai_agents_streaming_agent
-
-    # 1) 150 identical units across 3 separate model calls (each preceded by response.created)
-    #    totals 450 units (> 256), but MUST NOT trip because response.created resets the guard.
+    # 1) 150 identical units across 3 separate responses (each preceded by ResponseStarted)
+    #    totals 450 units (> 256), but MUST NOT trip because ResponseStarted resets the guard.
     per_call_reasoning = "Now. " * 150
 
-    class _MultiCallNormalResult:
+    class _MultiCallNormalClient:
+        served_model = "MiniMax-M3.1-Flash"
+
         def __init__(self) -> None:
-            self.cancelled_modes: list[str] = []
-            self.raw_responses: list[Any] = []
-            self.is_complete = True
+            self.closed_early = False
 
-        def cancel(self, *, mode: str = "immediate") -> None:
-            self.cancelled_modes.append(mode)
-
-        def to_input_list(self) -> list[dict]:
-            return [{"role": "user", "content": "ok"}, {"role": "assistant", "content": "done"}]
-
-        async def stream_events(self):
-            for _ in range(3):
-                yield SimpleNamespace(type="raw_response_event", data=SimpleNamespace(type="response.created"))
-                yield SimpleNamespace(
-                    type="raw_response_event",
-                    data=SimpleNamespace(type="response.reasoning_text.delta", delta=per_call_reasoning),
+        async def stream_turn(self, _turn_input):
+            completed = False
+            try:
+                for _ in range(3):
+                    yield ResponseStarted()
+                    yield ReasoningDelta(delta=per_call_reasoning)
+                yield TextDelta(delta="全部完成。")
+                yield ResponseDone(
+                    output_items=[
+                        {
+                            "type": "message",
+                            "role": "assistant",
+                            "content": [{"type": "output_text", "text": "全部完成。"}],
+                        }
+                    ]
                 )
-            yield SimpleNamespace(
-                type="raw_response_event",
-                data=SimpleNamespace(type="response.output_text.delta", delta="全部完成。"),
-            )
+                completed = True
+            finally:
+                if not completed:
+                    self.closed_early = True
 
     monkeypatch.setattr(
-        "agent.openai_agents.runner._preferred_model_name",
+        "agent.runtime.runner._preferred_model_name",
         AsyncMock(return_value="MiniMax-M3.1-Flash"),
     )
-    monkeypatch.setattr("agent.openai_agents.runner._build_agent", lambda *_a, **_kw: SimpleNamespace(model=None))
+    monkeypatch.setattr("agent.runtime.usage_metering.schedule_llm_usage_record", lambda *_a, **_k: None)
 
-    normal_result = _MultiCallNormalResult()
-    with patch.object(Runner, "run_streamed", return_value=normal_result):
-        events = [
-            ev
-            async for ev in run_openai_agents_streaming_agent(
-                state={"user_message": "写吧", "project_id": "p", "user_id": "u", "session_id": "s"},
-                agent_type="loop",
-                system_prompt="sys",
-            )
-        ]
-    assert normal_result.cancelled_modes == []
+    normal_client = _MultiCallNormalClient()
+    events = [
+        ev
+        async for ev in run_native_streaming_agent(
+            state={"user_message": "写吧", "project_id": "p", "user_id": "u", "session_id": "s"},
+            agent_type="loop",
+            system_prompt="sys",
+            model_client=normal_client,
+        )
+    ]
+    assert normal_client.closed_early is False
     assert events[-1].type == StreamEventType.MESSAGE_END
     assert events[-1].data["stop_reason"] == "end_turn"
 
     # 2) Unbroken run-on reasoning loop (3 * 4096 chars without stops) triggers run_on=True.
     run_on_unit = ("wait check ok " * 400)[:UNIT_MOST]
 
-    class _RunOnLoopResult:
+    class _RunOnLoopClient:
+        served_model = "MiniMax-M3.1-Flash"
+
         def __init__(self) -> None:
-            self.cancelled_modes: list[str] = []
-            self.raw_responses: list[Any] = []
-            self.is_complete = False
+            self.closed_early = False
 
-        def cancel(self, *, mode: str = "immediate") -> None:
-            self.cancelled_modes.append(mode)
+        async def stream_turn(self, _turn_input):
+            completed = False
+            try:
+                yield ResponseStarted()
+                for _ in range(5):
+                    yield ReasoningDelta(delta=run_on_unit)
+                completed = True
+            finally:
+                if not completed:
+                    self.closed_early = True
 
-        def to_input_list(self) -> list[dict]:
-            return []
-
-        async def stream_events(self):
-            yield SimpleNamespace(type="raw_response_event", data=SimpleNamespace(type="response.created"))
-            for _ in range(5):
-                yield SimpleNamespace(
-                    type="raw_response_event",
-                    data=SimpleNamespace(type="response.reasoning_text.delta", delta=run_on_unit),
-                )
-
-    run_on_result = _RunOnLoopResult()
+    run_on_client = _RunOnLoopClient()
     caplog.clear()
-    with (
-        patch.object(Runner, "run_streamed", return_value=run_on_result),
-        caplog.at_level(logging.WARNING),
-    ):
+    with caplog.at_level(logging.WARNING):
         run_on_events = [
             ev
-            async for ev in run_openai_agents_streaming_agent(
+            async for ev in run_native_streaming_agent(
                 state={"user_message": "写吧", "project_id": "p", "user_id": "u", "session_id": "s"},
                 agent_type="loop",
                 system_prompt="sys",
+                model_client=run_on_client,
             )
         ]
-    assert run_on_result.cancelled_modes and run_on_result.cancelled_modes[0] == "immediate"
+    assert run_on_client.closed_early is True
     assert [e.type for e in run_on_events][-2:] == [StreamEventType.MESSAGE_END, StreamEventType.ERROR]
     assert run_on_events[-1].data["reason"] == REPETITION_LOOP_STOP_REASON
     run_on_warnings = [
@@ -370,7 +358,27 @@ async def test_reasoning_repetition_zero_text_downstream_clean_terminal_and_neve
     from agent.service import AgentService
     from models import ChatSession, Project, User
     from services.core.auth_service import hash_password
-    from tests.test_agent.test_wire_prefix_cache import _FakeRedis
+
+    class _FakeRedis:
+        def __init__(self) -> None:
+            self.store: dict[str, str] = {}
+            self.deleted_keys: list[str] = []
+
+        def get(self, key: str) -> str | None:
+            return self.store.get(key)
+
+        def setex(self, key: str, _ttl: int, value: str) -> bool:
+            self.store[key] = value
+            return True
+
+        def delete(self, *keys: str) -> int:
+            removed = 0
+            for key in keys:
+                self.deleted_keys.append(key)
+                if key in self.store:
+                    del self.store[key]
+                    removed += 1
+            return removed
 
     fake_redis = _FakeRedis()
     monkeypatch.setenv("REDIS_URL", "redis://fake-rep/0")

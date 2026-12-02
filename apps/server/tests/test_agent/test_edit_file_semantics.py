@@ -17,7 +17,7 @@ from agent.core.events import EventType
 from agent.core.stream_billing import StreamBillingTracker
 from agent.core.workflow_events import StreamEvent as WorkflowStreamEvent
 from agent.core.workflow_events import StreamEventType
-from agent.openai_agents.repeat_read_guard import RepeatReadGuard
+from agent.runtime.guards.repeat_read_guard import RepeatReadGuard
 from agent.stream_adapter import StreamAdapter, StreamAdapterConfig
 from agent.tools.file_ops.edit import (
     EDIT_ERROR_ANCHOR_AMBIGUOUS,

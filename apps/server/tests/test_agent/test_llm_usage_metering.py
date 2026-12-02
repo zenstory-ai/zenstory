@@ -40,7 +40,7 @@ def bound_request(db_session: Session):
 
 
 # ---------------------------------------------------------------------------
-# Agent runs: RunHooks.on_llm_end against the real openai-agents run loop
+# Agent runs: native runtime Hook 3 usage metering against real runner loop
 # ---------------------------------------------------------------------------
 
 
@@ -92,29 +92,57 @@ class _FakeStreamingCompletions:
 
 @pytest.mark.integration
 @pytest.mark.asyncio
-async def test_sdk_run_writes_one_row_per_model_call(db_session: Session, bound_request):
-    from agents import Agent, OpenAIChatCompletionsModel, RunConfig, Runner
-
+async def test_native_run_writes_one_row_per_model_call(db_session: Session, bound_request, monkeypatch):
+    from agent.core import llm_failover
+    from agent.core.llm_providers import (
+        API_SURFACE_CHAT_COMPLETIONS,
+        DEEPSEEK,
+        SLOT_PRIMARY,
+        ModelProvider,
+    )
     from agent.core.run_meter import AgentRunMeter
-    from agent.openai_agents.usage_hooks import build_agent_run_hooks
+    from agent.runtime.adapters import ChatCompletionsStreamAdapter
+    from agent.runtime.failover_client import FailoverStreamClient
+    from agent.runtime.runner import run_native_streaming_agent
+    from agent.runtime.usage_metering import agent_usage_attribution
 
     user, req_ctx = bound_request
     meter = AgentRunMeter()
     completions = _FakeStreamingCompletions()
-    client = SimpleNamespace(chat=SimpleNamespace(completions=completions), base_url="http://fake")
-    agent = Agent(
-        name="writer",
-        instructions="x",
-        model=OpenAIChatCompletionsModel(model="deepseek-flash", openai_client=client),
+    fake_client = SimpleNamespace(chat=SimpleNamespace(completions=completions), base_url="http://fake")
+    provider = ModelProvider(
+        slot=SLOT_PRIMARY,
+        kind=DEEPSEEK,
+        model="deepseek-flash",
+        api_key="test-key",
+        base_url="http://fake",
+        reasoning_effort=None,
+        api_surface=API_SURFACE_CHAT_COMPLETIONS,
     )
-    result = Runner.run_streamed(
-        agent,
-        input="写一章",
-        context=req_ctx,
-        hooks=build_agent_run_hooks("deepseek-flash", run_meter=meter, request_context=req_ctx),
-        run_config=RunConfig(tracing_disabled=True),
+    monkeypatch.setattr(llm_failover, "aordered_providers", AsyncMock(return_value=[provider]))
+    monkeypatch.setattr(llm_failover, "arecord_success", AsyncMock(return_value=None))
+
+    model_client = FailoverStreamClient(
+        req_ctx.session_id,
+        on_served=meter.record_served_model,
+        on_served_provider=meter.record_served_provider,
+        usage_attribution=agent_usage_attribution(req_ctx),
+        adapter_factory=lambda _p: ChatCompletionsStreamAdapter(),
+        client_factory=lambda _p: fake_client,
     )
-    async for _event in result.stream_events():
+    state = {
+        "user_message": "写一章",
+        "history_items": [],
+        "run_meter": meter,
+        "request_context": req_ctx,
+    }
+    async for _event in run_native_streaming_agent(
+        state=state,
+        agent_type="writer",
+        system_prompt="x",
+        request_context=req_ctx,
+        model_client=model_client,
+    ):
         pass
     await drain_pending_usage_records()
 
@@ -131,47 +159,50 @@ async def test_sdk_run_writes_one_row_per_model_call(db_session: Session, bound_
 
 
 @pytest.mark.unit
-def test_hooks_bind_attribution_from_request_context(bound_request):
-    from agent.openai_agents.usage_hooks import build_agent_run_hooks
+def test_usage_attribution_binds_from_request_context(bound_request):
+    from agent.runtime.usage_metering import agent_usage_attribution
 
     user, req_ctx = bound_request
-    hooks = build_agent_run_hooks("deepseek-flash", request_context=req_ctx)
-    assert hooks._attribution == LLMUsageAttribution(
+    attribution = agent_usage_attribution(req_ctx)
+    assert attribution == LLMUsageAttribution(
         user_id=user.id, source="agent", project_id="project-9", correlation_id="run-abc"
     )
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_runner_passes_metering_hooks_to_sdk(bound_request):
-    from agent.openai_agents.runner import run_openai_agents_streaming_agent
+async def test_runner_records_turn_usage_with_request_context_attribution(bound_request):
+    from agent.runtime.runner import run_native_streaming_agent
+    from agent.runtime.types import ResponseDone
 
     user, req_ctx = bound_request
 
-    class FakeResult:
-        raw_responses = []
+    class _FakeModelClient:
+        served_model = "deepseek-flash"
+        served_key_slot = "primary"
 
-        def cancel(self, mode="immediate"):
-            del mode
-
-        async def stream_events(self):
-            if False:  # pragma: no cover - empty async generator
-                yield None
+        async def stream_turn(self, _turn_input):
+            yield ResponseDone(
+                output_items=[],
+                usage={"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120},
+            )
 
     state = {"user_message": "写一章", "messages": [], "system_prompt": "base", "request_context": req_ctx}
-    with (
-        patch("agent.openai_agents.runner._build_agent", return_value=object()),
-        patch("agents.Runner.run_streamed", return_value=FakeResult()) as mock_run,
-    ):
-        async for _event in run_openai_agents_streaming_agent(
-            state=state, agent_type="writer", system_prompt="system", request_context=req_ctx
+    with patch("agent.runtime.runner.record_turn_usage") as mock_record:
+        async for _event in run_native_streaming_agent(
+            state=state,
+            agent_type="writer",
+            system_prompt="system",
+            request_context=req_ctx,
+            model_client=_FakeModelClient(),
         ):
             pass
 
-    hooks = mock_run.call_args.kwargs["hooks"]
-    assert mock_run.call_args.kwargs["context"] is req_ctx
-    assert hooks._attribution.user_id == user.id
-    assert hooks._attribution.correlation_id == "run-abc"
+    mock_record.assert_called_once()
+    attribution = mock_record.call_args.args[0]
+    assert attribution.user_id == user.id
+    assert attribution.correlation_id == "run-abc"
+    assert mock_record.call_args.kwargs["model"] == "deepseek-flash"
 
 
 # ---------------------------------------------------------------------------

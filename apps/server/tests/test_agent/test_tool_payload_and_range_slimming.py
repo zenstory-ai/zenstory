@@ -3,15 +3,14 @@
 from __future__ import annotations
 
 import json
-from types import SimpleNamespace
 
 import pytest
 from sqlmodel import Session
 
 from agent.core.workflow_events import StreamEvent, StreamEventType
 from agent.loop.history import _tool_output_text
-from agent.openai_agents.repeat_read_guard import RepeatReadGuard
-from agent.openai_agents.tools_adapter import build_agent_function_tools
+from agent.runtime.guards.repeat_read_guard import RepeatReadGuard
+from agent.runtime.tool_executor import ToolExecutor
 from agent.stream_adapter import create_stream_adapter
 from agent.tools import mcp_tools
 from agent.tools.file_ops.content_range import SHORT_FILE_FULL_RETURN_MAX_CHARS, apply_content_range
@@ -861,8 +860,7 @@ async def test_edit_file_slims_llm_output_and_stream_adapter_restores_ui_card_an
         read_snapshots={chapter.id: chapter.content},
     )
     try:
-        tools = {t.name: t for t in build_agent_function_tools()}
-        sdk_ctx = SimpleNamespace(context=req_ctx, tool_call_id="call-sdk-edit-1")
+        executor = ToolExecutor(request_context=req_ctx)
         args = json.dumps(
             {
                 "id": chapter.id,
@@ -873,7 +871,7 @@ async def test_edit_file_slims_llm_output_and_stream_adapter_restores_ui_card_an
             },
             ensure_ascii=False,
         )
-        llm_text = await tools["edit_file"].on_invoke_tool(sdk_ctx, args)
+        llm_text = await executor.execute("edit_file", args, tool_call_id="call-sdk-edit-1")
 
         # Compact JSON: no ": " or ", " formatting bloat.
         assert '": "' not in llm_text and '", "' not in llm_text

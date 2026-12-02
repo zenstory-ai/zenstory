@@ -1,14 +1,21 @@
-"""Streaming runner that adapts openai-agents-python to ZenStory workflow events."""
+"""Explicit pull-based single-coroutine native streaming runner for ZenStory.
+
+Replaces the legacy SDK runner with an explicit pull loop directly
+driving ``FailoverStreamClient`` and ``ToolExecutor`` across all 7 lifecycle hooks,
+preserving every ZenStory domain invariant, error message, zh/en prompt, guard
+priority, stop reason, and billing contract.
+
+Zero external agent-SDK imports.
+"""
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
 import dataclasses
-import functools
 import inspect
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Iterable, Mapping, Sequence
 from typing import Any
 
 from agent.core.events import WALL_CLOCK_LIMIT
@@ -40,62 +47,62 @@ from agent.loop.wire_prefix_cache import (
     system_prompt_sha256,
     tools_schema_sha256,
 )
-from agent.openai_agents.events import (
-    mcp_text_result,
-    parse_json_object,
-    tool_error_text,
-)
-from agent.openai_agents.model import build_failover_chat_model
-from agent.openai_agents.reasoning_loop_guard import ReasoningLoopGuard
-from agent.openai_agents.repeat_edit_guard import RepeatEditGuard
-from agent.openai_agents.repeat_read_guard import (
+from agent.runtime.failover_client import FailoverStreamClient
+from agent.runtime.guards.events import mcp_text_result
+from agent.runtime.guards.intra_run_trimmer import IntraRunToolOutputTrimmer
+from agent.runtime.guards.reasoning_loop_guard import ReasoningLoopGuard
+from agent.runtime.guards.repeat_edit_guard import RepeatEditGuard
+from agent.runtime.guards.repeat_read_guard import (
     NO_PROGRESS_STOP_REASON,
     RepeatReadGuard,
 )
-from agent.openai_agents.tool_failure_breaker import ToolFailureBreaker, _parse_error_payload
-from agent.openai_agents.tools_adapter import build_agent_function_tools
-from agent.tools.tool_context import AgentRequestContext, unwrap_request_context
+from agent.runtime.guards.tool_failure_breaker import (
+    ToolFailureBreaker,
+    _parse_error_payload,
+)
+from agent.runtime.stream_timeouts import (
+    STREAM_TEARDOWN_TIMEOUT_S,
+    schedule_stream_teardown,
+)
+from agent.runtime.tool_executor import ToolExecutor, parse_tool_arguments
+from agent.runtime.types import (
+    OUTPUT_CAP_RATIO,
+    ModelTurnInput,
+    ReasoningDelta,
+    RefusalDelta,
+    ResponseDone,
+    ResponseStarted,
+    RunExecutionPolicy,
+    TextDelta,
+    ToolCallArgsDelta,
+    ToolCallDone,
+    ToolCallStart,
+)
+from agent.runtime.usage_metering import (
+    ModelCallTimer,
+    agent_usage_attribution,
+    handle_post_call_file_state,
+    record_turn_usage,
+)
+from agent.tools.tool_context import AgentRequestContext
 from config import agent_runtime
 from config.agent_runtime import (
     AGENT_OPENAI_AGENTS_MAX_OUTPUT_TOKENS,
     AGENT_TOOL_CALL_MAX_ITERATIONS,
 )
+from services.usage.cost_budget import on_model_transport_start
 from utils.logger import get_logger, log_with_context
 
 logger = get_logger(__name__)
 
 MessageList = list[dict[str, Any]]
-_BACKGROUND_ACLOSE_TIMEOUT_S = 2.0
-_background_aclose_tasks: set[asyncio.Task[Any]] = set()
-
-
-def _schedule_background_aclose(
-    aclose: Callable[[], Any],
-    *,
-    timeout_s: float = _BACKGROUND_ACLOSE_TIMEOUT_S,
-) -> None:
-    """Schedule bounded async-generator cleanup without awaiting inside a ``GeneratorExit`` finally block."""
-    try:
-        loop = asyncio.get_running_loop()
-    except RuntimeError:
-        return
-
-    async def _run_close() -> None:
-        with contextlib.suppress(Exception):
-            res = aclose()
-            if inspect.isawaitable(res):
-                await asyncio.wait_for(res, timeout=max(0.0, timeout_s))
-
-    task = loop.create_task(_run_close())
-    _background_aclose_tasks.add(task)
-    task.add_done_callback(_background_aclose_tasks.discard)
 
 # 工具失败熔断后 MESSAGE_END 的 stop_reason（随 assistant 消息元数据落库）。
 TOOL_FAILURE_STOP_REASON = "tool_failure_circuit_open"
-# 请求级模型调用预算用尽、截停 SDK run 后 MESSAGE_END 的 stop_reason；预算快用完时
+# 请求级模型调用预算用尽、截停 run 后 MESSAGE_END 的 stop_reason；预算快用完时
 # 由收尾提醒软着陆（模型写了阶段总结后结束）也用它，随 assistant 消息落库。
 MODEL_CALL_BUDGET_STOP_REASON = "model_call_budget_exhausted"
-# 单个 agent run 的工具调用轮数（SDK max_turns）用尽，或已进入收尾提醒后结束时的
+# 单个 agent run 的工具调用轮数（max_turns）用尽，或已进入收尾提醒后结束时的
 # stop_reason。随 assistant 消息落库，下一轮历史回放里注明这一轮没做完。
 MAX_TURNS_STOP_REASON = "max_turns_exceeded"
 # 接近请求墙钟时限、按提醒收尾（与 service 在时限取消时落库的 stop_reason 相同）。
@@ -107,10 +114,6 @@ _REPETITION_CHECK_EVERY_CHARS = 256
 # 最后一次模型响应只有思考、没有正文和工具调用就撞上输出上限（max_tokens）时
 # MESSAGE_END 的 stop_reason。
 OUTPUT_TRUNCATED_STOP_REASON = "output_truncated"
-# 最后一次模型响应的 output_tokens 达到 max_tokens 的这个比例即视为被输出上限截断。
-# openai-agents 0.21.x 的 Chat Completions 流式 handler 不处理 finish_reason
-# （ResponseCompletedEvent 的 status 恒为 completed），只能看 usage 判断。
-OUTPUT_CAP_RATIO = 0.98
 # 正常结束的 run 最后一次响应也撞上了输出上限时，MESSAGE_END data 里带的结构化标记（值为 True）。
 OUTPUT_CAPPED_KEY = "output_capped"
 
@@ -161,6 +164,66 @@ _TOOL_ARG_PROGRESS_LABELS_EN: dict[str, str] = {
     "update_project": "Preparing project update (~{chars} chars)…",
 }
 
+# 距离上限还剩多少次模型调用时开始收尾：在这几次调用的输入末尾追加提醒，
+# 要求模型停止调用工具、写阶段总结（已完成 / 剩余 / 用到的文件 id）。上限取
+# 本次 run 的 max_turns 与请求级模型调用预算（AgentRunMeter）中先到的那个。
+SOFT_LANDING_TURNS = 3
+# 收尾提醒由哪个上限触发（_TurnBudgetController.landing_limit）。
+LANDING_LIMIT_MAX_TURNS = "max_turns"
+LANDING_LIMIT_MODEL_CALL_BUDGET = "model_call_budget"
+LANDING_LIMIT_WALL_CLOCK = WALL_CLOCK_LIMIT
+# 收尾提醒：正文用 write_chapter（资料文件用 create_file）建好后等 <file>。
+LOOP_SOFT_LANDING_PROMPT = (
+    "[系统提醒] 本轮工具调用即将达到上限（本次之后最多还能调用模型 {remaining} 次）。"
+    "请立即停止调用任何工具（包括 read_files / search_files / edit_file）。"
+    "如果刚调用 write_chapter（或 create_file）还没写 <file> 正文，先在本次回复里写完它的"
+    " <file> 正文，再做总结。"
+    "然后直接用文字给出阶段总结：\n"
+    "1. 已完成的工作；\n"
+    "2. 尚未完成、需要下一轮继续的工作；\n"
+    "3. 本轮用到或改动过的文件（标题 + id）。\n"
+    "用户回复「继续」后会从这里接着完成剩余部分。"
+)
+LOOP_SOFT_LANDING_PROMPT_EN = (
+    "[System note] This round is approaching its tool-call limit (at most {remaining} model call(s) left after this one). "
+    "Stop calling any tools immediately (including read_files / search_files / edit_file). "
+    "If you just called write_chapter (or create_file) and have not written its <file> body yet, finish writing that "
+    "<file>...</file> body in this reply first, then summarize. "
+    "Provide a concise progress summary in the author's language:\n"
+    "1. Work already completed;\n"
+    "2. Remaining work to finish in the next turn;\n"
+    "3. Files used or modified this round (title + id).\n"
+    'When the author replies "continue", you will pick up from here.'
+)
+LOOP_TIME_LANDING_PROMPT = (
+    "[系统提醒] 这次请求的时间快用完了。请立即停止调用任何工具（包括 read_files / search_files / edit_file / "
+    "write_chapter / create_file / update_project），思考尽量简短。"
+    "正在写的 <file> 正文先写完并用 </file> 结束；刚调用 write_chapter（或 create_file）还没写正文的，"
+    "在本次回复里写完它的 <file> 正文并用 </file> 结束。然后直接用文字给作者收尾：\n"
+    "- 如果作者本轮要求的内容已经全部保存完成，直接用一到三句话总结已完成的文件与字数即可，不要编造待续工作；\n"
+    "- 只有作者本轮明确要求、但还没来得及完成的部分，才如实写明已完成的工作与尚未完成的部分（用户回复「继续」后会接着完成剩余部分）。"
+)
+LOOP_TIME_LANDING_PROMPT_EN = (
+    "[System note] This request is nearly out of time. Stop calling ALL tools immediately (including read_files / search_files / "
+    "edit_file / write_chapter / create_file / update_project) and keep thinking minimal. "
+    "If a <file> body is in progress or pending after write_chapter/create_file, finish writing it and close with </file>. "
+    "Then wrap up directly in the author's language:\n"
+    "- If everything the author requested this turn is already saved, summarize the saved files and word counts in 1–3 sentences without inventing remaining tasks;\n"
+    '- Only if part of the author\'s explicit request could not be finished in time, state plainly what is done and what remains (the author can reply "continue" to finish the rest).'
+)
+LOOP_UPDATE_PROJECT_SOFT_SKIP_PROMPT = (
+    "[系统提醒] update_project 已连续多次超出字数上限，本轮已暂停更新项目记忆"
+    "（原有项目记忆保持不变，不影响已保存的章节或文件）。"
+    "请立即停止调用 update_project，不要再尝试压缩或重提交，直接用文字向作者回复并总结本轮已完成的工作。"
+)
+LOOP_UPDATE_PROJECT_SOFT_SKIP_PROMPT_EN = (
+    "[System note] update_project exceeded its field length limit repeatedly, so project memory updates are paused for this round "
+    "(existing project memory remains unchanged, and all saved chapters/files are intact). "
+    "Stop calling update_project immediately and reply directly to the author summarizing what was completed this round."
+)
+
+_LANDING_WRITE_FACTS_MAX_FILES = 20
+
 
 @dataclasses.dataclass
 class _ToolArgStreamState:
@@ -186,166 +249,6 @@ def _tool_arg_progress_message(tool_name: str, chars: int, *, english: bool) -> 
         "Preparing tool arguments (~{chars} chars)…" if english else "正在准备工具参数（约 {chars} 字符）…",
     )
     return template.format(chars=chars)
-
-
-_CACHED_FAKE_RESPONSES_ID: str | None = None
-
-
-def _fake_responses_id() -> str:
-    global _CACHED_FAKE_RESPONSES_ID
-    if _CACHED_FAKE_RESPONSES_ID is None:
-        from agents.models.fake_id import FAKE_RESPONSES_ID
-
-        _CACHED_FAKE_RESPONSES_ID = FAKE_RESPONSES_ID
-    return _CACHED_FAKE_RESPONSES_ID
-
-
-def _real_raw_item_id(value: Any) -> str:
-    """Return a provider item id only when it is a real unique id (never Chat Completions' FAKE_RESPONSES_ID)."""
-    raw_id = str(value or "")
-    return "" if not raw_id or raw_id == _fake_responses_id() else raw_id
-
-# 距离上限还剩多少次模型调用时开始收尾：在这几次调用的输入末尾追加提醒，
-# 要求模型停止调用工具、写阶段总结（已完成 / 剩余 / 用到的文件 id）。上限取
-# 本次 run 的 max_turns 与请求级模型调用预算（AgentRunMeter）中先到的那个。
-SOFT_LANDING_TURNS = 3
-# 收尾提醒由哪个上限触发（_ModelCallCountingFilter.landing_limit）。
-LANDING_LIMIT_MAX_TURNS = "max_turns"
-LANDING_LIMIT_MODEL_CALL_BUDGET = "model_call_budget"
-LANDING_LIMIT_WALL_CLOCK = WALL_CLOCK_LIMIT
-# 收尾提醒：正文用 write_chapter（资料文件用 create_file）建好后等 <file>。
-LOOP_SOFT_LANDING_PROMPT = (
-    "[系统提醒] 本轮工具调用即将达到上限（本次之后最多还能调用模型 {remaining} 次）。"
-    "请立即停止调用任何工具（包括 read_files / search_files / edit_file）。"
-    "如果刚调用 write_chapter（或 create_file）还没写 <file> 正文，先在本次回复里写完它的"
-    " <file> 正文，再做总结。"
-    "然后直接用文字给出阶段总结：\n"
-    "1. 已完成的工作；\n"
-    "2. 尚未完成、需要下一轮继续的工作；\n"
-    "3. 本轮用到或改动过的文件（标题 + id）。\n"
-    "用户回复「继续」后会从这里接着完成剩余部分。"
-)
-LOOP_SOFT_LANDING_PROMPT_EN = (
-    "[System note] This round is approaching its tool-call limit (at most {remaining} model call(s) left after this one). "
-    "Stop calling any tools immediately (including read_files / search_files / edit_file). "
-    "If you just called write_chapter (or create_file) and have not written its <file> body yet, finish writing that "
-    "<file>...</file> body in this reply first, then summarize. "
-    "Provide a concise progress summary in the author's language:\n"
-    "1. Work already completed;\n"
-    "2. Remaining work to finish in the next turn;\n"
-    "3. Files used or modified this round (title + id).\n"
-    "When the author replies \"continue\", you will pick up from here."
-)
-LOOP_TIME_LANDING_PROMPT = (
-    "[系统提醒] 这次请求的时间快用完了。请立即停止调用任何工具（包括 read_files / search_files / edit_file / "
-    "write_chapter / create_file / update_project），思考尽量简短。"
-    "正在写的 <file> 正文先写完并用 </file> 结束；刚调用 write_chapter（或 create_file）还没写正文的，"
-    "在本次回复里写完它的 <file> 正文并用 </file> 结束。然后直接用文字给作者收尾：\n"
-    "- 如果作者本轮要求的内容已经全部保存完成，直接用一到三句话总结已完成的文件与字数即可，不要编造待续工作；\n"
-    "- 只有作者本轮明确要求、但还没来得及完成的部分，才如实写明已完成的工作与尚未完成的部分（用户回复「继续」后会接着完成剩余部分）。"
-)
-LOOP_TIME_LANDING_PROMPT_EN = (
-    "[System note] This request is nearly out of time. Stop calling ALL tools immediately (including read_files / search_files / "
-    "edit_file / write_chapter / create_file / update_project) and keep thinking minimal. "
-    "If a <file> body is in progress or pending after write_chapter/create_file, finish writing it and close with </file>. "
-    "Then wrap up directly in the author's language:\n"
-    "- If everything the author requested this turn is already saved, summarize the saved files and word counts in 1–3 sentences without inventing remaining tasks;\n"
-    "- Only if part of the author's explicit request could not be finished in time, state plainly what is done and what remains (the author can reply \"continue\" to finish the rest)."
-)
-LOOP_UPDATE_PROJECT_SOFT_SKIP_PROMPT = (
-    "[系统提醒] update_project 已连续多次超出字数上限，本轮已暂停更新项目记忆"
-    "（原有项目记忆保持不变，不影响已保存的章节或文件）。"
-    "请立即停止调用 update_project，不要再尝试压缩或重提交，直接用文字向作者回复并总结本轮已完成的工作。"
-)
-LOOP_UPDATE_PROJECT_SOFT_SKIP_PROMPT_EN = (
-    "[System note] update_project exceeded its field length limit repeatedly, so project memory updates are paused for this round "
-    "(existing project memory remains unchanged, and all saved chapters/files are intact). "
-    "Stop calling update_project immediately and reply directly to the author summarizing what was completed this round."
-)
-
-
-@dataclasses.dataclass
-class RunExecutionPolicy:
-    """外层单循环交给 runner 的单次 run 收尾策略。
-
-    ``defer_wall_clock_soft_landing=True``（例如保存后自查 run）：
-    触发墙钟软着陆时不直接发 ``ITERATION_EXHAUSTED`` 与 ``stop_reason=run_deadline_exceeded``，
-    而是把暂停卡载荷记在 ``deferred_wall_clock_exhausted`` 上、照常发 ``MESSAGE_END(stop_reason="end_turn")``，
-    由外层循环核验结构化完成事实后决定正常结束还是补发暂停卡。
-    """
-
-    defer_wall_clock_soft_landing: bool = False
-    deferred_wall_clock_exhausted: dict[str, Any] | None = None
-    soft_stopped_by_breaker: bool = False
-
-
-def _stop_run_after_tools(
-    ctx: Any,
-    tool_results: list[Any],
-    *,
-    failure_breaker: ToolFailureBreaker | None = None,
-    run_meter: AgentRunMeter | None = None,
-    read_guard: RepeatReadGuard | None = None,
-) -> Any:
-    """SDK 的 tool_use_behavior 回调：本轮工具跑完后，需要停下时立即结束当前 run。
-
-    为什么不能只靠 result.cancel(mode="after_turn")：cancel 是异步落地的——
-    SDK run-loop 把 tool_output 放进自己的 _event_queue，本模块的消费循环读到后才
-    cancel；等标志位落地时 run-loop 早已发起了
-    下一次模型调用，那一轮的正文会被推给前端、工具会被真实执行。
-    这里用 SDK 在 turn 内同步检查的 tool_use_behavior（turn_resolution.py
-    check_for_final_output_from_tools），run-loop 不会再发起下一次模型调用。
-
-    工具失败熔断（failure_breaker）：熔断器在工具回调里同步记账，本轮工具一跑完这里
-    就能看到，run-loop 不会再为「原样重试」发起下一次模型调用。重复读取守卫（read_guard）
-    判定无进展、请求级模型调用预算用尽、待写正文被前置守卫挡回时同样走这个出口。
-    """
-    from agents.agent import ToolsToFinalOutputResult
-
-    if failure_breaker is not None and failure_breaker.trip is not None:
-        return ToolsToFinalOutputResult(
-            is_final_output=True,
-            final_output=failure_breaker.trip.user_message(),
-        )
-    if failure_breaker is not None and failure_breaker.soft_stop is not None:
-        return ToolsToFinalOutputResult(
-            is_final_output=True,
-            final_output="",
-        )
-    if read_guard is not None and read_guard.trip is not None:
-        return ToolsToFinalOutputResult(
-            is_final_output=True,
-            final_output=read_guard.trip.user_message(),
-        )
-
-    # 请求级模型调用预算：本轮工具已经执行完，预算用尽就不再发起下一次模型调用（与熔断同一个同步出口）。
-    if run_meter is not None and run_meter.exhausted:
-        run_meter.budget_stopped = True
-        return ToolsToFinalOutputResult(is_final_output=True, final_output="")
-
-    # 建文件后的下一次回复没写正文就调了工具、被前置守卫挡回（结构化 file_body_pending），且这份
-    # 文件此刻仍在等正文：不让模型在本 run 里接着盲试，正常结束这次 run（MESSAGE_END 照常带用量），
-    # 交给单循环 agent 落库核验，再经 FILE_BODY_RESUME 为同一个文件安排纠偏轮。以上终态都优先于它。
-    if any(_is_file_body_pending(tool_result) for tool_result in tool_results or []):
-        req_ctx = unwrap_request_context(ctx)
-        if req_ctx is not None and req_ctx.overdue_file_bodies():
-            return ToolsToFinalOutputResult(is_final_output=True, final_output="")
-
-    # 墙钟收尾提醒与 wall_clock_wrap_up 挡回后模型仍连续多次只调工具不写总结：
-    # 同步结束当前 run，按既有墙钟软着陆收尾，避免一路拖到 780s 墙钟硬超时被截断。
-    if run_meter is not None and run_meter.wall_clock_landing_exhausted:
-        return ToolsToFinalOutputResult(is_final_output=True, final_output="")
-
-    return ToolsToFinalOutputResult(is_final_output=False, final_output=None)
-
-
-def _is_file_body_pending(tool_result: Any) -> bool:
-    output = getattr(tool_result, "output", "")
-    payload = _parse_error_payload(output if isinstance(output, str) else str(output))
-    return payload is not None and payload.get("error_type") == "file_body_pending"
-
-
-_LANDING_WRITE_FACTS_MAX_FILES = 20
 
 
 def _format_landing_file_label(file_id: str, title: str, *, english: bool) -> str:
@@ -574,23 +477,18 @@ def _soft_stop_wrap_up_text(
     )
 
 
-class _ModelCallCountingFilter:
-    """call_model_input_filter：每次模型调用前计数，再交给内层过滤器处理输入。
+class _TurnBudgetController:
+    """Pre-call turn counter, intra-run context safety valve, and soft-landing injector.
 
-    同时负责「到上限前软着陆」：本次之后还能发起的模型调用数——取本次 run 的
-    max_turns 余量与请求级预算（run_meter）余量中较小的那个——少于
-    SOFT_LANDING_TURNS 时，在内层过滤器的结果末尾追加一条收尾提醒
-    （LOOP_SOFT_LANDING_PROMPT），让模型停止调用工具、写阶段总结，而不是读到上限被
-    SDK 截断 / 被预算硬停、什么也没留下。
-    提醒追加在 input 末尾而不是改 instructions：系统提示是 DeepSeek 前缀缓存的开头，
-    改它会让最后几次调用整段缓存失效。提醒只进本次调用，不写回 run 的历史。
+    Operates directly on canonical ``list[dict[str, Any]]`` items without mutating the
+    caller's ``transcript_items`` or the static ``system_prompt`` (preserving KV cache).
     """
 
     def __init__(
         self,
-        inner: Callable[[Any], Any],
         run_meter: AgentRunMeter,
         *,
+        trimmer: IntraRunToolOutputTrimmer | None = None,
         max_turns: int | None = None,
         landing_turns: int = SOFT_LANDING_TURNS,
         read_guard: RepeatReadGuard | None = None,
@@ -598,18 +496,16 @@ class _ModelCallCountingFilter:
         failure_breaker: ToolFailureBreaker | None = None,
         english: bool = False,
     ) -> None:
-        self._inner = inner
         self._run_meter = run_meter
+        self._trimmer = trimmer if trimmer is not None else IntraRunToolOutputTrimmer()
         self._max_turns = max_turns
         self._landing_turns = landing_turns
         self._read_guard = read_guard
         self._request_context = request_context
         self._failure_breaker = failure_breaker
         self._english = english
-        # 本次 SDK run 已发起的模型调用数（区别于 run_meter 的请求级累计）。
-        self.calls = 0
-        self.landing_injected = False
-        # 最近一次收尾提醒是哪个上限触发的（LANDING_LIMIT_*）；没有提醒时为 None。
+        self.calls: int = 0
+        self.landing_injected: bool = False
         self.landing_limit: str | None = None
 
     def _remaining_calls(self) -> tuple[int, str]:
@@ -623,10 +519,7 @@ class _ModelCallCountingFilter:
         return remaining, limit
 
     def _landing_remaining(self) -> int | None:
-        """进入收尾区间时返回本次之后还剩的调用次数，否则 None。
-
-        余量 = min(max_turns - calls, run_meter.max_model_calls - run_meter.model_calls)。
-        """
+        """进入收尾区间时返回本次之后还剩的调用次数，否则 None。"""
         if self._landing_turns <= 0:
             return None
         remaining, _limit = self._remaining_calls()
@@ -634,15 +527,27 @@ class _ModelCallCountingFilter:
             return None
         return max(remaining, 0)
 
-    def _with_landing(self, model_data: Any) -> Any:
+    def prepare_call(
+        self,
+        transcript_items: list[dict[str, Any]],
+        *,
+        instructions_chars: int = 0,
+    ) -> list[dict[str, Any]]:
+        """Record one model call, trim if over safety valve, and append ephemeral soft-landing reminder."""
+        self._run_meter.record_model_call()
+        self.calls += 1
+
+        call_items = self._trimmer.trim_items(
+            transcript_items,
+            instructions_chars=instructions_chars,
+        )
+
         remaining = self._landing_remaining()
         if remaining is None and not self._run_meter.past_wrap_up:
             if (
                 self._failure_breaker is not None
                 and self._failure_breaker.consume_update_project_wrap_up_reminder()
             ):
-                from agents.run_config import ModelInputData
-
                 facts = _landing_write_facts(
                     self._read_guard,
                     self._request_context,
@@ -656,12 +561,8 @@ class _ModelCallCountingFilter:
                 # One-shot soft-skip guidance: does NOT mark landing_injected so the
                 # model delivers a normal end_turn summary with no ITERATION_EXHAUSTED card.
                 reminder = {"role": "user", "content": prompt + facts}
-                return ModelInputData(
-                    input=[*list(model_data.input or []), reminder],
-                    instructions=model_data.instructions,
-                )
-            return model_data
-        from agents.run_config import ModelInputData
+                return [*call_items, reminder]
+            return call_items
 
         if self._failure_breaker is not None:
             self._failure_breaker.consume_update_project_wrap_up_reminder()
@@ -673,6 +574,8 @@ class _ModelCallCountingFilter:
         )
         if remaining is not None:
             self.landing_limit = self._remaining_calls()[1]
+            # CRITICAL: Always arm wall-clock landing whenever past_wrap_up is True,
+            # even when remaining < SOFT_LANDING_TURNS also matched.
             if self._run_meter.past_wrap_up:
                 self._run_meter.record_wall_clock_landing_call()
             prompt = LOOP_SOFT_LANDING_PROMPT_EN if self._english else LOOP_SOFT_LANDING_PROMPT
@@ -682,63 +585,28 @@ class _ModelCallCountingFilter:
             self._run_meter.record_wall_clock_landing_call()
             prompt = LOOP_TIME_LANDING_PROMPT_EN if self._english else LOOP_TIME_LANDING_PROMPT
             content = prompt + facts
+
         reminder = {"role": "user", "content": content}
-        return ModelInputData(
-            input=[*list(model_data.input or []), reminder],
-            instructions=model_data.instructions,
-        )
-
-    def __call__(self, data: Any) -> Any:
-        self._run_meter.record_model_call()
-        self.calls += 1
-        result = self._inner(data)
-        if inspect.isawaitable(result):
-
-            async def _await_then_land() -> Any:
-                return self._with_landing(await result)
-
-            return _await_then_land()
-        return self._with_landing(result)
+        return [*call_items, reminder]
 
 
-def _is_new_model_turn_event(sdk_event: Any) -> bool:
-    """事件是否意味着「模型又开了新的一轮」。
-
-    单个 turn 内，模型响应流（raw_response_event）先跑完，SDK 才执行工具并发出
-    tool_output；因此终态（熔断等）那次 tool_output 之后再出现任何 raw_response_event，
-    或再出现 tool_called，都只能来自新的一轮模型调用。
-    """
-    event_type = str(getattr(sdk_event, "type", "") or "")
-    if event_type == "raw_response_event":
-        return True
-    return event_type == "run_item_stream_event" and getattr(sdk_event, "name", "") == "tool_called"
+def _is_file_body_pending_output(output: str) -> bool:
+    payload = _parse_error_payload(output)
+    return payload is not None and payload.get("error_type") == "file_body_pending"
 
 
-def _safe_cancel(result: Any, mode: str) -> None:
-    """调用 SDK 的 cancel，忽略实现差异/已结束 run 带来的异常。"""
-    cancel = getattr(result, "cancel", None)
-    if not callable(cancel):
-        return
-    with contextlib.suppress(Exception):
-        cancel(mode=mode)
+def _sanitized_early_stop_items(raw_items: Sequence[Any]) -> list[Any] | None:
+    """提取早停前已完成的平衡输入项，供同轮 FILE_BODY_RESUME 复用前缀缓存。
 
-
-def _sanitized_early_stop_items(result: Any) -> list[Any] | None:
-    """提取早停前已完成的 SDK 输入项，供同轮 FILE_BODY_RESUME 复用前缀缓存。
-
-    早停发生在当前模型回复的流式阶段（尚未形成完整 ModelResponse），因此
-    ``to_input_list()`` 只含此前已完成的轮次（如刚返回工具结果的 write_chapter）。
     防御性剔除任何末尾悬空的 reasoning 项或未配对的工具调用尾段，优先保留最长成对前缀，
     避免整表退回 None 清空 ``state["run_items"]``、导致纠偏轮丢失本轮作者原始消息。
     """
-    raw_items: list[Any] = []
-    with contextlib.suppress(Exception):
-        raw_items = list(result.to_input_list())
-    if not raw_items:
+    items = list(raw_items)
+    if not items:
         return None
     pending_call_ids: set[str] = set()
     last_balanced_len = 0
-    for idx, item in enumerate(raw_items):
+    for idx, item in enumerate(items):
         if not isinstance(item, dict):
             break
         item_type = item.get("type")
@@ -760,14 +628,14 @@ def _sanitized_early_stop_items(result: Any) -> list[Any] | None:
             last_balanced_len = idx + 1
     if last_balanced_len <= 0:
         return None
-    trimmed = raw_items[:last_balanced_len]
+    trimmed = items[:last_balanced_len]
     while trimmed and isinstance(trimmed[-1], dict) and trimmed[-1].get("type") == "reasoning":
         trimmed.pop()
     return trimmed or None
 
 
 def extract_text_from_message_content(content: Any) -> str:
-    """Convert persisted mixed content blocks to plain text for Chat Completions input."""
+    """Convert persisted mixed content blocks to plain text."""
     if isinstance(content, str):
         return content
 
@@ -788,19 +656,12 @@ def extract_text_from_message_content(content: Any) -> str:
             text = block.get("text")
             if isinstance(text, str) and text.strip():
                 parts.append(text)
-        # tool_use / tool_result blocks are intentionally omitted from replay. The SDK owns
-        # the live tool-call loop within a single agent run; re-serializing a prior turn's
-        # tool calls/results as plain prose would inject raw tool JSON (file ids, arguments)
-        # into the next run as if the *user* had said it, degrading instruction-following.
-        # The loop agent replays prior tool calls as paired SDK items (agent/loop/history.py),
-        # which also avoids any orphaned-tool_call_id risk from replaying partial tool turns.
-        # thinking/reasoning blocks are likewise omitted (persisted for UI/history only).
 
     return "\n".join(part for part in parts if part.strip())
 
 
-def normalize_messages_for_openai_agents(messages: MessageList) -> MessageList:
-    """Normalize project chat history to SDK easy-input messages."""
+def normalize_messages_for_agent(messages: MessageList) -> MessageList:
+    """Normalize project chat history to canonical easy-input messages."""
     normalized: MessageList = []
     for message in messages:
         if not isinstance(message, dict):
@@ -828,11 +689,11 @@ def build_run_input(
     initial_steering: MessageList | None = None,
     agent_directive: str = "",
 ) -> list[Any]:
-    """组装这次 SDK run 的输入，只在末尾追加以保住前缀缓存。
+    """组装这次 run 的输入，只在末尾追加以保住前缀缓存。
 
     - 首次 run：``base_items`` 为 ``state["history_items"]``（跨轮历史），末尾追加本轮用户消息、
       初始插话与运行指令。
-    - 续跑 run：``base_items`` 为 ``state["run_items"]``（上一轮完整的 ``result.to_input_list()``，
+    - 续跑 run：``base_items`` 为 ``state["run_items"]``（上一轮完整的 canonical items，
       已包含上一轮的工具调用与结果），末尾追加上一轮未消费的插话、本次续跑说明（``state["user_message"]``）
       与新的初始插话。
     - ``agent_directive`` 用 user 角色放在末尾：DeepSeek 会把所有 system 消息合并到最前面，
@@ -852,7 +713,7 @@ def build_run_input(
 
 
 def _take_pending_steering(state: WritingState) -> list[str]:
-    """取出并清空 state["pending_steering"] 中尚未喂进 SDK 的插话文本。"""
+    """取出并清空 state["pending_steering"] 中尚未喂进下一次 run 的插话文本。"""
     raw = state.pop("pending_steering", None)
     if not isinstance(raw, list):
         return []
@@ -860,7 +721,7 @@ def _take_pending_steering(state: WritingState) -> list[str]:
 
 
 def append_pending_steering(state: WritingState, messages: list[str]) -> None:
-    """把运行中/边界消费到、尚未喂进下一次 SDK run 的插话文本记进 state["pending_steering"]。"""
+    """把运行中/边界消费到、尚未喂进下一次 run 的插话文本记进 state["pending_steering"]。"""
     non_empty = [content for content in messages if content]
     if not non_empty:
         return
@@ -869,41 +730,55 @@ def append_pending_steering(state: WritingState, messages: list[str]) -> None:
     state["pending_steering"] = pending
 
 
-def _raw_event_type(raw_event: Any) -> str:
-    return str(getattr(raw_event, "type", "") or "")
-
-
-def _raw_event_delta(raw_event: Any) -> str:
-    delta = getattr(raw_event, "delta", "")
-    return delta if isinstance(delta, str) else str(delta or "")
-
-
 def _raw_item_value(raw_item: Any, key: str, default: Any = None) -> Any:
-    if isinstance(raw_item, dict):
+    if isinstance(raw_item, Mapping):
         return raw_item.get(key, default)
     return getattr(raw_item, key, default)
 
 
-def _tool_call_payload(item: Any) -> tuple[str, str, dict[str, Any]]:
-    tool_name = getattr(item, "tool_name", None) or _raw_item_value(getattr(item, "raw_item", None), "name", "")
-    call_id = getattr(item, "call_id", None) or _raw_item_value(getattr(item, "raw_item", None), "call_id", "")
-    raw_arguments = _raw_item_value(getattr(item, "raw_item", None), "arguments", "")
-    if raw_arguments is None:
-        raw_arguments = ""
-    parsed, parse_error, _metadata = parse_json_object(str(raw_arguments), tool_name=str(tool_name or ""))
-    if parse_error is not None:
-        parsed = {}
-    return str(tool_name or ""), str(call_id or ""), parsed
+def _usage_output_tokens(usage: Any) -> int:
+    """Read completion/output tokens from either Chat Completions or Responses usage."""
+    if usage is None:
+        return 0
+    for key in ("completion_tokens", "output_tokens"):
+        value = _raw_item_value(usage, key, None)
+        if value is not None and not isinstance(value, bool):
+            try:
+                return max(0, int(value))
+            except (TypeError, ValueError):
+                continue
+    return 0
 
 
-def _tool_output_payload(item: Any) -> tuple[str, str]:
-    call_id = getattr(item, "call_id", None) or _raw_item_value(getattr(item, "raw_item", None), "call_id", "")
-    output = getattr(item, "output", "")
-    return str(call_id or ""), output if isinstance(output, str) else str(output)
+def _response_is_thinking_only(output_items: Sequence[Any] | None) -> bool:
+    """最后一次模型响应里只有思考：没有正文，也没有工具调用。"""
+    if output_items is None:
+        return False
+    for item in output_items:
+        item_type = _raw_item_value(item, "type", "")
+        if item_type == "function_call":
+            return False
+        if item_type == "message":
+            content = _raw_item_value(item, "content", None)
+            if isinstance(content, str) and content.strip():
+                return False
+            for block in content or ():
+                text = _raw_item_value(block, "text", "")
+                if isinstance(text, str) and text.strip():
+                    return False
+                refusal = _raw_item_value(block, "refusal", "")
+                if isinstance(refusal, str) and refusal.strip():
+                    return False
+    return True
+
+
+def _usage_dict_from_usages(usages: Iterable[Any]) -> dict[str, int]:
+    """汇总本次 run 全部模型响应的规范化 token 用量（委托给 agent.core.usage）。"""
+    return sum_response_usages(usages)
 
 
 def _emit_terminal_error(
-    result: Any,
+    usages: Sequence[Any],
     *,
     stop_reason: str,
     error_data: dict[str, Any],
@@ -914,7 +789,7 @@ def _emit_terminal_error(
             type=StreamEventType.MESSAGE_END,
             data={
                 "stop_reason": stop_reason,
-                "usage": _usage_dict_from_result(result),
+                "usage": _usage_dict_from_usages(usages),
             },
         ),
         StreamEvent(
@@ -922,86 +797,6 @@ def _emit_terminal_error(
             data=error_data,
         ),
     )
-
-
-def _int_attr(source: Any, name: str) -> int:
-    """读取 usage 上的整数字段，缺失/None/非法一律按 0 处理。"""
-    value = getattr(source, name, 0)
-    if value is None:
-        return 0
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return 0
-
-
-def _last_response_output_tokens(result: Any) -> int:
-    """本次 SDK run 最后一次模型响应的 output_tokens（DeepSeek 的 completion_tokens 含思考）。"""
-    raw_responses = getattr(result, "raw_responses", None)
-    if not isinstance(raw_responses, list) or not raw_responses:
-        return 0
-    return _int_attr(getattr(raw_responses[-1], "usage", None), "output_tokens")
-
-
-def _last_response_is_thinking_only(result: Any) -> bool:
-    """最后一次模型响应里只有思考：没有正文，也没有工具调用。
-
-    只看最后一次响应，而不是整个 run：续跑的 run 常先调工具（例如重读稿件），
-    之后那次响应才只剩思考并撞上输出上限；按整个 run 判断会漏掉这种情况。
-    """
-    raw_responses = getattr(result, "raw_responses", None)
-    if not isinstance(raw_responses, list) or not raw_responses:
-        return False
-    for item in getattr(raw_responses[-1], "output", None) or []:
-        item_type = _raw_item_value(item, "type", "")
-        if item_type == "function_call":
-            return False
-        if item_type == "message":
-            for block in _raw_item_value(item, "content", None) or []:
-                text = _raw_item_value(block, "text", "")
-                if isinstance(text, str) and text.strip():
-                    return False
-    return True
-
-
-def _usage_dict_from_result(result: Any) -> dict[str, int]:
-    """汇总本次 SDK run 全部模型响应的规范化 token 用量（委托给 agent.core.usage）。"""
-    raw_responses = getattr(result, "raw_responses", None)
-    if not isinstance(raw_responses, list):
-        return {}
-    return sum_response_usages(getattr(raw_response, "usage", None) for raw_response in raw_responses)
-
-
-def _format_tool_error(
-    args: Any,
-    *,
-    failure_breaker: ToolFailureBreaker | None = None,
-    english: bool = False,
-) -> str | None:
-    """RunConfig.tool_error_formatter：把「工具不存在」改写成项目统一的结构化错误。
-
-    只处理 kind == "tool_not_found"（其余返回 None 走 SDK 默认文案）。
-    不存在或已停用的工具名不会计入 ToolFailureBreaker 熔断，只返回清晰的结构化引导，
-    让模型直接改用当前可用的工具清单。
-    """
-    if getattr(args, "kind", None) != "tool_not_found":
-        return None
-    tool_name = str(getattr(args, "tool_name", "") or "")
-    message = (
-        f"Tool `{tool_name}` is not in the currently available tool list; the call was not executed. "
-        "Use only tools provided in the current tool list and do not call retired or nonexistent tool names."
-        if english
-        else f"工具 {tool_name} 不在当前可用的工具清单里，调用未执行。"
-        "请只使用当前已提供的可用工具完成任务，不要再调用已停用或不存在的工具名。"
-    )
-    text = tool_error_text(
-        message,
-        error_type="tool_not_found",
-        tool_name=tool_name,
-    )
-    if failure_breaker is not None:
-        text = failure_breaker.observe(tool_name, "", text)
-    return text
 
 
 async def _preferred_model_name(session_id: str | None = None) -> str:
@@ -1012,86 +807,6 @@ async def _preferred_model_name(session_id: str | None = None) -> str:
         return (await llm_failover.aordered_providers(session_id))[0].model
     except Exception:  # noqa: BLE001 - a missing key surfaces from the model call itself
         return llm_providers.primary_model_name()
-
-
-def _build_agent(
-    agent_type: str,
-    system_prompt: str,
-    *,
-    failure_breaker: ToolFailureBreaker | None = None,
-    run_meter: AgentRunMeter | None = None,
-    read_guard: RepeatReadGuard | None = None,
-    edit_guard: RepeatEditGuard | None = None,
-    request_context: AgentRequestContext | None = None,
-) -> Any:
-    # NOTE — Agent.as_tool was evaluated and rejected.
-    # Agent.as_tool wraps an agent as a callable tool for a parent agent, which
-    # would collapse each sub-agent's SSE events into a single opaque tool result
-    # and eliminate the streaming visibility the UI depends on.  It would also merge
-    # the two independent iteration budgets (AGENT_TOOL_CALL_MAX_ITERATIONS per run,
-    # AGENT_COLLABORATION_MAX_ITERATIONS runs per turn) into one.
-    #
-    # NOTE — reasoning lever (verified, intentionally not set for DeepSeek).
-    # MiniMax gets MINIMAX_REASONING_EFFORT (model._settings_for) because its own default is max.
-    # deepseek-flash's Chat Completions endpoint accepts two reasoning controls (live probe
-    # 2026-10-03): ``reasoning_effort`` (none|minimal|low|medium|high|xhigh|ultra|max;
-    # unknown values return 422) and ``extra_body={"thinking": {"type": "disabled"}}``.
-    # ModelSettings exposes them as ``reasoning={"effort": ...}`` / ``extra_body``.
-    # The writing agent deliberately runs at the model's default effort (high): lowering it
-    # trades writing/tool-planning quality for latency and tokens. The controlled comparison
-    # (2026-10-19) covered deepseek-flash only; MiniMax has just a small latency sample with
-    # no quality conclusion (2026-10-21 primary-model-slow-turns).  LLMClient.acomplete(thinking_enabled=False) already uses the
-    # ``thinking`` toggle for short single-shot calls (suggestions, polish).
-    # #278: AGENT_REASONING_EFFORT exists only for controlled comparisons; it is unset in
-    # production (see .agents/notes/.../2026-10-19-reasoning-effort-evaluation.md).
-    from agents import Agent, ModelSettings, set_tracing_disabled
-    from openai.types.shared import Reasoning
-
-    # 与 RunConfig(tracing_disabled=True) 双保险：在任何 run 开始前全局关掉 SDK tracing。
-    set_tracing_disabled(True)
-
-    from agent.openai_agents.usage_hooks import agent_usage_attribution
-
-    effort = agent_runtime.AGENT_REASONING_EFFORT
-    session_id = request_context.session_id if request_context is not None else None
-
-    return Agent(
-        name=agent_type,
-        instructions=system_prompt,
-        model=build_failover_chat_model(
-            session_id,
-            on_served=run_meter.record_served_model if run_meter is not None else None,
-            on_served_provider=run_meter.record_served_provider if run_meter is not None else None,
-            # Failed and cancelled attempts get a zero-token ledger row (admin model metrics).
-            usage_attribution=agent_usage_attribution(request_context),
-        ),
-        model_settings=ModelSettings(
-            temperature=1.0,
-            top_p=0.95,
-            max_tokens=AGENT_OPENAI_AGENTS_MAX_OUTPUT_TOKENS,
-            # include_usage 决定请求体里是否带 stream_options={"include_usage": true}。
-            # SDK 的默认值只在 client 指向 api.openai.com 时才是 True
-            # （chatcmpl_helpers.get_stream_options_param），而本项目走 DeepSeek / MiniMax，
-            # 不显式打开的话 OpenAI 兼容流式接口不会补发带 usage 的末尾 chunk，
-            # MESSAGE_END 的 usage 恒为空，用量统计只能退化成「字符数/4」的估算。
-            include_usage=True,
-            **({"reasoning": Reasoning(effort=effort)} if effort else {}),  # type: ignore[arg-type]
-        ),
-        tools=build_agent_function_tools(
-            failure_breaker=failure_breaker,
-            read_guard=read_guard,
-            edit_guard=edit_guard,
-            run_meter=run_meter,
-        ),
-        # 工具失败熔断等终态时即结束 run，避免 SDK 再跑一整轮模型调用并真实执行其工具
-        # （详见 _stop_run_after_tools）。
-        tool_use_behavior=functools.partial(
-            _stop_run_after_tools,
-            failure_breaker=failure_breaker,
-            run_meter=run_meter,
-            read_guard=read_guard,
-        ),
-    )
 
 
 async def _inject_initial_steering(
@@ -1118,7 +833,7 @@ async def _inject_initial_steering(
         log_with_context(
             logger,
             40,  # ERROR
-            "Failed to retrieve steering messages for OpenAI Agents run",
+            "Failed to retrieve steering messages for native agent run",
             error=str(exc),
             error_type=type(exc).__name__,
         )
@@ -1128,11 +843,12 @@ async def _consume_boundary_steering(
     collected: list[str],
     get_steering_messages: Callable[[], Any] | None,
 ) -> AsyncIterator[StreamEvent]:
-    """Consume steering that arrived while the SDK run is executing.
+    """Consume steering that arrived while tools were executing (Phase 1 compatible).
 
-    openai-agents 不支持向进行中的 run 注入消息，工具输出边界只做消费与
-    前端确认；内容暂存 collected，run 结束后写进 state["pending_steering"]，由单循环 agent
-    决定是否追加一次 run 让引导在本次请求内生效。
+    Content is buffered into ``collected`` and flushed to ``state["pending_steering"]``
+    when the run ends so ``loop/engine.py`` can schedule a follow-up run with
+    ``STEERING_FOLLOWUP_CONTEXT`` and ``service.py`` preserves ``unconsumed_steering``
+    prefix-cache semantics.
     """
     if get_steering_messages is None:
         return
@@ -1160,7 +876,7 @@ async def _consume_boundary_steering(
         )
 
 
-async def run_openai_agents_streaming_agent(
+async def run_native_streaming_agent(
     state: WritingState,
     agent_type: str,
     system_prompt: str,
@@ -1169,15 +885,31 @@ async def run_openai_agents_streaming_agent(
     agent_directive: str = "",
     run_policy: RunExecutionPolicy | None = None,
     request_context: AgentRequestContext | None = None,
+    *,
+    model_client: Any | None = None,
 ) -> AsyncIterator[StreamEvent]:
-    """Run one writing agent via openai-agents-python and yield workflow events.
+    """Run one writing agent natively via explicit single-coroutine pull loop.
 
-    agent_directive：这次运行的系统指令（例如单循环 agent 的截断后交付说明），作为输入最后一条消息
-    （见 build_run_input）。
-
-    failure_breaker：工具失败熔断器。不传时取 state["tool_failure_breaker"]
-    （单循环 agent 每个请求建一个、跨 run 共享）；都没有时本次 run 自建一个。
-    重复读取守卫同理取 state["repeat_read_guard"]。
+    Executes all 7 lifecycle hooks in strict order:
+    - Stage 0: Run init (budget precheck, ``read_guard.begin_agent_run`` if not continuing,
+      steering drain, ``build_run_input``, ``MESSAGE_START``, ``on_model_transport_start``).
+    - Hook 1 (Pre-Call): ``promote_pending_reads`` -> ``begin_model_reply`` ->
+      ``record_model_call`` + ``model_turns += 1`` -> ``IntraRunToolOutputTrimmer`` ->
+      ephemeral soft-landing injection (always arming wall-clock landing when ``past_wrap_up``).
+    - Hook 2 (In-Stream): ``FailoverStreamClient.stream_turn``, all 8 ``ProviderStreamEvent``
+      variants, tool-arg progress throttling, ``leaked_tool_call`` / repetition / reasoning-loop
+      early stops, safe stream close without awaiting inside ``GeneratorExit``.
+    - Hook 3 (Post-Call / Pre-Tool): stage timing -> append ``output_items`` to transcript ->
+      ``record_turn_usage`` -> ``handle_post_call_file_state``.
+    - Hook 4 (Tool Execution): sequential ``concurrency=1`` via ``ToolExecutor`` ->
+      ``TOOL_USE`` -> execute -> append ``function_call_output`` -> ``TOOL_RESULT`` ->
+      ``_consume_boundary_steering``.
+    - Hook 5 (Post-Tool sync stop): ``failure_breaker`` -> ``read_guard`` ->
+      ``run_meter.exhausted`` -> ``file_body_pending`` + overdue -> ``wall_clock_landing_exhausted``
+      -> ``max_turns``.
+    - Hook 6 (Steering): flush ``mid_run_steering`` to ``state["pending_steering"]`` in ``finally``.
+    - Hook 7 (Finalization & Errors): exact terminal priority, ``RunExecutionPolicy`` deferral,
+      ``OUTPUT_CAPPED_KEY``, ``is_model_error`` / ``refundable`` billing contract, and cleanup.
     """
     state.setdefault("previous_output_truncations", 0)
     req_ctx = (
@@ -1195,10 +927,8 @@ async def run_openai_agents_streaming_agent(
     saw_file_tag = False
     thinking_chars = 0
     tool_calls_count = 0
-    tool_names_by_call_id: dict[str, str] = {}
     mid_run_steering: list[str] = []
-    # 工具失败熔断器按请求共享：同一请求的多次 run 不能让「同一调用连续失败」的计数归零。
-    # 消费循环在 tool_output 处看到它已熔断后不再接受新的模型轮次。
+
     if failure_breaker is None:
         shared_breaker = state.get("tool_failure_breaker")
         failure_breaker = (
@@ -1206,9 +936,7 @@ async def run_openai_agents_streaming_agent(
             if isinstance(shared_breaker, ToolFailureBreaker)
             else ToolFailureBreaker()
         )
-    failure_stopped = False
-    # 重复读取守卫按请求共享读写台账与拦截次数；首次 run 清零读取计数，续跑直接接在
-    # 上一轮完整的 SDK 输入项（state["run_items"]）后面，读到的内容仍在上下文里，不清零。
+
     shared_guard = state.get("repeat_read_guard")
     read_guard = (
         shared_guard
@@ -1217,6 +945,7 @@ async def run_openai_agents_streaming_agent(
     )
     if read_guard.request_context is None:
         read_guard.request_context = req_ctx
+
     shared_edit_guard = state.get("repeat_edit_guard")
     edit_guard = (
         shared_edit_guard
@@ -1225,37 +954,20 @@ async def run_openai_agents_streaming_agent(
     )
     if edit_guard.request_context is None:
         edit_guard.request_context = req_ctx
+
     previous_items = state.get("run_items")
     continuing = isinstance(previous_items, list) and bool(previous_items)
     if not continuing:
         read_guard.begin_agent_run()
-    no_progress_stopped = False
-    # 模型在一次调用里把一大段原样再写一遍（循环）：立即停下这次 run（见 find_repetition_start）。
-    repetition_stopped = False
-    # 等 <file> 正文时模型开头直接吐出泄漏的 tool_call 协议头：立即早停并转入 FILE_BODY_RESUME 纠偏。
-    leaked_tool_call_stopped = False
-    call_text: list[str] = []
-    call_text_length = 0
-    repetition_checked_at = 0
-    call_head_checked = False
-    reasoning_loop_guard = ReasoningLoopGuard()
-    call_reasoning_length = 0
+
     english = is_non_zh_language(state.get("language"))
-    active_tool_arg_streams: dict[str, _ToolArgStreamState] = {}
-    last_tool_arg_stream_key: str | None = None
-    max_turns_exhausted = False
-    turn_filter: _ModelCallCountingFilter | None = None
-    # 请求级模型调用预算（单循环 agent 建一个跨 run 共享；单独调用 runner
-    # 时自建一个默认预算）。
     shared_meter = state.get("run_meter")
     run_meter = shared_meter if isinstance(shared_meter, AgentRunMeter) else AgentRunMeter()
-    budget_stopped = False
     run_started_at = time.monotonic()
-    # 这次 run 正常结束时它完整的 SDK 输入（原输入 + 模型输出与工具结果），供同轮续跑与 wire_prefix_cache 复用。
     completed_items: list[Any] | None = None
 
+    # Stage 0: Pre-run budget check (no MESSAGE_START, no agent_run counted).
     if run_meter.exhausted:
-        # 上一个 agent run 已经把预算用完：不再发起任何模型调用，直接以预算用尽结束整条工作流。
         log_with_context(
             logger,
             30,  # WARNING
@@ -1290,6 +1002,7 @@ async def run_openai_agents_streaming_agent(
         initial_steering=initial_steering,
         agent_directive=agent_directive,
     )
+    transcript_items: list[dict[str, Any]] = list(run_input)
 
     start_model = await _preferred_model_name(req_ctx.session_id)
     yield StreamEvent(
@@ -1297,123 +1010,125 @@ async def run_openai_agents_streaming_agent(
         data={"model": start_model, "agent_type": agent_type},
     )
 
-    result: Any = None
-    sdk_agent: Any = None
-    sdk_stream_exhausted = False
-    run_hooks: Any = None
+    attribution = agent_usage_attribution(req_ctx)
+    active_model_client: Any = (
+        model_client
+        if model_client is not None
+        else FailoverStreamClient(
+            req_ctx.session_id,
+            on_served=run_meter.record_served_model,
+            on_served_provider=run_meter.record_served_provider,
+            usage_attribution=attribution,
+        )
+    )
+    tool_executor = ToolExecutor(
+        request_context=req_ctx,
+        failure_breaker=failure_breaker,
+        read_guard=read_guard,
+        edit_guard=edit_guard,
+        run_meter=run_meter,
+        english=english,
+    )
+    turn_budget = _TurnBudgetController(
+        run_meter,
+        trimmer=IntraRunToolOutputTrimmer(),
+        max_turns=AGENT_TOOL_CALL_MAX_ITERATIONS,
+        read_guard=read_guard,
+        request_context=req_ctx,
+        failure_breaker=failure_breaker,
+        english=english,
+    )
+    model_timer = ModelCallTimer(run_meter)
+    reasoning_loop_guard = ReasoningLoopGuard()
+
+    run_outcome = state.get("run_outcome")
+    mark_attempted = getattr(run_outcome, "mark_provider_attempted", None)
+
+    def _transport_scope() -> Any:
+        if callable(mark_attempted):
+            return on_model_transport_start(mark_attempted)
+        return contextlib.nullcontext()
+
+    repetition_stopped = False
+    leaked_tool_call_stopped = False
+    max_turns_exhausted = False
+    turn_usages: list[Any] = []
+    last_turn_output_items: list[dict[str, Any]] | None = None
+    last_turn_usage: Any = None
+    last_turn_output_capped = False
+    last_turn_stop_basis = ""
     timing_outcome: TimingOutcome = "completed"
+
     try:
-        from agents import RunConfig, Runner, ToolExecutionConfig
-        from agents.exceptions import MaxTurnsExceeded
+        while True:
+            # ---------------- Hook 1: Pre-Call ----------------
+            try:
+                req_ctx.promote_pending_reads()
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(f"Read snapshot promotion before model call failed: {exc}")
+            try:
+                req_ctx.begin_model_reply()
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(f"Reply counter advance before model call failed: {exc}")
 
-        from services.usage.cost_budget import on_model_transport_start
-
-        from .intra_run_trimmer import IntraRunToolOutputTrimmer
-        from .usage_hooks import build_agent_run_hooks
-
-        sdk_agent = _build_agent(
-            agent_type,
-            system_prompt,
-            failure_breaker=failure_breaker,
-            run_meter=run_meter,
-            read_guard=read_guard,
-            edit_guard=edit_guard,
-            request_context=req_ctx,
-        )
-        # 外层计数器给请求级模型调用预算记账（每次模型调用前调用一次），并在
-        # 接近 max_turns 时追加收尾提醒（软着陆）。
-        turn_filter = _ModelCallCountingFilter(
-            IntraRunToolOutputTrimmer(),
-            run_meter,
-            max_turns=AGENT_TOOL_CALL_MAX_ITERATIONS,
-            read_guard=read_guard,
-            request_context=req_ctx,
-            failure_breaker=failure_breaker,
-            english=english,
-        )
-        run_hooks = build_agent_run_hooks(start_model, run_meter=run_meter, request_context=req_ctx)
-        run_outcome = state.get("run_outcome")
-        mark_attempted = getattr(run_outcome, "mark_provider_attempted", None)
-        transport_scope = (
-            on_model_transport_start(mark_attempted)
-            if callable(mark_attempted)
-            else contextlib.nullcontext()
-        )
-        with transport_scope:
-            result = Runner.run_streamed(
-                sdk_agent,
-                input=run_input,
-                context=req_ctx,
-                max_turns=AGENT_TOOL_CALL_MAX_ITERATIONS,
-                # 每次模型调用结束写一行用量账本（llm_usage_event），按调用自身时间计价；
-                # 之后 run 报错/取消也不会丢掉已完成调用的用量。同一钩子在执行本轮工具前
-                # 告诉空文件守卫"上一份正文已在本条回复里写完"（见 usage_hooks）。
-                hooks=run_hooks,
-                # Keep sequential tool execution until the Postgres concurrency gate is
-                # separately enabled; each tool now uses its own short-lived DB Session
-                # via AgentRequestContext.session_scope().
-                run_config=RunConfig(
-                    # 不向 OpenAI 的 trace 后端导出任何内容（作者的稿件与对话）。模型客户端在第一次
-                    # 模型调用时才建，那时 SDK 已经为这次 run 开了 trace，所以这里按 run 关掉。
-                    tracing_disabled=True,
-                    trace_include_sensitive_data=False,
-                    tool_execution=ToolExecutionConfig(max_function_tool_concurrency=1),
-                    # IntraRunToolOutputTrimmer 只是上下文安全阀：输入未超 max_input_chars 时原样
-                    # 返回、不改写任何历史（保住前缀缓存，也不让模型「忘掉」读过的文件而重读）；
-                    # 超限才从最旧的读/写载荷开始折叠。见 intra_run_trimmer。
-                    # 计数 + 软着陆见上方 turn_filter。
-                    call_model_input_filter=turn_filter,
-                    # 模型调用了工具集里没有的工具（例如照着旧会话历史调已停用的工具、
-                    # 或幻觉出的工具名）：SDK 默认抛 ModelBehaviorError，整轮
-                    # 以致命 ERROR 结束、原始异常文本直接展示给用户。改为把结构化错误
-                    # 交还模型让它自行改用可用工具，不计入 ToolFailureBreaker 熔断。
-                    tool_not_found_behavior="return_error_to_model",
-                    tool_error_formatter=functools.partial(
-                        _format_tool_error, failure_breaker=failure_breaker, english=english
-                    ),
-                ),
+            call_items = turn_budget.prepare_call(
+                transcript_items,
+                instructions_chars=len(system_prompt),
             )
+            turn_input = ModelTurnInput(
+                system_prompt=system_prompt,
+                items=call_items,
+                temperature=1.0,
+                top_p=0.95,
+                max_output_tokens=AGENT_OPENAI_AGENTS_MAX_OUTPUT_TOKENS,
+                reasoning_effort=agent_runtime.AGENT_REASONING_EFFORT,
+                session_id=req_ctx.session_id,
+            )
+            model_timer.start()
 
-        sdk_events = result.stream_events()
-        exiting_via_generator_exit = False
-        try:
-            async for sdk_event in sdk_events:
-                if (
-                    failure_stopped or budget_stopped or no_progress_stopped
-                    or repetition_stopped or leaked_tool_call_stopped
-                ) and _is_new_model_turn_event(sdk_event):
-                    # 兜底护栏：正常情况下 tool_use_behavior 已经让 run-loop 在终态
-                    # 出现的那一刻结束，走不到这里。一旦走到（工具改名、SDK 行为
-                    # 变化等），说明 SDK 又开了新的一轮——立即硬取消并截断消费循环，
-                    # 绝不把暂停之后的正文/工具调用透给前端或写回 state.messages。
-                    log_with_context(
-                        logger,
-                        30,  # WARNING
-                        "Control-flow/failure stop did not end the SDK run; truncating extra turn",
-                        agent_type=agent_type,
-                        sdk_event_type=str(getattr(sdk_event, "type", "") or ""),
-                    )
-                    _safe_cancel(result, "immediate")
-                    break
-                event_type = getattr(sdk_event, "type", "")
+            # ---------------- Hook 2: In-Stream ----------------
+            call_text: list[str] = []
+            call_text_length = 0
+            repetition_checked_at = 0
+            call_head_checked = False
+            reasoning_loop_guard.reset()
+            call_reasoning_length = 0
+            active_tool_arg_streams: dict[str, _ToolArgStreamState] = {}
+            last_tool_arg_stream_key: str | None = None
+            turn_done: ResponseDone | None = None
 
-                if event_type == "raw_response_event":
-                    raw = getattr(sdk_event, "data", None)
-                    raw_type = _raw_event_type(raw)
-                    if raw_type == "response.created":
-                        call_text, call_text_length, repetition_checked_at, call_head_checked = [], 0, 0, False
+            turn_stream = active_model_client.stream_turn(turn_input)
+            turn_aiter = turn_stream.__aiter__()
+            exiting_via_generator_exit = False
+            try:
+                while True:
+                    try:
+                        # Scoped per __anext__ so ContextVar is never held across a yield.
+                        with _transport_scope():
+                            event = await turn_aiter.__anext__()
+                    except StopAsyncIteration:
+                        break
+
+                    if isinstance(event, ResponseStarted):
+                        call_text = []
+                        call_text_length = 0
+                        repetition_checked_at = 0
+                        call_head_checked = False
                         reasoning_loop_guard.reset()
                         call_reasoning_length = 0
                         active_tool_arg_streams.clear()
                         last_tool_arg_stream_key = None
-                    if raw_type == "response.output_text.delta":
-                        text = _raw_event_delta(raw)
+                    elif isinstance(event, TextDelta):
+                        text = event.delta
                         if text:
                             response_length += len(text)
                             yield StreamEvent(type=StreamEventType.TEXT, data={"text": text})
                             call_text.append(text)
                             call_text_length += len(text)
-                            if not saw_file_tag and FILE_START_PATTERN.search("".join(call_text[-4:])) is not None:
+                            if (
+                                not saw_file_tag
+                                and FILE_START_PATTERN.search("".join(call_text[-4:])) is not None
+                            ):
                                 saw_file_tag = True
                             if not call_head_checked and req_ctx.overdue_file_bodies():
                                 joined_head = "".join(call_text)
@@ -1428,7 +1143,6 @@ async def run_openai_agents_streaming_agent(
                                         call_text_length=call_text_length,
                                     )
                                     leaked_tool_call_stopped = True
-                                    _safe_cancel(result, "immediate")
                                     break
                                 elif not could_be_leaked_tool_call_prefix(joined_head):
                                     call_head_checked = True
@@ -1444,17 +1158,19 @@ async def run_openai_agents_streaming_agent(
                                         call_text_length=call_text_length,
                                     )
                                     repetition_stopped = True
-                                    _safe_cancel(result, "immediate")
                                     break
-                    elif raw_type in {
-                        "response.reasoning_text.delta",
-                        "response.reasoning_summary_text.delta",
-                    }:
-                        thinking = _raw_event_delta(raw)
+                    elif isinstance(event, RefusalDelta):
+                        # Refusal deltas count as answered in FailoverStreamClient and are
+                        # preserved in ResponseDone.output_items; no UI text event emitted.
+                        continue
+                    elif isinstance(event, ReasoningDelta):
+                        thinking = event.delta
                         if thinking:
                             thinking_chars += len(thinking)
                             call_reasoning_length += len(thinking)
-                            yield StreamEvent(type=StreamEventType.THINKING, data={"thinking": thinking})
+                            yield StreamEvent(
+                                type=StreamEventType.THINKING, data={"thinking": thinking}
+                            )
                             reasoning_trip = reasoning_loop_guard.feed(thinking)
                             if reasoning_trip is not None:
                                 log_with_context(
@@ -1470,52 +1186,42 @@ async def run_openai_agents_streaming_agent(
                                     call_reasoning_length=call_reasoning_length,
                                 )
                                 repetition_stopped = True
-                                _safe_cancel(result, "immediate")
                                 break
-                    elif raw_type == "response.output_item.added":
-                        added_item = getattr(raw, "item", None)
-                        if _raw_item_value(added_item, "type", "") == "function_call":
-                            tool_name = str(_raw_item_value(added_item, "name", "") or "")
-                            raw_item_id = _real_raw_item_id(_raw_item_value(added_item, "id", ""))
-                            output_index = getattr(raw, "output_index", None)
-                            if raw_item_id:
-                                stream_key = raw_item_id
-                            elif output_index is not None:
-                                stream_key = f"idx:{output_index}"
-                            else:
-                                stream_key = (
-                                    _real_raw_item_id(_raw_item_value(added_item, "call_id", ""))
-                                    or f"seq:{len(active_tool_arg_streams)}"
-                                )
-                            active_tool_arg_streams[stream_key] = _ToolArgStreamState(
-                                tool_name=tool_name,
-                                last_emit_at=time.monotonic(),
-                            )
-                            last_tool_arg_stream_key = stream_key
-                            yield StreamEvent(
-                                type=StreamEventType.THINKING,
-                                data={
-                                    "message": _tool_preparing_message(tool_name, english=english),
-                                    "step": TOOL_PREPARING_STEP,
-                                    "tool_name": tool_name,
-                                },
-                            )
-                    elif raw_type == "response.function_call_arguments.delta":
-                        arg_delta = _raw_event_delta(raw)
+                    elif isinstance(event, ToolCallStart):
+                        tool_name = event.name or ""
+                        if event.item_id:
+                            stream_key = event.item_id
+                        elif event.output_index is not None:
+                            stream_key = f"idx:{event.output_index}"
+                        else:
+                            stream_key = event.call_id or f"seq:{len(active_tool_arg_streams)}"
+                        active_tool_arg_streams[stream_key] = _ToolArgStreamState(
+                            tool_name=tool_name,
+                            last_emit_at=time.monotonic(),
+                        )
+                        last_tool_arg_stream_key = stream_key
+                        yield StreamEvent(
+                            type=StreamEventType.THINKING,
+                            data={
+                                "message": _tool_preparing_message(tool_name, english=english),
+                                "step": TOOL_PREPARING_STEP,
+                                "tool_name": tool_name,
+                            },
+                        )
+                    elif isinstance(event, ToolCallArgsDelta):
+                        arg_delta = event.delta
                         if arg_delta:
-                            raw_item_id = _real_raw_item_id(getattr(raw, "item_id", ""))
-                            output_index = getattr(raw, "output_index", None)
                             tracker = (
-                                active_tool_arg_streams.get(raw_item_id)
-                                if raw_item_id
+                                active_tool_arg_streams.get(event.item_id)
+                                if event.item_id
                                 else None
                             )
-                            if tracker is None and output_index is not None:
-                                tracker = active_tool_arg_streams.get(f"idx:{output_index}")
+                            if tracker is None and event.output_index is not None:
+                                tracker = active_tool_arg_streams.get(f"idx:{event.output_index}")
                             if (
                                 tracker is None
-                                and not raw_item_id
-                                and output_index is None
+                                and not event.item_id
+                                and event.output_index is None
                                 and last_tool_arg_stream_key is not None
                             ):
                                 tracker = active_tool_arg_streams.get(last_tool_arg_stream_key)
@@ -1549,113 +1255,168 @@ async def run_openai_agents_streaming_agent(
                                             "tool_name": tracker.tool_name,
                                         },
                                     )
-                    elif raw_type in {"response.function_call_arguments.done", "response.output_item.done"}:
-                        done_item = getattr(raw, "item", None)
+                    elif isinstance(event, ToolCallDone):
                         done_keys: list[str] = []
-                        for candidate in (
-                            _real_raw_item_id(getattr(raw, "item_id", "")),
-                            _real_raw_item_id(_raw_item_value(done_item, "id", "")),
-                            _real_raw_item_id(_raw_item_value(done_item, "call_id", "")),
-                        ):
+                        for candidate in (event.item_id, event.call_id):
                             if candidate and candidate not in done_keys:
                                 done_keys.append(candidate)
-                        output_index = getattr(raw, "output_index", None)
-                        if output_index is not None:
-                            done_keys.append(f"idx:{output_index}")
+                        if event.output_index is not None:
+                            done_keys.append(f"idx:{event.output_index}")
                         for key in done_keys:
-                            if active_tool_arg_streams.pop(key, None) is not None and last_tool_arg_stream_key == key:
+                            if (
+                                active_tool_arg_streams.pop(key, None) is not None
+                                and last_tool_arg_stream_key == key
+                            ):
                                 last_tool_arg_stream_key = None
-                    continue
+                    elif isinstance(event, ResponseDone):
+                        turn_done = event
+            except GeneratorExit:
+                exiting_via_generator_exit = True
+                raise
+            finally:
+                aclose = getattr(turn_aiter, "aclose", None)
+                if callable(aclose):
+                    if exiting_via_generator_exit:
+                        schedule_stream_teardown(turn_aiter)
+                    else:
+                        try:
+                            res = aclose()
+                            if inspect.isawaitable(res):
+                                await asyncio.wait_for(res, timeout=STREAM_TEARDOWN_TIMEOUT_S)
+                        except TimeoutError:
+                            schedule_stream_teardown(turn_aiter)
+                        except Exception:  # noqa: BLE001
+                            pass
 
-                if event_type != "run_item_stream_event":
-                    continue
+            if repetition_stopped or leaked_tool_call_stopped:
+                model_timer.finish("interrupted")
+                break
 
-                event_name = getattr(sdk_event, "name", "")
-                item = getattr(sdk_event, "item", None)
-                if event_name == "tool_called":
-                    tool_name, call_id, tool_input = _tool_call_payload(item)
-                    if call_id:
-                        tool_names_by_call_id[call_id] = tool_name
-                    tool_calls_count += 1
-                    yield StreamEvent(
-                        type=StreamEventType.TOOL_USE,
-                        data={
-                            "id": call_id,
-                            "name": tool_name,
-                            "status": "complete",
-                            "input": tool_input,
-                        },
-                    )
-                elif event_name == "tool_output":
-                    # 工具执行完毕后下一次 output_text / reasoning 必然属于新一轮模型回复（兼容不发 response.created 的流/替身）。
-                    call_text, call_text_length, repetition_checked_at, call_head_checked = [], 0, 0, False
-                    reasoning_loop_guard.reset()
-                    call_reasoning_length = 0
-                    active_tool_arg_streams.clear()
-                    last_tool_arg_stream_key = None
-                    call_id, result_text = _tool_output_payload(item)
-                    tool_name = tool_names_by_call_id.get(call_id, "")
-                    result_payload = mcp_text_result(result_text)
+            # ---------------- Hook 3: Post-Call / Pre-Tool ----------------
+            model_timer.finish("completed")
+            output_items: list[dict[str, Any]] = (
+                list(turn_done.output_items) if turn_done is not None else []
+            )
+            turn_usage = turn_done.usage if turn_done is not None else None
+            turn_usages.append(turn_usage)
+            last_turn_output_items = output_items
+            last_turn_usage = turn_usage
+            last_turn_output_capped = (
+                turn_done.output_capped
+                if turn_done is not None
+                else bool(getattr(active_model_client, "last_response_output_capped", False))
+            )
+            last_turn_stop_basis = (
+                turn_done.stop_basis
+                if turn_done is not None
+                else str(getattr(active_model_client, "last_response_stop_basis", "") or "")
+            )
+            transcript_items.extend(output_items)
 
-                    yield StreamEvent(
-                        type=StreamEventType.TOOL_RESULT,
-                        data={
-                            "tool_use_id": call_id,
-                            "name": tool_name,
-                            "result": result_payload,
-                        },
-                    )
+            served_model = getattr(active_model_client, "served_model", None)
+            model_for_usage = (
+                served_model if isinstance(served_model, str) and served_model else start_model
+            )
+            take_timing = getattr(active_model_client, "take_call_timing", None)
+            call_timing = take_timing() if callable(take_timing) else None
+            take_thinking = getattr(active_model_client, "take_thinking_before_answer", None)
+            thinking_info = take_thinking() if callable(take_thinking) else None
+            served_key_slot = getattr(active_model_client, "served_key_slot", None)
+            record_turn_usage(
+                attribution,
+                model=model_for_usage,
+                usage=turn_usage,
+                timing=call_timing,
+                run_meter=run_meter,
+                thinking_before_answer=thinking_info,
+                key_slot=served_key_slot if isinstance(served_key_slot, str) else None,
+            )
+            handle_post_call_file_state(req_ctx, output_items)
 
-                    if (failure_breaker.is_open or failure_breaker.soft_stop is not None) and not failure_stopped:
-                        # 熔断或非致命软停止由 tool_use_behavior 在 SDK turn 内同步生效；这里同样只是
-                        # 第二道保险，并让上面的护栏截断任何越界的新一轮。
-                        failure_stopped = True
-                        _safe_cancel(result, "after_turn")
+            # ---------------- Hook 4: Tool Execution (concurrency=1) ----------------
+            function_calls = [
+                item
+                for item in output_items
+                if isinstance(item, dict) and item.get("type") == "function_call"
+            ]
+            if not function_calls:
+                break
 
-                    if read_guard.is_open and not no_progress_stopped:
-                        # 无进展停止同样由 tool_use_behavior 同步生效，这里是第二道保险。
-                        no_progress_stopped = True
-                        _safe_cancel(result, "after_turn")
+            batch_outputs: list[str] = []
+            for fc in function_calls:
+                tool_name = str(fc.get("name") or "")
+                call_id = str(fc.get("call_id") or "")
+                raw_arguments = fc.get("arguments")
+                raw_args_str = (
+                    raw_arguments
+                    if isinstance(raw_arguments, str)
+                    else ("" if raw_arguments is None else str(raw_arguments))
+                )
+                parsed_args, parse_error_text = parse_tool_arguments(
+                    raw_args_str, tool_name=tool_name
+                )
+                tool_input = parsed_args if parsed_args is not None else {}
+                tool_calls_count += 1
+                yield StreamEvent(
+                    type=StreamEventType.TOOL_USE,
+                    data={
+                        "id": call_id,
+                        "name": tool_name,
+                        "status": "complete",
+                        "input": tool_input,
+                    },
+                )
+                output_text = await tool_executor.execute(
+                    tool_name,
+                    raw_args_str,
+                    tool_call_id=call_id or None,
+                    parsed_args=parsed_args,
+                    parse_error_text=parse_error_text,
+                )
+                transcript_items.append(
+                    {
+                        "type": "function_call_output",
+                        "call_id": call_id,
+                        "output": output_text,
+                    }
+                )
+                batch_outputs.append(output_text)
+                yield StreamEvent(
+                    type=StreamEventType.TOOL_RESULT,
+                    data={
+                        "tool_use_id": call_id,
+                        "name": tool_name,
+                        "result": mcp_text_result(output_text),
+                    },
+                )
+                async for steering_event in _consume_boundary_steering(
+                    mid_run_steering, get_steering_messages
+                ):
+                    yield steering_event
 
-                    if run_meter.exhausted and not budget_stopped:
-                        # 预算同样由 tool_use_behavior 同步截停；「工具不存在」这类没有
-                        # FunctionTool 结果的轮次不会经过它，这里兜底。
-                        budget_stopped = True
-                        run_meter.budget_stopped = True
-                        _safe_cancel(result, "after_turn")
+            # ---------------- Hook 5: Post-Tool Sync Stop Check ----------------
+            if failure_breaker.trip is not None or failure_breaker.soft_stop is not None:
+                break
+            if read_guard.trip is not None:
+                break
+            if run_meter.exhausted:
+                run_meter.budget_stopped = True
+                break
+            if (
+                any(_is_file_body_pending_output(out) for out in batch_outputs)
+                and req_ctx.overdue_file_bodies()
+            ):
+                break
+            if run_meter.wall_clock_landing_exhausted:
+                break
+            if turn_budget.calls >= AGENT_TOOL_CALL_MAX_ITERATIONS:
+                max_turns_exhausted = True
+                break
 
-                    # 工具输出边界是 run 内唯一能消费 steering 的时机（SDK 事件
-                    # 消费循环的其余位置都在等模型流式输出）。
-                    async for steering_event in _consume_boundary_steering(
-                        mid_run_steering, get_steering_messages
-                    ):
-                        yield steering_event
-            else:
-                sdk_stream_exhausted = True
-        except MaxTurnsExceeded:
-            # 轮数耗尽的对外事件放到熔断/无进展判定之后统一发出（见下方）。
-            max_turns_exhausted = True
-        except GeneratorExit:
-            exiting_via_generator_exit = True
-            _safe_cancel(result, "immediate")
-            raise
-        except BaseException:
-            _safe_cancel(result, "immediate")
-            raise
-        finally:
-            aclose = getattr(sdk_events, "aclose", None)
-            if callable(aclose):
-                if exiting_via_generator_exit:
-                    _schedule_background_aclose(aclose)
-                else:
-                    await aclose()
-
+        # ---------------- Hook 7: Finalization ----------------
         if repetition_stopped:
-            # 与无进展停止同一个收尾：先让 usage 入账，再以 ERROR 结束整条工作流。StreamAdapter 收到
-            # stop_reason=repetition_loop 时把正在写的正文截到重复开始之前再落库；stream_billing 按
-            # 失控停止结算（本轮没有写入成功就退还），回复「继续」从这里接着做。
             for event in _emit_terminal_error(
-                result,
+                turn_usages,
                 stop_reason=REPETITION_LOOP_STOP_REASON,
                 error_data=repetition_loop_error().as_event_data(
                     reason=REPETITION_LOOP_STOP_REASON, agent_type=agent_type
@@ -1665,10 +1426,7 @@ async def run_openai_agents_streaming_agent(
             return
 
         if leaked_tool_call_stopped:
-            # 等待 <file> 正文时模型开头直接吐出泄漏 tool_call 协议头：不发 ERROR，先结算已完成调用的
-            # usage 并发 MESSAGE_END（StreamAdapter 清空 WAITING_START 缓冲并保留待写守卫），
-            # 交给单循环 agent 立即经 FILE_BODY_RESUME 纠偏重跑。
-            usage = _usage_dict_from_result(result)
+            usage = _usage_dict_from_usages(turn_usages)
             yield StreamEvent(
                 type=StreamEventType.MESSAGE_END,
                 data={"stop_reason": LEAKED_TOOL_CALL_STOP_REASON, "usage": usage},
@@ -1676,12 +1434,12 @@ async def run_openai_agents_streaming_agent(
             log_with_context(
                 logger,
                 20,  # INFO
-                "OpenAI Agents streaming run stopped early on leaked tool_call protocol",
+                "Native agent streaming run stopped early on leaked tool_call protocol",
                 agent_type=agent_type,
                 model=(run_meter.last_served_model if run_meter is not None else None) or start_model,
                 tool_calls=tool_calls_count,
                 response_length=response_length,
-                model_turns=len(getattr(result, "raw_responses", None) or []),
+                model_turns=len(turn_usages),
                 stop_reason=LEAKED_TOOL_CALL_STOP_REASON,
                 duration_ms=round((time.monotonic() - run_started_at) * 1000, 1),
                 input_tokens=usage.get("input_tokens", 0),
@@ -1689,15 +1447,11 @@ async def run_openai_agents_streaming_agent(
                 cache_read_tokens=usage.get("cache_read_tokens", 0),
                 continued_previous_run=continuing,
             )
-            completed_items = _sanitized_early_stop_items(result) or list(run_input)
+            completed_items = _sanitized_early_stop_items(transcript_items) or list(run_input)
             return
 
         failure_trip = failure_breaker.trip
         if failure_trip is not None:
-            # 工具重复失败熔断：先发 MESSAGE_END 让本 run 已消耗的 usage 照常入账，
-            # 再以 ERROR 结束——StreamAdapter 把 ERROR 当作致命错误：中断并关闭整个
-            # 工作流生成器（不会再续跑），并以 error 帧作为 SSE
-            # 终止帧；api/agent.py 据此按 internal_error 退还本次对话额度。
             log_with_context(
                 logger,
                 30,  # WARNING
@@ -1710,7 +1464,7 @@ async def run_openai_agents_streaming_agent(
                 last_error=failure_trip.last_error,
             )
             for event in _emit_terminal_error(
-                result,
+                turn_usages,
                 stop_reason=TOOL_FAILURE_STOP_REASON,
                 error_data=failure_trip.as_event_data(agent_type),
             ):
@@ -1743,7 +1497,7 @@ async def run_openai_agents_streaming_agent(
                 )
                 response_length += len(wrap_up)
                 yield StreamEvent(type=StreamEventType.TEXT, data={"text": wrap_up})
-            usage = _usage_dict_from_result(result)
+            usage = _usage_dict_from_usages(turn_usages)
             yield StreamEvent(
                 type=StreamEventType.MESSAGE_END,
                 data={"stop_reason": "end_turn", "usage": usage},
@@ -1752,9 +1506,6 @@ async def run_openai_agents_streaming_agent(
 
         no_progress_trip = read_guard.trip
         if no_progress_trip is not None:
-            # 重复读取无进展：与熔断同一个收尾——先让 usage 入账，再以 ERROR 结束整条
-            # 工作流（不再交接/送审）。本请求没有任何写入成功时 refundable=True，
-            # stream_billing 据 reason=no_progress 退还额度（billing_reason=runaway_no_progress）。
             log_with_context(
                 logger,
                 30,  # WARNING
@@ -1765,10 +1516,10 @@ async def run_openai_agents_streaming_agent(
                 files_read=len(read_guard.files_read),
                 files_written=len(read_guard.files_written),
                 write_succeeded=read_guard.write_succeeded,
-                model_turns=turn_filter.calls if turn_filter is not None else 0,
+                model_turns=turn_budget.calls,
             )
             for event in _emit_terminal_error(
-                result,
+                turn_usages,
                 stop_reason=NO_PROGRESS_STOP,
                 error_data=no_progress_trip.as_event_data(agent_type),
             ):
@@ -1776,8 +1527,6 @@ async def run_openai_agents_streaming_agent(
             return
 
         if run_meter.budget_stopped:
-            # 请求级模型调用预算用尽：与熔断一样先让本 run 的 usage 入账，再以
-            # ERROR 结束整条工作流（StreamAdapter 会关闭工作流生成器）。
             log_with_context(
                 logger,
                 30,  # WARNING
@@ -1787,7 +1536,7 @@ async def run_openai_agents_streaming_agent(
                 max_model_calls=run_meter.max_model_calls,
             )
             for event in _emit_terminal_error(
-                result,
+                turn_usages,
                 stop_reason=MODEL_CALL_BUDGET_STOP_REASON,
                 error_data=model_call_limit_error().as_event_data(
                     error_type=MODEL_CALL_LIMIT_ERROR_TYPE, agent_type=agent_type
@@ -1796,29 +1545,32 @@ async def run_openai_agents_streaming_agent(
                 yield event
             return
 
-        last_output_tokens = _last_response_output_tokens(result)
-        sdk_model_capped = bool(
-            getattr(getattr(sdk_agent, "model", None), "last_response_output_capped", False)
+        last_output_tokens = _usage_output_tokens(last_turn_usage)
+        model_capped = last_turn_output_capped or bool(
+            getattr(active_model_client, "last_response_output_capped", False)
         )
-        output_at_cap = sdk_model_capped or (
-            AGENT_OPENAI_AGENTS_MAX_OUTPUT_TOKENS > 0
-            and last_output_tokens >= AGENT_OPENAI_AGENTS_MAX_OUTPUT_TOKENS * OUTPUT_CAP_RATIO
-        )
-        stop_basis = (
-            "response_incomplete_max_output_tokens"
-            if sdk_model_capped
-            else "usage_output_tokens_at_cap"
-        )
+        if model_capped:
+            output_at_cap = True
+            stop_basis = (
+                last_turn_stop_basis
+                or str(getattr(active_model_client, "last_response_stop_basis", "") or "")
+                or "response_incomplete_max_output_tokens"
+            )
+        elif last_turn_stop_basis == "completed":
+            output_at_cap = False
+            stop_basis = "completed"
+        else:
+            output_at_cap = (
+                AGENT_OPENAI_AGENTS_MAX_OUTPUT_TOKENS > 0
+                and last_output_tokens >= AGENT_OPENAI_AGENTS_MAX_OUTPUT_TOKENS * OUTPUT_CAP_RATIO
+            )
+            stop_basis = "usage_output_tokens_at_cap" if output_at_cap else "completed"
+
         if (
             not max_turns_exhausted
             and output_at_cap
-            and _last_response_is_thinking_only(result)
+            and _response_is_thinking_only(last_turn_output_items)
         ):
-            # 最后一次响应只有思考（没有正文、没有工具调用），又撞上了输出上限，本 run
-            # 也没有交接/澄清——这是被截断，不是正常结束。之前按 end_turn 收尾，最后这
-            # 一步什么都没交付，工作流静默结束，作者只看到一段思考、没有任何结果或提示。
-            # 先让 usage 入账，再以不可重试、可回复「继续」的 ERROR 结束；是否退还额度由 stream_billing 的
-            # 既有规则决定（本轮无产出退还，已有产出照常计费）。只修状态，不限制思考。
             log_with_context(
                 logger,
                 30,  # WARNING
@@ -1828,11 +1580,11 @@ async def run_openai_agents_streaming_agent(
                 max_output_tokens=AGENT_OPENAI_AGENTS_MAX_OUTPUT_TOKENS,
                 thinking_chars=thinking_chars,
                 stop_basis=stop_basis,
-                model_turns=len(getattr(result, "raw_responses", None) or []),
+                model_turns=len(turn_usages),
             )
             truncation_count = state["previous_output_truncations"] + 1
             for event in _emit_terminal_error(
-                result,
+                turn_usages,
                 stop_reason=OUTPUT_TRUNCATED_STOP_REASON,
                 error_data=output_truncated_error(repeated=truncation_count > 1).as_event_data(
                     agent_type=agent_type, output_truncation_count=truncation_count
@@ -1841,26 +1593,18 @@ async def run_openai_agents_streaming_agent(
                 yield event
             return
 
-        model_turns = turn_filter.calls if turn_filter is not None else 0
-        landed = turn_filter is not None and turn_filter.landing_injected
-        # 真正撞上 max_turns，或已进入收尾提醒后结束（模型照提醒写了阶段总结）：都按
-        # 「工具调用轮数用尽」收尾——发状态卡（前端给「继续」按钮并落库），不再续跑；
-        # stop_reason 随 assistant 消息落库。
+        model_turns = turn_budget.calls
+        landed = turn_budget.landing_injected
         turns_exhausted = max_turns_exhausted or landed
-        # 收尾提醒是请求级模型调用预算触发的（预算比本次 run 的 max_turns 先到）：
-        # 同样按耗尽收尾（状态卡 + 「继续」入口），但 stop_reason 记为预算用尽，
-        # 卡片里的次数也换成请求级的计数，而不是硬停成 ERROR。
         budget_landed = (
             not max_turns_exhausted
             and landed
-            and turn_filter is not None
-            and turn_filter.landing_limit == LANDING_LIMIT_MODEL_CALL_BUDGET
+            and turn_budget.landing_limit == LANDING_LIMIT_MODEL_CALL_BUDGET
         )
         time_landed = (
             not max_turns_exhausted
             and landed
-            and turn_filter is not None
-            and turn_filter.landing_limit == LANDING_LIMIT_WALL_CLOCK
+            and turn_budget.landing_limit == LANDING_LIMIT_WALL_CLOCK
         )
         exhausted_stop_reason = (
             MODEL_CALL_BUDGET_STOP_REASON
@@ -1875,8 +1619,6 @@ async def run_openai_agents_streaming_agent(
             and run_policy.defer_wall_clock_soft_landing
         )
         if turns_exhausted:
-            # 三种收尾分开记：「tool-call turn cap」里多数是时限收尾，混在一起看不出真正撞上
-            # max_turns 的有多少。时限收尾带已用时长和是否在为发布交接收尾。
             if time_landed:
                 exhausted_log = "Agent run soft-landed near the wall-clock limit"
                 limit_fields: dict[str, Any] = {
@@ -1897,8 +1639,8 @@ async def run_openai_agents_streaming_agent(
                 model_turns=model_turns,
                 max_turns=AGENT_TOOL_CALL_MAX_ITERATIONS,
                 hard_exhausted=max_turns_exhausted,
-                soft_landed=bool(turn_filter is not None and turn_filter.landing_injected),
-                landing_limit=turn_filter.landing_limit if turn_filter is not None else None,
+                soft_landed=bool(turn_budget.landing_injected),
+                landing_limit=turn_budget.landing_limit,
                 model_calls=run_meter.model_calls,
                 max_model_calls=run_meter.max_model_calls,
                 duplicate_reads=read_guard.duplicate_reads,
@@ -1912,7 +1654,7 @@ async def run_openai_agents_streaming_agent(
                     "max_iterations": run_meter.max_model_calls,
                     "reason": (
                         "This round nearly ran out of time, so the AI wrapped up with a progress summary. "
-                        "The task may not be finished; reply \"continue\" to pick it up."
+                        'The task may not be finished; reply "continue" to pick it up.'
                         if english
                         else "这一轮的时间快用完了，AI 先写下了阶段总结。"
                         "任务可能还没做完，回复「继续」就能接着做。"
@@ -1925,7 +1667,7 @@ async def run_openai_agents_streaming_agent(
                     "max_iterations": run_meter.max_model_calls,
                     "reason": (
                         f"This round approached its model-call limit ({run_meter.max_model_calls}), "
-                        "so the AI wrapped up with a progress summary. Reply \"continue\" to finish the rest."
+                        'so the AI wrapped up with a progress summary. Reply "continue" to finish the rest.'
                         if english
                         else f"这一轮的模型调用次数快到上限（{run_meter.max_model_calls} 次），"
                         "AI 先写下了阶段总结。任务可能还没做完，回复「继续」就能接着做。"
@@ -1938,13 +1680,12 @@ async def run_openai_agents_streaming_agent(
                     "max_iterations": AGENT_TOOL_CALL_MAX_ITERATIONS,
                     "reason": (
                         f"This round reached the tool-call turn limit ({AGENT_TOOL_CALL_MAX_ITERATIONS}). "
-                        "The task may not be finished; reply \"continue\" to let the AI finish the rest."
+                        'The task may not be finished; reply "continue" to let the AI finish the rest.'
                         if english
                         else f"这一轮的工具调用轮数已达上限（{AGENT_TOOL_CALL_MAX_ITERATIONS} 轮）。"
                         "当前任务可能未完全完成，您可以回复「继续」让 AI 接着完成剩余工作。"
                     ),
                 }
-            # 前端据此选卡片文案：时限收尾时模型可能已经做完，只是收尾提醒让它写了总结。
             exhausted_data["limit"] = (
                 LANDING_LIMIT_WALL_CLOCK
                 if time_landed
@@ -1958,19 +1699,14 @@ async def run_openai_agents_streaming_agent(
             else:
                 yield StreamEvent(type=StreamEventType.ITERATION_EXHAUSTED, data=exhausted_data)
 
-        usage = _usage_dict_from_result(result)
+        usage = _usage_dict_from_usages(turn_usages)
         run_stop_reason = (
             "end_turn"
             if (not turns_exhausted or defer_wall_clock)
             else exhausted_stop_reason
         )
         message_end: dict[str, Any] = {"stop_reason": run_stop_reason, "usage": usage}
-        if (
-            (not turns_exhausted or time_landed)
-            and output_at_cap
-        ):
-            # 最后一次响应写了正文或工具调用，同时撞上输出上限：run 照常结束（stop_reason 不变），
-            # 但它的文字可能停在半句话上。loop 引擎据此区分「<file> 正文被输出上限截断」与「正文写完」。
+        if (not turns_exhausted or time_landed) and output_at_cap:
             message_end[OUTPUT_CAPPED_KEY] = True
             log_with_context(
                 logger,
@@ -1986,12 +1722,12 @@ async def run_openai_agents_streaming_agent(
         log_with_context(
             logger,
             20,  # INFO
-            "OpenAI Agents streaming run completed",
+            "Native agent streaming run completed",
             agent_type=agent_type,
             model=(run_meter.last_served_model if run_meter is not None else None) or start_model,
             tool_calls=tool_calls_count,
             response_length=response_length,
-            model_turns=len(getattr(result, "raw_responses", None) or []),
+            model_turns=len(turn_usages),
             stop_reason=run_stop_reason,
             duplicate_reads=read_guard.duplicate_reads,
             blocked_reads=read_guard.blocked_reads,
@@ -2006,20 +1742,17 @@ async def run_openai_agents_streaming_agent(
             tools_sha256=short_sha256(tools_schema_sha256()),
         )
         if not max_turns_exhausted:
-            with contextlib.suppress(Exception):
-                completed_items = list(result.to_input_list())
-            if not completed_items:
-                completed_items = list(run_input)
+            completed_items = list(transcript_items) if transcript_items else list(run_input)
 
     except (asyncio.CancelledError, GeneratorExit):
         timing_outcome = "interrupted"
-        if result is not None:
-            _safe_cancel(result, "immediate")
         raise
     except Exception as exc:
         timing_outcome = "error"
-        model_error = getattr(getattr(sdk_agent, "model", None), "unrecovered_provider_error", None)
-        is_model_error = model_error is not None and (exc is model_error or exc.__cause__ is model_error)
+        model_error = getattr(active_model_client, "unrecovered_provider_error", None)
+        is_model_error = model_error is not None and (
+            exc is model_error or exc.__cause__ is model_error
+        )
         error_info = classify_stream_exception(exc)
         run_outcome = state.get("run_outcome")
         provider_attempted = bool(getattr(run_outcome, "provider_attempted", False))
@@ -2029,7 +1762,7 @@ async def run_openai_agents_streaming_agent(
         )
         log_stream_exception(
             logger,
-            "OpenAI Agents streaming run failed",
+            "Native agent streaming run failed",
             exc,
             error_info,
             agent_type=agent_type,
@@ -2044,18 +1777,12 @@ async def run_openai_agents_streaming_agent(
             ),
         )
     finally:
-        if (
-            result is not None
-            and not sdk_stream_exhausted
-            and not getattr(result, "is_complete", False)
-        ):
-            _safe_cancel(result, "immediate")
-        if run_hooks is not None:
-            # A call lacking on_llm_end is unfinished, even if the consumer ended normally.
-            run_hooks.finish_timing("error" if timing_outcome == "error" else "interrupted")
+        # A call lacking ResponseDone is unfinished, even if the consumer ended normally.
+        model_timer.finish("error" if timing_outcome == "error" else "interrupted")
         run_meter.record_agent_run(
             (time.monotonic() - run_started_at) * 1000,
-            agent_type=agent_type, outcome=timing_outcome,
+            agent_type=agent_type,
+            outcome=timing_outcome,
         )
         if completed_items:
             state["run_items"] = completed_items
@@ -2065,3 +1792,32 @@ async def run_openai_agents_streaming_agent(
             # 工具边界消费的 steering 记入待消费列表，供同轮下一次 run 注入，
             # 同时告知 service 本轮存在未消费插话（跳过 wire_prefix_cache）。
             append_pending_steering(state, mid_run_steering)
+
+
+__all__ = [
+    "LANDING_LIMIT_MAX_TURNS",
+    "LANDING_LIMIT_MODEL_CALL_BUDGET",
+    "LANDING_LIMIT_WALL_CLOCK",
+    "LOOP_SOFT_LANDING_PROMPT",
+    "LOOP_SOFT_LANDING_PROMPT_EN",
+    "LOOP_TIME_LANDING_PROMPT",
+    "LOOP_TIME_LANDING_PROMPT_EN",
+    "MAX_TURNS_STOP_REASON",
+    "MODEL_CALL_BUDGET_STOP_REASON",
+    "NO_PROGRESS_STOP",
+    "OUTPUT_CAPPED_KEY",
+    "OUTPUT_CAP_RATIO",
+    "OUTPUT_TRUNCATED_STOP_REASON",
+    "RUN_DEADLINE_STOP_REASON",
+    "RunExecutionPolicy",
+    "SOFT_LANDING_TURNS",
+    "TOOL_ARG_PROGRESS_BYTES",
+    "TOOL_ARG_PROGRESS_INTERVAL_S",
+    "TOOL_FAILURE_STOP_REASON",
+    "TOOL_PREPARING_STEP",
+    "append_pending_steering",
+    "build_run_input",
+    "extract_text_from_message_content",
+    "normalize_messages_for_agent",
+    "run_native_streaming_agent",
+]

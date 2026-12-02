@@ -1,11 +1,11 @@
-"""Round-3 回归测试：openai-agents 适配层（runner）。
+"""Round-3 回归测试：原生 Agent 运行时（runner）。
 
 覆盖：
 - 调用工具集里已经没有的工具（例如照着旧会话历史调已删除的 request_clarification）时，
   错误交还模型、run 继续，不以致命 ERROR 结束。
 - #30 DeepSeek 流式请求缺 stream_options.include_usage，MESSAGE_END 的 usage 恒为空。
 
-大部分用例跑真实的 openai-agents run-loop + 真实 AsyncOpenAI 客户端，只是把
+大部分用例跑真实的原生 run-loop + 真实 AsyncOpenAI 客户端，只是把
 base_url 指向本地 SSE 桩服务器，并把会落库的工具换成 spy。
 """
 
@@ -21,11 +21,14 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def _reset_model_cache():
-    from agent.openai_agents.model import reset_sdk_model_cache
+    from agent.core.llm_failover import reset_failover_state
+    from agent.core.llm_providers import reset_provider_client_cache
 
-    reset_sdk_model_cache()
+    reset_provider_client_cache()
+    reset_failover_state()
     yield
-    reset_sdk_model_cache()
+    reset_provider_client_cache()
+    reset_failover_state()
 
 
 # ---------------------------------------------------------------------------
@@ -170,26 +173,31 @@ class _ChatCompletionsStub:
         return False
 
 
-def _point_sdk_at_stub(monkeypatch, port: int) -> None:
-    from agent.openai_agents.model import reset_sdk_model_cache
+def _point_client_at_stub(monkeypatch, port: int) -> None:
+    from agent.core.llm_failover import reset_failover_state
+    from agent.core.llm_providers import reset_provider_client_cache
 
+    monkeypatch.setenv("LLM_PRIMARY_PROVIDER", "deepseek")
+    monkeypatch.delenv("LLM_BACKUP_PROVIDER", raising=False)
     monkeypatch.setenv("DEEPSEEK_API_KEY", "dummy-local-test-key")
     monkeypatch.setenv("DEEPSEEK_BASE_URL", f"http://127.0.0.1:{port}")
-    # 本地回环请求不能走代理，否则 SDK 连不到桩服务器。
+    # 本地回环请求不能走代理，否则客户端连不到桩服务器。
     monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
     monkeypatch.setenv("no_proxy", "127.0.0.1,localhost")
     for var in ("HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy", "HTTPS_PROXY", "https_proxy"):
         monkeypatch.delenv(var, raising=False)
-    reset_sdk_model_cache()
+    monkeypatch.setattr("agent.runtime.usage_metering.schedule_llm_usage_record", lambda *_a, **_kw: None)
+    reset_provider_client_cache()
+    reset_failover_state()
 
 
 async def _run_agent(agent_type: str = "writer"):
-    from agent.openai_agents.runner import run_openai_agents_streaming_agent
+    from agent.runtime.runner import run_native_streaming_agent
 
     state = {"user_message": "帮我写点东西", "messages": [], "system_prompt": "base"}
     events = [
         event
-        async for event in run_openai_agents_streaming_agent(
+        async for event in run_native_streaming_agent(
             state=state, agent_type=agent_type, system_prompt="你是测试助手"
         )
     ]
@@ -225,7 +233,7 @@ async def test_call_to_a_removed_tool_returns_an_error_and_keeps_the_run_alive(m
         fallback=_text_turn("UNEXPECTED_EXTRA"),
     )
     with stub:
-        _point_sdk_at_stub(monkeypatch, stub.port)
+        _point_client_at_stub(monkeypatch, stub.port)
         _, events = await _run_agent()
 
     assert stub.errors == []
@@ -234,26 +242,81 @@ async def test_call_to_a_removed_tool_returns_an_error_and_keeps_the_run_alive(m
     assert "workflow_stopped" not in _event_names(events)
 
 
+@pytest.mark.asyncio
 @pytest.mark.unit
-def test_build_agent_wires_the_stop_callback_and_include_usage(monkeypatch):
-    """Agent 构造必须同时带上「终态截断」和「回传 usage」两项设置。"""
-    from agent.openai_agents.runner import _build_agent, _stop_run_after_tools
+async def test_native_runner_wires_breaker_stop_and_chat_include_usage(monkeypatch):
+    """原生运行时必须同时带上「熔断终态截断」和「回传 usage」两项契约。"""
+    from agent.core.llm_providers import (
+        API_SURFACE_CHAT_COMPLETIONS,
+        DEEPSEEK,
+        SLOT_PRIMARY,
+        ModelProvider,
+    )
+    from agent.core.workflow_events import StreamEventType
+    from agent.runtime import runner, tool_executor
+    from agent.runtime.adapters import ChatCompletionsStreamAdapter
+    from agent.runtime.guards.tool_failure_breaker import ToolFailureBreaker
+    from agent.runtime.types import ModelTurnInput, ResponseDone
 
-    monkeypatch.setenv("DEEPSEEK_API_KEY", "dummy-local-test-key")
+    monkeypatch.setattr("agent.runtime.usage_metering.schedule_llm_usage_record", lambda *_a, **_kw: None)
 
-    from agent.openai_agents.tool_failure_breaker import ToolFailureBreaker
+    provider = ModelProvider(
+        slot=SLOT_PRIMARY,
+        kind=DEEPSEEK,
+        model="deepseek-flash",
+        api_key="dummy-local-test-key",
+        base_url="https://api.deepseek.com",
+        reasoning_effort=None,
+        api_surface=API_SURFACE_CHAT_COMPLETIONS,
+    )
+    kwargs = ChatCompletionsStreamAdapter().build_request_kwargs(
+        ModelTurnInput(system_prompt="system", items=[{"role": "user", "content": "hi"}]),
+        provider=provider,
+    )
+    assert kwargs["stream_options"] == {"include_usage": True}
+
+    async def failing_tool(_name: str, _raw_args: str, **_kw) -> str:
+        return json.dumps({"status": "error", "error": "boom", "error_type": "db"})
+
+    monkeypatch.setattr(tool_executor, "invoke_project_tool", failing_tool)
+
+    calls = 0
+
+    class _RepeatFailClient:
+        served_model = "deepseek-flash"
+
+        async def stream_turn(self, _turn_input):
+            nonlocal calls
+            calls += 1
+            yield ResponseDone(
+                output_items=[
+                    {
+                        "type": "function_call",
+                        "call_id": f"call-{calls}",
+                        "name": "edit_file",
+                        "arguments": '{"id":"f1"}',
+                        "status": "completed",
+                    }
+                ]
+            )
 
     breaker = ToolFailureBreaker()
-    agent = _build_agent("writer", "system", failure_breaker=breaker)
-
-    # tool_use_behavior 绑定了本次 run 的工具失败熔断器（同一个出口截断 run）
-    assert agent.tool_use_behavior.func is _stop_run_after_tools
-    assert agent.tool_use_behavior.keywords == {
-        "failure_breaker": breaker,
-        "run_meter": None,
-        "read_guard": None,
-    }
-    assert agent.model_settings.include_usage is True
+    events = [
+        ev
+        async for ev in runner.run_native_streaming_agent(
+            state={"user_message": "改一下", "messages": []},
+            agent_type="writer",
+            system_prompt="system",
+            failure_breaker=breaker,
+            model_client=_RepeatFailClient(),
+        )
+    ]
+    assert breaker.trip is not None
+    assert calls == 3
+    end_ev = next(ev for ev in events if ev.type == StreamEventType.MESSAGE_END)
+    err_ev = next(ev for ev in events if ev.type == StreamEventType.ERROR)
+    assert end_ev.data["stop_reason"] == runner.TOOL_FAILURE_STOP_REASON
+    assert err_ev.data["code"] == "ERR_AGENT_TOOL_FAILURE_LIMIT"
 
 
 # ---------------------------------------------------------------------------
@@ -281,7 +344,7 @@ async def test_request_carries_stream_options_include_usage(monkeypatch):
         },
     )
     with stub:
-        _point_sdk_at_stub(monkeypatch, stub.port)
+        _point_client_at_stub(monkeypatch, stub.port)
         _, events = await _run_agent()
 
     assert stub.errors == []
@@ -302,26 +365,22 @@ async def test_request_carries_stream_options_include_usage(monkeypatch):
 @pytest.mark.unit
 def test_usage_dict_accumulates_and_splits_cached_tokens():
     """多次模型响应的 usage 累加；cached_tokens 拆成 cache_read_tokens。"""
-    from agent.openai_agents.runner import _usage_dict_from_result
+    from agent.runtime.runner import _usage_dict_from_usages
 
-    def _response(input_tokens, output_tokens, total_tokens, cached):
+    def _usage(input_tokens, output_tokens, total_tokens, cached):
         return SimpleNamespace(
-            usage=SimpleNamespace(
-                input_tokens=input_tokens,
-                output_tokens=output_tokens,
-                total_tokens=total_tokens,
-                input_tokens_details=SimpleNamespace(cached_tokens=cached),
-            )
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            total_tokens=total_tokens,
+            input_tokens_details=SimpleNamespace(cached_tokens=cached),
         )
 
-    result = SimpleNamespace(
-        raw_responses=[
-            _response(100, 10, 110, 64),
-            _response(50, 5, 55, 0),
-        ]
-    )
+    usages = [
+        _usage(100, 10, 110, 64),
+        _usage(50, 5, 55, 0),
+    ]
 
-    assert _usage_dict_from_result(result) == {
+    assert _usage_dict_from_usages(usages) == {
         "input_tokens": 86,  # (100-64) + 50
         "output_tokens": 15,
         "total_tokens": 165,
@@ -332,26 +391,21 @@ def test_usage_dict_accumulates_and_splits_cached_tokens():
 @pytest.mark.unit
 def test_usage_dict_is_empty_without_usage_payload():
     """没有 usage 时仍返回空 dict —— 下游用非空判断是否拿到真实用量。"""
-    from agent.openai_agents.runner import _usage_dict_from_result
+    from agent.runtime.runner import _usage_dict_from_usages
 
-    assert _usage_dict_from_result(SimpleNamespace(raw_responses=[])) == {}
-    assert _usage_dict_from_result(SimpleNamespace(raw_responses=[SimpleNamespace(usage=None)])) == {}
-    assert _usage_dict_from_result(SimpleNamespace()) == {}
+    assert _usage_dict_from_usages([]) == {}
+    assert _usage_dict_from_usages([None]) == {}
     # cached_tokens 大于 input_tokens 属于异常上游数据，不得让 input 变成负数
-    weird = SimpleNamespace(
-        raw_responses=[
-            SimpleNamespace(
-                usage=SimpleNamespace(
-                    input_tokens=10,
-                    output_tokens=1,
-                    total_tokens=11,
-                    input_tokens_details=SimpleNamespace(cached_tokens=999),
-                )
-            )
-        ]
-    )
+    weird = [
+        SimpleNamespace(
+            input_tokens=10,
+            output_tokens=1,
+            total_tokens=11,
+            input_tokens_details=SimpleNamespace(cached_tokens=999),
+        )
+    ]
     # 归零后的 input_tokens 按既有契约不落键，但绝不能是负数
-    assert _usage_dict_from_result(weird) == {
+    assert _usage_dict_from_usages(weird) == {
         "output_tokens": 1,
         "total_tokens": 11,
         "cache_read_tokens": 10,
@@ -360,47 +414,37 @@ def test_usage_dict_is_empty_without_usage_payload():
 
 @pytest.mark.asyncio
 @pytest.mark.unit
-async def test_stream_exception_cancels_incomplete_sdk_result_and_closes_stream(monkeypatch):
-    """流式消费过程中抛出非取消异常时，立即 cancel 未完成的 SDK run 并关闭事件生成器。"""
-    from agents import Runner
-
+async def test_stream_exception_closes_stream_and_emits_error(monkeypatch):
+    """流式消费过程中抛出非取消异常时，立即关闭上游事件流并向调用方发出 ERROR。"""
     from agent.core.workflow_events import StreamEventType
-    from agent.openai_agents.runner import run_openai_agents_streaming_agent
+    from agent.runtime.runner import run_native_streaming_agent
+    from agent.runtime.types import TextDelta
 
     monkeypatch.setenv("DEEPSEEK_API_KEY", "dummy-local-test-key")
 
-    cancel_modes: list[str] = []
     stream_closed = False
 
-    class FakeResult:
-        is_complete = False
-        raw_responses: list = []
+    class _FailingStreamClient:
+        served_model = "deepseek-flash"
 
-        def cancel(self, mode: str = "immediate") -> None:
-            cancel_modes.append(mode)
-            self.is_complete = True
-
-        async def stream_events(self):
+        async def stream_turn(self, _turn_input):
             nonlocal stream_closed
             try:
-                yield SimpleNamespace(
-                    type="raw_response_event",
-                    data=SimpleNamespace(type="response.output_text.delta", delta="半截"),
-                )
+                yield TextDelta(delta="半截")
                 raise RuntimeError("upstream socket broken")
             finally:
                 stream_closed = True
 
-    monkeypatch.setattr(Runner, "run_streamed", lambda *args, **kwargs: FakeResult())
-
     state = {"user_message": "测试异常取消", "messages": [], "system_prompt": "base"}
     events = [
         event
-        async for event in run_openai_agents_streaming_agent(
-            state=state, agent_type="loop", system_prompt="你是测试助手"
+        async for event in run_native_streaming_agent(
+            state=state,
+            agent_type="loop",
+            system_prompt="你是测试助手",
+            model_client=_FailingStreamClient(),
         )
     ]
 
     assert stream_closed is True
-    assert cancel_modes == ["immediate"]
     assert events[-1].type == StreamEventType.ERROR

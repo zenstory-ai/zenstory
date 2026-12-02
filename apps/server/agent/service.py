@@ -9,7 +9,7 @@ Features:
 - Intelligent context assembly with priority-based selection
 - Steering message support
 
-Built on the single loop agent (agent/loop) and openai-agents-python.
+Built on the single loop agent (agent/loop) and the native agent runtime (agent/runtime).
 """
 
 import asyncio
@@ -106,7 +106,7 @@ from .loop.wire_prefix_cache import (
     system_prompt_sha256,
     tools_schema_sha256,
 )
-from .openai_agents.runner import MAX_TURNS_STOP_REASON
+from .runtime.runner import MAX_TURNS_STOP_REASON
 from .skills import get_skill_context_injector, resolve_selected_skills
 from .skills.active_skills import list_active_skill_resources
 from .stream_adapter import STREAM_FILE_SAVE_TIMEOUT_S, create_stream_adapter
@@ -554,10 +554,10 @@ def _load_project_type_sync(project_id: str) -> str | None:
 
 class AgentService:
     """
-    AI writing assistant service powered by the single loop agent + openai-agents-python.
+    AI writing assistant service powered by the single loop agent and native runtime.
 
     Features:
-    - Open-ended conversation with DeepSeek via openai-agents-python
+    - Open-ended conversation via the native agent runtime (MiniMax / DeepSeek)
     - File CRUD via tool calling
     - Chat history persistence
     - Streaming responses
@@ -1726,7 +1726,7 @@ class AgentService:
                 session.commit()
 
             # Build strong-typed per-request context shared with StreamAdapter, loop engine,
-            # SDK RunContextWrapper[AgentRequestContext], and MCP tool worker threads.
+            # native runtime runner/tool executor, and MCP tool worker threads.
             # 始终传 session=None + create_session_func=create_session，每个工具调用在
             # req_ctx.session_scope() 内自建短生命周期独立 Session、用完即关。
             request_context = AgentRequestContext(
@@ -2048,7 +2048,7 @@ class AgentService:
                             AGENT_LOOP_RUN_HISTORY_MAX_TOKENS - turn_extra_tokens - cold_fixed_tokens,
                         )
                         if effective_history_provider_tokens(loop_history, run_history) > history_max_tokens:
-                            from agent.openai_agents.intra_run_trimmer import IntraRunToolOutputTrimmer
+                            from agent.runtime.guards.intra_run_trimmer import IntraRunToolOutputTrimmer
 
                             folded_history = IntraRunToolOutputTrimmer().trim_items(
                                 run_history, instructions_chars=len(system_prompt)

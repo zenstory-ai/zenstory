@@ -7,13 +7,12 @@
 from __future__ import annotations
 
 import json
-from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from agent.core.workflow_events import StreamEvent, StreamEventType
-from agent.openai_agents.repeat_read_guard import (
+from agent.runtime.guards.repeat_read_guard import (
     MAX_BLOCKED_READS_PER_REQUEST,
     NO_PROGRESS_STOP_REASON,
     NO_PROGRESS_USER_MESSAGE,
@@ -21,8 +20,9 @@ from agent.openai_agents.repeat_read_guard import (
     REPEATED_READ_ERROR_TYPE,
     RepeatReadGuard,
 )
-from agent.openai_agents.tool_failure_breaker import ToolFailureBreaker
+from agent.runtime.guards.tool_failure_breaker import ToolFailureBreaker
 from tests.test_agent.test_tool_failure_breaker import (
+    _reset_runtime_provider_cache,
     _run_against_local_model,
     _text_chunks,
     _tool_call_chunks,
@@ -256,7 +256,7 @@ def test_partial_edit_that_changed_the_file_counts_as_a_write():
 @pytest.mark.asyncio
 @pytest.mark.unit
 async def test_function_tool_does_not_execute_blocked_reads():
-    from agent.openai_agents.tools_adapter import build_agent_function_tools
+    from agent.runtime.tool_executor import ToolExecutor
 
     executed: list[dict] = []
 
@@ -265,30 +265,90 @@ async def test_function_tool_does_not_execute_blocked_reads():
         return {"content": [{"type": "text", "text": _read_ok()}]}
 
     guard = RepeatReadGuard()
-    with patch.dict("agent.openai_agents.tools_adapter.TOOL_FUNCTIONS", {"read_files": fake_query}):
-        tools = {tool.name: tool for tool in build_agent_function_tools(read_guard=guard)}
+    with patch.dict("agent.runtime.tool_executor.TOOL_FUNCTIONS", {"read_files": fake_query}):
+        executor = ToolExecutor(read_guard=guard)
         outputs = [
-            await tools["read_files"].on_invoke_tool(None, FULL_READ)
+            await executor.execute("read_files", FULL_READ)
             for _ in range(READ_BLOCK_AT - 1 + MAX_BLOCKED_READS_PER_REQUEST)
         ]
         # 判定无进展后，同一轮里剩下的调用（包括写工具）都不执行
-        after_trip = await tools["edit_file"].on_invoke_tool(None, json.dumps({"id": "f1"}))
+        after_trip = await executor.execute("edit_file", json.dumps({"id": "f1"}))
 
     assert len(executed) == READ_BLOCK_AT - 1
     assert json.loads(outputs[-1])["error_type"] == REPEATED_READ_ERROR_TYPE
     assert json.loads(after_trip)["error_type"] == "no_progress_stop"
 
 
+@pytest.mark.asyncio
 @pytest.mark.unit
-def test_tool_use_behavior_stops_run_when_guard_trips():
-    from agent.openai_agents.runner import _stop_run_after_tools
+async def test_tool_use_behavior_stops_run_when_guard_trips():
+    from agent.runtime import (
+        ResponseDone,
+        ToolCallDone,
+        ToolCallStart,
+        run_native_streaming_agent,
+    )
 
     guard = RepeatReadGuard()
-    for _ in range(READ_BLOCK_AT - 1 + MAX_BLOCKED_READS_PER_REQUEST):
+    for _ in range(READ_BLOCK_AT - 1 + MAX_BLOCKED_READS_PER_REQUEST - 1):
         _guarded_read(guard)
-    result = _stop_run_after_tools(None, [], read_guard=guard)
-    assert result.is_final_output is True
-    assert result.final_output == NO_PROGRESS_USER_MESSAGE
+    assert guard.is_open is False
+
+    turns_called = 0
+
+    class _ScriptedClient:
+        served_model = "synthetic"
+        served_key_slot = None
+        unrecovered_provider_error = None
+        last_response_output_capped = False
+        last_response_stop_basis = "completed"
+
+        def take_call_timing(self):
+            return None
+
+        def take_thinking_before_answer(self):
+            return None
+
+        async def stream_turn(self, _turn_input):
+            nonlocal turns_called
+            turns_called += 1
+            yield ToolCallStart(0, "fc-1", "call-1", "read_files")
+            yield ToolCallDone(0, "fc-1", "call-1", "read_files", FULL_READ)
+            yield ResponseDone(
+                output_items=[
+                    {
+                        "type": "function_call",
+                        "id": "fc-1",
+                        "call_id": "call-1",
+                        "name": "read_files",
+                        "arguments": FULL_READ,
+                        "status": "completed",
+                    }
+                ]
+            )
+
+    with patch("agent.runtime.usage_metering.schedule_llm_usage_record"):
+        events = [
+            ev
+            async for ev in run_native_streaming_agent(
+                state={
+                    "user_message": "再读一遍",
+                    "messages": [],
+                    "run_items": [{"role": "user", "content": "prev"}],
+                    "repeat_read_guard": guard,
+                },
+                agent_type="loop",
+                system_prompt="sys",
+                model_client=_ScriptedClient(),
+            )
+        ]
+
+    assert guard.is_open is True
+    assert turns_called == 1
+    assert events[-2].type == StreamEventType.MESSAGE_END
+    assert events[-2].data["stop_reason"] == NO_PROGRESS_STOP_REASON
+    assert events[-1].type == StreamEventType.ERROR
+    assert events[-1].data["error"] == NO_PROGRESS_USER_MESSAGE
 
 
 # ------------------------------------------------------------ 软着陆过滤器
@@ -296,69 +356,62 @@ def test_tool_use_behavior_stops_run_when_guard_trips():
 
 @pytest.mark.unit
 def test_counting_filter_appends_landing_reminder_for_last_turns():
-    from agents.run_config import ModelInputData
-
     from agent.core.run_meter import AgentRunMeter
-    from agent.openai_agents.runner import SOFT_LANDING_TURNS, _ModelCallCountingFilter
+    from agent.runtime.runner import SOFT_LANDING_TURNS, _TurnBudgetController
 
     meter = AgentRunMeter()
     max_turns = 6
-    turn_filter = _ModelCallCountingFilter(lambda data: data.model_data, meter, max_turns=max_turns)
+    turn_budget = _TurnBudgetController(meter, max_turns=max_turns)
     original = [{"role": "user", "content": "写第一章"}]
 
     sent = [
-        turn_filter(SimpleNamespace(model_data=ModelInputData(input=list(original), instructions="sys")))
+        turn_budget.prepare_call(list(original), instructions_chars=len("sys"))
         for _ in range(max_turns)
     ]
 
     plain_turns = max_turns - SOFT_LANDING_TURNS
-    for model_data in sent[:plain_turns]:
-        assert model_data.input == original
-    for model_data in sent[plain_turns:]:
-        assert model_data.input[:-1] == original
-        assert "停止调用任何工具" in model_data.input[-1]["content"]
-        assert model_data.instructions == "sys", "提醒不改系统提示（保住前缀缓存）"
-    assert turn_filter.landing_injected is True
-    assert turn_filter.calls == max_turns
+    for items in sent[:plain_turns]:
+        assert items == original
+    for items in sent[plain_turns:]:
+        assert items[:-1] == original
+        assert "停止调用任何工具" in items[-1]["content"]
+    assert turn_budget.landing_injected is True
+    assert turn_budget.calls == max_turns
     assert meter.model_calls == max_turns
 
 
 @pytest.mark.unit
 def test_landing_reminder_fires_when_request_budget_is_nearly_spent():
     """前面的 agent 已用掉大半请求级预算：本次 run 才第 1 次调用，也要开始收尾。"""
-    from agents.run_config import ModelInputData
-
     from agent.core.run_meter import AgentRunMeter
-    from agent.openai_agents.runner import LANDING_LIMIT_MODEL_CALL_BUDGET, _ModelCallCountingFilter
+    from agent.runtime.runner import LANDING_LIMIT_MODEL_CALL_BUDGET, _TurnBudgetController
 
     original = [{"role": "user", "content": "写第五章"}]
 
-    def call(turn_filter):
-        return turn_filter(SimpleNamespace(model_data=ModelInputData(input=list(original), instructions="sys")))
+    def call(turn_budget):
+        return turn_budget.prepare_call(list(original), instructions_chars=len("sys"))
 
-    roomy = _ModelCallCountingFilter(lambda data: data.model_data, AgentRunMeter(max_model_calls=10), max_turns=60)
-    assert call(roomy).input == original
+    roomy = _TurnBudgetController(AgentRunMeter(max_model_calls=10), max_turns=60)
+    assert call(roomy) == original
     assert roomy.landing_limit is None
 
     meter = AgentRunMeter(max_model_calls=10, model_calls=7)  # 还剩 3 次
-    turn_filter = _ModelCallCountingFilter(lambda data: data.model_data, meter, max_turns=60)
-    sent = call(turn_filter)
-    assert turn_filter.calls == 1
-    assert "停止调用任何工具" in sent.input[-1]["content"]
-    assert "最多还能调用模型 2 次" in sent.input[-1]["content"]
-    assert turn_filter.landing_limit == LANDING_LIMIT_MODEL_CALL_BUDGET
+    turn_budget = _TurnBudgetController(meter, max_turns=60)
+    sent = call(turn_budget)
+    assert turn_budget.calls == 1
+    assert "停止调用任何工具" in sent[-1]["content"]
+    assert "最多还能调用模型 2 次" in sent[-1]["content"]
+    assert turn_budget.landing_limit == LANDING_LIMIT_MODEL_CALL_BUDGET
 
 
-# ------------------------------------------------- 用真实 SDK run-loop 端到端
+# ------------------------------------------------- 用真实 native run-loop 端到端
 
 
 @pytest.fixture
 def _reset_model_cache():
-    from agent.openai_agents.model import reset_sdk_model_cache
-
-    reset_sdk_model_cache()
+    _reset_runtime_provider_cache()
     yield
-    reset_sdk_model_cache()
+    _reset_runtime_provider_cache()
 
 
 async def _unused_edit(_args):  # pragma: no cover - 脚本里不调用 edit_file
@@ -403,7 +456,7 @@ async def test_sdk_run_stops_as_no_progress_when_model_keeps_rereading(monkeypat
 @pytest.mark.unit
 @pytest.mark.usefixtures("_reset_model_cache")
 async def test_sdk_run_hard_cap_reports_actual_turns_and_stop_reason(monkeypatch):
-    monkeypatch.setattr("agent.openai_agents.runner.AGENT_TOOL_CALL_MAX_ITERATIONS", 5)
+    monkeypatch.setattr("agent.runtime.runner.AGENT_TOOL_CALL_MAX_ITERATIONS", 5)
 
     async def fake_query(args):
         fid = (args.get("ids") or [args.get("id")])[0]
@@ -436,7 +489,7 @@ async def test_sdk_run_hard_cap_reports_actual_turns_and_stop_reason(monkeypatch
 @pytest.mark.unit
 @pytest.mark.usefixtures("_reset_model_cache")
 async def test_sdk_run_soft_landing_summary_still_ends_as_exhausted(monkeypatch):
-    monkeypatch.setattr("agent.openai_agents.runner.AGENT_TOOL_CALL_MAX_ITERATIONS", 5)
+    monkeypatch.setattr("agent.runtime.runner.AGENT_TOOL_CALL_MAX_ITERATIONS", 5)
 
     async def fake_query(args):
         return {"content": [{"type": "text", "text": _read_ok(args.get("id"), "某文件")}]}
@@ -502,7 +555,7 @@ async def test_sdk_run_soft_lands_before_the_wall_clock_limit(monkeypatch):
     def script(index: int) -> list[dict]:
         return _text_chunks("已完成：第五章前半。剩余：后半章。")
 
-    from agent.openai_agents import runner as runner_module
+    from agent.runtime import runner as runner_module
 
     logged = MagicMock(wraps=runner_module.log_with_context)
     monkeypatch.setattr(runner_module, "log_with_context", logged)
@@ -701,7 +754,7 @@ def _range_read_ok(args: dict, body: str = "甲" * 1000, file_id: str = "f1", ti
 @pytest.mark.unit
 async def test_distinct_range_windows_all_execute_and_are_not_recorded_as_full_text():
     """不同字符窗口是不同的读取：第 4 个新窗口照常执行，第 2、3 个不收到重复提示，也不记成读过全文。"""
-    from agent.openai_agents.tools_adapter import build_agent_function_tools
+    from agent.runtime.tool_executor import ToolExecutor
 
     executed: list[dict] = []
     long_body = "甲" * 15000
@@ -712,10 +765,10 @@ async def test_distinct_range_windows_all_execute_and_are_not_recorded_as_full_t
 
     windows = [{"ids": ["f1"], "start_char": start, "max_chars": 100} for start in (0, 100, 200, 300)]
     guard = RepeatReadGuard()
-    with patch.dict("agent.openai_agents.tools_adapter.TOOL_FUNCTIONS", {"read_files": fake_query}):
-        tools = {tool.name: tool for tool in build_agent_function_tools(read_guard=guard)}
+    with patch.dict("agent.runtime.tool_executor.TOOL_FUNCTIONS", {"read_files": fake_query}):
+        executor = ToolExecutor(read_guard=guard)
         outputs = [
-            json.loads(await tools["read_files"].on_invoke_tool(None, json.dumps(args))) for args in windows
+            json.loads(await executor.execute("read_files", json.dumps(args))) for args in windows
         ]
 
     assert executed == windows
@@ -994,7 +1047,7 @@ def test_skill_reads_do_not_pollute_files_read_and_reset_on_begin_agent_run():
 @pytest.mark.unit
 async def test_function_tool_blocks_repeated_skill_reads_without_executing():
     """tools_adapter 接线：第 4 次相同 load_skill 不真正执行工具函数，累计达上限触发无进展停止。"""
-    from agent.openai_agents.tools_adapter import build_agent_function_tools
+    from agent.runtime.tool_executor import ToolExecutor
 
     executed: list[dict] = []
 
@@ -1004,10 +1057,10 @@ async def test_function_tool_blocks_repeated_skill_reads_without_executing():
 
     guard = RepeatReadGuard()
     raw_args = json.dumps({"name": "悬念大师"}, ensure_ascii=False)
-    with patch.dict("agent.openai_agents.tools_adapter.TOOL_FUNCTIONS", {"load_skill": fake_load_skill}):
-        tools = {tool.name: tool for tool in build_agent_function_tools(read_guard=guard)}
+    with patch.dict("agent.runtime.tool_executor.TOOL_FUNCTIONS", {"load_skill": fake_load_skill}):
+        executor = ToolExecutor(read_guard=guard)
         outputs = [
-            json.loads(await tools["load_skill"].on_invoke_tool(None, raw_args))
+            json.loads(await executor.execute("load_skill", raw_args))
             for _ in range(READ_BLOCK_AT - 1 + MAX_BLOCKED_READS_PER_REQUEST)
         ]
 

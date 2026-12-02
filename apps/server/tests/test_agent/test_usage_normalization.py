@@ -13,7 +13,7 @@ from agent.core.usage import (
     normalize_usage_keys,
     sum_response_usages,
 )
-from agent.openai_agents.runner import _usage_dict_from_result
+from agent.runtime.runner import _usage_dict_from_usages
 from agent.stream_adapter import StreamAdapter
 
 pytestmark = pytest.mark.unit
@@ -99,7 +99,7 @@ def test_sum_response_usages_matches_runner_usage_dict_from_result():
         "total_tokens": 165,
     }
     assert sum_response_usages(r.usage for r in responses) == expected
-    assert _usage_dict_from_result(SimpleNamespace(raw_responses=responses)) == expected
+    assert _usage_dict_from_usages(r.usage for r in responses) == expected
 
 
 def test_normalize_and_merge_usage_dicts_fold_aliases_and_preserve_non_numeric():

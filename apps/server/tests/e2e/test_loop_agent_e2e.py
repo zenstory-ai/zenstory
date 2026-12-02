@@ -1,18 +1,22 @@
-"""单循环 agent 的真实链路：HTTP → AgentService → loop engine → runner 事件映射 → StreamAdapter → 落库 / 计费。
+"""单循环 agent 的真实链路：HTTP → AgentService → loop engine → native runner → StreamAdapter → 落库 / 计费。
 
-只替换 SDK 的模型运行（Runner.run_streamed）与模型对象；不调用任何付费模型。
+只替换 native runner 的模型流客户端（FailoverStreamClient）；不调用任何付费模型。
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
+from dataclasses import dataclass
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from httpx import AsyncClient
 from sqlmodel import Session, select
 
+from agent.runtime import runner as native_runner
+from agent.runtime.types import ResponseDone, ResponseStarted, TextDelta
 from models import ChatMessage, File, Project, User
 from services.core.auth_service import hash_password
 
@@ -35,59 +39,84 @@ def _parse_sse(text: str) -> list[tuple[str, dict]]:
     return events
 
 
-def _raw_text(delta: str) -> SimpleNamespace:
-    return SimpleNamespace(type="raw_response_event", data=SimpleNamespace(type="response.output_text.delta", delta=delta))
-
-
-def _tool_called(call_id: str, name: str, arguments: dict) -> SimpleNamespace:
-    return SimpleNamespace(
-        type="run_item_stream_event",
-        name="tool_called",
-        item=SimpleNamespace(raw_item={"name": name, "call_id": call_id, "arguments": json.dumps(arguments, ensure_ascii=False)}),
-    )
-
-
-def _tool_output(call_id: str, payload: dict) -> SimpleNamespace:
-    return SimpleNamespace(
-        type="run_item_stream_event",
-        name="tool_output",
-        item=SimpleNamespace(raw_item={"call_id": call_id}, output=json.dumps(payload, ensure_ascii=False)),
-    )
+@dataclass
+class _Turn:
+    text: str = ""
+    tool_calls: tuple[tuple[str, str, dict], ...] = ()
+    prompt_tokens: int = 1200
+    cached_tokens: int = 200
+    error: BaseException | None = None
+    exceeds_max_turns: bool = False
 
 
 class _FakeRun:
-    """一次 SDK run 的替身：按给定顺序吐事件，最后一次调用的用量写进 raw_responses。"""
+    """一次 native run 的脚本替身：按给定 turn 列表吐 ProviderStreamEvent。"""
 
-    def __init__(self, events: list, *, prompt_tokens: int = 1200):
-        self._events = events
-        self.raw_responses = [
-            SimpleNamespace(
-                usage=SimpleNamespace(
-                    input_tokens=prompt_tokens,
-                    output_tokens=40,
-                    total_tokens=prompt_tokens + 40,
-                    input_tokens_details=SimpleNamespace(cached_tokens=200),
-                ),
-                output=[],
-            )
-        ]
-        self.prompt_tokens = prompt_tokens
-        self.hooks = None
+    served_model = "synthetic-model"
+    served_provider_name = "synthetic"
+    served_key_slot = "primary"
+    unrecovered_provider_error = None
+    last_response_output_capped = False
+    last_response_stop_basis = "completed"
 
-    def cancel(self, mode="immediate"):
+    def __init__(self, turns: list[_Turn], *, captured: list[dict] | None = None):
+        self._turns = list(turns)
+        self._captured = captured
+        self._turn_idx = 0
+
+    def take_call_timing(self):
         return None
 
-    def to_input_list(self):
-        return []
+    def take_thinking_before_answer(self):
+        return None
 
-    async def stream_events(self):
-        if self.hooks is not None:
-            # 与真实 SDK 一样：每次模型调用结束先经 on_llm_end（这里只关心实测输入 token）。
-            await self.hooks.on_llm_end(
-                None, SimpleNamespace(model=None), SimpleNamespace(usage=SimpleNamespace(input_tokens=self.prompt_tokens))
+    async def stream_turn(self, turn_input):
+        self._turn_idx += 1
+        if self._captured is not None and self._turn_idx == 1:
+            self._captured.append(
+                {
+                    "system_prompt": turn_input.system_prompt,
+                    "input": list(turn_input.items),
+                }
             )
-        for event in self._events:
-            yield event
+        if not self._turns:
+            yield ResponseDone(output_items=[])
+            return
+        turn = self._turns.pop(0)
+        if turn.error is not None:
+            raise turn.error
+        if turn.exceeds_max_turns:
+            native_runner.AGENT_TOOL_CALL_MAX_ITERATIONS = self._turn_idx
+        yield ResponseStarted()
+        if turn.text:
+            yield TextDelta(delta=turn.text)
+        output_items: list[dict] = []
+        if turn.text:
+            output_items.append(
+                {
+                    "type": "message",
+                    "role": "assistant",
+                    "status": "completed",
+                    "content": [{"type": "output_text", "text": turn.text, "annotations": []}],
+                }
+            )
+        for call_id, name, args in turn.tool_calls:
+            output_items.append(
+                {
+                    "type": "function_call",
+                    "call_id": call_id,
+                    "name": name,
+                    "arguments": json.dumps(args, ensure_ascii=False),
+                    "status": "completed",
+                }
+            )
+        usage = SimpleNamespace(
+            input_tokens=turn.prompt_tokens,
+            output_tokens=40,
+            total_tokens=turn.prompt_tokens + 40,
+            input_tokens_details=SimpleNamespace(cached_tokens=turn.cached_tokens),
+        )
+        yield ResponseDone(output_items=output_items, usage=usage)
 
 
 async def _user_project(client: AsyncClient, db_session: Session, username: str) -> tuple[User, str, Project]:
@@ -116,27 +145,29 @@ def loop_db(monkeypatch, db_session):
     engine = db_session.get_bind()
     monkeypatch.setattr(database, "create_session", lambda: Session(engine))
     monkeypatch.setattr("agent.service.create_session", lambda: Session(engine))
-    monkeypatch.setattr("agent.openai_agents.usage_hooks.schedule_llm_usage_record", lambda *_a, **_k: None)
+    monkeypatch.setattr("agent.runtime.usage_metering.schedule_llm_usage_record", lambda *_a, **_k: None)
     return engine
 
 
+@contextlib.contextmanager
 def _patched_runs(runs: list[_FakeRun], captured: list[dict]):
     pending = list(runs)
+    original_max_turns = native_runner.AGENT_TOOL_CALL_MAX_ITERATIONS
 
-    def run_streamed(agent, *, input, hooks=None, **kwargs):  # noqa: A002 - SDK keyword
-        captured.append({"input": list(input), "agent": agent, **kwargs})
+    def make_client(*_args, **_kwargs):
+        native_runner.AGENT_TOOL_CALL_MAX_ITERATIONS = original_max_turns
         run = pending.pop(0)
-        run.hooks = hooks
+        run._captured = captured
         return run
 
-    def build_agent(agent_type, system_prompt, *_a, **_k):
-        captured.append({"built": agent_type, "system_prompt": system_prompt})
-        return SimpleNamespace(name=agent_type)
-
-    return (
-        patch("agent.openai_agents.runner._build_agent", side_effect=build_agent),
-        patch("agents.Runner.run_streamed", side_effect=run_streamed),
-    )
+    with (
+        patch("agent.runtime.runner.FailoverStreamClient", side_effect=make_client),
+        patch("agent.runtime.runner._preferred_model_name", AsyncMock(return_value="synthetic-model")),
+    ):
+        try:
+            yield
+        finally:
+            native_runner.AGENT_TOOL_CALL_MAX_ITERATIONS = original_max_turns
 
 
 def _input_text(captured_input: list) -> str:
@@ -160,14 +191,22 @@ async def test_loop_round_persists_loop_shaped_row_injects_attachments_and_charg
     db_session.commit()
 
     captured: list[dict] = []
-    run = _FakeRun([
-        _raw_text("我先看一下设定。"),
-        _tool_called("call-q", "query_files", {"id": attached.id}),
-        _tool_output("call-q", {"status": "success", "data": [{"id": attached.id, "title": "人物：守灯人"}]}),
-        _raw_text("第1章已经对照设定检查过，没有需要改的地方。"),
-    ], prompt_tokens=4321)
-    build_agent, run_streamed = _patched_runs([run], captured)
-    with build_agent, run_streamed:
+    run = _FakeRun(
+        [
+            _Turn(
+                text="我先看一下设定。",
+                tool_calls=(("call-q", "read_files", {"ids": [attached.id]}),),
+                prompt_tokens=2000,
+                cached_tokens=100,
+            ),
+            _Turn(
+                text="第1章已经对照设定检查过，没有需要改的地方。",
+                prompt_tokens=4321,
+                cached_tokens=100,
+            ),
+        ]
+    )
+    with _patched_runs([run], captured):
         response = await client.post(
             "/api/v1/agent/stream",
             json={
@@ -196,10 +235,8 @@ async def test_loop_round_persists_loop_shaped_row_injects_attachments_and_charg
     assert [name for name, _ in events if name == "quota_refunded"] == []
 
     # 模型输入：附加文件、焦点文件、引用、素材库条目、选区都在本轮消息里；系统提示是 loop 的那一份。
-    [built] = [entry for entry in captured if "built" in entry]
-    assert built["built"] == "loop"
-    assert "handoff_to_agent" not in built["system_prompt"] and "## 工作方式" in built["system_prompt"]
-    [call] = [entry for entry in captured if "input" in entry]
+    [call] = captured
+    assert "handoff_to_agent" not in call["system_prompt"] and "## 工作方式" in call["system_prompt"]
     text = _input_text(call["input"])
     for snippet in ("合成正文：灯塔在雨里亮着。", "合成设定：守灯人左手有旧伤。", "合成引用：雨一直下", "合成素材描述：总在黄昏出现。", "合成选区：灯塔"):
         assert snippet in text
@@ -216,7 +253,7 @@ async def test_loop_round_persists_loop_shaped_row_injects_attachments_and_charg
     assert {event["type"] for event in metadata["display_events"]} <= _ALLOWED_DISPLAY_TYPES
     assert [event["type"] for event in metadata["display_events"]] == ["content", "tool_call", "content"]
     tool_calls = json.loads(row.tool_calls)
-    assert [tc["name"] for tc in tool_calls] == ["query_files"]
+    assert [tc["name"] for tc in tool_calls] == ["read_files"]
     assert metadata["usage"]["cache_read_tokens"] == 200
     done = [payload for name, payload in events if name == "done"][0]
     assert done["assistant_message_id"] == row.id
@@ -232,17 +269,12 @@ async def test_loop_round_without_output_is_refunded(
 
     _user, token, project = await _user_project(client, db_session, "loop_refund_synthetic")
 
-    class _FailingRun(_FakeRun):
-        async def stream_events(self):
-            raise RuntimeError("synthetic provider failure")
-            yield  # pragma: no cover
-
     captured: list[dict] = []
-    build_agent, run_streamed = _patched_runs([_FailingRun([])], captured)
     real_release = quota_service.release_ai_conversation
-    with build_agent, run_streamed, patch.object(
-        quota_service, "release_ai_conversation", side_effect=real_release
-    ) as release:
+    with (
+        _patched_runs([_FakeRun([_Turn(error=RuntimeError("synthetic provider failure"))])], captured),
+        patch.object(quota_service, "release_ai_conversation", side_effect=real_release) as release,
+    ):
         response = await client.post(
             "/api/v1/agent/stream",
             json={"project_id": project.id, "message": "写第一章"},
@@ -262,18 +294,19 @@ async def test_loop_tool_turn_exhaustion_card_has_no_agent_and_bills_as_runaway(
     client: AsyncClient, db_session: Session, writing_prompt_configs, loop_db
 ):
     """工具轮数耗尽：沿用 tool_call 层的暂停卡（失控停止，没有写入就退还），last_agent 为空。"""
-    from agents.exceptions import MaxTurnsExceeded
-
     _user, token, project = await _user_project(client, db_session, "loop_turns_synthetic")
 
-    class _ExhaustedRun(_FakeRun):
-        async def stream_events(self):
-            yield _raw_text("还在查资料。")
-            raise MaxTurnsExceeded("synthetic max turns")
-
     captured: list[dict] = []
-    build_agent, run_streamed = _patched_runs([_ExhaustedRun([])], captured)
-    with build_agent, run_streamed:
+    exhausted_run = _FakeRun(
+        [
+            _Turn(
+                text="还在查资料。",
+                tool_calls=(("call-1", "search_files", {"query": "第1章"}),),
+                exceeds_max_turns=True,
+            )
+        ]
+    )
+    with _patched_runs([exhausted_run], captured):
         response = await client.post(
             "/api/v1/agent/stream",
             json={"project_id": project.id, "message": "把所有章节都检查一遍"},
@@ -353,12 +386,12 @@ async def test_compaction_between_turns_is_persisted_and_rebuilds_the_next_turn(
     chat, rows = _seed_loop_session(db_session, user, project, prompt_tokens=19_000)
 
     captured: list[dict] = []
-    build_agent, run_streamed = _patched_runs(
-        [_FakeRun([_raw_text("第2章写好了。")], prompt_tokens=800), _FakeRun([_raw_text("第3章写好了。")], prompt_tokens=900)],
-        captured,
-    )
+    runs_list = [
+        _FakeRun([_Turn(text="第2章写好了。", prompt_tokens=800)]),
+        _FakeRun([_Turn(text="第3章写好了。", prompt_tokens=900)]),
+    ]
     summarize = AsyncMock(return_value=_summary_completion("合成交接摘要：主角阿岚，第1章已完成。"))
-    with build_agent, run_streamed, patch("agent.core.llm_failover.acreate_chat_completion", summarize):
+    with _patched_runs(runs_list, captured), patch("agent.core.llm_failover.acreate_chat_completion", summarize):
         first = await client.post(
             "/api/v1/agent/stream",
             json={"project_id": project.id, "message": "写第2章", "session_id": chat.id},
@@ -418,9 +451,11 @@ async def test_compaction_with_empty_summary_keeps_the_full_history(
     chat, _rows = _seed_loop_session(db_session, user, project, prompt_tokens=19_000)
 
     captured: list[dict] = []
-    build_agent, run_streamed = _patched_runs([_FakeRun([_raw_text("第2章写好了。")])], captured)
     summarize = AsyncMock(side_effect=[_summary_completion(""), _summary_completion("半截", "length")])
-    with build_agent, run_streamed, patch("agent.core.llm_failover.acreate_chat_completion", summarize):
+    with (
+        _patched_runs([_FakeRun([_Turn(text="第2章写好了。")])], captured),
+        patch("agent.core.llm_failover.acreate_chat_completion", summarize),
+    ):
         response = await client.post(
             "/api/v1/agent/stream",
             json={"project_id": project.id, "message": "写第2章", "session_id": chat.id},
@@ -475,15 +510,13 @@ async def test_skipped_compaction_is_recorded_and_not_retried_every_turn(
         + estimate_tools_schema_tokens()
     )
 
-    class _FailingRun(_FakeRun):
-        async def stream_events(self):
-            raise RuntimeError("synthetic provider failure")
-            yield  # pragma: no cover
-
     captured: list[dict] = []
-    build_agent, run_streamed = _patched_runs([_FailingRun([]), _FakeRun([_raw_text("第2章写好了。")])], captured)
+    runs_list = [
+        _FakeRun([_Turn(error=RuntimeError("synthetic provider failure"))]),
+        _FakeRun([_Turn(text="第2章写好了。")]),
+    ]
     summarize = AsyncMock(side_effect=[_summary_completion(""), _summary_completion("半截", "length")])
-    with build_agent, run_streamed, patch("agent.core.llm_failover.acreate_chat_completion", summarize):
+    with _patched_runs(runs_list, captured), patch("agent.core.llm_failover.acreate_chat_completion", summarize):
         first = await client.post(
             "/api/v1/agent/stream",
             json={"project_id": project.id, "message": "写第2章", "session_id": chat.id},
@@ -520,15 +553,13 @@ async def test_compaction_survives_a_turn_without_an_assistant_row(
     user, token, project = await _user_project(client, db_session, "loop_compaction_user_row_synthetic")
     chat, _rows = _seed_loop_session(db_session, user, project, prompt_tokens=19_000)
 
-    class _FailingRun(_FakeRun):
-        async def stream_events(self):
-            raise RuntimeError("synthetic provider failure")
-            yield  # pragma: no cover
-
     captured: list[dict] = []
-    build_agent, run_streamed = _patched_runs([_FailingRun([]), _FakeRun([_raw_text("第2章写好了。")])], captured)
+    runs_list = [
+        _FakeRun([_Turn(error=RuntimeError("synthetic provider failure"))]),
+        _FakeRun([_Turn(text="第2章写好了。")]),
+    ]
     summarize = AsyncMock(return_value=_summary_completion("合成交接摘要"))
-    with build_agent, run_streamed, patch("agent.core.llm_failover.acreate_chat_completion", summarize):
+    with _patched_runs(runs_list, captured), patch("agent.core.llm_failover.acreate_chat_completion", summarize):
         for text in ("写第2章", "再写第2章"):
             response = await client.post(
                 "/api/v1/agent/stream",

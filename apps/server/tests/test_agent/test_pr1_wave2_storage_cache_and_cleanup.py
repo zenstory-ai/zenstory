@@ -45,7 +45,7 @@ from agent.loop.turn_context import (
     PROJECT_FILES_UNCHANGED_MARKER,
     build_loop_turn_context,
 )
-from agent.openai_agents import model as sdk_model
+from agent.runtime import stream_timeouts as runtime_stream_timeouts
 from agent.service import AgentService
 from agent.stream_adapter import StreamAdapter
 from config.datetime_utils import utcnow
@@ -495,7 +495,7 @@ async def test_p06_generator_exit_in_stream_adapter_and_model_never_raises_runti
             await asyncio.sleep(0)
             closed_events["model_upstream"] = True
 
-    guarded = sdk_model._iter_with_stream_timeouts(
+    guarded = runtime_stream_timeouts.iter_with_stream_timeouts(
         _SuspendingModelStream(),
         first_event_timeout_s=5.0,
         idle_timeout_s=5.0,

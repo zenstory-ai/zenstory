@@ -13,7 +13,7 @@ from config.env import get_int_env
 # no matter how many model calls it makes, and every extra turn re-sends the whole growing
 # context (2026-10 incident: agents re-read the same files until the 100-turn cap, twice in
 # a row; those runs were ~69% of agent spend). The repeat-read guard and soft landing
-# (agent/openai_agents/repeat_read_guard.py, runner.SOFT_LANDING_TURNS) stop most loops
+# (agent/runtime/guards/repeat_read_guard.py, runner.SOFT_LANDING_TURNS) stop most loops
 # early; these caps bound whatever slips through. All remain env-overridable.
 
 # How many times the single loop agent may run within one turn (re-runs for an
@@ -24,14 +24,15 @@ AGENT_COLLABORATION_MAX_ITERATIONS = get_int_env(
     12,
 )
 
-# Single-agent tool-calling loop budget (SDK max_turns per agent run). The last
+# Single-agent tool-calling loop budget (max_turns per agent run). The last
 # runner.SOFT_LANDING_TURNS calls carry a "stop calling tools and summarize" reminder.
 AGENT_TOOL_CALL_MAX_ITERATIONS = get_int_env(
     "AGENT_TOOL_CALL_MAX_ITERATIONS",
     60,
 )
 
-# Max output tokens for the OpenAI Agents SDK Chat Completions calls.
+# Max output tokens for agent runtime model calls (Responses / Chat Completions).
+# Env var name is intentionally preserved so deployed Railway overrides stay compatible.
 # This is intentionally independent from the tool-turn budget above.
 AGENT_OPENAI_AGENTS_MAX_OUTPUT_TOKENS = get_int_env(
     "AGENT_OPENAI_AGENTS_MAX_OUTPUT_TOKENS",

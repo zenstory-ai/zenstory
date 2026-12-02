@@ -1,4 +1,4 @@
-"""一轮写作请求的状态（service 建好后交给单循环 agent 与 openai-agents runner）。"""
+"""一轮写作请求的状态（service 建好后交给单循环 agent 与原生 runtime runner）。"""
 
 from typing import Any, TypedDict
 
@@ -14,8 +14,8 @@ class WritingState(TypedDict, total=False):
         user_id: ID of the current user
         session_id: ID of the current chat session
         system_prompt: System prompt for the LLM
-        history_items: Cross-turn history in SDK wire-format items (before this turn)
-        run_items: Current turn's append-only SDK transcript (result.to_input_list())
+        history_items: Cross-turn history in Responses-style wire-format items (before this turn)
+        run_items: Current turn's append-only wire-format transcript
         pending_steering: Steering messages drained during/after a run, awaiting the next run
     """
 
@@ -30,12 +30,12 @@ class WritingState(TypedDict, total=False):
 
     # Configuration
     system_prompt: str
-    # 单循环 agent（agent/loop）：按会话重建（或 wire_prefix_cache 命中）的跨轮历史（SDK 输入项），排在本轮消息之前。
+    # 单循环 agent（agent/loop）：按会话重建（或 wire_prefix_cache 命中）的跨轮历史（线格式输入项），排在本轮消息之前。
     history_items: list[dict[str, Any]]
-    # 本轮最近一次正常结束的 SDK run 完整输入项（result.to_input_list()）：同轮续跑只在末尾追加，
+    # 本轮最近一次正常结束的原生 run 完整输入项：同轮续跑只在末尾追加，
     # 整轮干净结束后也直接交给 wire_prefix_cache 缓存。
     run_items: list[Any]
-    # 运行中/边界消费到、尚未喂进下一次 SDK run 的作者插话文本。
+    # 运行中/边界消费到、尚未喂进下一次 run 的作者插话文本。
     pending_steering: list[str]
 
     # Run state
@@ -50,5 +50,5 @@ class WritingState(TypedDict, total=False):
     run_meter: Any
     # 请求级收尾状态（agent.core.round_outcome.RunOutcome，跨 agent run 共享）
     run_outcome: Any
-    # 强类型请求上下文（agent.tools.tool_context.AgentRequestContext，贯穿单循环、SDK RunContextWrapper 与工具执行）
+    # 强类型请求上下文（agent.tools.tool_context.AgentRequestContext，贯穿单循环、原生运行时与工具执行）
     request_context: Any

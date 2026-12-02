@@ -13,7 +13,6 @@ Covers:
 from __future__ import annotations
 
 import json
-from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
@@ -31,11 +30,20 @@ from agent.loop.turn_context import (
     PROJECT_FILES_OPEN,
     build_loop_turn_context,
 )
-from agent.openai_agents.runner import (
+from agent.runtime.runner import (
     TOOL_ARG_PROGRESS_BYTES,
     TOOL_ARG_PROGRESS_INTERVAL_S,
     TOOL_PREPARING_STEP,
-    run_openai_agents_streaming_agent,
+    run_native_streaming_agent,
+)
+from agent.runtime.types import (
+    ReasoningDelta,
+    ResponseDone,
+    ResponseStarted,
+    TextDelta,
+    ToolCallArgsDelta,
+    ToolCallDone,
+    ToolCallStart,
 )
 from agent.stream_adapter import StreamAdapter, StreamAdapterConfig
 from models import ChatMessage, ChatSession, File, Project, User
@@ -83,89 +91,55 @@ def _parse_sse_chunks(chunks: list[str]) -> list[tuple[str, dict[str, Any]]]:
 # ---------------------------------------------------------------------------
 
 
-class _FakeStreamedResult:
-    def __init__(self, sdk_events: list[Any]) -> None:
-        self._sdk_events = sdk_events
-        self.raw_responses: list[Any] = []
+class _ScriptedModelClient:
+    served_model = "mock-model"
 
-    async def stream_events(self):
-        for ev in self._sdk_events:
-            yield ev
+    def __init__(self, stream_fn) -> None:
+        self._stream_fn = stream_fn
 
-    def to_input_list(self) -> list[dict[str, Any]]:
-        return [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "ok"}]
-
-
-def _raw_ev(payload: Any) -> Any:
-    return SimpleNamespace(type="raw_response_event", data=payload)
+    def stream_turn(self, _turn_input):
+        return self._stream_fn()
 
 
 @pytest.mark.asyncio
 @pytest.mark.unit
 async def test_runner_emits_tool_preparing_and_throttled_arg_progress(monkeypatch):
-    """output_item.added emits immediately; function_call_arguments.delta throttles by bytes/time."""
+    """ToolCallStart emits immediately; ToolCallArgsDelta throttles by bytes/time."""
     now = [100.0]
-    monkeypatch.setattr("agent.openai_agents.runner.time.monotonic", lambda: now[0])
+    monkeypatch.setattr("agent.runtime.runner.time.monotonic", lambda: now[0])
+    monkeypatch.setattr("agent.runtime.usage_metering.schedule_llm_usage_record", lambda *_a, **_kw: None)
 
     # 20 chunks of 200 ASCII bytes = 4,000 bytes for edit_file -> should throttle around every 1,500 bytes (2 emits),
     # NOT 20 emits. Plus a small query_files call (30 bytes) -> 1 initial emit, 0 progress emits.
-    sdk_events: list[Any] = [
-        _raw_ev(SimpleNamespace(type="response.created")),
-        _raw_ev(SimpleNamespace(type="response.reasoning_text.delta", delta="先规划修改方案")),
-        _raw_ev(
-            SimpleNamespace(
-                type="response.output_item.added",
-                output_index=0,
-                item=SimpleNamespace(type="function_call", id="fc_edit", name="edit_file"),
-            )
-        ),
+    events: list[Any] = [
+        ResponseStarted(),
+        ReasoningDelta(delta="先规划修改方案"),
+        ToolCallStart(output_index=0, item_id="fc_edit", call_id="call_edit", name="edit_file"),
     ]
     for _ in range(20):
-        sdk_events.append(
-            _raw_ev(
-                SimpleNamespace(
-                    type="response.function_call_arguments.delta",
-                    item_id="fc_edit",
-                    output_index=0,
-                    delta="a" * 200,
-                )
-            )
-        )
-    sdk_events.extend(
+        events.append(ToolCallArgsDelta(output_index=0, item_id="fc_edit", delta="a" * 200))
+    events.extend(
         [
-            _raw_ev(SimpleNamespace(type="response.function_call_arguments.done", item_id="fc_edit")),
-            _raw_ev(
-                SimpleNamespace(
-                    type="response.output_item.added",
-                    output_index=1,
-                    item=SimpleNamespace(type="function_call", id="fc_query", name="query_files"),
-                )
-            ),
-            _raw_ev(
-                SimpleNamespace(
-                    type="response.function_call_arguments.delta",
-                    item_id="fc_query",
-                    output_index=1,
-                    delta='{"mode":"list"}',
-                )
-            ),
-            _raw_ev(SimpleNamespace(type="response.output_text.delta", delta="已完成。")),
+            ToolCallDone(output_index=0, item_id="fc_edit", call_id="call_edit", name="edit_file", arguments=""),
+            ToolCallStart(output_index=1, item_id="fc_query", call_id="call_query", name="query_files"),
+            ToolCallArgsDelta(output_index=1, item_id="fc_query", delta='{"mode":"list"}'),
+            TextDelta(delta="已完成。"),
+            ResponseDone(output_items=[]),
         ]
     )
 
-    fake_result = _FakeStreamedResult(sdk_events)
+    async def _gen():
+        for ev in events:
+            yield ev
 
-    with (
-        patch("agents.Runner.run_streamed", return_value=fake_result),
-        patch("agent.openai_agents.runner._build_agent", return_value=SimpleNamespace(name="loop")),
-        patch("agent.openai_agents.runner._preferred_model_name", AsyncMock(return_value="mock-model")),
-    ):
+    with patch("agent.runtime.runner._preferred_model_name", AsyncMock(return_value="mock-model")):
         collected = [
             ev
-            async for ev in run_openai_agents_streaming_agent(
+            async for ev in run_native_streaming_agent(
                 {"user_message": "改一下第一章", "language": "zh"},
                 agent_type="loop",
                 system_prompt="sys",
+                model_client=_ScriptedModelClient(_gen),
             )
         ]
 
@@ -191,43 +165,27 @@ async def test_runner_emits_tool_preparing_and_throttled_arg_progress(monkeypatc
 async def test_runner_throttles_slow_tool_arg_deltas_by_time_interval_en(monkeypatch):
     """Slowly trickling edit_file deltas still emit time-based heartbeats in English."""
     clock = [10.0]
-    monkeypatch.setattr("agent.openai_agents.runner.time.monotonic", lambda: clock[0])
+    monkeypatch.setattr("agent.runtime.runner.time.monotonic", lambda: clock[0])
+    monkeypatch.setattr("agent.runtime.usage_metering.schedule_llm_usage_record", lambda *_a, **_kw: None)
 
     async def slow_stream():
-        yield _raw_ev(
-            SimpleNamespace(
-                type="response.output_item.added",
-                output_index=0,
-                item=SimpleNamespace(type="function_call", id="fc_1", name="edit_file"),
-            )
-        )
+        yield ToolCallStart(output_index=0, item_id="fc_1", call_id="call_1", name="edit_file")
         # 0.5s later, tiny chunk -> should NOT emit yet.
         clock[0] = 10.5
-        yield _raw_ev(
-            SimpleNamespace(type="response.function_call_arguments.delta", item_id="fc_1", delta='{"edits":[')
-        )
+        yield ToolCallArgsDelta(output_index=0, item_id="fc_1", delta='{"edits":[')
         # 2.5s after initial emit -> SHOULD emit time-based progress update.
         clock[0] = 10.0 + TOOL_ARG_PROGRESS_INTERVAL_S + 0.5
-        yield _raw_ev(
-            SimpleNamespace(type="response.function_call_arguments.delta", item_id="fc_1", delta='{"old":"x"}')
-        )
+        yield ToolCallArgsDelta(output_index=0, item_id="fc_1", delta='{"old":"x"}')
+        yield ResponseDone(output_items=[])
 
-    fake_result = SimpleNamespace(
-        stream_events=slow_stream,
-        raw_responses=[],
-        to_input_list=lambda: [{"role": "user", "content": "edit"}],
-    )
-    with (
-        patch("agents.Runner.run_streamed", return_value=fake_result),
-        patch("agent.openai_agents.runner._build_agent", return_value=SimpleNamespace(name="loop")),
-        patch("agent.openai_agents.runner._preferred_model_name", AsyncMock(return_value="mock-model")),
-    ):
+    with patch("agent.runtime.runner._preferred_model_name", AsyncMock(return_value="mock-model")):
         collected = [
             ev
-            async for ev in run_openai_agents_streaming_agent(
+            async for ev in run_native_streaming_agent(
                 {"user_message": "Edit chapter 1", "language": "en"},
                 agent_type="loop",
                 system_prompt="sys",
+                model_client=_ScriptedModelClient(slow_stream),
             )
         ]
 
@@ -239,83 +197,38 @@ async def test_runner_throttles_slow_tool_arg_deltas_by_time_interval_en(monkeyp
 
 @pytest.mark.asyncio
 @pytest.mark.unit
-async def test_runner_parallel_tool_calls_with_fake_responses_id_do_not_collide(monkeypatch):
-    """Chat Completions stamps FAKE_RESPONSES_ID on every tool item; parallel calls must key by output_index."""
-    from agents.models.fake_id import FAKE_RESPONSES_ID
-
+async def test_runner_parallel_tool_calls_without_item_id_do_not_collide(monkeypatch):
+    """Chat Completions emits empty item_id on every tool item; parallel calls must key by output_index."""
     now = [50.0]
-    monkeypatch.setattr("agent.openai_agents.runner.time.monotonic", lambda: now[0])
+    monkeypatch.setattr("agent.runtime.runner.time.monotonic", lambda: now[0])
+    monkeypatch.setattr("agent.runtime.usage_metering.schedule_llm_usage_record", lambda *_a, **_kw: None)
 
-    sdk_events: list[Any] = [
-        _raw_ev(SimpleNamespace(type="response.created")),
-        _raw_ev(
-            SimpleNamespace(
-                type="response.output_item.added",
-                output_index=0,
-                item=SimpleNamespace(type="function_call", id=FAKE_RESPONSES_ID, call_id="call_0", name="edit_file"),
-            )
-        ),
-        _raw_ev(
-            SimpleNamespace(
-                type="response.output_item.added",
-                output_index=1,
-                item=SimpleNamespace(type="function_call", id=FAKE_RESPONSES_ID, call_id="call_1", name="create_file"),
-            )
-        ),
-        # Interleave deltas across both parallel calls sharing FAKE_RESPONSES_ID.
-        _raw_ev(
-            SimpleNamespace(
-                type="response.function_call_arguments.delta",
-                item_id=FAKE_RESPONSES_ID,
-                output_index=0,
-                delta="e" * 1_600,
-            )
-        ),
-        _raw_ev(
-            SimpleNamespace(
-                type="response.function_call_arguments.delta",
-                item_id=FAKE_RESPONSES_ID,
-                output_index=1,
-                delta="c" * 800,
-            )
-        ),
+    events: list[Any] = [
+        ResponseStarted(),
+        ToolCallStart(output_index=0, item_id="", call_id="call_0", name="edit_file"),
+        ToolCallStart(output_index=1, item_id="", call_id="call_1", name="create_file"),
+        # Interleave deltas across both parallel calls with empty item_id.
+        ToolCallArgsDelta(output_index=0, item_id="", delta="e" * 1_600),
+        ToolCallArgsDelta(output_index=1, item_id="", delta="c" * 800),
         # Call 0 finishes while call 1 is still streaming — must NOT pop call 1's tracker!
-        _raw_ev(
-            SimpleNamespace(
-                type="response.output_item.done",
-                output_index=0,
-                item=SimpleNamespace(type="function_call", id=FAKE_RESPONSES_ID, call_id="call_0", name="edit_file"),
-            )
-        ),
-        _raw_ev(
-            SimpleNamespace(
-                type="response.function_call_arguments.delta",
-                item_id=FAKE_RESPONSES_ID,
-                output_index=1,
-                delta="c" * 800,
-            )
-        ),
-        _raw_ev(
-            SimpleNamespace(
-                type="response.output_item.done",
-                output_index=1,
-                item=SimpleNamespace(type="function_call", id=FAKE_RESPONSES_ID, call_id="call_1", name="create_file"),
-            )
-        ),
+        ToolCallDone(output_index=0, item_id="", call_id="call_0", name="edit_file", arguments=""),
+        ToolCallArgsDelta(output_index=1, item_id="", delta="c" * 800),
+        ToolCallDone(output_index=1, item_id="", call_id="call_1", name="create_file", arguments=""),
+        ResponseDone(output_items=[]),
     ]
 
-    fake_result = _FakeStreamedResult(sdk_events)
-    with (
-        patch("agents.Runner.run_streamed", return_value=fake_result),
-        patch("agent.openai_agents.runner._build_agent", return_value=SimpleNamespace(name="loop")),
-        patch("agent.openai_agents.runner._preferred_model_name", AsyncMock(return_value="mock-model")),
-    ):
+    async def _gen():
+        for ev in events:
+            yield ev
+
+    with patch("agent.runtime.runner._preferred_model_name", AsyncMock(return_value="mock-model")):
         collected = [
             ev
-            async for ev in run_openai_agents_streaming_agent(
+            async for ev in run_native_streaming_agent(
                 {"user_message": "并行操作", "language": "zh"},
                 agent_type="loop",
                 system_prompt="sys",
+                model_client=_ScriptedModelClient(_gen),
             )
         ]
 
@@ -331,74 +244,36 @@ async def test_runner_parallel_tool_calls_with_fake_responses_id_do_not_collide(
 @pytest.mark.unit
 async def test_runner_ignores_stray_post_done_delta_with_explicit_id_or_index(monkeypatch):
     """A stray/post-done delta carrying an explicit item_id or output_index must not bleed into another active call."""
-    from agents.models.fake_id import FAKE_RESPONSES_ID
-
     now = [60.0]
-    monkeypatch.setattr("agent.openai_agents.runner.time.monotonic", lambda: now[0])
+    monkeypatch.setattr("agent.runtime.runner.time.monotonic", lambda: now[0])
+    monkeypatch.setattr("agent.runtime.usage_metering.schedule_llm_usage_record", lambda *_a, **_kw: None)
 
-    sdk_events: list[Any] = [
-        _raw_ev(SimpleNamespace(type="response.created")),
-        _raw_ev(
-            SimpleNamespace(
-                type="response.output_item.added",
-                output_index=0,
-                item=SimpleNamespace(type="function_call", id=FAKE_RESPONSES_ID, call_id="call_0", name="edit_file"),
-            )
-        ),
-        _raw_ev(
-            SimpleNamespace(
-                type="response.output_item.added",
-                output_index=1,
-                item=SimpleNamespace(type="function_call", id=FAKE_RESPONSES_ID, call_id="call_1", name="create_file"),
-            )
-        ),
+    events: list[Any] = [
+        ResponseStarted(),
+        ToolCallStart(output_index=0, item_id="", call_id="call_0", name="edit_file"),
+        ToolCallStart(output_index=1, item_id="", call_id="call_1", name="create_file"),
         # Call 0 finishes.
-        _raw_ev(
-            SimpleNamespace(
-                type="response.output_item.done",
-                output_index=0,
-                item=SimpleNamespace(type="function_call", id=FAKE_RESPONSES_ID, call_id="call_0", name="edit_file"),
-            )
-        ),
+        ToolCallDone(output_index=0, item_id="", call_id="call_0", name="edit_file", arguments=""),
         # Stray late delta for call 0 (explicit output_index=0) must NOT fall back to last_tool_arg_stream_key (call 1)!
-        _raw_ev(
-            SimpleNamespace(
-                type="response.function_call_arguments.delta",
-                item_id=FAKE_RESPONSES_ID,
-                output_index=0,
-                delta="x" * 2_000,
-            )
-        ),
+        ToolCallArgsDelta(output_index=0, item_id="", delta="x" * 2_000),
         # Call 1 finishes (clears last_tool_arg_stream_key), then an anonymous stray delta arrives -> ignored.
-        _raw_ev(
-            SimpleNamespace(
-                type="response.output_item.done",
-                output_index=1,
-                item=SimpleNamespace(type="function_call", id=FAKE_RESPONSES_ID, call_id="call_1", name="create_file"),
-            )
-        ),
-        _raw_ev(
-            SimpleNamespace(
-                type="response.function_call_arguments.delta",
-                item_id=FAKE_RESPONSES_ID,
-                output_index=None,
-                delta="y" * 2_000,
-            )
-        ),
+        ToolCallDone(output_index=1, item_id="", call_id="call_1", name="create_file", arguments=""),
+        ToolCallArgsDelta(output_index=None, item_id="", delta="y" * 2_000),  # type: ignore[arg-type]
+        ResponseDone(output_items=[]),
     ]
 
-    fake_result = _FakeStreamedResult(sdk_events)
-    with (
-        patch("agents.Runner.run_streamed", return_value=fake_result),
-        patch("agent.openai_agents.runner._build_agent", return_value=SimpleNamespace(name="loop")),
-        patch("agent.openai_agents.runner._preferred_model_name", AsyncMock(return_value="mock-model")),
-    ):
+    async def _gen():
+        for ev in events:
+            yield ev
+
+    with patch("agent.runtime.runner._preferred_model_name", AsyncMock(return_value="mock-model")):
         collected = [
             ev
-            async for ev in run_openai_agents_streaming_agent(
+            async for ev in run_native_streaming_agent(
                 {"user_message": "并行操作", "language": "zh"},
                 agent_type="loop",
                 system_prompt="sys",
+                model_client=_ScriptedModelClient(_gen),
             )
         ]
 

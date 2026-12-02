@@ -25,9 +25,9 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from agent.openai_agents.events import parse_json_object, tool_error_text
-from agent.openai_agents.repeat_edit_guard import EDIT_GUARD_ERROR_TYPES
-from agent.openai_agents.repeat_read_guard import GUARD_ERROR_TYPES
+from agent.runtime.guards.events import parse_json_object, tool_error_text
+from agent.runtime.guards.repeat_edit_guard import EDIT_GUARD_ERROR_TYPES
+from agent.runtime.guards.repeat_read_guard import GUARD_ERROR_TYPES
 from config.project_status import PROJECT_STATUS_RECOMMENDED_TARGETS
 
 # 同一调用以等价错误连续失败多少次后熔断。取 3：第 1 次失败让模型看到错误，

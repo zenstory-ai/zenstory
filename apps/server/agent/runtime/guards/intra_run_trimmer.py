@@ -1,4 +1,4 @@
-"""Intra-run context safety valve (a RunConfig.call_model_input_filter).
+"""Intra-run context safety valve (pure-Python wire-item trimmer).
 
 为什么这里**默认什么都不做**
 ---------------------------
@@ -31,27 +31,21 @@ DeepSeek（deepseek-flash，1M token 上下文）有自动前缀缓存：与上�
   仍然共享稳定前缀；最旧优先 + 量化使结果对同一输入确定、随输入增长单调。
 - 永不触碰：控制流工具（handoff_to_agent / request_clarification）、用户消息、未知
   工具、失败/部分失败的写入（它们携带模型自我纠错所需的细节）。控制流工具的载荷
-  由 runner 从 SDK 的 run-item 读取，与本过滤器的输出无关。
+  由 runner 从 run-item 读取，与本过滤器的输出无关。
 - 折叠摘要保留 call/output 配对、文件 id/标题等 trace，并用中文 ``note`` 告诉模型
   这是「被折叠」而非「没读过」，指引它最多按 id 全文重读一次，而不是整篇重读。
 
-为什么不用 agents.extensions.ToolOutputTrimmer：SDK 自带的裁剪器只处理倒数第 N 个
-``user`` 消息之前的工具输出。本项目 ``normalize_messages_for_openai_agents`` 会把跨请求
-的工具块转成纯文本，而本轮的工具输出总在本轮 user 消息之后，所以它在这里恒为 no-op。
-
-过滤器只修改发给下一次模型调用的副本；SDK 原始输入与已用于执行工具的参数从不被修改。
+本裁剪器直接操作规范化线格式项列表（``list[dict]``），按字符总预算从最旧工具输出起
+量化折叠，只修改发给下一次模型调用的副本；原始输入与已用于执行工具的参数从不被修改。
 """
 
 from __future__ import annotations
 
 import json
 import math
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from utils.logger import get_logger
-
-if TYPE_CHECKING:
-    from agents.run_config import CallModelData, ModelInputData
 
 logger = get_logger(__name__)
 
@@ -240,9 +234,7 @@ class IntraRunToolOutputTrimmer:
         )
         return new_items
 
-    def __call__(self, data: CallModelData[Any]) -> ModelInputData:
-        from agents.run_config import ModelInputData
-
+    def __call__(self, data: Any) -> Any:
         model_data = data.model_data
         items = model_data.input
         if not items:
@@ -253,7 +245,7 @@ class IntraRunToolOutputTrimmer:
         trimmed = self.trim_items(items, instructions_chars=instructions_chars)
         if trimmed is items:
             return model_data
-        return ModelInputData(input=trimmed, instructions=instructions)
+        return type(model_data)(input=trimmed, instructions=instructions)
 
     # ------------------------------------------------------------------ candidates
 

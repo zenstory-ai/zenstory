@@ -15,22 +15,26 @@ import pytest
 
 from agent.core.run_meter import AgentRunMeter
 from agent.core.workflow_events import StreamEvent, StreamEventType
+from agent.runtime import ResponseDone, TextDelta, run_native_streaming_agent
 
 
-class _SyntheticResult:
-    def __init__(self, stream, *, raw_responses=None) -> None:
-        self._stream = stream
-        self.raw_responses = list(raw_responses or [])
-        self.cancel_mode: str | None = None
+class _ScriptedClient:
+    def __init__(self, stream_factory) -> None:
+        self._stream_factory = stream_factory
+        self.served_model = "synthetic-model"
+        self.served_key_slot = None
+        self.unrecovered_provider_error = None
+        self.last_response_output_capped = False
+        self.last_response_stop_basis = "completed"
 
-    def cancel(self, mode="immediate") -> None:
-        self.cancel_mode = mode
+    def take_call_timing(self):
+        return None
 
-    def stream_events(self):
-        return self._stream()
+    def take_thinking_before_answer(self):
+        return None
 
-    def to_input_list(self):
-        return []
+    def stream_turn(self, _turn_input):
+        return self._stream_factory()
 
 
 def _response_usage(*, input_tokens: int, output_tokens: int):
@@ -45,37 +49,30 @@ def _response_usage(*, input_tokens: int, output_tokens: int):
 @pytest.mark.asyncio
 @pytest.mark.unit
 async def test_runner_hooks_record_completed_model_and_preserve_usage_terminal():
-    from agent.openai_agents.runner import run_openai_agents_streaming_agent
-
     meter = AgentRunMeter()
-    hook_holder = {}
-    response = SimpleNamespace(usage=_response_usage(input_tokens=2, output_tokens=3))
-    raw_response = SimpleNamespace(usage=response.usage, output=[])
+    usage = _response_usage(input_tokens=2, output_tokens=3)
 
     async def stream():
-        hooks = hook_holder["hooks"]
-        await hooks.on_llm_start(None, SimpleNamespace(model=None), "synthetic", [])
-        await hooks.on_llm_end(None, SimpleNamespace(model=None), response)
-        yield SimpleNamespace(
-            type="raw_response_event",
-            data=SimpleNamespace(type="response.output_text.delta", delta="synthetic reply"),
+        yield TextDelta("synthetic reply")
+        yield ResponseDone(
+            output_items=[
+                {
+                    "type": "message",
+                    "role": "assistant",
+                    "status": "completed",
+                    "content": [{"type": "output_text", "text": "synthetic reply", "annotations": []}],
+                }
+            ],
+            usage=usage,
         )
 
-    result = _SyntheticResult(stream, raw_responses=[raw_response])
-
-    def run_streamed(*_args, **kwargs):
-        hook_holder["hooks"] = kwargs["hooks"]
-        return result
-
     with (
-        patch("agent.openai_agents.runner._preferred_model_name", AsyncMock(return_value="synthetic-model")),
-        patch("agent.openai_agents.runner._build_agent", return_value=object()),
-        patch("agents.Runner.run_streamed", side_effect=run_streamed),
-        patch("agent.openai_agents.usage_hooks.schedule_llm_usage_record") as schedule_usage,
+        patch("agent.runtime.runner._preferred_model_name", AsyncMock(return_value="synthetic-model")),
+        patch("agent.runtime.usage_metering.schedule_llm_usage_record") as schedule_usage,
     ):
         events = [
             event
-            async for event in run_openai_agents_streaming_agent(
+            async for event in run_native_streaming_agent(
                 state={
                     "user_message": "synthetic request",
                     "messages": [],
@@ -84,6 +81,7 @@ async def test_runner_hooks_record_completed_model_and_preserve_usage_terminal()
                 },
                 agent_type="loop",
                 system_prompt="synthetic system",
+                model_client=_ScriptedClient(stream),
             )
         ]
 
@@ -107,31 +105,19 @@ async def test_runner_hooks_record_completed_model_and_preserve_usage_terminal()
 @pytest.mark.asyncio
 @pytest.mark.unit
 async def test_runner_closes_pending_model_timing_as_error_without_fabricating_usage():
-    from agent.openai_agents.runner import run_openai_agents_streaming_agent
-
     meter = AgentRunMeter()
-    hook_holder = {}
 
     async def stream():
-        await hook_holder["hooks"].on_llm_start(
-            None, SimpleNamespace(model=None), "synthetic", []
-        )
         raise RuntimeError("synthetic provider failure")
         yield  # pragma: no cover - keeps this an async generator
 
-    def run_streamed(*_args, **kwargs):
-        hook_holder["hooks"] = kwargs["hooks"]
-        return _SyntheticResult(stream)
-
     with (
-        patch("agent.openai_agents.runner._preferred_model_name", AsyncMock(return_value="synthetic-model")),
-        patch("agent.openai_agents.runner._build_agent", return_value=object()),
-        patch("agents.Runner.run_streamed", side_effect=run_streamed),
-        patch("agent.openai_agents.usage_hooks.schedule_llm_usage_record") as schedule_usage,
+        patch("agent.runtime.runner._preferred_model_name", AsyncMock(return_value="synthetic-model")),
+        patch("agent.runtime.usage_metering.schedule_llm_usage_record") as schedule_usage,
     ):
         events = [
             event
-            async for event in run_openai_agents_streaming_agent(
+            async for event in run_native_streaming_agent(
                 state={
                     "user_message": "synthetic request",
                     "messages": [],
@@ -140,6 +126,7 @@ async def test_runner_closes_pending_model_timing_as_error_without_fabricating_u
                 },
                 agent_type="loop",
                 system_prompt="synthetic system",
+                model_client=_ScriptedClient(stream),
             )
         ]
 
@@ -156,32 +143,20 @@ async def test_runner_closes_pending_model_timing_as_error_without_fabricating_u
 @pytest.mark.asyncio
 @pytest.mark.unit
 async def test_runner_closes_pending_model_timing_as_interrupted_on_cancellation():
-    from agent.openai_agents.runner import run_openai_agents_streaming_agent
-
     meter = AgentRunMeter()
-    hook_holder = {}
     model_started = asyncio.Event()
     never_finishes = asyncio.Event()
 
     async def stream():
-        await hook_holder["hooks"].on_llm_start(
-            None, SimpleNamespace(model=None), "synthetic", []
-        )
         model_started.set()
         await never_finishes.wait()
         yield  # pragma: no cover - cancellation ends the stream first
 
-    def run_streamed(*_args, **kwargs):
-        hook_holder["hooks"] = kwargs["hooks"]
-        return _SyntheticResult(stream)
-
     with (
-        patch("agent.openai_agents.runner._preferred_model_name", AsyncMock(return_value="synthetic-model")),
-        patch("agent.openai_agents.runner._build_agent", return_value=object()),
-        patch("agents.Runner.run_streamed", side_effect=run_streamed),
-        patch("agent.openai_agents.usage_hooks.schedule_llm_usage_record") as schedule_usage,
+        patch("agent.runtime.runner._preferred_model_name", AsyncMock(return_value="synthetic-model")),
+        patch("agent.runtime.usage_metering.schedule_llm_usage_record") as schedule_usage,
     ):
-        event_stream = run_openai_agents_streaming_agent(
+        event_stream = run_native_streaming_agent(
             state={
                 "user_message": "synthetic request",
                 "messages": [],
@@ -190,6 +165,7 @@ async def test_runner_closes_pending_model_timing_as_interrupted_on_cancellation
             },
             agent_type="loop",
             system_prompt="synthetic system",
+            model_client=_ScriptedClient(stream),
         )
         first = await event_stream.__anext__()
         assert first.type == StreamEventType.MESSAGE_START

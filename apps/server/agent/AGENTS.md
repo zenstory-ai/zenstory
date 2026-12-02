@@ -1,7 +1,7 @@
 # Agent 模块架构指南
 
 ZenStory 写作 agent 的服务端：由**单循环 agent**（`loop/`）跑完每一轮——一个模型、写作工具集、
-一份只追加的对话 → openai-agents-python 运行时（主备两个供应商，见 `core/llm_providers.py` /
+一份只追加的对话 → 原生 Agent Core 运行时（`runtime/`，直接构建在 `openai>=3.0.0,<4` `AsyncOpenAI` 之上，零第三方 Agent SDK 依赖，见 [native-agent-core-phase1][n-native-runtime]；主备两个供应商，见 `core/llm_providers.py` /
 `core/llm_failover.py`：MiniMax 默认走 OpenAI `/v1/responses` + `store=False` + 会话确定性 `prompt_cache_key`，可由 `MINIMAX_API_SURFACE=chat_completions` 环境变量即时回滚；DeepSeek 严格走 `/v1/chat/completions`；[minimax-responses-api][n-minimax-responses]）→ SSE。决策见 [single-loop-agent][n-loop]。原来的多角色工作流（路由 → planner / hook_designer / writer /
 quality_reviewer）已删除（[remove-graph-agent][n-remove-graph]）：它写下的旧会话行只读回放（`loop/history.py` 的 `_legacy_row_items` 退回纯文本 `row.content`），前端照常展示；回滚 = 从 git 检出删除前的提交重新部署。
 
@@ -65,15 +65,25 @@ agent/
 │   ├── prompts.py          # 工作方式、输入布局、压缩提示
 │   ├── run_support.py      # 收尾说明、插话追加轮提示、正文字数、事件文字整理
 │   └── completion_evidence.py # 回复停在 <file> 正文上、文字里没执行的工具调用（协议结构识别）
-├── openai_agents/          # openai-agents-python 适配层
-│   ├── runner.py           # run_openai_agents_streaming_agent：Runner.run_streamed + 事件映射
-│   ├── model.py            # FailoverChatModel：每次模型调用按主备选择供应商
-│   ├── tools_adapter.py    # 项目工具 → SDK FunctionTool（熔断、待写正文与重复读取守卫）
-│   ├── tool_failure_breaker.py # 请求级工具失败熔断
-│   ├── repeat_read_guard.py    # 重复读取无进展守卫
-│   ├── usage_hooks.py      # 每次模型调用的用量记账
-│   ├── intra_run_trimmer.py# run 内上下文安全阀
-│   └── events.py
+├── runtime/                # 原生 Agent Core 运行时（零第三方 Agent SDK 依赖）
+│   ├── __init__.py         # 公共导出（run_native_streaming_agent、核心契约与适配器入口）
+│   ├── types.py            # 强类型内部契约：ModelTurnInput、ProviderStreamEvent、RunExecutionPolicy 等
+│   ├── wire.py             # ItemWireConverter：主循环与 compaction.py 共用的单一线格式事实源
+│   ├── stream_timeouts.py  # 两级流超时（first_event / idle，扣除下游 yield 耗时）+ 2s 后台异步 teardown
+│   ├── adapters/           # 薄协议流式适配器（直连 AsyncOpenAI .create(..., stream=True)）
+│   │   ├── responses.py    # ResponsesStreamAdapter（MiniMax /v1/responses，原生处理 response.incomplete）
+│   │   └── chat_completions.py # ChatCompletionsStreamAdapter（DeepSeek /v1/chat/completions 与回滚路径）
+│   ├── failover_client.py  # FailoverStreamClient：每次模型调用按主备选择供应商、双 Key 粘性与流中切换
+│   ├── tool_executor.py    # 顺序工具执行器（concurrency=1）、5 层同步守卫管道、tool_not_found 处理
+│   ├── usage_metering.py   # 单次模型调用记账、计时与 Hook 3 <file> 状态探针
+│   ├── runner.py           # run_native_streaming_agent：显式单协程拉取循环、7 生命周期钩子与事件映射
+│   └── guards/             # 纯业务守卫模块
+│       ├── events.py       # MCP payload 解析、tool_error_text、parse_json_object（含 json_repair）
+│       ├── intra_run_trimmer.py    # IntraRunToolOutputTrimmer：run 内上下文安全阀
+│       ├── repeat_read_guard.py    # RepeatReadGuard：重复读取无进展守卫
+│       ├── repeat_edit_guard.py    # RepeatEditGuard：串行微调收敛与刚写章节自读拦截
+│       ├── tool_failure_breaker.py # ToolFailureBreaker：请求级工具失败熔断
+│       └── reasoning_loop_guard.py # ReasoningLoopGuard：思考复读早停守卫
 ├── prompts/                # 共享写作协议（项目写作配置只存数据库）
 │   ├── base.py             # get_base_prompt、UNIFIED_EXECUTION_PROTOCOL、回复与工具协议
 │   └── suggestions.py      # 建议生成提示
@@ -111,9 +121,9 @@ agent/
   assistant 文字和成对的 function_call / function_call_output（id 为 `h{行id}_{序号}`，每个调用都有输出）；create_file / write_chapter 结果去掉
   `awaiting_body` / `next_step`，带 `body_saved`（write_chapter 的整章替换只认落库后补发的结果，只有定位结果时 `body_saved=false` 并说明没保存；
   新建写入看 service 落库前按保存回执写进卡片的 `body_saved`（`service._stamp_body_receipts`），为 false 时附说明，修复前没有这个键的行照旧当作已保存）。成功的历史文件写入回执另带 `write_target_active=false`：不恢复上一轮捕获目标，本轮仍需按作者要求重新定位，改为只读时不恢复写入；load_skill / read_skill_resource 与失败调用的结果附 `note`，说明正文 / 给模型的原因没有落库、
-  需要时重新调用。活跃会话在 `AGENT_WIRE_PREFIX_CACHE_TTL_SECONDS`（默认 1200s，匹配 MiniMax 20 分钟缓存窗口；`<=0` 关闭）与 `AGENT_WIRE_PREFIX_CACHE_MAX_BYTES`（默认 4 MiB，按压缩后实际入库载荷大小核验，为 Responses API 不可压缩 `encrypted_content` 预留余量）内额外将干净结束或干净软着陆（`end_turn` / `run_deadline_exceeded` / `max_turns_exceeded`，含无未完成/回滚空文件的 `layer="collaboration", limit=None` 协作上限暂停卡，无未配对工具调用尾部、无错误/取消/待写文件/阻塞状态卡/保存前迟到插话）的一轮的 SDK `completed_items` 以 gzip+base64（`zsgz1:` 前缀，适配全局 `decode_responses=True` 连接池，读取端同时无缝兼容滚动发布期间 Redis 残留的旧纯文本 JSON）缓存到 Redis（`agent:wire_prefix:{session_id}`），落库了新消息却跳过写入时记一条带 `skip_reason` 的 `INFO` 日志（仅无错未取消轮次，不与 `wire_prefix_cache` 内部拒写日志重复）并主动 fail-open 删除旧键；下一轮先以 3 列轻量索引查询（`id, role, created_at LIMIT 1`）尝试命中热缓存，按数据库最新消息 id、归属、`system_prompt` SHA-256、`provider:model:key_slot`、`tools_sha256` 与 `reasoning_effort` 严格校验命中后直接复用 `items` + `history_meta` + `context_fingerprints` 并跳过 `load_loop_history` 全表 TOAST 扫描（任何不匹配、会话清空/新建、卡片撤销/恢复、迟到插话或 Redis 异常均 fail-open 回退到 `load_loop_history`）[prompt-cache-stability][n-cache-stability]、[cache-soft-land-and-key-sticky][n-cache-followup]、[author-blame-perf-and-collab-cache][n-blame-perf-collab-cache]、[tier0-minimax-quota-safety][n-tier0-quota]、[cache-trimmer-budget][n-cache-trimmer-budget]。图写下的旧行回退为纯文本 `row.content` 摘要。首次 run 由 `runner.build_run_input` 把 `state["history_items"]` 排在本轮消息之前；同轮续跑（自查 / 纠偏 / 插话）直接从 `state["run_items"]`（上一次正常结束 run 的 `result.to_input_list()`）只追加续接，待消费插话记在 `state["pending_steering"]`（干净结束时 `service.py` 也直接把 `state["run_items"]` 写入 `wire_prefix_cache`）。
+  需要时重新调用。活跃会话在 `AGENT_WIRE_PREFIX_CACHE_TTL_SECONDS`（默认 1200s，匹配 MiniMax 20 分钟缓存窗口；`<=0` 关闭）与 `AGENT_WIRE_PREFIX_CACHE_MAX_BYTES`（默认 4 MiB，按压缩后实际入库载荷大小核验，为 Responses API 不可压缩 `encrypted_content` 预留余量）内额外将干净结束或干净软着陆（`end_turn` / `run_deadline_exceeded` / `max_turns_exceeded`，含无未完成/回滚空文件的 `layer="collaboration", limit=None` 协作上限暂停卡，无未配对工具调用尾部、无错误/取消/待写文件/阻塞状态卡/保存前迟到插话）的一轮原生线格式 `completed_items` 以 gzip+base64（`zsgz1:` 前缀，适配全局 `decode_responses=True` 连接池，读取端同时无缝兼容滚动发布期间 Redis 残留的旧纯文本 JSON）缓存到 Redis（`agent:wire_prefix:{session_id}`），落库了新消息却跳过写入时记一条带 `skip_reason` 的 `INFO` 日志（仅无错未取消轮次，不与 `wire_prefix_cache` 内部拒写日志重复）并主动 fail-open 删除旧键；下一轮先以 3 列轻量索引查询（`id, role, created_at LIMIT 1`）尝试命中热缓存，按数据库最新消息 id、归属、`system_prompt` SHA-256、`provider:model:key_slot`、`tools_sha256` 与 `reasoning_effort` 严格校验命中后直接复用 `items` + `history_meta` + `context_fingerprints` 并跳过 `load_loop_history` 全表 TOAST 扫描（任何不匹配、会话清空/新建、卡片撤销/恢复、迟到插话或 Redis 异常均 fail-open 回退到 `load_loop_history`）[prompt-cache-stability][n-cache-stability]、[cache-soft-land-and-key-sticky][n-cache-followup]、[author-blame-perf-and-collab-cache][n-blame-perf-collab-cache]、[tier0-minimax-quota-safety][n-tier0-quota]、[cache-trimmer-budget][n-cache-trimmer-budget]。图写下的旧行回退为纯文本 `row.content` 摘要。首次 run 由 `runner.build_run_input` 把 `state["history_items"]` 排在本轮消息之前；同轮续跑（自查 / 纠偏 / 插话）直接从 `state["run_items"]`（上一次正常结束 run 的完整线格式 `transcript_items`）只追加续接，待消费插话记在 `state["pending_steering"]`（干净结束时 `service.py` 也直接把 `state["run_items"]` 写入 `wire_prefix_cache`）。
 - **压缩**（`loop/compaction.py`）：热缓存（`wire_prefix_cache`）命中时用上一轮最后一次模型调用的实测输入 `last_prompt_tokens`（含缓存、系统提示与工具 schema）加上本轮新增输入（`<turn_context>` + 用户消息的 `estimate_provider_text_tokens` 估算）；冷库回放（`load_loop_history`）不继承落库瘦身前可能失真的 DB `metadata.prompt_tokens`（`last_prompt_tokens=0`），改为实际重建项的 `estimate_provider_items_tokens` 加上静态系统提示、工具 schema（`estimate_tools_schema_tokens`）与本轮新增输入估算之和。
-  超过 `AGENT_LOOP_COMPACT_AT_TOKENS`（300000）时，本轮开始前用会话固定的供应商写交接摘要（`COMPACT_PROMPT`，工具清单经 `Converter.tool_to_openai(build_agent_function_tools())` 生成并保持默认 `tool_choice` 以保住前缀缓存、`should_replay_reasoning_content` 与主循环一致、`max_retries=0`；Responses 供应商走 `acreate_response(..., stream_collect=True)` 流式收集终态 `Response` 以规避长摘要非流式 120s 读超时，并传入 `request_context` 写入 `llm_usage_event` 与免费成本预算；见 [deepseek-cost-reduction][n-deepseek-cost]），
+  超过 `AGENT_LOOP_COMPACT_AT_TOKENS`（300000）时，本轮开始前用会话固定的供应商写交接摘要（`COMPACT_PROMPT`，工具清单与历史输入均经 `runtime/wire.py:ItemWireConverter` 与主循环共享单一事实源生成并保持默认 `tool_choice` 以保住前缀缓存、`should_replay_reasoning_content` 与主循环一致、`max_retries=0`；Responses 供应商走 `acreate_response(..., stream_collect=True)` 流式收集终态 `Response` 以规避长摘要非流式 120s 读超时，并传入 `request_context` 写入 `llm_usage_event` 与免费成本预算；见 [deepseek-cost-reduction][n-deepseek-cost]），
   空、被截断或混入未执行的工具调用机器协议（结构化 `tool_calls` 或代码外泄漏 `<tool_call>` / `<invoke>` / `<parameter>` 标签）时保持默认思考强度附带精炼重试说明再试一次（不降低 `reasoning_effort`），仍不行就不压缩。成功时写进本轮 assistant 行的 `message_metadata.compaction`
   （`summary`、`covers_through_message_id`、`kept_author_messages`、`created_at`），之后的历史 = 压缩点之前最近的作者原话（`AGENT_LOOP_COMPACT_KEEP_USER_TOKENS`
   预算内原文）+ 「【上下文已压缩】」摘要消息 + 压缩点之后的行。保留的作者原话按 `kept_author_messages`（压缩那一轮实际发出的文字，含截断后缀）原样回放，
@@ -124,23 +134,23 @@ agent/
   作者看得到这一步：摘要调用前发 `thinking`（`step=history_compaction`，「正在压缩对话…」）；成功后发 `history_compacted`（`data.summary`），
   并在本轮 `display_events` 开头记 `{"type": "history_compacted", "data": {}}`，刷新后前端在同一位置回放「对话已压缩」标记，摘要读本行的
   `compaction.summary`；没压缩成时只发 `thinking`（`step=history_compaction_skipped`）收起进度，不落库任何显示事件（退避目标封顶 950k，避免逼近 1M 窗口的存量老会话死锁；平台 `APIException` 如免费成本上限原样上抛、不记退避）。`kept_author_messages` 与旧压缩点分页统一用 `estimate_provider_text_tokens` 计 20k 预算，`COMPACT_PROMPT` 不设硬字数上限（由 `AGENT_LOOP_COMPACT_MAX_OUTPUT_TOKENS` 兜底）；Stage 2 仅在实际供应商 token 估算超出 `AGENT_LOOP_COMPACT_INPUT_MAX_TOKENS`（700000）或首次请求遇 400/413/422 超窗减半预算重试时才调用 `IntraRunToolOutputTrimmer` 折叠旧工具载荷（正常 300k–600k 压缩区零改写原样透传以保住热 KV 前缀缓存；`IntraRunToolOutputTrimmer` 与 `estimate_provider_items_tokens` 计量时均排除不透明 `encrypted_content`，且不可裁剪内容超限时按半台阶滞回防抖），裁剪后为空则直接跳过不落空摘要（`AGENT_LOOP_RUN_HISTORY_MAX_TOKENS` 750000 / `AGENT_LOOP_COMPACT_INPUT_MAX_TOKENS` 700000，`bound_history_for_provider`），常态绝不因 `cl100k_base` 虚高而提前砍掉旧消息。[loop-post-launch-fixes][n-loop-fixes]、[cross-review-fixes][n-xreview]、[cache-trimmer-budget][n-cache-trimmer-budget]
-- **运行循环**（`loop/engine.py`）：每次 run 都是 `runner.run_openai_agents_streaming_agent(agent_type="loop")`。同一轮里只因结构化事实再跑
-  （从上一次完整的 SDK 输入接着来）：空文件纠偏（落库核验 + `FILE_BODY_RESUME`，补不成就回滚并发 `empty_file_correction` 卡；write_chapter 定下的整章替换没收到正文时也经 `FILE_BODY_RESUME` 恢复捕获、
+- **运行循环**（`loop/engine.py`）：每次 run 都是 `runtime/runner.run_native_streaming_agent(agent_type="loop")`。同一轮里只因结构化事实再跑
+  （从上一次完整的线格式输入接着来）：空文件纠偏（落库核验 + `FILE_BODY_RESUME`，补不成就回滚并发 `empty_file_correction` 卡；write_chapter 定下的整章替换没收到正文时也经 `FILE_BODY_RESUME` 恢复捕获、
   补不成就作废定位，原文不动）、
   保存后自查的续写（本请求有确认落库、还没自查过的完整章节 / 分集正文就续跑一次——`AgentRequestContext.saved_content_body_ids()`，由 StreamAdapter 的保存点
   `_note_body_saved` 连同文件类型记下，不看 `</file>` 之后有没有一句总结；大纲、人物等资料文件不在内；另外停在写完的 `</file>` 或新正文 EOF 上的 run 照旧续跑。写正文的回复到 `</file>` 就结束；续跑说明附落库字数，并要求先自查、用 edit_file 改正再回复，同一个文件只要求一次，见 `_BODY_SAVED_CONTEXT` / `_BODY_RESAVED_CONTEXT`；正文之后已经回复过作者（这次 run 没停在 `</file>` 上）时改用 `_BODY_SAVED_REPLIED_CONTEXT`，只自查、不重复总结；整章替换的新正文没落库时——`AgentRequestContext.unsaved_chapter_replacement_ids()`，
   StreamAdapter 提交 `replace_body` 成功才 `mark_chapter_replacement_saved`——不说已保存、不列它的原稿字数，改发 `_REPLACE_UNSAVED_CONTEXT` 如实说明原文没动；同一章每次重新定位（结构化结果 `action=replaced`）算一次新的替换，
   没保存就再说一次，没有任何正文保存过时也不退回已保存的说明；新正文被输出上限截断时见下）、运行中插话；最多 `AGENT_COLLABORATION_MAX_ITERATIONS` 次。
   `previous_output_truncations` 由 `LoopHistory.trailing_output_truncations` 给出；它大于 0 时本轮第一次 run 的 `agent_directive` 带
-  「## 截断后的本轮交付」+ `OUTPUT_TRUNCATED_RESUME`（只进这次 SDK 输入，不写回历史，续跑不再追加）。
-  正常结束的 run 最后一次响应的 output_tokens 也到了上限（`OUTPUT_CAP_RATIO`；SDK 不给 finish_reason）时，runner 照常 `end_turn`，MESSAGE_END 多带
+  「## 截断后的本轮交付」+ `OUTPUT_TRUNCATED_RESUME`（只进这次原生 run 输入，不写回历史，续跑不再追加）。
+  正常结束的 run 最后一次响应撞上输出上限（Responses `response.incomplete(reason="max_output_tokens")`、Chat Completions `finish_reason == "length"`，仅当 `finish_reason` 缺失时退回 `OUTPUT_CAP_RATIO` 兜底）时，runner 照常 `end_turn`，MESSAGE_END 多带
   `output_capped=True`（`runner.OUTPUT_CAPPED_KEY`）。这次 run 里又有没等到 `</file>`、按流结束补全保存的新正文（StreamAdapter `_save_new_body` 记进
   `AgentRequestContext.mark_cut_body_saved`，engine 每个 run 边界 `take_cut_bodies()` 取走）时，正文照样保存，但不发 `_BODY_SAVED_CONTEXT`：作者看到固定的
   「《…》写到了单次回复的输出上限，正文已保存到中断处。」（`author_facing_text.body_cut_at_output_cap_notice`），续跑说明 `_BODY_CUT_CONTEXT` 附落库正文末尾 200 字，
   要求用 edit_file `op=append` 从断点续写、不整章重写，写完再自查；没撞上限的未闭合正文（漏写 `</file>`）照旧按已保存续跑。整章替换的新正文被截断时
   仍是原文不动、在纠偏次数内重试，重试说明换成 `_CHAPTER_REPLACE_CUT_RETRY_CONTEXT`（说明被截断、思考尽量简短）。到收尾时间不再开新 run：
   若结构化 `pending_self_check` 为真（或正在跑的 `in_self_check` 通过 `runner.RunExecutionPolicy(defer_wall_clock_soft_landing=True)` 将内层 `limit=wall_clock` 软着陆延迟交回外层循环），且已有确认落库正文、无待写空文件、无截断残稿、无未保存替换、无未执行工具与插话，直接按 `end_turn` 正常收尾（上一轮停在 `</file>` 尚未写总结时补一句确定性的已保存说明），不发暂停卡；其余未完成续跑照旧补发 `wall_clock` 暂停卡（`StreamAdapter` 随之将 `stop_reason` 记为 `run_deadline_exceeded`）；工具轮数耗尽、熔断、无进展、重复、截断都由 runner 原样处理（API 墙钟硬超时补发暂停卡时 `iterations_used` 取 `RunOutcome.runs_started`；单循环不再透传死字段 `last_agent`）。[prod-review-followups][n-prod-review]、[prod-audit-round2][n-prod-audit2]、[tools-simplification][n-tools-simplification]
-  收尾提醒（`runner._ModelCallCountingFilter`）用 `LOOP_SOFT_LANDING_PROMPT` / `LOOP_TIME_LANDING_PROMPT`
+  收尾提醒（`runtime/runner.py` Hook 1 临时追加，不写入历史）用 `LOOP_SOFT_LANDING_PROMPT` / `LOOP_TIME_LANDING_PROMPT`
   （刚调用 write_chapter 或 create_file 还没写 `<file>` 的先写完）。空文件的核验与回滚在 `core/empty_files.py`，收尾说明、插话追加轮提示与续跑说明里的字数在 `loop/run_support.py`。
 - **工具与权限**：`registry.LOOP_TOOL_NAMES` 是唯一的工具集（顺序即请求里工具清单的顺序，前缀缓存依赖它），请求里直接从 `tool_schemas.TOOL_SCHEMAS` 按序取出（`get_exposed_tools()`；`CREATE_FILE_TOOL` 只列资料文件与文件夹，不列 draft / script）。没有路由的 read_only / scope_constraints：改不改文件由模型按提示判断，写入直接落库并保留修改卡撤销、历史版本及草稿冲突与版本并发保护（[direct-ai-edits][n-direct-edits]）；
   写作约定追加许可放开（只追加、`expected_notes` 冲突保护不变）。
@@ -193,19 +203,19 @@ agent/
    同文件还有 `/stop`（作者停止）、`/steer`（运行中插话）、`/suggest`。新增会触发 LLM 的端点必须同时有
    鉴权 + 项目权限 + 成本上限 + 按用户限流（见该文件模块 docstring）。
 2. `AgentService.process_stream`（`service.py`）：按本轮已解析的会话 id（`chat_session_id`，不是重新挑最新活跃会话）准备单循环 agent 的输入
-   （见上一节），构造单份强类型 `AgentRequestContext`（`tools/tool_context.py`；生产路径下工具每次调用经 `req_ctx.session_scope()` 独立开关短生命周期 DB Session，不再使用全局 `ContextVar` 服务定位器或跨线程复用的懒建 Session），经 `WritingState["request_context"]`、`StreamAdapterConfig.request_context` 与 SDK 原生 `Runner.run_streamed(..., context=req_ctx)`（`RunContextWrapper[AgentRequestContext]`）贯通 `FunctionTool.on_invoke_tool`、`RunHooks`、`call_model_input_filter` 与 `_stop_run_after_tools`（[agent-run-context-wrapper][n-run-context-wrapper]），然后
+   （见上一节），构造单份强类型 `AgentRequestContext`（`tools/tool_context.py`；生产路径下工具每次调用经 `req_ctx.session_scope()` 独立开关短生命周期 DB Session，不再使用全局 `ContextVar` 服务定位器或跨线程复用的懒建 Session），经 `WritingState["request_context"]`、`StreamAdapterConfig.request_context` 直接透传至 `runtime/runner.py`、`runtime/tool_executor.py`、`runtime/usage_metering.py` 与工具执行线程（[agent-run-context-wrapper][n-run-context-wrapper]、[native-agent-core-phase1][n-native-runtime]），然后
    `StreamAdapter.process_workflow_events(run_loop_agent_streaming(...))`，结束时保存历史并清理请求级上下文。
-3. `loop/engine.run_loop_agent_streaming` 每次 run 调用 `openai_agents/runner.run_openai_agents_streaming_agent`。[cache-stable-prompt-layout][n-cache-layout]
-   runner 用 `Runner.run_streamed` 跑 SDK，事件映射：`response.output_text.delta` → TEXT，reasoning delta → THINKING，
-   `tool_called` → TOOL_USE，`tool_output` → TOOL_RESULT（熔断后为 MESSAGE_END(stop_reason=tool_failure_circuit_open) + ERROR）。
-   熔断、无进展、预算用尽、待写正文被前置守卫挡回时由 `runner._stop_run_after_tools`（SDK 的 tool_use_behavior）同步结束这次 run。
+3. `loop/engine.run_loop_agent_streaming` 每次 run 调用 `runtime/runner.run_native_streaming_agent`。[cache-stable-prompt-layout][n-cache-layout]、[native-agent-core-phase1][n-native-runtime]
+   runner 以显式单协程拉取循环驱动 `FailoverStreamClient` 与 `ToolExecutor`（7 个生命周期钩子），事件映射：`TextDelta` / `RefusalDelta` → TEXT，`ReasoningDelta` → THINKING，
+   `ToolCallStart` / `ToolCallArgsDelta` → 瞬态进度 THINKING，工具执行前发 TOOL_USE、执行后发 TOOL_RESULT（熔断后为 MESSAGE_END(stop_reason=tool_failure_circuit_open) + ERROR）。
+   熔断、无进展、预算用尽、待写正文被前置守卫挡回或墙钟收尾拦截耗尽时，在 Hook 5（Post-Tool 同步停机检查）直接结束这次 run。
 4. `StreamAdapter.process_workflow_events`：`core/workflow_events.StreamEvent` → SSE 帧（`core/events.EventType`），
    用 `StreamProcessor` 捕获 `<file>` 正文并落库。
 
 预算（`apps/server/config/agent_runtime.py`，均可用同名环境变量覆盖）：`AGENT_COLLABORATION_MAX_ITERATIONS`（12，一轮里单循环 agent 最多跑几次；名字沿用旧称）、
-`AGENT_TOOL_CALL_MAX_ITERATIONS`（60，单次 run 的 SDK max_turns，最后 `runner.SOFT_LANDING_TURNS` 轮提示收尾）、
+`AGENT_TOOL_CALL_MAX_ITERATIONS`（60，单次 run 的最大模型轮次 `max_turns`，最后 `runner.SOFT_LANDING_TURNS` 轮提示收尾）、
 `AGENT_RUN_MAX_MODEL_CALLS`（120，请求级）、`AGENT_RUN_WALL_CLOCK_TIMEOUT_S`（780，须早于 Railway 900 秒断连）、
-`AGENT_RUN_WRAP_UP_AFTER_S`（默认时限减 240 秒：之后每次模型调用都提醒收尾、不再开新的 run，且已注入墙钟收尾提醒的调用里模型继续发出的工具由 `tools_adapter` 以 `wall_clock_wrap_up` 同步拦截、达上限由 `_stop_run_after_tools` 同步结束 run，避免拖到 780s 硬超时击穿 `wire_prefix_cache`；两种收尾和已有写入的墙钟硬超时都发 `limit=wall_clock` 暂停卡，这一轮记 `run_deadline_exceeded`，见 [pause-card][n-pause-card]）、
+`AGENT_RUN_WRAP_UP_AFTER_S`（默认时限减 240 秒：之后每次模型调用都提醒收尾、不再开新的 run，且已注入墙钟收尾提醒的调用里模型继续发出的工具由 `runtime/tool_executor.py` 以 `wall_clock_wrap_up` 同步拦截、达上限由 Hook 5 同步结束 run，避免拖到 780s 硬超时击穿 `wire_prefix_cache`；两种收尾和已有写入的墙钟硬超时都发 `limit=wall_clock` 暂停卡，这一轮记 `run_deadline_exceeded`，见 [pause-card][n-pause-card]）、
 `AGENT_SSE_HEARTBEAT_INTERVAL_S`（15）、
 `AGENT_LOOP_COMPACT_AT_TOKENS`（300000）、`AGENT_LOOP_COMPACT_KEEP_USER_TOKENS`（20000）、`AGENT_LOOP_COMPACT_MAX_OUTPUT_TOKENS`（24000）、
 `AGENT_LOOP_COMPACT_INPUT_MAX_TOKENS`（700000）、`AGENT_LOOP_RUN_HISTORY_MAX_TOKENS`（750000）、`AGENT_LOOP_TURN_CONTEXT_MAX_TOKENS`（120000）。见 [runtime-budget-and-heartbeat][n-budget]、
@@ -216,8 +226,8 @@ agent/
 - 每个 `/agent/stream` 恰好以一个终止帧结束（`done` / `workflow_stopped` / `error`）；逃逸异常先补发 error 帧。
   错误码与固定文案在 `core/stream_errors.py`。[terminal-frame][n-terminal]、[error-and-refund][n-refund]
 - 计费规则以 `core/stream_billing.py` 与 [model-error-only-refund][n-model-error-refund] 为准（已推翻早期“无 60 字回复或无文件写入即退还”的规则）：
-  唯一计费边界是请求是否真正进入供应商模型调用（`services/usage/model_call_guard.py` 在 `reserve_model_call` 通过后、紧贴 `await transport` 之前通过 `services/usage/cost_budget.py` 回调置 `RunOutcome.provider_attempted=True`，含轮前压缩与主循环调用，零反向依赖）以及是否因未恢复的上游模型服务错误终止整轮（`core/llm_failover.py:is_upstream_provider_error` 统一判据 + `FailoverChatModel.unrecovered_provider_error` 单一终态出口 → `runner` `error_source="model"` → `StreamAdapter` 致命终止置 `RunOutcome.terminal_model_failure=True`；`/v1/responses` 的 `response.failed` SSE 事件在 `openai_agents/model.py` 先转换为流内 `openai.APIError` 再抛出，复用既有未出正文自动 failover、会话固定与 `upstream_model_error` 退费链路，不再落入 SDK `ModelBehaviorError`）。
-  正常完成（`done` 且无 error）直接计费（特例：经校验的 `ui_action="natural_polish"` 正常完成且真实文件写入证据 `file_written == False` 时，按 `natural_polish_no_change` 退还本次 AI 消息额度并补发 `quota_refunded(kind="no_change")`，真实 `llm_usage` 成本台账与内部 ¥5 每日成本兜底不变，见 [deai-via-agent][n-deai-agent]）；仅 `provider_attempted == False`（进入模型前停止、断线、超时、预检或首次调用成本预检拦截）或 `terminal_model_failure == True`（即使此前已流出部分正文）时退还本轮 AI 消息额度；一旦 `provider_attempted == True` 且非上述上游模型错误终止，纯读取核对、只思考、主动停止、客户端断线、600s 软着陆、780s 墙钟硬超时、发布交接、工具熔断 / `no_progress` / 重复循环 / 模型调用上限 / 输出截断、第 2 次及以后调用撞成本兜底、SDK/本地异常均计 1 轮 AI 消息额度。`produced_output` / `write_succeeded` 仍保留用于 `stop_outcome.saved_output`、时限暂停卡与前端建议门槛。退还实际落库后才发 `quota_refunded`，单轮至多结算一次。
+  唯一计费边界是请求是否真正进入供应商模型调用（`services/usage/model_call_guard.py` 在 `reserve_model_call` 通过后、紧贴 `await transport` 之前通过 `services/usage/cost_budget.py` 回调置 `RunOutcome.provider_attempted=True`，含轮前压缩与主循环调用，零反向依赖）以及是否因未恢复的上游模型服务错误终止整轮（`core/llm_failover.py:is_upstream_provider_error` 统一判据 + `FailoverStreamClient.unrecovered_provider_error` 单一终态出口 → `runner` `error_source="model"` → `StreamAdapter` 致命终止置 `RunOutcome.terminal_model_failure=True`；`/v1/responses` 的 `response.failed` SSE 事件在 `runtime/adapters/responses.py` 先转换为流内 `openai.APIError` 再抛出，复用既有未出正文自动 failover、会话固定与 `upstream_model_error` 退费链路；`response.incomplete(reason="max_output_tokens")` 原生非致命产出 `ResponseDone(output_capped=True)`，其他原因抛 `ProviderIncompleteResponseError` 按非模型错处理）。
+  正常完成（`done` 且无 error）直接计费（特例：经校验的 `ui_action="natural_polish"` 正常完成且真实文件写入证据 `file_written == False` 时，按 `natural_polish_no_change` 退还本次 AI 消息额度并补发 `quota_refunded(kind="no_change")`，真实 `llm_usage` 成本台账与内部 ¥5 每日成本兜底不变，见 [deai-via-agent][n-deai-agent]）；仅 `provider_attempted == False`（进入模型前停止、断线、超时、预检或首次调用成本预检拦截）或 `terminal_model_failure == True`（即使此前已流出部分正文）时退还本轮 AI 消息额度；一旦 `provider_attempted == True` 且非上述上游模型错误终止，纯读取核对、只思考、主动停止、客户端断线、600s 软着陆、780s 墙钟硬超时、发布交接、工具熔断 / `no_progress` / 重复循环 / 模型调用上限 / 输出截断、第 2 次及以后调用撞成本兜底、运行时/本地异常均计 1 轮 AI 消息额度。`produced_output` / `write_succeeded` 仍保留用于 `stop_outcome.saved_output`、时限暂停卡与前端建议门槛。退还实际落库后才发 `quota_refunded`，单轮至多结算一次。
   历史背景见 [error-and-refund][n-refund]、[stop-output-definition][n-output]。
 - 作者停止走 `POST /agent/stop` → `SSEStreamPump.request_stop()`，连接上先发 `workflow_stopped(user_stopped)`、等保存回执与迟到写工具结果补齐后真实结算计费（若实际退还额度且满足版本/作者保留安全条件则清理本轮空白占位文件，异常记日志不阻塞 `done`），再以实际 `charged=not refund_applied` 与真实移除集过滤后的回执发出 `done`（退还生效时随后发 `quota_refunded`）；未移除的新建空白占位保留在库并在 `done.unwritten_files` 与 `stop_outcome.unwritten_files` 如实列出。停止 / 断线 / 超时的取消路径会把进行中的 `<file>` 捕获补存，并由 `core/round_outcome.py` 写终态。
   [graceful-stop][n-stop]、[abort-flushes-capture][n-flush]、[stop-output-definition][n-output]、[model-error-only-refund][n-model-error-refund]
@@ -246,12 +256,12 @@ agent/
 ## 工具
 
 工具清单以 `tools/registry.LOOP_TOOL_NAMES` 为准，每一轮在请求里看到的都是同一份（前缀缓存不分裂）；各工具的 JSON Schema 与运行时参数校验统一以 `tools/tool_inputs.py` 的 Pydantic v2 入参模型（`TOOL_INPUT_MODELS`）为单一真相源，由 `export_tool_schema` 剔除 `title`/`$defs`/`anyOf[..., null]` 冗余并保持 `strict_json_schema=False` + `json_repair` + 结构化中文错误 [pydantic-tool-inputs][n-pydantic-tool-inputs]。旧会话历史里调用已删除的工具
-（handoff_to_agent / request_clarification / parallel_execute）时，SDK 按 `tool_not_found_behavior="return_error_to_model"` 把错误交还模型。
+（handoff_to_agent / request_clarification / parallel_execute）时，`runtime/tool_executor.py` 返回本地化 `tool_not_found` 结构化错误交还模型而不中断 run。
 create_file 录入本轮作者资料时可传 `source_text`：只接受原始作者消息中的非空连续原文（兼容 CRLF、行尾多余空白与连续空行个数差异，唯一命中时截取对应原始切片保存，禁止改写、跳段拼接或补字段），直接沿用创建路径保存；不与 content/empty 混用、不建正文或文件夹，不覆盖同名旧文件。原文复制不进入待写正文状态；模型仍负责选择资料范围，程序不从自然语言判断意图。
 普通 create_file 建好空文件后返回 `awaiting_body` 与 `next_step`（同条模型回复里并列发出的后续流式 `create_file` 以 `pending_empty_file_unwritten` 顺序化挡回，不计入请求级失败熔断上限）；下一次回复没先以 <file> 写完正文就调用的工具
-（按精确 id 非递归删除本请求新建的这份待写文件除外，删成功后守卫随之清除；此外每轮待写正文逾期后至多允许穿插 2 次 `read_files`/`search_files`/`update_project` 等非冲突工具并附 `pending_file_reminder`，第 3 次起一律拒绝）以 `file_body_pending` 拒绝（`tools_adapter`，按 on_llm_start 记的回复序号判断；单次工具调用对入参与出参各只做一次 JSON 解析并透传 `edit_plan.arguments`），
-拒绝后 runner 同步结束当前 run，由单循环 agent 核验并经 `FILE_BODY_RESUME` 安排纠偏轮；这类拒绝不参与同参数熔断，仍计入请求累计上限。
-这次回复保持与普通步骤相同的工具清单与默认 `tool_choice`（不设为 `"none"`）：生产实测 MiniMax 在 `tool_choice="none"` 时会剥离 ~4.3k 工具段、击穿前缀缓存并在轮内反复切换两棵缓存树，因此改由同步 `file_body_pending` 守卫 + `_stop_run_after_tools` + `FILE_BODY_RESUME` 兜底 [prompt-cache-stability][n-cache-stability]（反转 [loop-body-reply-without-tools][n-body-no-tools]）。SDK tracing 每次 run 都关掉（`RunConfig(tracing_disabled=True)`），不向 OpenAI 导出内容。
+（按精确 id 非递归删除本请求新建的这份待写文件除外，删成功后守卫随之清除；此外每轮待写正文逾期后至多允许穿插 2 次 `read_files`/`search_files`/`update_project` 等非冲突工具并附 `pending_file_reminder`，第 3 次起一律拒绝）以 `file_body_pending` 拒绝（`runtime/tool_executor.py`，按 Hook 1 `begin_model_reply()` 记的回复序号判断；单次工具调用对入参与出参各只做一次 JSON 解析并透传 `edit_plan.arguments`），
+拒绝后 runner 在 Hook 5 同步结束当前 run，由单循环 agent 核验并经 `FILE_BODY_RESUME` 安排纠偏轮；这类拒绝不参与同参数熔断，仍计入请求累计上限。
+这次回复保持与普通步骤相同的工具清单与默认 `tool_choice`（不设为 `"none"`）：生产实测 MiniMax 在 `tool_choice="none"` 时会剥离 ~4.3k 工具段、击穿前缀缓存并在轮内反复切换两棵缓存树，因此改由同步 `file_body_pending` 守卫 + Hook 5 同步停机 + `FILE_BODY_RESUME` 兜底 [prompt-cache-stability][n-cache-stability]（反转 [loop-body-reply-without-tools][n-body-no-tools]）。原生运行时不接入任何第三方 tracing 导出。
 [fast-mode-summary-and-file-body-turn][n-body-turn]、[pending-refusal-returns-to-correction][n-pending-refusal]
 
 | 工具 | 用途 |
@@ -353,3 +363,4 @@ create_file 录入本轮作者资料时可传 `source_text`：只接受原始作
 [n-tools-simplification]: ../../../.agents/notes/implemented/simplification/2026-11-26-agent-tools-simplification-b1-b2-b3.md
 [n-cache-trimmer-budget]: ../../../.agents/notes/implemented/bug-fix/2026-11-28-cache-trimmer-encrypted-content-and-compaction-budget.md
 [n-intl-writing]: ../../../.agents/notes/implemented/feature/2026-11-28-intl-writing-experience.md
+[n-native-runtime]: ../../../.agents/notes/implemented/architecture/2026-12-01-native-agent-core-phase1.md

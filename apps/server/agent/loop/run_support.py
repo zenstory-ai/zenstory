@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 from agent.constants import CONTENT_FILE_TYPES
 from agent.core.author_facing_text import AgentTextShaper
 from agent.core.workflow_events import StreamEvent, StreamEventType
-from agent.openai_agents.events import parse_mcp_tool_payload
+from agent.runtime.guards.events import parse_mcp_tool_payload
 from utils.logger import get_logger
 from utils.text_metrics import count_words
 
@@ -18,9 +18,9 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-# 插话追加轮提示：openai-agents 不支持向进行中的 run 注入消息，运行期间到达的
-# steering 只能在 run 结束后补一轮才能在本次请求内生效；引导内容本身已作为
-# 用户消息追加进会话历史，这里只引导模型去看它。
+# 插话追加轮提示：Phase 1 原生运行时在工具边界消费运行期间到达的 steering 后
+# 暂存进 pending_steering，由外层单循环在 run 结束后补一轮使其在本请求内生效；
+# 引导内容本身已作为用户消息追加进会话历史，这里只引导模型去看它。
 STEERING_FOLLOWUP_CONTEXT = (
     "[系统提醒] 用户在生成过程中发来了新的引导消息（见对话历史末尾的用户消息）。"
     "请在已完成工作的基础上按用户最新引导继续调整或补充；"

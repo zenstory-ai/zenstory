@@ -68,7 +68,7 @@ from .core.workflow_events import (
 )
 from .core.workflow_events import StreamEvent as WorkflowStreamEvent
 from .loop.history import slim_client_tool_result
-from .openai_agents.events import extract_tool_result_text, parse_mcp_tool_payload
+from .runtime.guards.events import extract_tool_result_text, parse_mcp_tool_payload
 from .tools.file_ops.edit import EDIT_ERROR_PROJECT_FIELD_TOO_LONG, edit_error_user_message
 
 logger = get_logger(__name__)

@@ -11,11 +11,11 @@ from sqlmodel import Session
 from agent.core.events import EventType
 from agent.core.workflow_events import StreamEvent as WorkflowStreamEvent
 from agent.core.workflow_events import StreamEventType
-from agent.openai_agents.tool_failure_breaker import (
+from agent.prompts.base import get_base_prompt, get_folder_reference
+from agent.runtime.guards.tool_failure_breaker import (
     TRIP_REASON_RECOVERY,
     ToolFailureBreaker,
 )
-from agent.prompts.base import get_base_prompt, get_folder_reference
 from agent.stream_adapter import StreamAdapter, StreamAdapterConfig
 from agent.tools import mcp_tools
 from agent.tools.file_ops.content_range import (

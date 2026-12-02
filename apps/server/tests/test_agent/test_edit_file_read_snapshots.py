@@ -458,22 +458,68 @@ async def test_undo_of_an_edit_that_touched_the_authors_text_restores_it(db_sess
 
 
 async def test_run_hooks_promote_reads_at_the_next_model_call():
-    """真实 runner 用的 run hooks：on_llm_start 时把上一条回复里读到的正文算作模型看过。"""
-    from agents import RunContextWrapper
+    """真实 native runner 的 Hook 1：发起下一次模型调用前把上一条回复里读到的正文算作模型看过。"""
+    from unittest.mock import AsyncMock, patch
 
-    from agent.openai_agents.usage_hooks import build_agent_run_hooks
+    from agent.runtime import ResponseDone, TextDelta, run_native_streaming_agent
 
     req_ctx = mcp_tools.AgentRequestContext(
         session=None, user_id="u", project_id="p", session_id=None, read_snapshots={"f": "turn start"}
     )
+    observed: list[tuple[str | None, bool]] = []
+
+    class _ProbeClient:
+        served_model = "deepseek-flash"
+        served_key_slot = None
+        unrecovered_provider_error = None
+        last_response_output_capped = False
+        last_response_stop_basis = "completed"
+
+        def take_call_timing(self):
+            return None
+
+        def take_thinking_before_answer(self):
+            return None
+
+        async def stream_turn(self, _turn_input):
+            observed.append((req_ctx.read_snapshot("f"), req_ctx.has_seen_file("g")))
+            yield TextDelta("ok")
+            yield ResponseDone(
+                output_items=[
+                    {
+                        "type": "message",
+                        "role": "assistant",
+                        "status": "completed",
+                        "content": [{"type": "output_text", "text": "ok", "annotations": []}],
+                    }
+                ]
+            )
+
     try:
         req_ctx.record_read_snapshot("f", "read in reply 1")
         assert req_ctx.read_snapshot("f") == "turn start"
         assert req_ctx.has_seen_file("g") is False
         req_ctx.record_read_snapshot("g", "other file")
-        await build_agent_run_hooks("deepseek-flash", request_context=req_ctx).on_llm_start(
-            RunContextWrapper(req_ctx), None, "system", []
-        )
+        state = {
+            "project_id": "p",
+            "user_id": "u",
+            "session_id": None,
+            "user_message": "继续",
+            "request_context": req_ctx,
+        }
+        with (
+            patch("agent.runtime.runner._preferred_model_name", AsyncMock(return_value="deepseek-flash")),
+            patch("agent.runtime.usage_metering.schedule_llm_usage_record"),
+        ):
+            async for _ in run_native_streaming_agent(
+                state=state,
+                agent_type="loop",
+                system_prompt="sys",
+                request_context=req_ctx,
+                model_client=_ProbeClient(),
+            ):
+                pass
+        assert observed == [("read in reply 1", True)]
         assert req_ctx.read_snapshot("f") == "read in reply 1"
         assert req_ctx.has_seen_file("g") is True
     finally:

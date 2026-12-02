@@ -1,32 +1,57 @@
-"""Convert ZenStory MCP-style tools into OpenAI Agents SDK FunctionTool objects."""
+"""Sequential project tool executor (concurrency=1) with 5-layer sync guard pipeline.
+
+Ports all ZenStory domain guards from the legacy SDK adapter directly onto
+``AgentRequestContext`` without any ``openai-agents`` or ``RunContextWrapper``
+dependency.
+
+Zero external agent-SDK imports.
+"""
 
 from __future__ import annotations
 
 import inspect
 import json
+from collections.abc import Collection, Mapping
 from contextlib import nullcontext
 from typing import Any
 
 from agent.core.run_meter import AgentRunMeter
-from agent.openai_agents.events import extract_tool_result_text, tool_error_text
-from agent.openai_agents.repeat_edit_guard import RepeatEditGuard
-from agent.openai_agents.repeat_read_guard import RepeatReadGuard
-from agent.openai_agents.tool_failure_breaker import (
+from agent.runtime.guards.events import (
+    extract_tool_result_text,
+    parse_json_object,
+    tool_error_text,
+)
+from agent.runtime.guards.repeat_edit_guard import RepeatEditGuard
+from agent.runtime.guards.repeat_read_guard import RepeatReadGuard
+from agent.runtime.guards.tool_failure_breaker import (
     ToolFailureBreaker,
     _parse_error_payload,
 )
 from agent.tools.registry import TOOL_FUNCTIONS, get_exposed_tools
-from agent.tools.tool_context import AgentRequestContext, unwrap_request_context
+from agent.tools.tool_context import AgentRequestContext
 from utils.logger import get_logger, log_with_context
 
 logger = get_logger(__name__)
 
+# 两次回复协议：上一次回复建好的文件，这一次回复必须先以 <file> 开头写正文。
+# 只读/元数据工具与不占用 <file> 槽位的 create_file（folder / empty=True / source_text）以及
+# 针对同一待写目标的重复 write_chapter / create_file 允许有限次数继续执行（附带简洁提醒或走工具既有幂等吸收，
+# 不触发 file_body_pending / runner 提前结束；上限 _MAX_OVERDUE_NON_CONFLICTING_CALLS=2，第 3 次起硬挡回）；
+# 真正冲突的写操作（edit_file / delete_file[除精确取消] / rename_file / 另一章 write_chapter /
+# 新的待写 create_file / batch_replace_files）照旧以 file_body_pending 硬挡回。
+_OVERDUE_NON_CONFLICTING_TOOLS: frozenset[str] = frozenset({
+    "query_files",
+    "read_files",
+    "search_files",
+    "update_project",
+    "load_skill",
+    "read_skill_resource",
+})
+_MAX_OVERDUE_NON_CONFLICTING_CALLS = 2
+_MAX_ABSORBED_PENDING_WRITER_REPEATS = 1
 
-def _extract_params_schema(tool_schema: dict[str, Any]) -> dict[str, Any]:
-    schema = tool_schema.get("input_schema")
-    if isinstance(schema, dict):
-        return schema
-    return {"type": "object", "properties": {}, "additionalProperties": True}
+WALL_CLOCK_WRAP_UP_ERROR_TYPE = "wall_clock_wrap_up"
+_WALL_CLOCK_WRAP_UP_USER_MESSAGE = "本轮已进入收尾阶段，这一步留到下一轮继续。"
 
 
 def _normalize_tool_result_text(result: Any) -> str:
@@ -40,16 +65,17 @@ def _normalize_tool_result_text(result: Any) -> str:
     return str(result)
 
 
-def _parse_tool_arguments(raw_arguments: str, *, tool_name: str) -> tuple[dict[str, Any] | None, str | None]:
-    from agent.openai_agents.events import parse_json_object
-
+def parse_tool_arguments(
+    raw_arguments: str, *, tool_name: str
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Parse tool arguments JSON once with ``json_repair`` fallback."""
     parsed, parse_error, parse_metadata = parse_json_object(raw_arguments, tool_name=tool_name)
     if parse_error is None:
         if parse_metadata.get("strategy") == "json_repair":
             log_with_context(
                 logger,
                 20,  # INFO
-                "OpenAI Agents tool input JSON repaired",
+                "Native runtime tool input JSON repaired",
                 tool_name=tool_name,
                 repair_actions=parse_metadata.get("repair_actions"),
             )
@@ -58,7 +84,7 @@ def _parse_tool_arguments(raw_arguments: str, *, tool_name: str) -> tuple[dict[s
     log_with_context(
         logger,
         30,  # WARNING
-        "Invalid OpenAI Agents tool input JSON",
+        "Invalid native runtime tool input JSON",
         tool_name=tool_name,
         error=parse_error,
         repair_strategy=parse_metadata.get("strategy"),
@@ -69,6 +95,9 @@ def _parse_tool_arguments(raw_arguments: str, *, tool_name: str) -> tuple[dict[s
         error_type="invalid_tool_input_json",
         tool_name=tool_name,
     )
+
+
+_parse_tool_arguments = parse_tool_arguments
 
 
 def _parse_json_dict(text: str) -> dict[str, Any] | None:
@@ -85,7 +114,7 @@ def _is_partial_result(text: str, *, parsed_output: dict[str, Any] | None = None
     """status=partial: some edits applied, others failed (edit_file with continue_on_error)."""
     if parsed_output is not None:
         return parsed_output.get("status") == "partial"
-    if '"partial"' not in text:  # cheap pre-check before parsing a possibly long result
+    if '"partial"' not in text:
         return False
     payload = _parse_json_dict(text)
     return payload is not None and payload.get("status") == "partial"
@@ -135,8 +164,10 @@ def _record_pending_empty_file_type(
     raw_type = data.get("file_type")
     if not isinstance(raw_type, str) or not raw_type.strip():
         raw_type = args.get("file_type")
-    file_type = raw_type.strip().lower() if isinstance(raw_type, str) and raw_type.strip() else (
-        "draft" if tool_name == "write_chapter" else ""
+    file_type = (
+        raw_type.strip().lower()
+        if isinstance(raw_type, str) and raw_type.strip()
+        else ("draft" if tool_name == "write_chapter" else "")
     )
     if file_type:
         request_context.set_pending_empty_file_type(file_id, file_type)
@@ -170,7 +201,6 @@ def _record_business_failure(
             run_meter.record_tool_failure(
                 tool_name,
                 payload.get("error_type"),
-                # Without continue_on_error one failed edit rolls the whole batch back.
                 rolled_back_batch=_is_rolled_back_edit_batch(tool_name, args),
             )
         elif _is_partial_result(text):
@@ -208,14 +238,16 @@ async def invoke_project_tool(
     tool_call_id: str | None = None,
     request_context: AgentRequestContext | None = None,
     parsed_args: dict[str, Any] | None = None,
+    tool_functions: Mapping[str, Any] | None = None,
 ) -> str:
-    """Invoke a project tool from an SDK FunctionTool callback."""
+    """Invoke a registered ZenStory project tool with timing, scope, and failure accounting."""
     if parsed_args is None:
-        parsed_args, parse_error_text = _parse_tool_arguments(raw_arguments, tool_name=tool_name)
+        parsed_args, parse_error_text = parse_tool_arguments(raw_arguments, tool_name=tool_name)
         if parse_error_text is not None:
             return parse_error_text
 
-    tool_func = TOOL_FUNCTIONS.get(tool_name)
+    functions = TOOL_FUNCTIONS if tool_functions is None else tool_functions
+    tool_func = functions.get(tool_name)
     if tool_func is None:
         return tool_error_text(
             f"Unknown tool: {tool_name}",
@@ -264,29 +296,12 @@ async def invoke_project_tool(
         log_with_context(
             logger,
             40,  # ERROR
-            "OpenAI Agents tool execution error",
+            "Native runtime tool execution error",
             tool_name=tool_name,
             error=str(exc),
             error_type=type(exc).__name__,
         )
         return tool_error_text(str(exc), tool_name=tool_name)
-
-
-# 两次回复协议：上一次回复建好的文件，这一次回复必须先以 <file> 开头写正文。
-# 只读/元数据工具与不占用 <file> 槽位的 create_file（folder / empty=True / source_text）以及
-# 针对同一待写目标的重复 write_chapter / create_file 允许有限次数继续执行（附带简洁提醒或走工具既有幂等吸收，
-# 不触发 file_body_pending / runner 提前结束；P1-5 上限 _MAX_OVERDUE_NON_CONFLICTING_CALLS=2，第 3 次起硬挡回）；
-# 真正冲突的写操作（edit_file / delete_file[除精确取消] / rename_file / 另一章 write_chapter /
-# 新的待写 create_file / batch_replace_files）照旧以 file_body_pending 硬挡回。
-_OVERDUE_NON_CONFLICTING_TOOLS: frozenset[str] = frozenset({
-    "query_files",
-    "read_files",
-    "search_files",
-    "update_project",
-    "load_skill",
-    "read_skill_resource",
-})
-_MAX_OVERDUE_NON_CONFLICTING_CALLS = 2
 
 
 def _is_non_slotted_create_file(
@@ -298,7 +313,7 @@ def _is_non_slotted_create_file(
     if parsed_args is not None:
         parsed = parsed_args
     else:
-        parsed, parse_error = _parse_tool_arguments(raw_arguments, tool_name="create_file")
+        parsed, parse_error = parse_tool_arguments(raw_arguments, tool_name="create_file")
         if parse_error is not None or not isinstance(parsed, dict):
             return False
     file_type = parsed.get("file_type")
@@ -321,9 +336,6 @@ def _is_overdue_non_conflicting_tool(
     return False
 
 
-_MAX_ABSORBED_PENDING_WRITER_REPEATS = 1
-
-
 def _match_same_target_pending_writer_repeat(
     tool_name: str,
     raw_arguments: str,
@@ -337,7 +349,7 @@ def _match_same_target_pending_writer_repeat(
         if parsed_args is not None:
             parsed = parsed_args
         else:
-            parsed, parse_error = _parse_tool_arguments(raw_arguments, tool_name="create_file")
+            parsed, parse_error = parse_tool_arguments(raw_arguments, tool_name="create_file")
             if parse_error is not None or not isinstance(parsed, dict):
                 return None
         raw_title = parsed.get("title")
@@ -371,7 +383,7 @@ def _match_same_target_pending_writer_repeat(
         if parsed_args is not None:
             parsed = parsed_args
         else:
-            parsed, parse_error = _parse_tool_arguments(raw_arguments, tool_name="write_chapter")
+            parsed, parse_error = parse_tool_arguments(raw_arguments, tool_name="write_chapter")
             if parse_error is not None or not isinstance(parsed, dict):
                 return None
         validated, validation_error = validate_tool_input(
@@ -437,7 +449,6 @@ def _attach_pending_file_reminder(
         return output
     if "pending_file_reminder" in payload:
         return output
-    # 同目标重复 write_chapter / create_file 已自带 awaiting_body + next_step，不重复拼接提醒。
     data = payload.get("data")
     if isinstance(data, dict) and data.get("awaiting_body") is True:
         return output
@@ -454,17 +465,13 @@ def _cancels_overdue_file(
     *,
     parsed_args: dict[str, Any] | None = None,
 ) -> str | None:
-    """delete_file 的参数正好是「取消一份待写文件」（精确 id、非递归）时返回这个 id，否则 None。
-
-    与执行路径共用 ``DeleteFileInput`` 校验（含 ``id`` 别名与 ``recursive`` 布尔归一），
-    放行的就是将要执行的那次删除。参数解析不了、没有 id、别的文件、递归删除（含删父目录）都不算。
-    """
+    """delete_file 的参数正好是「取消一份待写文件」（精确 id、非递归）时返回这个 id，否则 None。"""
     from agent.tools.tool_inputs import DeleteFileInput, validate_tool_input
 
     if parsed_args is not None:
         parsed = parsed_args
     else:
-        parsed, parse_error = _parse_tool_arguments(raw_arguments, tool_name="delete_file")
+        parsed, parse_error = parse_tool_arguments(raw_arguments, tool_name="delete_file")
         if parse_error is not None or not isinstance(parsed, dict):
             return None
     validated, validation_error = validate_tool_input(DeleteFileInput, parsed, tool_name="delete_file")
@@ -478,10 +485,6 @@ def _cancels_overdue_file(
 def _deleted(output: str, *, parsed_output: dict[str, Any] | None = None) -> bool:
     payload = parsed_output if parsed_output is not None else _parse_json_dict(output)
     return isinstance(payload, dict) and payload.get("status") == "success" and payload.get("mutation_applied") is True
-
-
-WALL_CLOCK_WRAP_UP_ERROR_TYPE = "wall_clock_wrap_up"
-_WALL_CLOCK_WRAP_UP_USER_MESSAGE = "本轮已进入收尾阶段，这一步留到下一轮继续。"
 
 
 def file_body_pending_text(tool_name: str, title: str) -> str:
@@ -503,18 +506,29 @@ def wall_clock_wrap_up_text(tool_name: str) -> str:
     )
 
 
+def tool_not_found_text(tool_name: str, *, english: bool = False) -> str:
+    """Build the localized structured ``tool_not_found`` error returned to the model."""
+    message = (
+        f"Tool `{tool_name}` is not in the currently available tool list; the call was not executed. "
+        "Use only tools provided in the current tool list and do not call retired or nonexistent tool names."
+        if english
+        else f"工具 {tool_name} 不在当前可用的工具清单里，调用未执行。"
+        "请只使用当前已提供的可用工具完成任务，不要再调用已停用或不存在的工具名。"
+    )
+    return tool_error_text(
+        message,
+        error_type="tool_not_found",
+        tool_name=tool_name,
+    )
+
+
 def _maybe_reset_breaker_for_batch_replace(
     failure_breaker: ToolFailureBreaker,
     output: str,
     *,
     parsed_output: dict[str, Any] | None = None,
 ) -> None:
-    """Reset consecutive failures when ``batch_replace_files`` commits cross-file writes.
-
-    ``ToolFailureBreaker`` only tracks single-file mutation tools internally; a successful
-    ``batch_replace_files`` call that mutates files (with at least one file differing from
-    ``_last_mutated_file_id``, or >= 2 files in the batch) is verified cross-file progress.
-    """
+    """Reset consecutive failures when ``batch_replace_files`` commits cross-file writes."""
     if failure_breaker.is_open:
         return
     payload = parsed_output if parsed_output is not None else _parse_json_dict(output)
@@ -538,228 +552,270 @@ def _maybe_reset_breaker_for_batch_replace(
         failure_breaker._last_mutated_file_id = modified_ids[-1]
 
 
-def build_agent_function_tools(
-    *,
-    failure_breaker: ToolFailureBreaker | None = None,
-    read_guard: RepeatReadGuard | None = None,
-    edit_guard: RepeatEditGuard | None = None,
-    run_meter: AgentRunMeter | None = None,
-) -> list[Any]:
-    """Build SDK FunctionTool instances for the loop agent's toolset.
+class ToolExecutor:
+    """Sequential (concurrency=1) project tool executor with the 5-layer sync guard pipeline.
 
-    failure_breaker：本次请求的工具失败熔断器。每个工具结果都经它记账；
-    熔断后同一轮里剩下的调用不再执行（尤其是写工具），直接返回熔断说明。
-    read_guard：本次请求的重复读取守卫。read_files / query_files(id) 执行前经它判定（同一文件第 4 次起不执行），执行后经它记账、附提示；
-    写工具成功会清零对应文件的读取计数。守卫判定无进展后，同一轮里剩下的调用
-    同样不再执行。
-    edit_guard：本次请求的串行微调收敛守卫（兼刚写章节自读拦截）。在 edit_file / read_files / query_files
-    执行前按结构化计数与增量判定，不触发致命熔断。
-    run_meter：请求级耗时记录器。只有熔断、待补正文与重复读取守卫都放行后，
-    才记录首次工具开始并计量实际工具调用耗时；返回成功只表示调用结束，不代表业务写入成功。
+    Layers executed per call:
+    - L1: ``failure_breaker.is_open`` / ``read_guard.is_open`` short-circuit.
+    - Tool lookup: unknown/unexposed ``tool_name`` returns localized ``tool_not_found``
+      passed through ``failure_breaker.observe`` (does not trip breaker).
+    - Single JSON parse: ``parse_tool_arguments`` (skipped if caller already parsed).
+    - L2: ``overdue_file_bodies`` guard (exact ``delete_file`` cancel exemption,
+      bounded non-conflicting allowance, bounded same-target repeat absorption,
+      otherwise ``file_body_pending``).
+    - L3: ``wall_clock_wrap_up`` synchronous block when ``run_meter.wall_clock_landing_injected``.
+    - L4: ``edit_guard.plan`` / ``read_guard.plan`` (and post-call ``observe``).
+    - L5: ``invoke_project_tool`` inside ``run_meter.measure_stage("tool")`` +
+      ``req_ctx.tool_call_scope(call_id)``, plus pending file type stamping,
+      business failure counting, cancel cleanup, ``failure_breaker.observe``,
+      and ``batch_replace_files`` cross-file breaker reset.
     """
-    from agents import FunctionTool
 
-    function_tools: list[Any] = []
-    # 每一轮都给同一份工具清单（顺序与描述都不变）：工具清单在请求里排在对话前面，
-    # 轮换清单会让整段前缀缓存失效。
-    for tool_schema in get_exposed_tools():
-        name = str(tool_schema.get("name") or "").strip()
-        if not name:
-            continue
-        description = str(tool_schema.get("description") or "")
-
-        async def _on_invoke_tool(
-            ctx: Any,
-            raw_arguments: str,
-            *,
-            _tool_name: str = name,
-        ) -> str:
-            req_ctx = unwrap_request_context(ctx)
-            raw_call_id = getattr(ctx, "tool_call_id", None)
-            call_id = raw_call_id if isinstance(raw_call_id, str) and raw_call_id else None
-
-            if failure_breaker is not None and failure_breaker.is_open:
-                return failure_breaker.short_circuit_text(_tool_name)
-            if read_guard is not None and read_guard.is_open:
-                return read_guard.short_circuit_text(_tool_name)
-
-            # P1-4: Parse raw_arguments JSON ONCE per tool call and thread parsed_args across all guards.
-            parsed_args, parse_error_text = _parse_tool_arguments(
-                raw_arguments, tool_name=_tool_name
+    def __init__(
+        self,
+        *,
+        request_context: AgentRequestContext | None = None,
+        failure_breaker: ToolFailureBreaker | None = None,
+        read_guard: RepeatReadGuard | None = None,
+        edit_guard: RepeatEditGuard | None = None,
+        run_meter: AgentRunMeter | None = None,
+        english: bool = False,
+        exposed_tool_names: Collection[str] | None = None,
+        tool_functions: Mapping[str, Any] | None = None,
+    ) -> None:
+        self._request_context = request_context
+        self._failure_breaker = failure_breaker
+        self._read_guard = read_guard
+        self._edit_guard = edit_guard
+        self._run_meter = run_meter
+        self._english = english
+        self._tool_functions = tool_functions
+        if exposed_tool_names is not None:
+            self._allowed_tool_names: frozenset[str] = frozenset(
+                str(name).strip() for name in exposed_tool_names if str(name).strip()
+            )
+        elif tool_functions is not None:
+            self._allowed_tool_names = frozenset(tool_functions.keys())
+        else:
+            self._allowed_tool_names = frozenset(
+                name
+                for schema in get_exposed_tools()
+                if (name := str(schema.get("name") or "").strip())
             )
 
-            async def invoke_allowed(
-                arguments: str,
-                resolved_parsed_args: dict[str, Any] | None,
-            ) -> str:
-                if resolved_parsed_args is None and parse_error_text is not None:
-                    return parse_error_text
-                kwargs: dict[str, Any] = {}
-                if run_meter is not None:
-                    kwargs["run_meter"] = run_meter
-                if call_id is not None:
-                    kwargs["tool_call_id"] = call_id
-                if req_ctx is not None:
-                    kwargs["request_context"] = req_ctx
-                if resolved_parsed_args is not None:
-                    kwargs["parsed_args"] = resolved_parsed_args
-                return await invoke_project_tool(_tool_name, arguments, **kwargs)
+    @property
+    def allowed_tool_names(self) -> frozenset[str]:
+        return self._allowed_tool_names
 
-            overdue = req_ctx.overdue_file_bodies() if req_ctx is not None else []
-            cancelled_id = (
-                # 复用的已有剧集可能已有正文，不算「取消本请求建的空文件」。
-                _cancels_overdue_file(
-                    raw_arguments,
-                    {entry["id"] for entry in overdue if entry["created_here"]},
-                    parsed_args=parsed_args,
+    async def execute(
+        self,
+        tool_name: str,
+        raw_arguments: str,
+        *,
+        tool_call_id: str | None = None,
+        parsed_args: dict[str, Any] | None = None,
+        parse_error_text: str | None = None,
+    ) -> str:
+        """Execute a single tool call through all 5 synchronous guard layers."""
+        req_ctx = self._request_context
+        failure_breaker = self._failure_breaker
+        read_guard = self._read_guard
+        edit_guard = self._edit_guard
+        run_meter = self._run_meter
+        call_id = tool_call_id if isinstance(tool_call_id, str) and tool_call_id else None
+
+        # L1: Short-circuit immediately once failure_breaker or read_guard has opened.
+        if failure_breaker is not None and failure_breaker.is_open:
+            return failure_breaker.short_circuit_text(tool_name)
+        if read_guard is not None and read_guard.is_open:
+            return read_guard.short_circuit_text(tool_name)
+
+        # Tool exposure/registration check (never raises; never trips failure_breaker).
+        functions = TOOL_FUNCTIONS if self._tool_functions is None else self._tool_functions
+        if tool_name not in self._allowed_tool_names or tool_name not in functions:
+            text = tool_not_found_text(tool_name, english=self._english)
+            if failure_breaker is not None:
+                text = failure_breaker.observe(tool_name, "", text)
+            return text
+
+        # Single JSON parse per tool call (reuses caller's parse result when provided).
+        if parsed_args is None and parse_error_text is None:
+            parsed_args, parse_error_text = parse_tool_arguments(
+                raw_arguments, tool_name=tool_name
+            )
+
+        async def invoke_allowed(
+            arguments: str,
+            resolved_parsed_args: dict[str, Any] | None,
+        ) -> str:
+            if resolved_parsed_args is None and parse_error_text is not None:
+                return parse_error_text
+            return await invoke_project_tool(
+                tool_name,
+                arguments,
+                run_meter=run_meter,
+                tool_call_id=call_id,
+                request_context=req_ctx,
+                parsed_args=resolved_parsed_args,
+                tool_functions=self._tool_functions,
+            )
+
+        # L2: Overdue <file> body guard.
+        overdue = req_ctx.overdue_file_bodies() if req_ctx is not None else []
+        cancelled_id = (
+            _cancels_overdue_file(
+                raw_arguments,
+                {entry["id"] for entry in overdue if entry["created_here"]},
+                parsed_args=parsed_args,
+            )
+            if overdue and tool_name == "delete_file" and parsed_args is not None
+            else None
+        )
+        overdue_reminder_title: str | None = None
+        wall_clock_wrapping = (
+            run_meter is not None
+            and getattr(run_meter, "wall_clock_landing_injected", False)
+        )
+        if cancelled_id is not None:
+            overdue = []
+        elif (
+            overdue
+            and req_ctx is not None
+            and _is_overdue_non_conflicting_tool(
+                tool_name, raw_arguments, parsed_args=parsed_args
+            )
+        ):
+            if (
+                parsed_args is None
+                or wall_clock_wrapping
+                or req_ctx.consume_overdue_non_conflicting(
+                    overdue[0]["id"], max_uses=_MAX_OVERDUE_NON_CONFLICTING_CALLS
                 )
-                if overdue and _tool_name == "delete_file" and parsed_args is not None
+            ):
+                if parsed_args is not None:
+                    overdue_reminder_title = overdue[0]["title"]
+                overdue = []
+        elif overdue and req_ctx is not None and parsed_args is not None:
+            matched_repeat_id = _match_same_target_pending_writer_repeat(
+                tool_name, raw_arguments, overdue, req_ctx, parsed_args=parsed_args
+            )
+            if matched_repeat_id is not None and (
+                wall_clock_wrapping
+                or req_ctx.consume_pending_writer_repeat(
+                    matched_repeat_id, max_repeats=_MAX_ABSORBED_PENDING_WRITER_REPEATS
+                )
+            ):
+                overdue_reminder_title = overdue[0]["title"]
+                overdue = []
+
+        parsed_output: dict[str, Any] | None = None
+        if overdue:
+            output = file_body_pending_text(tool_name, overdue[0]["title"])
+            if run_meter is not None:
+                run_meter.record_tool_failure(
+                    tool_name, "file_body_pending", rolled_back_batch=False
+                )
+        elif (
+            run_meter is not None
+            and getattr(run_meter, "wall_clock_landing_injected", False)
+            and cancelled_id is None
+        ):
+            # L3: Synchronous wall-clock wrap-up block.
+            output = wall_clock_wrap_up_text(tool_name)
+            run_meter.record_tool_failure(
+                tool_name, WALL_CLOCK_WRAP_UP_ERROR_TYPE, rolled_back_batch=False
+            )
+        else:
+            # L4 + L5: Edit guard -> Read guard -> Controlled execution -> Post-call observation.
+            edit_plan = (
+                edit_guard.plan(tool_name, raw_arguments, parsed_args=parsed_args)
+                if edit_guard is not None
                 else None
             )
-            overdue_reminder_title: str | None = None
-            wall_clock_wrapping = (
-                run_meter is not None
-                and getattr(run_meter, "wall_clock_landing_injected", False)
-            )
-            if cancelled_id is not None:
-                overdue = []
-            elif (
-                overdue
-                and req_ctx is not None
-                and _is_overdue_non_conflicting_tool(
-                    _tool_name, raw_arguments, parsed_args=parsed_args
-                )
-            ):
-                # P1-5: Cap non-conflicting tool insertions while a <file> body is overdue so the
-                # model cannot keep interleaving reads/metadata forever without outputting <file>.
-                # Do not burn quota when JSON arguments failed to parse (invoke_allowed will return parse_error_text).
-                if (
-                    parsed_args is None
-                    or wall_clock_wrapping
-                    or req_ctx.consume_overdue_non_conflicting(
-                        overdue[0]["id"], max_uses=_MAX_OVERDUE_NON_CONFLICTING_CALLS
-                    )
-                ):
-                    if parsed_args is not None:
-                        overdue_reminder_title = overdue[0]["title"]
-                    overdue = []
-            elif overdue and req_ctx is not None and parsed_args is not None:
-                matched_repeat_id = _match_same_target_pending_writer_repeat(
-                    _tool_name, raw_arguments, overdue, req_ctx, parsed_args=parsed_args
-                )
-                if matched_repeat_id is not None and (
-                    wall_clock_wrapping
-                    or req_ctx.consume_pending_writer_repeat(
-                        matched_repeat_id, max_repeats=_MAX_ABSORBED_PENDING_WRITER_REPEATS
-                    )
-                ):
-                    overdue_reminder_title = overdue[0]["title"]
-                    overdue = []
-
-            parsed_output: dict[str, Any] | None = None
-            if overdue:
-                output = file_body_pending_text(_tool_name, overdue[0]["title"])
-                # 工具没有执行：只在运行摘要里记一次固定分类，不记首个工具开始、不算回滚批次。
-                if run_meter is not None:
-                    run_meter.record_tool_failure(_tool_name, "file_body_pending", rolled_back_batch=False)
-            elif (
-                run_meter is not None
-                and getattr(run_meter, "wall_clock_landing_injected", False)
-                and cancelled_id is None
-            ):
-                # 本次模型调用开始前已注入墙钟收尾提醒，但模型仍继续调用工具：同步拦截不执行，
-                # 避免继续耗尽剩余时间窗或在收尾阶段新建空白待写文件，下一跳直接输出阶段总结软着陆。
-                output = wall_clock_wrap_up_text(_tool_name)
-                run_meter.record_tool_failure(
-                    _tool_name, WALL_CLOCK_WRAP_UP_ERROR_TYPE, rolled_back_batch=False
-                )
+            if edit_plan is not None and edit_plan.blocked_output is not None:
+                output = edit_plan.blocked_output
             else:
-                edit_plan = (
-                    edit_guard.plan(_tool_name, raw_arguments, parsed_args=parsed_args)
-                    if edit_guard is not None
-                    else None
+                effective_raw = (
+                    edit_plan.arguments
+                    if edit_plan is not None and edit_plan.arguments is not None
+                    else raw_arguments
                 )
-                if edit_plan is not None and edit_plan.blocked_output is not None:
-                    output = edit_plan.blocked_output
-                else:
-                    # Thread rewritten edit_plan.arguments / parsed_arguments (e.g. mixed batch
-                    # self-read guard stripping just-written IDs) cleanly without re-parsing.
-                    effective_raw = (
-                        edit_plan.arguments
-                        if edit_plan is not None and edit_plan.arguments is not None
-                        else raw_arguments
+                effective_parsed = (
+                    edit_plan.parsed_arguments
+                    if edit_plan is not None and edit_plan.arguments is not None
+                    else parsed_args
+                )
+                if read_guard is not None:
+                    plan = read_guard.plan(
+                        tool_name, effective_raw, parsed_args=effective_parsed
                     )
-                    effective_parsed = (
-                        edit_plan.parsed_arguments
-                        if edit_plan is not None and edit_plan.arguments is not None
-                        else parsed_args
-                    )
-                    if read_guard is not None:
-                        plan = read_guard.plan(
-                            _tool_name, effective_raw, parsed_args=effective_parsed
-                        )
-                        if plan.blocked_output is not None:
-                            output = plan.blocked_output
-                        else:
-                            output = await invoke_allowed(plan.arguments, plan.parsed_arguments)
-                            parsed_output = _parse_json_dict(output)
-                            observed = read_guard.observe(
-                                _tool_name, plan, output, parsed_output=parsed_output
-                            )
-                            if observed != output:
-                                output = observed
-                                parsed_output = _parse_json_dict(output)
+                    if plan.blocked_output is not None:
+                        output = plan.blocked_output
                     else:
-                        output = await invoke_allowed(effective_raw, effective_parsed)
+                        output = await invoke_allowed(plan.arguments, plan.parsed_arguments)
                         parsed_output = _parse_json_dict(output)
-                if edit_guard is not None and edit_plan is not None and edit_plan.blocked_output is None:
-                    if parsed_output is None:
-                        parsed_output = _parse_json_dict(output)
-                    observed = edit_guard.observe(
-                        _tool_name, edit_plan, output, parsed_output=parsed_output
-                    )
-                    if observed != output:
-                        output = observed
-                        parsed_output = _parse_json_dict(output)
-                if overdue_reminder_title is not None and req_ctx is not None and req_ctx.overdue_file_bodies():
-                    if parsed_output is None:
-                        parsed_output = _parse_json_dict(output)
-                    reminded = _attach_pending_file_reminder(
-                        output, overdue_reminder_title, parsed_output=parsed_output
-                    )
-                    if reminded != output:
-                        output = reminded
-                        parsed_output = _parse_json_dict(output)
-
-            if parsed_output is None:
-                parsed_output = _parse_json_dict(output)
-            if cancelled_id is not None and _deleted(output, parsed_output=parsed_output) and req_ctx is not None:
-                # 待写文件确实删掉了：守卫随这次删除结果收敛（StreamAdapter 按同一结果解除捕获），
-                # 模型在本 run 里接着做别的不会再被它拒绝；run 边界的「已删除」核验照旧兜底。
-                req_ctx.clear_pending_empty_file(cancelled_id)
-            if failure_breaker is not None:
-                output = failure_breaker.observe(
-                    _tool_name,
-                    raw_arguments,
-                    output,
-                    parsed_args=parsed_args,
-                    parsed_output=parsed_output,
-                    reply_seq=req_ctx.model_reply_seq() if req_ctx is not None else None,
+                        observed = read_guard.observe(
+                            tool_name, plan, output, parsed_output=parsed_output
+                        )
+                        if observed != output:
+                            output = observed
+                            parsed_output = _parse_json_dict(output)
+                else:
+                    output = await invoke_allowed(effective_raw, effective_parsed)
+                    parsed_output = _parse_json_dict(output)
+            if edit_guard is not None and edit_plan is not None and edit_plan.blocked_output is None:
+                if parsed_output is None:
+                    parsed_output = _parse_json_dict(output)
+                observed = edit_guard.observe(
+                    tool_name, edit_plan, output, parsed_output=parsed_output
                 )
-                if _tool_name == "batch_replace_files":
-                    _maybe_reset_breaker_for_batch_replace(
-                        failure_breaker, output, parsed_output=parsed_output
-                    )
-            return output
+                if observed != output:
+                    output = observed
+                    parsed_output = _parse_json_dict(output)
+            if (
+                overdue_reminder_title is not None
+                and req_ctx is not None
+                and req_ctx.overdue_file_bodies()
+            ):
+                if parsed_output is None:
+                    parsed_output = _parse_json_dict(output)
+                reminded = _attach_pending_file_reminder(
+                    output, overdue_reminder_title, parsed_output=parsed_output
+                )
+                if reminded != output:
+                    output = reminded
+                    parsed_output = _parse_json_dict(output)
 
-        function_tools.append(
-            FunctionTool(
-                name=name,
-                description=description,
-                params_json_schema=_extract_params_schema(tool_schema),
-                on_invoke_tool=_on_invoke_tool,
-                strict_json_schema=False,
+        if parsed_output is None:
+            parsed_output = _parse_json_dict(output)
+        if (
+            cancelled_id is not None
+            and _deleted(output, parsed_output=parsed_output)
+            and req_ctx is not None
+        ):
+            req_ctx.clear_pending_empty_file(cancelled_id)
+        if failure_breaker is not None:
+            output = failure_breaker.observe(
+                tool_name,
+                raw_arguments,
+                output,
+                parsed_args=parsed_args,
+                parsed_output=parsed_output,
+                reply_seq=req_ctx.model_reply_seq() if req_ctx is not None else None,
             )
-        )
+            if tool_name == "batch_replace_files":
+                _maybe_reset_breaker_for_batch_replace(
+                    failure_breaker, output, parsed_output=parsed_output
+                )
+        return output
 
-    return function_tools
+
+__all__ = [
+    "ToolExecutor",
+    "WALL_CLOCK_WRAP_UP_ERROR_TYPE",
+    "file_body_pending_text",
+    "invoke_project_tool",
+    "parse_tool_arguments",
+    "tool_not_found_text",
+    "wall_clock_wrap_up_text",
+]

@@ -775,8 +775,8 @@ async def _run_e2e_turn(
     agent_boundary       MESSAGE_END 之后是否还有第二个 agent 的 turn
                          （走 MESSAGE_END 里的 agent 边界收尾分支）
     """
-    from agent.openai_agents.events import mcp_text_result
-    from agent.openai_agents.tools_adapter import invoke_project_tool
+    from agent.runtime.guards.events import mcp_text_result
+    from agent.runtime.tool_executor import invoke_project_tool
 
     adapter = StreamAdapter(
         StreamAdapterConfig(

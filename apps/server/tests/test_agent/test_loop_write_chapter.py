@@ -11,7 +11,6 @@ import asyncio
 import json
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock, patch
 
 import pytest
 from sqlmodel import select
@@ -147,12 +146,8 @@ async def _run_loop(
             request_context=req_ctx,
         )
     )
-    with (
-        patch("agents.Runner.run_streamed", side_effect=model.run_streamed),
-        patch("agent.openai_agents.runner.build_failover_chat_model", return_value="synthetic-model"),
-        patch("agent.openai_agents.runner._preferred_model_name", AsyncMock(return_value="synthetic-model")),
-        patch("agent.openai_agents.usage_hooks.schedule_llm_usage_record"),
-    ):
+    patches = model.patches()
+    with patches[0], patches[1], patches[2], patches[3]:
         frames = [frame async for frame in adapter.process_workflow_events(run_loop_agent_streaming(state))]
     return Outcome(frames=frames, adapter=adapter, state=state)
 
@@ -1442,7 +1437,7 @@ REST_BODY = "门外站着一个合成人物。\n最后一段合成正文。"
 
 
 def _cap_tokens() -> int:
-    from agent.openai_agents import runner
+    from agent.runtime import runner
 
     return runner.AGENT_OPENAI_AGENTS_MAX_OUTPUT_TOKENS
 

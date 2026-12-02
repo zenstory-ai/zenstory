@@ -40,7 +40,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from agent.constants import coerce_bool
-from agent.openai_agents.events import parse_json_object, tool_error_text
+from agent.runtime.guards.events import parse_json_object, tool_error_text
 from agent.skills.active_skills import skill_name_key
 from agent.skills.package import normalize_resource_path
 from agent.tools.file_ops.content_range import DEFAULT_RANGE_CHARS, wants_range

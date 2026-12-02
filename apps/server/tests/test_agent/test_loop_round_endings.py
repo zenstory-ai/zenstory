@@ -37,7 +37,7 @@ def _runner(runs: list[list[StreamEvent]], before=None):
 async def _collect(state, runner):
     from agent.loop.engine import run_loop_agent_streaming
 
-    with patch("agent.loop.engine.run_openai_agents_streaming_agent", runner):
+    with patch("agent.loop.engine.run_native_streaming_agent", runner):
         return [event async for event in run_loop_agent_streaming(state)]
 
 
@@ -128,7 +128,7 @@ async def test_wrap_up_does_not_say_reply_continue_once_today_is_used_up(message
 
     state = _state(run_meter=meter, language="en" if english else "zh")
     with (
-        patch("agent.loop.engine.run_openai_agents_streaming_agent", _runner([[]])),
+        patch("agent.loop.engine.run_native_streaming_agent", _runner([[]])),
         patch("agent.loop.run_support._ai_messages_left_today", return_value=messages_left),
     ):
         events = [e async for e in run_loop_agent_streaming(state, get_steering_messages=get_steering_messages)]
@@ -301,7 +301,7 @@ async def test_last_allowed_run_does_not_schedule_a_continuation():
 
     calls: list[str] = []
     runner = _counting_runner([[*_create_events(), _BODY], [_DONE]], calls)
-    with patch("agent.loop.engine.run_openai_agents_streaming_agent", runner):
+    with patch("agent.loop.engine.run_native_streaming_agent", runner):
         _ = [event async for event in run_loop_agent_streaming(_state(user_message="写第2集"), max_runs=1)]
 
     assert len(calls) == 1
@@ -318,7 +318,7 @@ async def test_self_check_hitting_wrap_up_after_saved_body_with_summary_finishes
         [[("ep2", "第2集", "script")]],
         calls,
     )
-    with patch("agent.loop.engine.run_openai_agents_streaming_agent", runner):
+    with patch("agent.loop.engine.run_native_streaming_agent", runner):
         events = [event async for event in run_loop_agent_streaming(_state(user_message="写第2集", run_meter=meter))]
 
     assert len(calls) == 1
@@ -351,7 +351,7 @@ async def test_self_check_hitting_wrap_up_right_after_file_block_emits_saved_not
         calls,
     )
     state = _state(user_message="写第2集", run_meter=meter, language="en" if english else "zh")
-    with patch("agent.loop.engine.run_openai_agents_streaming_agent", runner):
+    with patch("agent.loop.engine.run_native_streaming_agent", runner):
         events = [event async for event in run_loop_agent_streaming(state)]
 
     assert len(calls) == 1
@@ -378,7 +378,7 @@ async def test_self_check_wrap_up_without_a_title_uses_the_saved_body_fallback(e
 async def test_cut_body_hitting_wrap_up_still_emits_wall_clock_pause_card():
     """正文写到输出上限被中途截断（cut_body）时撞上收尾时间：章节确实没写完，照旧发 wall_clock 暂停卡。"""
     from agent.loop.engine import run_loop_agent_streaming
-    from agent.openai_agents.runner import OUTPUT_CAPPED_KEY
+    from agent.runtime.runner import OUTPUT_CAPPED_KEY
 
     meter = AgentRunMeter(wrap_up_after_s=0)
 
@@ -395,7 +395,7 @@ async def test_cut_body_hitting_wrap_up_still_emits_wall_clock_pause_card():
         )
 
     with (
-        patch("agent.loop.engine.run_openai_agents_streaming_agent", capped_runner),
+        patch("agent.loop.engine.run_native_streaming_agent", capped_runner),
         patch("agent.loop.run_support.read_body_tail", return_value=("第3章 灯塔", "半截正文没闭合")),
         patch("agent.loop.run_support._ai_messages_left_today", return_value=True),
     ):
@@ -418,7 +418,7 @@ async def test_outline_ending_on_file_block_hitting_wrap_up_still_emits_wall_clo
         calls,
     )
     with (
-        patch("agent.loop.engine.run_openai_agents_streaming_agent", runner),
+        patch("agent.loop.engine.run_native_streaming_agent", runner),
         patch("agent.loop.run_support._ai_messages_left_today", return_value=True),
     ):
         events = [event async for event in run_loop_agent_streaming(_state(user_message="先建大纲再写第1章", run_meter=meter))]
@@ -446,7 +446,7 @@ async def test_non_output_capped_cut_body_hitting_wrap_up_still_emits_wall_clock
         yield StreamEvent(type=StreamEventType.MESSAGE_END, data={"stop_reason": "end_turn"})
 
     with (
-        patch("agent.loop.engine.run_openai_agents_streaming_agent", cut_without_cap_runner),
+        patch("agent.loop.engine.run_native_streaming_agent", cut_without_cap_runner),
         patch("agent.loop.run_support._ai_messages_left_today", return_value=True),
     ):
         events = [event async for event in run_loop_agent_streaming(_state(user_message="写第1章和第2章", run_meter=meter))]
@@ -491,7 +491,7 @@ async def test_self_check_run_soft_landing_on_wall_clock_finishes_cleanly_withou
             data={"stop_reason": "end_turn", "usage": {"total_tokens": 120}},
         )
 
-    with patch("agent.loop.engine.run_openai_agents_streaming_agent", two_runs):
+    with patch("agent.loop.engine.run_native_streaming_agent", two_runs):
         events = [event async for event in run_loop_agent_streaming(_state(user_message="写第4章", run_meter=meter))]
 
     assert run_count == 2
@@ -534,7 +534,7 @@ async def test_self_check_soft_landing_keeps_wall_clock_pause_card_when_new_file
     """第 2 次 run 虽以 self_check 进入，但若期间又新建了文件（如第2章细纲）或总结撞上 output_capped，
     不得静默吞掉 wall_clock 暂停卡。"""
     from agent.loop.engine import run_loop_agent_streaming
-    from agent.openai_agents.runner import OUTPUT_CAPPED_KEY
+    from agent.runtime.runner import OUTPUT_CAPPED_KEY
 
     meter = AgentRunMeter(wrap_up_after_s=600)
     run_count = 0
@@ -569,7 +569,7 @@ async def test_self_check_soft_landing_keeps_wall_clock_pause_card_when_new_file
             msg_end_data[OUTPUT_CAPPED_KEY] = True
         yield StreamEvent(type=StreamEventType.MESSAGE_END, data=msg_end_data)
 
-    with patch("agent.loop.engine.run_openai_agents_streaming_agent", two_runs):
+    with patch("agent.loop.engine.run_native_streaming_agent", two_runs):
         events = [event async for event in run_loop_agent_streaming(_state(user_message="写第1章和第2章", run_meter=meter))]
 
     [card] = [e.data for e in events if e.type == StreamEventType.ITERATION_EXHAUSTED]
@@ -579,77 +579,82 @@ async def test_self_check_soft_landing_keeps_wall_clock_pause_card_when_new_file
 async def test_runner_and_engine_end_to_end_deferred_wall_clock_policy():
     """真实 runner + engine + StreamAdapter 联调 RunExecutionPolicy(defer_wall_clock_soft_landing=True)：
     runner 不再发伪造的 run_deadline_exceeded 等 engine 改写；无未完待写文件时直接按 end_turn 收尾。"""
-    from types import SimpleNamespace
     from unittest.mock import AsyncMock
 
-    from agents.run_config import ModelInputData
-
     from agent.loop.engine import run_loop_agent_streaming
+    from agent.runtime.types import ResponseDone, TextDelta
     from agent.stream_adapter import StreamAdapter
 
     meter = AgentRunMeter(wrap_up_after_s=600)
-    sdk_call_inputs: list[list] = []
-
-    class FakeSDKResult:
-        raw_responses: list = []
-
-        def __init__(self, run_idx: int, run_input: list, run_config, req_ctx):
-            self._run_idx = run_idx
-            self._input = list(run_input)
-            self._run_config = run_config
-            self._req_ctx = req_ctx
-
-        def cancel(self, mode: str = "immediate") -> None:
-            del mode
-
-        def to_input_list(self) -> list:
-            reply = "<file>\n第1章正文。\n</file>" if self._run_idx == 1 else "第1章已保存。"
-            return [*self._input, {"role": "assistant", "content": reply}]
-
-        async def stream_events(self):
-            # 触发 _ModelCallCountingFilter，模拟真实 SDK 发起模型调用前的过滤。
-            if self._run_idx == 2:
-                # 第 2 次（self_check）run 触发墙钟软着陆
-                meter.wrap_up_after_s = 0
-            self._run_config.call_model_input_filter(
-                SimpleNamespace(model_data=ModelInputData(input=self._input, instructions="sys"), context=self._req_ctx)
-            )
-            if self._run_idx == 1:
-                self._req_ctx.mark_chapter_body_saved("ch1", "第1章", "draft")
-                yield SimpleNamespace(
-                    type="run_item_stream_event",
-                    name="tool_called",
-                    item=SimpleNamespace(raw_item={"name": "create_file", "call_id": "c1", "arguments": "{}"}),
-                )
-                yield SimpleNamespace(
-                    type="run_item_stream_event",
-                    name="tool_output",
-                    item=SimpleNamespace(raw_item={"call_id": "c1"}, output='{"status":"success"}'),
-                )
-                yield SimpleNamespace(
-                    type="raw_response_event",
-                    data=SimpleNamespace(type="response.output_text.delta", delta="<file>\n第1章正文。\n</file>"),
-                )
-            else:
-                yield SimpleNamespace(
-                    type="raw_response_event",
-                    data=SimpleNamespace(type="response.output_text.delta", delta="第1章已保存。"),
-                )
-
+    run_call_inputs: list[list] = []
     run_idx = 0
 
-    def fake_run_streamed(agent, input, max_turns, run_config, hooks=None, context=None):  # noqa: A002
+    class _DeferredWallClockClient:
+        served_model = "mock-model"
+
+        def __init__(self, idx: int) -> None:
+            self._run_idx = idx
+            self._turn = 0
+
+        async def stream_turn(self, turn_input):
+            self._turn += 1
+            if self._turn == 1:
+                run_call_inputs.append(list(turn_input.items))
+            if self._run_idx == 1 and self._turn == 1:
+                yield ResponseDone(
+                    output_items=[
+                        {
+                            "type": "function_call",
+                            "call_id": "c1",
+                            "name": "create_file",
+                            "arguments": "{}",
+                        }
+                    ]
+                )
+            elif self._run_idx == 1:
+                yield TextDelta(delta="<file>\n第1章正文。\n</file>")
+                yield ResponseDone(
+                    output_items=[
+                        {
+                            "type": "message",
+                            "role": "assistant",
+                            "content": [{"type": "output_text", "text": "<file>\n第1章正文。\n</file>"}],
+                        }
+                    ]
+                )
+            else:
+                yield TextDelta(delta="第1章已保存。")
+                yield ResponseDone(
+                    output_items=[
+                        {
+                            "type": "message",
+                            "role": "assistant",
+                            "content": [{"type": "output_text", "text": "第1章已保存。"}],
+                        }
+                    ]
+                )
+
+    def make_client(*_args, **_kwargs):
         nonlocal run_idx
         run_idx += 1
-        sdk_call_inputs.append(list(input))
-        return FakeSDKResult(run_idx, input, run_config, context)
+        if run_idx == 2:
+            # 第 2 次（self_check）run 触发墙钟软着陆
+            meter.wrap_up_after_s = 0
+        return _DeferredWallClockClient(run_idx)
+
+    state = _state(user_message="写第1章", run_meter=meter)
+    req_ctx = state["request_context"]
+
+    async def fake_create(_args):
+        req_ctx.mark_chapter_body_saved("ch1", "第1章", "draft")
+        return '{"status":"success"}'
 
     adapter = StreamAdapter()
-    state = _state(user_message="写第1章", run_meter=meter)
     with (
-        patch("agent.openai_agents.runner._build_agent", return_value=object()),
-        patch("agent.openai_agents.runner._preferred_model_name", AsyncMock(return_value="mock-model")),
-        patch("agents.Runner.run_streamed", side_effect=fake_run_streamed),
+        patch("agent.runtime.runner.FailoverStreamClient", side_effect=make_client),
+        patch("agent.runtime.runner._preferred_model_name", AsyncMock(return_value="mock-model")),
+        patch("agent.runtime.usage_metering.schedule_llm_usage_record"),
+        patch.dict("agent.runtime.tool_executor.TOOL_FUNCTIONS", {"create_file": fake_create}),
     ):
         sse_events = [
             sse async for sse in adapter.process_workflow_events(run_loop_agent_streaming(state))
@@ -657,7 +662,7 @@ async def test_runner_and_engine_end_to_end_deferred_wall_clock_policy():
 
     assert run_idx == 2
     # 单一历史续跑：第 2 次 run 在第 1 次 run_items 后严格只追加
-    assert sdk_call_inputs[1][: len(sdk_call_inputs[0])] == sdk_call_inputs[0]
+    assert run_call_inputs[1][: len(run_call_inputs[0])] == run_call_inputs[0]
     exhausted = [e for e in sse_events if getattr(e.type, "value", "") == "iteration_exhausted"]
     assert exhausted == []
     assert adapter.get_last_message_metadata()["stop_reason"] == "end_turn"

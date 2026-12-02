@@ -17,7 +17,7 @@ import pytest
 from sqlmodel import Session
 
 from agent.core.workflow_events import StreamEvent, StreamEventType
-from agent.openai_agents.events import mcp_text_result
+from agent.runtime.guards.events import mcp_text_result
 from agent.stream_adapter import StreamAdapter, StreamAdapterConfig
 from agent.tools.mcp_tools import create_file
 from agent.tools.tool_context import AgentRequestContext
