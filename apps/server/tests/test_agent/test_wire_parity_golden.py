@@ -173,12 +173,27 @@ async def _capture_chat_adapter_bytes(
 ) -> tuple[str, bytes]:
     captured: list[tuple[str, bytes]] = []
 
+    minimal_chat_sse = (
+        "data: "
+        + json.dumps(
+            {
+                "id": "chatcmpl-golden-stub",
+                "object": "chat.completion.chunk",
+                "created": 1,
+                "model": "deepseek-flash",
+                "choices": [{"index": 0, "delta": {"role": "assistant", "content": "已收到。"}, "finish_reason": "stop"}],
+            },
+            ensure_ascii=False,
+        )
+        + "\n\ndata: [DONE]\n\n"
+    )
+
     async def handle(req: httpx.Request) -> httpx.Response:
         captured.append((req.url.path, req.content))
         return httpx.Response(
             200,
             headers={"content-type": "text/event-stream"},
-            content="data: [DONE]\n\n",
+            content=minimal_chat_sse,
         )
 
     turn_input = ModelTurnInput(

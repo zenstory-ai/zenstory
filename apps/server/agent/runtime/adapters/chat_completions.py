@@ -1,27 +1,29 @@
 """Chat Completions (``/v1/chat/completions``) streaming adapter for the native runtime.
 
-Hard cost-guard invariant:
-MUST call ``await client.chat.completions.create(..., stream=True, stream_options={"include_usage": True})``
-— NEVER ``.stream()``. ``services/usage/model_call_guard.py`` wraps
-``client.chat.completions.create``, ensuring every model call passes through
-sanitization, ``AICostReservation``, ``max_retries=0``,
-``notify_model_transport_start()`` (``provider_attempted=True``), and
-``_BudgetedAsyncStream`` settlement.
-
-Zero ``agents.*`` imports.
+Hard cost-guard invariant: MUST call
+``await client.chat.completions.create(..., stream=True, stream_options={"include_usage": True})``
+— NEVER ``.stream()`` — so ``services/usage/model_call_guard.py`` wraps every call.
 """
 
 from __future__ import annotations
 
 import asyncio
-import contextlib
-import inspect
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any
 
+import httpx
+import openai
+
 from agent.core.llm_providers import ModelProvider
-from agent.runtime.stream_timeouts import STREAM_TEARDOWN_TIMEOUT_S, schedule_stream_teardown
+from agent.runtime.adapters import (
+    build_assistant_message_item,
+    build_function_call_item,
+    close_adapter_stream,
+    nonempty_str,
+    resolve_max_output_tokens,
+    teardown_cancelled_adapter_stream,
+)
 from agent.runtime.types import (
     OUTPUT_CAP_RATIO,
     ModelTurnInput,
@@ -35,9 +37,10 @@ from agent.runtime.types import (
     ToolCallArgsDelta,
     ToolCallDone,
     ToolCallStart,
+    get_field,
+    usage_output_tokens,
 )
 from agent.runtime.wire import ItemWireConverter
-from config import agent_runtime
 from utils.logger import get_logger, log_with_context
 
 logger = get_logger(__name__)
@@ -52,27 +55,25 @@ class _ToolCallAcc:
     started_emitted: bool = False
 
 
-def _field(obj: Any, name: str, default: Any = None) -> Any:
-    if obj is None:
-        return default
-    if isinstance(obj, dict):
-        return obj.get(name, default)
-    return getattr(obj, name, default)
+def _chat_url(provider: ModelProvider) -> str:
+    return (
+        f"{provider.base_url.rstrip('/')}/chat/completions"
+        if provider.base_url
+        else "https://chat.local/v1/chat/completions"
+    )
 
 
-def _nonempty_str(obj: Any, name: str) -> str:
-    value = _field(obj, name)
-    return value if isinstance(value, str) and value else ""
-
-
-def _usage_output_tokens(usage: Any) -> int:
-    if usage is None:
-        return 0
-    for key in ("completion_tokens", "output_tokens"):
-        val = _field(usage, key)
-        if isinstance(val, int) and not isinstance(val, bool) and val > 0:
-            return val
-    return 0
+def _build_insufficient_resource_error(provider: ModelProvider) -> openai.APIError:
+    """Convert DeepSeek ``finish_reason='insufficient_system_resource'`` to an in-stream ``APIError``."""
+    code = "insufficient_system_resource"
+    message = f"Chat Completions stream failed ({code}): provider={provider.name}"
+    exc = openai.APIError(
+        message=message,
+        request=httpx.Request("POST", _chat_url(provider)),
+        body={"error": {"code": code, "message": message}},
+    )
+    exc.code = code
+    return exc
 
 
 class ChatCompletionsStreamAdapter:
@@ -84,36 +85,24 @@ class ChatCompletionsStreamAdapter:
         *,
         provider: ModelProvider,
     ) -> dict[str, Any]:
-        """Build exact ``client.chat.completions.create`` kwargs matching ``OpenAIChatCompletionsModel``."""
-        max_tokens = (
-            turn_input.max_output_tokens
-            if turn_input.max_output_tokens is not None
-            else agent_runtime.AGENT_OPENAI_AGENTS_MAX_OUTPUT_TOKENS
-        )
-        messages = ItemWireConverter.to_chat_messages(
-            turn_input.system_prompt,
-            turn_input.items,
-            replay_reasoning=True,
-        )
-        tools = ItemWireConverter.serialize_tools_chat(turn_input.tools)
-
+        # Intentionally omit Responses-only keys (store, prompt_cache_key) for DeepSeek compatibility.
         kwargs: dict[str, Any] = {
             "model": provider.model,
-            "messages": messages,
+            "messages": ItemWireConverter.to_chat_messages(
+                turn_input.system_prompt,
+                turn_input.items,
+                replay_reasoning=True,
+            ),
             "temperature": turn_input.temperature,
             "top_p": turn_input.top_p,
-            "max_tokens": max_tokens,
+            "max_tokens": resolve_max_output_tokens(turn_input),
             "stream": True,
             "stream_options": {"include_usage": True},
         }
-        if tools:
+        if tools := ItemWireConverter.serialize_tools_chat(turn_input.tools):
             kwargs["tools"] = tools
-        effort = provider.reasoning_effort_for(turn_input.reasoning_effort)
-        if effort:
+        if effort := provider.reasoning_effort_for(turn_input.reasoning_effort):
             kwargs["reasoning_effort"] = effort
-        # Strictly strip Responses-only parameters so failover never leaks them to DeepSeek.
-        kwargs.pop("store", None)
-        kwargs.pop("prompt_cache_key", None)
         return kwargs
 
     async def stream_turn(
@@ -137,7 +126,7 @@ class ChatCompletionsStreamAdapter:
         refusal_parts: list[str] = []
         tool_calls: dict[int, _ToolCallAcc] = {}
         warned_extra_choice = False
-        exiting_via_generator_exit = False
+        exiting_via_cancel = False
 
         try:
             async for chunk in raw_aiter:
@@ -145,19 +134,18 @@ class ChatCompletionsStreamAdapter:
                     started_emitted = True
                     yield ResponseStarted()
 
-                # Overwrite latest_usage on every chunk that carries usage (never double-count),
-                # and never break early on finish_reason so trailing choices=[] usage arrives.
-                chunk_usage = _field(chunk, "usage")
-                if chunk_usage is not None:
+                # Overwrite latest_usage (never double-count) and keep reading after finish_reason
+                # so trailing choices=[] usage frames still arrive.
+                if (chunk_usage := get_field(chunk, "usage")) is not None:
                     latest_usage = chunk_usage
 
-                choices = _field(chunk, "choices")
+                choices = get_field(chunk, "choices")
                 if not isinstance(choices, list) or not choices:
                     continue
 
                 choice = None
                 for candidate in choices:
-                    c_idx = _field(candidate, "index", 0)
+                    c_idx = get_field(candidate, "index", 0)
                     if c_idx == 0 and choice is None:
                         choice = candidate
                     elif c_idx != 0 and not warned_extra_choice:
@@ -172,104 +160,94 @@ class ChatCompletionsStreamAdapter:
                 if choice is None:
                     continue
 
-                chunk_finish_reason = _nonempty_str(choice, "finish_reason")
-                if chunk_finish_reason:
+                if chunk_finish_reason := nonempty_str(choice, "finish_reason"):
                     finish_reason = chunk_finish_reason
 
-                delta = _field(choice, "delta")
+                delta = get_field(choice, "delta")
                 if delta is None:
                     continue
 
-                reasoning_delta = _nonempty_str(delta, "reasoning_content") or _nonempty_str(
-                    delta, "reasoning"
-                )
-                content_delta = _nonempty_str(delta, "content")
-                refusal_delta = _nonempty_str(delta, "refusal")
-                tc_deltas = _field(delta, "tool_calls")
-                has_tc_deltas = isinstance(tc_deltas, list) and len(tc_deltas) > 0
+                reasoning_delta = nonempty_str(delta, "reasoning_content") or nonempty_str(delta, "reasoning")
+                content_delta = nonempty_str(delta, "content")
+                refusal_delta = nonempty_str(delta, "refusal")
+                tc_deltas = get_field(delta, "tool_calls")
+                has_tc_deltas = isinstance(tc_deltas, list) and bool(tc_deltas)
 
-                # Skip empty role/keepalive frames without emitting or resetting timers.
-                if (
-                    not reasoning_delta
-                    and not content_delta
-                    and not refusal_delta
-                    and not has_tc_deltas
-                ):
+                # Skip empty role/keepalive frames without emitting or resetting idle timers.
+                if not (reasoning_delta or content_delta or refusal_delta or has_tc_deltas):
                     continue
 
                 if reasoning_delta:
                     reasoning_parts.append(reasoning_delta)
                     yield ReasoningDelta(delta=reasoning_delta)
-
                 if content_delta:
                     text_parts.append(content_delta)
                     yield TextDelta(delta=content_delta)
-
                 if refusal_delta:
                     refusal_parts.append(refusal_delta)
                     yield RefusalDelta(delta=refusal_delta)
 
                 if has_tc_deltas:
                     for tc in tc_deltas:
-                        raw_idx = _field(tc, "index")
+                        raw_idx = get_field(tc, "index")
                         tc_index = raw_idx if isinstance(raw_idx, int) else 0
-                        acc = tool_calls.get(tc_index)
-                        if acc is None:
-                            acc = _ToolCallAcc(index=tc_index)
-                            tool_calls[tc_index] = acc
+                        acc = tool_calls.setdefault(tc_index, _ToolCallAcc(index=tc_index))
 
-                        tc_id = _nonempty_str(tc, "id")
-                        if tc_id and not acc.call_id:
+                        if (tc_id := nonempty_str(tc, "id")) and not acc.call_id:
                             acc.call_id = tc_id
 
-                        fn = _field(tc, "function")
-                        fn_name = _nonempty_str(fn, "name") if fn is not None else ""
-                        fn_args = _nonempty_str(fn, "arguments") if fn is not None else ""
-
-                        if fn_name:
-                            acc.name += fn_name
-
-                        if not acc.started_emitted and acc.name:
-                            acc.started_emitted = True
-                            yield ToolCallStart(
-                                output_index=tc_index,
-                                item_id="",
-                                call_id=acc.call_id,
-                                name=acc.name,
-                            )
-
-                        if fn_args:
-                            acc.arguments_parts.append(fn_args)
-                            yield ToolCallArgsDelta(
-                                output_index=tc_index,
-                                item_id="",
-                                delta=fn_args,
-                            )
+                        fn = get_field(tc, "function")
+                        if fn is not None:
+                            if fn_name := nonempty_str(fn, "name"):
+                                acc.name += fn_name
+                            if not acc.started_emitted and acc.name:
+                                acc.started_emitted = True
+                                yield ToolCallStart(
+                                    output_index=tc_index,
+                                    item_id="",
+                                    call_id=acc.call_id,
+                                    name=acc.name,
+                                )
+                            if fn_args := nonempty_str(fn, "arguments"):
+                                acc.arguments_parts.append(fn_args)
+                                yield ToolCallArgsDelta(output_index=tc_index, item_id="", delta=fn_args)
 
             reasoning_text = "".join(reasoning_parts)
             text_content = "".join(text_parts)
             refusal_content = "".join(refusal_parts)
             ordered_tool_calls = [tool_calls[idx] for idx in sorted(tool_calls)]
 
+            if finish_reason == "insufficient_system_resource":
+                raise _build_insufficient_resource_error(provider)
+
             if (
-                finish_reason == "content_filter"
-                and not text_content
-                and not refusal_content
-                and not ordered_tool_calls
+                finish_reason is None
+                and latest_usage is None
+                and not reasoning_parts
+                and not text_parts
+                and not refusal_parts
+                and not tool_calls
             ):
-                raise ProviderIncompleteResponseError(
-                    reason="content_filter",
-                    provider=provider.name,
+                raise openai.APIConnectionError(
+                    message=(
+                        f"Chat Completions stream ended unexpectedly with no output "
+                        f"(provider={provider.name})"
+                    ),
+                    request=httpx.Request("POST", _chat_url(provider)),
                 )
 
-            for acc in ordered_tool_calls:
+            if finish_reason == "content_filter" and not (
+                text_content or refusal_content or ordered_tool_calls
+            ):
+                raise ProviderIncompleteResponseError(reason="content_filter", provider=provider.name)
+
+            for idx, acc in enumerate(ordered_tool_calls):
+                if not acc.call_id:
+                    acc.call_id = f"call_{idx}"
                 if not acc.started_emitted and acc.name:
                     acc.started_emitted = True
                     yield ToolCallStart(
-                        output_index=acc.index,
-                        item_id="",
-                        call_id=acc.call_id,
-                        name=acc.name,
+                        output_index=acc.index, item_id="", call_id=acc.call_id, name=acc.name
                     )
                 yield ToolCallDone(
                     output_index=acc.index,
@@ -282,52 +260,30 @@ class ChatCompletionsStreamAdapter:
             output_items: list[dict[str, Any]] = []
             if reasoning_text:
                 output_items.append(
-                    {
-                        "type": "reasoning",
-                        "summary": [{"type": "summary_text", "text": reasoning_text}],
-                    }
+                    {"type": "reasoning", "summary": [{"type": "summary_text", "text": reasoning_text}]}
                 )
             if text_content or refusal_content:
                 msg_content: list[dict[str, Any]] = []
                 if text_content:
-                    msg_content.append(
-                        {"type": "output_text", "text": text_content, "annotations": []}
-                    )
+                    msg_content.append({"type": "output_text", "text": text_content, "annotations": []})
                 if refusal_content:
                     msg_content.append({"type": "refusal", "refusal": refusal_content})
-                output_items.append(
-                    {
-                        "type": "message",
-                        "role": "assistant",
-                        "status": "completed",
-                        "content": msg_content,
-                    }
-                )
+                output_items.append(build_assistant_message_item(msg_content))
             for acc in ordered_tool_calls:
                 output_items.append(
-                    {
-                        "type": "function_call",
-                        "call_id": acc.call_id,
-                        "name": acc.name,
-                        "arguments": "".join(acc.arguments_parts),
-                        "status": "completed",
-                    }
+                    build_function_call_item(acc.call_id, acc.name, "".join(acc.arguments_parts))
                 )
 
             if finish_reason == "length":
-                output_capped = True
-                stop_basis = "finish_reason_length"
-            elif finish_reason is None:
-                output_tokens = _usage_output_tokens(latest_usage)
-                if max_tokens > 0 and output_tokens >= int(max_tokens * OUTPUT_CAP_RATIO):
-                    output_capped = True
-                    stop_basis = "usage_ratio_fallback"
-                else:
-                    output_capped = False
-                    stop_basis = "completed"
+                output_capped, stop_basis = True, "finish_reason_length"
+            elif (
+                finish_reason is None
+                and max_tokens > 0
+                and usage_output_tokens(latest_usage) >= int(max_tokens * OUTPUT_CAP_RATIO)
+            ):
+                output_capped, stop_basis = True, "usage_ratio_fallback"
             else:
-                output_capped = False
-                stop_basis = "completed"
+                output_capped, stop_basis = False, "completed"
 
             yield ResponseDone(
                 output_items=output_items,
@@ -335,25 +291,11 @@ class ChatCompletionsStreamAdapter:
                 output_capped=output_capped,
                 stop_basis=stop_basis,
             )
-        except GeneratorExit:
-            exiting_via_generator_exit = True
+        except (GeneratorExit, asyncio.CancelledError):
+            exiting_via_cancel = True
             raise
         finally:
-            if exiting_via_generator_exit:
-                schedule_settlement = getattr(raw_stream, "_schedule_cancelled_settlement", None)
-                if callable(schedule_settlement):
-                    schedule_settlement()
-                schedule_stream_teardown(raw_aiter, raw_stream)
+            if exiting_via_cancel:
+                teardown_cancelled_adapter_stream(raw_aiter, raw_stream)
             else:
-                aclose = getattr(raw_aiter, "aclose", None)
-                if callable(aclose):
-                    with contextlib.suppress(Exception):
-                        res = aclose()
-                        if inspect.isawaitable(res):
-                            await asyncio.wait_for(res, timeout=STREAM_TEARDOWN_TIMEOUT_S)
-                close = getattr(raw_stream, "close", None)
-                if callable(close):
-                    with contextlib.suppress(Exception):
-                        res = close()
-                        if inspect.isawaitable(res):
-                            await asyncio.wait_for(res, timeout=STREAM_TEARDOWN_TIMEOUT_S)
+                await close_adapter_stream(raw_aiter, raw_stream)

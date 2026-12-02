@@ -1003,6 +1003,7 @@ async def test_sdk_run_recovers_when_retry_succeeds(monkeypatch):
 @pytest.mark.unit
 async def test_runner_uses_request_breaker_from_state():
     """runner 从 state 取请求级熔断器交给 ToolExecutor。"""
+    from agent.core.workflow_events import StreamEventType
     from agent.runtime import runner as runner_module
 
     captured: dict = {}
@@ -1017,11 +1018,8 @@ async def test_runner_uses_request_breaker_from_state():
         "messages": [],
         "tool_failure_breaker": shared,
     }
-    with (
-        patch.object(runner_module, "ToolExecutor", side_effect=fake_tool_executor),
-        pytest.raises(RuntimeError, match="stop after build"),
-    ):
-        _events = [
+    with patch.object(runner_module, "ToolExecutor", side_effect=fake_tool_executor):
+        events = [
             event
             async for event in runner_module.run_native_streaming_agent(
                 state=state, agent_type="writer", system_prompt="sys"
@@ -1029,6 +1027,8 @@ async def test_runner_uses_request_breaker_from_state():
         ]
 
     assert captured["failure_breaker"] is shared
+    assert events[-1].type == StreamEventType.ERROR
+    assert events[-1].data["error_type"] == "RuntimeError"
 
 
 @pytest.mark.asyncio
