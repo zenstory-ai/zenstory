@@ -1,9 +1,4 @@
-"""Primary/backup streaming failover client for the native ZenStory agent runtime.
-
-Implements failover, dual-key stickiness, preamble holdback, reasoning-only
-failover, two-branch error handling, served-identity callbacks, and 0-token failed
-attempt ledger semantics directly on ``AsyncOpenAI`` stream adapters.
-"""
+"""Primary/backup streaming failover client for the native ZenStory agent runtime."""
 
 from __future__ import annotations
 
@@ -49,10 +44,7 @@ def log_thinking_before_answer(
     output_tokens: int | None = None,
     key_slot: str | None = None,
 ) -> None:
-    """One line per streamed agent model call: how much it thought before answering (numbers only).
-
-    ``first_answer_ms`` is ``None`` when the call produced no text, refusal, or tool arguments.
-    """
+    """Log per-call thinking-before-answer metrics (``first_answer_ms=None`` if no answer output)."""
     from services.usage.llm_usage_service import elapsed_ms
 
     log_with_context(
@@ -94,19 +86,12 @@ class FailoverStreamClient:
         self._adapter_factory = adapter_factory or adapter_for_provider
         self._client_factory = client_factory or llm_providers.get_async_client
 
-        # Provider/model/key identity that served the latest call (usage ledger, logs, cache key).
         self.served_provider_name: str | None = None
         self.served_model: str | None = None
         self.served_key_slot: str | None = None
-        # Timing of the latest successful call, taken once by usage metering.
         self._call_timing: CallTiming | None = None
-        # Latest successful call's thinking before first answer output:
-        # (reasoning_chars, first_answer_ms | None), taken once by usage metering.
         self._thinking_before_answer: tuple[int, int | None] | None = None
-        # Upstream provider exception that escaped the latest call after failover was
-        # exhausted or disallowed; read by runner to classify terminal model failures.
         self._unrecovered_provider_error: BaseException | None = None
-        # Output truncation metadata from the latest ResponseDone.
         self.last_response_output_capped: bool = False
         self.last_response_stop_basis: str = ""
 
@@ -135,10 +120,7 @@ class FailoverStreamClient:
         exc: BaseException,
         ttft_ms: int | None = None,
     ) -> None:
-        """Write a zero-token ledger row for a failed or cancelled attempt (never raises).
-
-        Our own refusal before the request (the cost backstop) is not an attempt and writes nothing.
-        """
+        """Write a zero-token ledger row for a failed/cancelled attempt (skips pre-request refusals)."""
         if self._usage_attribution is None:
             return
         from services.usage.llm_usage_service import (
@@ -168,11 +150,10 @@ class FailoverStreamClient:
         if self._on_served_provider is not None:
             self._on_served_provider(provider)
 
-    async def stream_turn(
-        self,
-        turn_input: ModelTurnInput,
-    ) -> AsyncIterator[ProviderStreamEvent]:
+    async def stream_turn(self, turn_input: ModelTurnInput) -> AsyncIterator[ProviderStreamEvent]:
         """Stream one model turn with preamble holdback, reasoning-only failover, and timeouts."""
+        from services.usage.llm_usage_service import elapsed_ms
+
         effective_session_id = (
             turn_input.session_id if turn_input.session_id is not None else self._session_id
         )
@@ -192,25 +173,20 @@ class FailoverStreamClient:
 
         for index, provider in enumerate(ordered):
             preamble: list[ProviderStreamEvent] = []
-            started = False
-            answered = False
+            started = answered = completed = exiting_via_generator_exit = False
             attempt_started = time.monotonic()
             ttft_ms: int | None = None
             thinking_chars = 0
             first_answer_ms: int | None = None
-            completed = False
             self.last_response_output_capped = False
             self.last_response_stop_basis = ""
             guarded_stream: Any = None
-            exiting_via_generator_exit = False
 
             try:
-                adapter = self._adapter_factory(provider)
-                client = self._client_factory(provider)
-                raw_stream = adapter.stream_turn(
+                raw_stream = self._adapter_factory(provider).stream_turn(
                     resolved_input,
                     provider=provider,
-                    client=client,
+                    client=self._client_factory(provider),
                 )
                 guarded_stream = iter_with_stream_timeouts(
                     raw_stream,
@@ -219,28 +195,19 @@ class FailoverStreamClient:
                     provider_name=provider.name,
                 )
                 async for event in guarded_stream:
-                    is_output_delta = (
-                        isinstance(
-                            event,
-                            ReasoningDelta | TextDelta | RefusalDelta | ToolCallArgsDelta,
-                        )
-                        and event.delta != ""
-                    )
-                    if ttft_ms is None and is_output_delta:
-                        from services.usage.llm_usage_service import elapsed_ms
-
-                        ttft_ms = elapsed_ms(attempt_started)
-
-                    if (
+                    is_answer_delta = (
                         isinstance(event, TextDelta | RefusalDelta | ToolCallArgsDelta)
                         and event.delta != ""
-                    ):
-                        if not answered:
-                            from services.usage.llm_usage_service import elapsed_ms
+                    )
+                    is_reasoning_delta = isinstance(event, ReasoningDelta) and event.delta != ""
+                    if ttft_ms is None and (is_answer_delta or is_reasoning_delta):
+                        ttft_ms = elapsed_ms(attempt_started)
 
+                    if is_answer_delta:
+                        if not answered:
                             first_answer_ms = elapsed_ms(attempt_started)
-                        answered = True
-                    elif isinstance(event, ReasoningDelta) and not answered:
+                            answered = True
+                    elif is_reasoning_delta and not answered:
                         thinking_chars += len(event.delta)
 
                     if isinstance(event, ResponseDone):
@@ -261,12 +228,8 @@ class FailoverStreamClient:
                         preamble.clear()
 
                     yield event
-            except GeneratorExit as exc:
-                exiting_via_generator_exit = True
-                if not completed:
-                    self._record_failed_attempt(provider, attempt_started, exc, ttft_ms)
-                raise
-            except asyncio.CancelledError as exc:
+            except (GeneratorExit, asyncio.CancelledError) as exc:
+                exiting_via_generator_exit = isinstance(exc, GeneratorExit)
                 if not completed:
                     self._record_failed_attempt(provider, attempt_started, exc, ttft_ms)
                 raise
@@ -290,8 +253,7 @@ class FailoverStreamClient:
 
                 can_failover = False
                 if llm_failover.is_provider_unavailable(exc):
-                    # Pins the session to the other provider (or cools this key) and counts
-                    # towards the provider's circuit breaker.
+                    # Pins session / cools key and counts toward the provider circuit breaker.
                     key_cooled = (
                         await llm_failover.arecord_failure(provider, effective_session_id, exc)
                         or key_cooled
@@ -304,6 +266,15 @@ class FailoverStreamClient:
 
                 if can_failover:
                     if answered or completed or index + 1 >= len(ordered):
+                        reason = (
+                            "response_completed"
+                            if completed
+                            else "answer_started"
+                            if answered
+                            else "single_provider"
+                            if len(ordered) == 1
+                            else "providers_exhausted"
+                        )
                         log_with_context(
                             logger,
                             30,  # WARNING
@@ -313,28 +284,15 @@ class FailoverStreamClient:
                             provider_index=index,
                             answer_started=answered,
                             response_completed=completed,
-                            reason=(
-                                "response_completed"
-                                if completed
-                                else "answer_started"
-                                if answered
-                                else "single_provider"
-                                if len(ordered) == 1
-                                else "providers_exhausted"
-                            ),
+                            reason=reason,
                         )
                     elif ItemWireConverter.rejects_missing_tool_turn_reasoning(
                         ordered[index + 1], resolved_input.items
                     ):
-                        llm_failover.log_failover_skipped(
-                            provider, ordered[index + 1], call_site="agent"
-                        )
+                        llm_failover.log_failover_skipped(provider, ordered[index + 1], call_site="agent")
                     else:
                         llm_failover.log_failover(
-                            provider,
-                            ordered[index + 1],
-                            call_site="agent",
-                            after_reasoning=started,
+                            provider, ordered[index + 1], call_site="agent", after_reasoning=started
                         )
                         continue
 

@@ -1,18 +1,10 @@
 """Two-tier stream timeouts and detached 2s teardown for the pull-based native loop.
 
-Key pull-loop invariant:
-- Phase 1 (``first_event_timeout_s``): wall-clock deadline until the first meaningful
-  progress event arrives. Empty deltas and lifecycle frames (``ResponseStarted``,
-  ``ToolCallStart``, ``ToolCallDone``) never reset this timer.
-- Phase 2 (``idle_timeout_s``): **upstream-only** silence budget. Only time spent
-  awaiting ``aiter.__anext__()`` is charged against ``idle_timeout_s``; time spent
-  suspended at downstream ``yield`` (e.g., ``StreamAdapter`` saving a ``<file>`` body
-  to PostgreSQL for up to 15s, or slow SSE client reads) is excluded so downstream
-  backpressure never false-trips the upstream LLM idle timeout.
-- On timeout or ``GeneratorExit``, cleanup is detached into a bounded 2s background
-  task so a wedged TCP socket never blocks failover or awaits inside ``GeneratorExit``.
-
-Zero ``agents.*`` imports.
+- Phase 1 (``first_event_timeout_s``): wall-clock deadline until the first meaningful progress
+  event; empty deltas and lifecycle frames never reset this timer.
+- Phase 2 (``idle_timeout_s``): upstream-only silence budget; time suspended at downstream
+  ``yield`` is excluded so backpressure never false-trips upstream idle timeout.
+- On timeout or ``GeneratorExit``, stream teardown detaches into a bounded 2s background task.
 """
 
 from __future__ import annotations
@@ -38,7 +30,6 @@ from utils.logger import get_logger, log_with_context
 
 logger = get_logger(__name__)
 
-# Bounded timeout for detached background teardown of a timed-out/wedged stream.
 STREAM_TEARDOWN_TIMEOUT_S = 2.0
 _STREAM_TEARDOWN_TIMEOUT_S = STREAM_TEARDOWN_TIMEOUT_S
 # Strong references to detached teardown tasks so GC never drops them mid-cleanup.
@@ -70,7 +61,6 @@ def is_meaningful_stream_progress(event: Any) -> bool:
     if isinstance(event, ResponseStarted | ToolCallStart | ToolCallDone):
         return False
 
-    # Fallback for duck-typed raw events (used in isolated timeout unit tests).
     event_type = getattr(event, "type", None)
     if event_type in _RAW_TERMINAL_EVENT_TYPES:
         return True
@@ -80,16 +70,39 @@ def is_meaningful_stream_progress(event: Any) -> bool:
     return delta is _MISSING or (isinstance(delta, str) and delta != "")
 
 
+async def _invoke_close_bounded(fn: Any, timeout_s: float) -> None:
+    if timeout_s <= 0:
+        return
+    with contextlib.suppress(Exception):
+        res = fn()
+        if inspect.isawaitable(res):
+            await asyncio.wait_for(res, timeout=timeout_s)
+
+
+async def close_stream_bounded(
+    aiter: Any,
+    stream: Any | None = None,
+    *,
+    timeout_s: float | None = None,
+) -> None:
+    """Close ``aiter.aclose()`` and optionally ``stream.close()`` with bounded waits."""
+    effective_timeout = _STREAM_TEARDOWN_TIMEOUT_S if timeout_s is None else timeout_s
+    aclose = getattr(aiter, "aclose", None)
+    if callable(aclose):
+        await _invoke_close_bounded(aclose, effective_timeout)
+    if stream is not None:
+        close = getattr(stream, "close", None)
+        if callable(close):
+            await _invoke_close_bounded(close, effective_timeout)
+
+
 def _schedule_stream_teardown(
     aiter: Any,
     stream: Any | None = None,
     *,
     timeout_s: float | None = None,
 ) -> asyncio.Task[Any] | None:
-    """Detach and close a timed-out/wedged stream in the background with a bounded timeout.
-
-    Safe to call inside ``GeneratorExit`` / ``finally`` without awaiting inline.
-    """
+    """Detach and close a timed-out/wedged stream in the background (safe inside ``GeneratorExit``)."""
     aclose = getattr(aiter, "aclose", None)
     has_aclose = callable(aclose)
     close = (
@@ -106,19 +119,9 @@ def _schedule_stream_teardown(
     async def _teardown() -> None:
         deadline = time.monotonic() + max(0.0, effective_timeout)
         if has_aclose:
-            remaining = deadline - time.monotonic()
-            if remaining > 0:
-                with contextlib.suppress(Exception):
-                    res = aclose()
-                    if inspect.isawaitable(res):
-                        await asyncio.wait_for(res, timeout=remaining)
+            await _invoke_close_bounded(aclose, deadline - time.monotonic())
         if has_close:
-            remaining = deadline - time.monotonic()
-            if remaining > 0:
-                with contextlib.suppress(Exception):
-                    res = close()
-                    if inspect.isawaitable(res):
-                        await asyncio.wait_for(res, timeout=remaining)
+            await _invoke_close_bounded(close, deadline - time.monotonic())
 
     try:
         loop = asyncio.get_running_loop()
@@ -133,12 +136,7 @@ def _schedule_stream_teardown(
 schedule_stream_teardown = _schedule_stream_teardown
 
 
-def _build_stream_timeout_error(
-    provider_name: str,
-    *,
-    phase: str,
-    timeout_s: float,
-) -> TimeoutError:
+def _build_stream_timeout_error(provider_name: str, *, phase: str, timeout_s: float) -> TimeoutError:
     log_with_context(
         logger,
         30,  # WARNING
@@ -151,9 +149,7 @@ def _build_stream_timeout_error(
         return TimeoutError(
             f"{provider_name} stream produced no output before first_event for {timeout_s:g}s (first_event timeout)"
         )
-    return TimeoutError(
-        f"{provider_name} stream produced no output for {timeout_s:g}s (idle timeout)"
-    )
+    return TimeoutError(f"{provider_name} stream produced no output for {timeout_s:g}s (idle timeout)")
 
 
 async def iter_with_stream_timeouts(
@@ -163,87 +159,47 @@ async def iter_with_stream_timeouts(
     idle_timeout_s: float,
     provider_name: str,
 ) -> AsyncIterator[Any]:
-    """Yield events from ``stream`` with two-tier timeouts and pull-loop yield-time exclusion.
-
-    - Phase 1 (``first_event``): waits up to ``first_event_timeout_s`` (wall clock) until
-      the first meaningful progress event arrives (``0`` disables Phase 1).
-    - Phase 2 (``idle``): after first meaningful progress, tracks a per-gap upstream wait
-      budget of ``idle_timeout_s`` (``0`` disables Phase 2). Only time spent awaiting
-      ``aiter.__anext__()`` decrements the budget; time suspended at downstream ``yield``
-      is never counted. Non-meaningful frames do not reset the remaining budget.
-    - On timeout or ``GeneratorExit``, ``aclose()`` is detached via 2s background teardown.
-    """
+    """Yield events from ``stream`` with two-tier timeouts and pull-loop yield-time exclusion."""
     aiter = stream.__aiter__()
     received_first_meaningful = False
-    phase1_deadline: float | None = (
-        time.monotonic() + first_event_timeout_s if first_event_timeout_s > 0 else None
-    )
+    phase1_deadline = time.monotonic() + first_event_timeout_s if first_event_timeout_s > 0 else None
     phase2_budget_remaining: float | None = None
     timed_out = False
     exiting_via_generator_exit = False
     try:
         while True:
             if not received_first_meaningful:
-                if phase1_deadline is not None:
-                    remaining = phase1_deadline - time.monotonic()
-                    if remaining <= 0:
-                        timed_out = True
-                        raise _build_stream_timeout_error(
-                            provider_name,
-                            phase="first_event",
-                            timeout_s=first_event_timeout_s,
-                        )
-                    cm = asyncio.timeout(remaining)
-                    try:
-                        async with cm:
-                            event = await aiter.__anext__()
-                    except StopAsyncIteration:
-                        break
-                    except TimeoutError:
-                        if cm.expired():
-                            timed_out = True
-                            raise _build_stream_timeout_error(
-                                provider_name,
-                                phase="first_event",
-                                timeout_s=first_event_timeout_s,
-                            ) from None
-                        raise
-                else:
-                    try:
-                        event = await aiter.__anext__()
-                    except StopAsyncIteration:
-                        break
+                phase, configured_s = "first_event", first_event_timeout_s
+                budget = phase1_deadline - time.monotonic() if phase1_deadline is not None else None
             else:
-                if phase2_budget_remaining is not None:
-                    if phase2_budget_remaining <= 0:
+                phase, configured_s = "idle", idle_timeout_s
+                budget = phase2_budget_remaining
+
+            if budget is not None:
+                if budget <= 0:
+                    timed_out = True
+                    raise _build_stream_timeout_error(provider_name, phase=phase, timeout_s=configured_s)
+                wait_started = time.monotonic()
+                cm = asyncio.timeout(budget)
+                try:
+                    async with cm:
+                        event = await aiter.__anext__()
+                except StopAsyncIteration:
+                    break
+                except TimeoutError:
+                    if cm.expired():
                         timed_out = True
                         raise _build_stream_timeout_error(
-                            provider_name,
-                            phase="idle",
-                            timeout_s=idle_timeout_s,
-                        )
-                    wait_started = time.monotonic()
-                    cm = asyncio.timeout(phase2_budget_remaining)
-                    try:
-                        async with cm:
-                            event = await aiter.__anext__()
-                    except StopAsyncIteration:
-                        break
-                    except TimeoutError:
-                        if cm.expired():
-                            timed_out = True
-                            raise _build_stream_timeout_error(
-                                provider_name,
-                                phase="idle",
-                                timeout_s=idle_timeout_s,
-                            ) from None
-                        raise
-                    phase2_budget_remaining -= max(0.0, time.monotonic() - wait_started)
-                else:
-                    try:
-                        event = await aiter.__anext__()
-                    except StopAsyncIteration:
-                        break
+                            provider_name, phase=phase, timeout_s=configured_s
+                        ) from None
+                    raise
+                if received_first_meaningful:
+                    phase2_budget_remaining = budget - max(0.0, time.monotonic() - wait_started)
+            else:
+                try:
+                    event = await aiter.__anext__()
+                except StopAsyncIteration:
+                    break
 
             if is_meaningful_stream_progress(event):
                 received_first_meaningful = True
@@ -256,9 +212,4 @@ async def iter_with_stream_timeouts(
         if timed_out or exiting_via_generator_exit:
             _schedule_stream_teardown(aiter, stream)
         else:
-            aclose = getattr(aiter, "aclose", None)
-            if callable(aclose):
-                with contextlib.suppress(Exception):
-                    res = aclose()
-                    if inspect.isawaitable(res):
-                        await asyncio.wait_for(res, timeout=_STREAM_TEARDOWN_TIMEOUT_S)
+            await close_stream_bounded(aiter)

@@ -1,14 +1,13 @@
 """Single source of truth for Responses and Chat Completions wire serialization.
 
-Shared by the native runtime stream adapters, failover prechecks, and
-``agent/loop/compaction.py``. Preserves exact key order and field parity with
-frozen ``wire_parity_golden.json`` so KV prompt-prefix caches and rolling-deploy
-Redis ``wire_prefix_cache`` entries remain byte-compatible.
+Shared by stream adapters, failover prechecks, and ``agent/loop/compaction.py``.
+Preserves exact key order and field parity with ``wire_parity_golden.json`` so KV
+prefix caches and Redis ``wire_prefix_cache`` entries remain byte-compatible.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from typing import TYPE_CHECKING, Any
 
 from agent.tools.registry import get_exposed_tools
@@ -16,37 +15,39 @@ from agent.tools.registry import get_exposed_tools
 if TYPE_CHECKING:
     from agent.core.llm_providers import ModelProvider
 
-# Placeholder ID emitted by legacy openai-agents Chat Completions paths; never emitted
-# by native adapters and always stripped when reading legacy Redis cache entries.
+# Legacy placeholder ID stripped when reading older Redis wire_prefix_cache entries.
 FAKE_RESPONSES_ID = "__fake_id__"
 
+_DEFAULT_PARAMS_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": True,
+}
 
-def _extract_params_schema(tool_schema: dict[str, Any]) -> dict[str, Any]:
-    schema = tool_schema.get("input_schema")
-    if isinstance(schema, dict):
-        return schema
-    return {"type": "object", "properties": {}, "additionalProperties": True}
+
+def _iter_named_tools(
+    tools: Sequence[dict[str, Any]] | None,
+) -> Iterator[tuple[str, str, dict[str, Any]]]:
+    for tool_schema in get_exposed_tools() if tools is None else tools:
+        name = str(tool_schema.get("name") or "").strip()
+        if not name:
+            continue
+        schema = tool_schema.get("input_schema")
+        params = schema if isinstance(schema, dict) else dict(_DEFAULT_PARAMS_SCHEMA)
+        yield name, str(tool_schema.get("description") or ""), params
 
 
 def _extract_reasoning_text(item: dict[str, Any]) -> str | None:
-    """Extract plain reasoning text from either Chat ``summary`` or Responses ``content``."""
-    summary = item.get("summary")
-    if isinstance(summary, list) and summary:
+    """Extract plain reasoning text from Chat ``summary`` or Responses ``content``."""
+    for field_name, required_type in (("summary", None), ("content", "reasoning_text")):
+        entries = item.get(field_name)
+        if not isinstance(entries, list) or not entries:
+            continue
         parts = [
             part["text"]
-            for part in summary
-            if isinstance(part, dict) and isinstance(part.get("text"), str) and part["text"]
-        ]
-        if parts:
-            return "\n".join(parts)
-
-    content = item.get("content")
-    if isinstance(content, list) and content:
-        parts = [
-            part["text"]
-            for part in content
+            for part in entries
             if isinstance(part, dict)
-            and part.get("type") == "reasoning_text"
+            and (required_type is None or part.get("type") == required_type)
             and isinstance(part.get("text"), str)
             and part["text"]
         ]
@@ -73,29 +74,23 @@ def _convert_content_parts(content: Any, *, text_only: bool = False) -> Any:
             image_url = part.get("image_url")
             if not image_url:
                 raise ValueError(f"Only image URLs are supported for input_image: {part!r}")
-            detail = part.get("detail", "auto")
-            if detail == "original":
-                detail = "high"
+            detail = "high" if part.get("detail") == "original" else part.get("detail", "auto")
             out.append({"type": "image_url", "image_url": {"url": image_url, "detail": detail}})
         elif ptype == "input_audio" and not text_only:
-            audio_payload = part.get("input_audio")
-            if not isinstance(audio_payload, dict) or not audio_payload.get("data") or not audio_payload.get("format"):
+            audio = part.get("input_audio")
+            if not isinstance(audio, dict) or not audio.get("data") or not audio.get("format"):
                 raise ValueError(f"input_audio requires data and format: {part!r}")
             out.append(
                 {
                     "type": "input_audio",
-                    "input_audio": {
-                        "data": audio_payload["data"],
-                        "format": audio_payload["format"],
-                    },
+                    "input_audio": {"data": audio["data"], "format": audio["format"]},
                 }
             )
         elif ptype == "input_file" and not text_only:
-            file_data: dict[str, Any] = {}
             if part.get("file_data"):
-                file_data["file_data"] = part["file_data"]
+                file_data: dict[str, Any] = {"file_data": part["file_data"]}
             elif part.get("file_id"):
-                file_data["file_id"] = part["file_id"]
+                file_data = {"file_id": part["file_id"]}
             else:
                 raise ValueError(f"Only file_data or file_id is supported for input_file: {part!r}")
             if part.get("filename"):
@@ -114,63 +109,42 @@ class ItemWireConverter:
         cls,
         tools: Sequence[dict[str, Any]] | None = None,
     ) -> list[dict[str, Any]]:
-        """Serialize tools for ``/v1/responses`` with exact SDK key order and fields."""
-        source = get_exposed_tools() if tools is None else tools
-        serialized: list[dict[str, Any]] = []
-        for tool_schema in source:
-            name = str(tool_schema.get("name") or "").strip()
-            if not name:
-                continue
-            serialized.append(
-                {
-                    "name": name,
-                    "parameters": _extract_params_schema(tool_schema),
-                    "strict": False,
-                    "type": "function",
-                    "description": str(tool_schema.get("description") or ""),
-                }
-            )
-        return serialized
+        # Key order preserved for wire_parity_golden.json / KV prefix stability.
+        return [
+            {
+                "name": name,
+                "parameters": params,
+                "strict": False,
+                "type": "function",
+                "description": description,
+            }
+            for name, description, params in _iter_named_tools(tools)
+        ]
 
     @classmethod
     def serialize_tools_chat(
         cls,
         tools: Sequence[dict[str, Any]] | None = None,
     ) -> list[dict[str, Any]]:
-        """Serialize tools for ``/v1/chat/completions`` with exact SDK key order and ``strict: False``."""
-        source = get_exposed_tools() if tools is None else tools
-        serialized: list[dict[str, Any]] = []
-        for tool_schema in source:
-            name = str(tool_schema.get("name") or "").strip()
-            if not name:
-                continue
-            serialized.append(
-                {
-                    "type": "function",
-                    "function": {
-                        "name": name,
-                        "description": str(tool_schema.get("description") or ""),
-                        "parameters": _extract_params_schema(tool_schema),
-                        "strict": False,
-                    },
-                }
-            )
-        return serialized
+        return [
+            {
+                "type": "function",
+                "function": {
+                    "name": name,
+                    "description": description,
+                    "parameters": params,
+                    "strict": False,
+                },
+            }
+            for name, description, params in _iter_named_tools(tools)
+        ]
 
     @classmethod
-    def to_responses_input(
-        cls,
-        items: str | Sequence[dict[str, Any]],
-    ) -> list[dict[str, Any]]:
-        """Convert canonical items to ``/v1/responses`` ``input`` list without mutating inputs.
+    def to_responses_input(cls, items: str | Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Convert canonical items to ``/v1/responses`` ``input`` without mutating inputs.
 
-        - Preserves valid Responses ``reasoning`` items (those carrying ``encrypted_content``
-          and no ``provider_data``), ``message``, ``function_call``, ``function_call_output``,
-          and shorthand ``user``/``assistant`` dicts.
-        - Drops Chat Completions synthetic ``reasoning`` items (containing ``provider_data``
-          or missing ``encrypted_content``).
-        - Strips legacy ``id == "__fake_id__"`` and ``provider_data`` keys for rolling-deploy
-          cross-read compatibility with Redis ``wire_prefix_cache``.
+        Preserves Responses ``reasoning`` items with opaque ``encrypted_content``, drops
+        synthetic Chat ``reasoning`` items, and strips legacy ``__fake_id__`` / ``provider_data``.
         """
         if isinstance(items, str):
             return [{"role": "user", "content": items}]
@@ -204,23 +178,10 @@ class ItemWireConverter:
         *,
         replay_reasoning: bool = True,
     ) -> list[dict[str, Any]]:
-        """Convert canonical items to ``/v1/chat/completions`` ``messages`` list.
-
-        Exact byte-level parity with ``OpenAIChatCompletionsModel`` +
-        ``bridge_responses_reasoning_for_chat_completions`` + ``Converter.items_to_messages``:
-        - Prepends ``{"content": system_prompt, "role": "system"}`` when ``system_prompt`` is non-empty.
-        - Extracts reasoning from both Responses ``content[].reasoning_text`` and Chat
-          ``summary[].summary_text`` and attaches it as ``reasoning_content`` on the
-          following assistant message.
-        - Merges consecutive ``function_call`` items into one assistant message's ``tool_calls``,
-          with ``"content": None`` (JSON ``null``) when no assistant text precedes them.
-        - Flattens ``type="message"`` assistant items (with or without ``id``) to
-          ``role="assistant"`` and converts ``function_call_output`` to ``role="tool"``.
-        """
+        """Convert canonical items to ``/v1/chat/completions`` ``messages`` (exact golden parity)."""
         result: list[dict[str, Any]] = []
         if system_prompt:
             result.append({"content": system_prompt, "role": "system"})
-
         if isinstance(items, str):
             result.append({"role": "user", "content": items})
             return result
@@ -228,7 +189,7 @@ class ItemWireConverter:
         current_assistant_msg: dict[str, Any] | None = None
         pending_reasoning_content: str | None = None
 
-        def flush_assistant_message(*, clear_pending_reasoning: bool = True) -> None:
+        def flush_assistant(*, clear_pending_reasoning: bool = True) -> None:
             nonlocal current_assistant_msg, pending_reasoning_content
             if current_assistant_msg is not None:
                 if not current_assistant_msg.get("tool_calls"):
@@ -244,17 +205,6 @@ class ItemWireConverter:
                 assistant_msg["reasoning_content"] = pending_reasoning_content
                 pending_reasoning_content = None
 
-        def ensure_assistant_message() -> dict[str, Any]:
-            nonlocal current_assistant_msg
-            if current_assistant_msg is None:
-                current_assistant_msg = {
-                    "role": "assistant",
-                    "content": None,
-                    "tool_calls": [],
-                }
-            apply_pending_reasoning(current_assistant_msg)
-            return current_assistant_msg
-
         for item in items:
             if not isinstance(item, dict):
                 raise ValueError(f"Unsupported non-dict item in chat conversion: {item!r}")
@@ -262,21 +212,19 @@ class ItemWireConverter:
             item_type = item.get("type")
 
             if item_type == "reasoning":
-                flush_assistant_message(clear_pending_reasoning=True)
+                flush_assistant(clear_pending_reasoning=True)
                 if replay_reasoning:
                     pending_reasoning_content = _extract_reasoning_text(item)
                 continue
 
             if item_type == "message" and item.get("role") == "assistant":
                 raw_content = item.get("content")
-                # Shorthand EasyInputMessage with explicit type="message" and string content
                 if isinstance(raw_content, str) and "status" not in item and "id" not in item:
-                    flush_assistant_message(clear_pending_reasoning=True)
+                    flush_assistant(clear_pending_reasoning=True)
                     result.append({"role": "assistant", "content": raw_content})
                     continue
 
-                # Canonical / Responses output message (with or without "id")
-                flush_assistant_message(clear_pending_reasoning=False)
+                flush_assistant(clear_pending_reasoning=False)
                 new_asst: dict[str, Any] = {"role": "assistant"}
                 text_segments: list[str] = []
                 if isinstance(raw_content, str):
@@ -287,12 +235,10 @@ class ItemWireConverter:
                             continue
                         ptype = part.get("type")
                         if ptype in ("output_text", "input_text", "text"):
-                            text = part.get("text")
-                            if isinstance(text, str):
+                            if isinstance(text := part.get("text"), str):
                                 text_segments.append(text)
                         elif ptype == "refusal":
-                            refusal = part.get("refusal")
-                            if isinstance(refusal, str):
+                            if isinstance(refusal := part.get("refusal"), str):
                                 new_asst["refusal"] = refusal
                         else:
                             raise ValueError(f"Unknown content type in assistant message: {part!r}")
@@ -304,91 +250,68 @@ class ItemWireConverter:
                 continue
 
             if item_type == "function_call":
-                asst = ensure_assistant_message()
+                # Keep "content": None (JSON null) when tool calls have no preceding assistant text.
+                if current_assistant_msg is None:
+                    current_assistant_msg = {"role": "assistant", "content": None, "tool_calls": []}
+                apply_pending_reasoning(current_assistant_msg)
                 raw_args = item.get("arguments")
-                arguments = raw_args if isinstance(raw_args, str) and raw_args else "{}"
-                asst["tool_calls"].append(
+                current_assistant_msg["tool_calls"].append(
                     {
                         "id": str(item.get("call_id") or ""),
                         "type": "function",
                         "function": {
                             "name": str(item.get("name") or ""),
-                            "arguments": arguments,
+                            "arguments": raw_args if isinstance(raw_args, str) and raw_args else "{}",
                         },
                     }
                 )
                 continue
 
             if item_type == "function_call_output":
-                flush_assistant_message(clear_pending_reasoning=True)
+                flush_assistant(clear_pending_reasoning=True)
                 raw_output = item.get("output")
-                output_content = (
-                    raw_output
-                    if isinstance(raw_output, str)
-                    else _convert_content_parts(raw_output, text_only=True)
-                )
                 result.append(
                     {
                         "role": "tool",
                         "tool_call_id": str(item.get("call_id") or ""),
-                        "content": output_content,
+                        "content": (
+                            raw_output
+                            if isinstance(raw_output, str)
+                            else _convert_content_parts(raw_output, text_only=True)
+                        ),
                     }
                 )
                 continue
 
             if "role" in item and "content" in item:
                 role = item["role"]
-                content = item["content"]
-                flush_assistant_message(clear_pending_reasoning=True)
-                if role == "user":
-                    result.append(
-                        {
-                            "role": "user",
-                            "content": _convert_content_parts(content, text_only=False),
-                        }
-                    )
-                elif role in ("system", "developer", "assistant"):
-                    result.append(
-                        {
-                            "role": role,
-                            "content": _convert_content_parts(content, text_only=True),
-                        }
-                    )
-                else:
+                flush_assistant(clear_pending_reasoning=True)
+                if role not in ("user", "system", "developer", "assistant"):
                     raise ValueError(f"Unexpected role in message item: {role!r}")
+                result.append(
+                    {
+                        "role": role,
+                        "content": _convert_content_parts(item["content"], text_only=role != "user"),
+                    }
+                )
                 continue
 
             raise ValueError(f"Unhandled item type or structure: {item!r}")
 
-        flush_assistant_message(clear_pending_reasoning=True)
+        flush_assistant(clear_pending_reasoning=True)
         return result
 
     @classmethod
-    def rejects_missing_tool_turn_reasoning(
-        cls,
-        provider: ModelProvider,
-        items: Any,
-    ) -> bool:
-        """Whether ``provider`` would reject ``items`` with HTTP 400 for missing tool-turn reasoning.
-
-        DeepSeek in thinking mode rejects an assistant tool-call message after the last
-        ``user`` message when ``reasoning_content`` is missing/empty. Checked against the
-        exact ``to_chat_messages("", items)`` wire payload; conversion errors fail open
-        (return ``False``) to preserve existing failover behavior.
-        """
+    def rejects_missing_tool_turn_reasoning(cls, provider: ModelProvider, items: Any) -> bool:
+        """Whether ``provider`` (e.g. DeepSeek thinking) rejects missing tool-turn ``reasoning_content``."""
         if not provider.kind.requires_tool_turn_reasoning or isinstance(items, str):
             return False
         try:
             messages = cls.to_chat_messages("", items, replay_reasoning=True)
         except Exception:  # noqa: BLE001
             return False
-        last_user = max(
-            (i for i, m in enumerate(messages) if m.get("role") == "user"),
-            default=-1,
-        )
+        last_user = max((i for i, m in enumerate(messages) if m.get("role") == "user"), default=-1)
         return any(
-            m.get("role") == "assistant"
-            and m.get("tool_calls")
-            and not m.get("reasoning_content")
+            m.get("role") == "assistant" and m.get("tool_calls") and not m.get("reasoning_content")
             for m in messages[last_user + 1 :]
         )

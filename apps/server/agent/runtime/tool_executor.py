@@ -1,11 +1,4 @@
-"""Sequential project tool executor (concurrency=1) with 5-layer sync guard pipeline.
-
-Ports all ZenStory domain guards from the legacy SDK adapter directly onto
-``AgentRequestContext`` without any ``openai-agents`` or ``RunContextWrapper``
-dependency.
-
-Zero external agent-SDK imports.
-"""
+"""Sequential project tool executor (concurrency=1) with 5-layer sync guard pipeline."""
 
 from __future__ import annotations
 
@@ -23,22 +16,16 @@ from agent.runtime.guards.events import (
 )
 from agent.runtime.guards.repeat_edit_guard import RepeatEditGuard
 from agent.runtime.guards.repeat_read_guard import RepeatReadGuard
-from agent.runtime.guards.tool_failure_breaker import (
-    ToolFailureBreaker,
-    _parse_error_payload,
-)
+from agent.runtime.guards.tool_failure_breaker import ToolFailureBreaker
 from agent.tools.registry import TOOL_FUNCTIONS, get_exposed_tools
 from agent.tools.tool_context import AgentRequestContext
 from utils.logger import get_logger, log_with_context
 
 logger = get_logger(__name__)
 
-# 两次回复协议：上一次回复建好的文件，这一次回复必须先以 <file> 开头写正文。
-# 只读/元数据工具与不占用 <file> 槽位的 create_file（folder / empty=True / source_text）以及
-# 针对同一待写目标的重复 write_chapter / create_file 允许有限次数继续执行（附带简洁提醒或走工具既有幂等吸收，
-# 不触发 file_body_pending / runner 提前结束；上限 _MAX_OVERDUE_NON_CONFLICTING_CALLS=2，第 3 次起硬挡回）；
-# 真正冲突的写操作（edit_file / delete_file[除精确取消] / rename_file / 另一章 write_chapter /
-# 新的待写 create_file / batch_replace_files）照旧以 file_body_pending 硬挡回。
+# 两次回复协议：待写 <file> 槽位未写完前，只读/元数据及不占槽位的 create_file 最多放行 2 次
+# （附带提醒），同目标 write_chapter/create_file 重复最多放行 1 次由工具层吸收；其余冲突写操作以
+# file_body_pending 硬挡回。
 _OVERDUE_NON_CONFLICTING_TOOLS: frozenset[str] = frozenset({
     "query_files",
     "read_files",
@@ -55,11 +42,8 @@ _WALL_CLOCK_WRAP_UP_USER_MESSAGE = "本轮已进入收尾阶段，这一步留�
 
 
 def _normalize_tool_result_text(result: Any) -> str:
-    """Return the text sent back to the model for a project tool result."""
-    text = extract_tool_result_text(result)
-    if text:
+    if text := extract_tool_result_text(result):
         return text
-
     if isinstance(result, dict):
         return json.dumps(result, ensure_ascii=False, separators=(",", ":"))
     return str(result)
@@ -97,7 +81,13 @@ def parse_tool_arguments(
     )
 
 
-_parse_tool_arguments = parse_tool_arguments
+def _resolve_parsed_args(
+    raw_arguments: str, tool_name: str, parsed_args: dict[str, Any] | None
+) -> dict[str, Any] | None:
+    if parsed_args is not None:
+        return parsed_args
+    parsed, parse_error = parse_tool_arguments(raw_arguments, tool_name=tool_name)
+    return parsed if parse_error is None and isinstance(parsed, dict) else None
 
 
 def _parse_json_dict(text: str) -> dict[str, Any] | None:
@@ -110,18 +100,8 @@ def _parse_json_dict(text: str) -> dict[str, Any] | None:
     return payload if isinstance(payload, dict) else None
 
 
-def _is_partial_result(text: str, *, parsed_output: dict[str, Any] | None = None) -> bool:
-    """status=partial: some edits applied, others failed (edit_file with continue_on_error)."""
-    if parsed_output is not None:
-        return parsed_output.get("status") == "partial"
-    if '"partial"' not in text:
-        return False
-    payload = _parse_json_dict(text)
-    return payload is not None and payload.get("status") == "partial"
-
-
 def _is_rolled_back_edit_batch(tool_name: str, args: dict[str, Any]) -> bool:
-    """Return True when a multi-edit call failed with effective continue_on_error=False."""
+    """Return True when a multi-edit call failed with effective ``continue_on_error=False``."""
     if tool_name == "edit_file":
         try:
             from agent.tools.tool_inputs import EditFileInput
@@ -149,17 +129,13 @@ def _record_pending_empty_file_type(
     *,
     parsed_output: dict[str, Any] | None = None,
 ) -> None:
-    """Stamp file_type onto a newly bound pending empty-file entry from create_file / write_chapter output."""
     if tool_name not in {"create_file", "write_chapter"} or not request_context.has_pending_empty_file():
         return
     payload = parsed_output if parsed_output is not None else _parse_json_dict(text)
     if not isinstance(payload, dict) or payload.get("status") != "success":
         return
     data = payload.get("data")
-    if not isinstance(data, dict):
-        return
-    file_id = str(data.get("id") or "").strip()
-    if not file_id:
+    if not isinstance(data, dict) or not (file_id := str(data.get("id") or "").strip()):
         return
     raw_type = data.get("file_type")
     if not isinstance(raw_type, str) or not raw_type.strip():
@@ -181,29 +157,20 @@ def _record_business_failure(
     *,
     parsed_output: dict[str, Any] | None = None,
 ) -> None:
-    """Count an executed tool's status=error / partial result in the run summary (never affects the result)."""
     try:
-        if parsed_output is not None:
-            status = parsed_output.get("status")
-            if status == "error":
-                run_meter.record_tool_failure(
-                    tool_name,
-                    parsed_output.get("error_type"),
-                    rolled_back_batch=_is_rolled_back_edit_batch(tool_name, args),
-                )
-            elif status == "partial":
-                run_meter.record_tool_failure(tool_name, "partial", rolled_back_batch=False)
+        if parsed_output is None and '"error"' not in text and '"partial"' not in text:
             return
-        if '"error"' not in text and '"partial"' not in text:
+        payload = parsed_output if parsed_output is not None else _parse_json_dict(text)
+        if not isinstance(payload, dict):
             return
-        payload = _parse_error_payload(text)
-        if payload is not None:
+        status = payload.get("status")
+        if status == "error":
             run_meter.record_tool_failure(
                 tool_name,
                 payload.get("error_type"),
                 rolled_back_batch=_is_rolled_back_edit_batch(tool_name, args),
             )
-        elif _is_partial_result(text):
+        elif status == "partial":
             run_meter.record_tool_failure(tool_name, "partial", rolled_back_batch=False)
     except Exception as exc:  # noqa: BLE001
         logger.warning(f"Tool failure count for the run summary failed: {type(exc).__name__}")
@@ -216,7 +183,6 @@ def _call_tool_handler(
     request_context: AgentRequestContext | None = None,
     tool_call_id: str | None = None,
 ) -> Any:
-    """Invoke a registered tool handler, forwarding typed context kwargs when accepted."""
     try:
         params = inspect.signature(tool_func).parameters
     except (TypeError, ValueError):
@@ -250,9 +216,7 @@ async def invoke_project_tool(
     tool_func = functions.get(tool_name)
     if tool_func is None:
         return tool_error_text(
-            f"Unknown tool: {tool_name}",
-            error_type="tool_not_found",
-            tool_name=tool_name,
+            f"Unknown tool: {tool_name}", error_type="tool_not_found", tool_name=tool_name
         )
 
     try:
@@ -274,15 +238,13 @@ async def invoke_project_tool(
             if inspect.isawaitable(result):
                 result = await result
         text = _normalize_tool_result_text(result)
-        parsed_out: dict[str, Any] | None = None
         needs_pending_type = (
             request_context is not None
             and tool_name in {"create_file", "write_chapter"}
             and request_context.has_pending_empty_file()
         )
         needs_failure_check = run_meter is not None and ('"error"' in text or '"partial"' in text)
-        if needs_pending_type or needs_failure_check:
-            parsed_out = _parse_json_dict(text)
+        parsed_out = _parse_json_dict(text) if (needs_pending_type or needs_failure_check) else None
         if needs_pending_type and request_context is not None:
             _record_pending_empty_file_type(
                 request_context, tool_name, text, parsed_args or {}, parsed_output=parsed_out
@@ -307,15 +269,12 @@ async def invoke_project_tool(
 def _is_non_slotted_create_file(
     raw_arguments: str, *, parsed_args: dict[str, Any] | None = None
 ) -> bool:
-    """create_file 不占用 <file> 正文槽位（folder / empty=True / 非空 source_text）时返回 True。"""
+    """Whether ``create_file`` does not occupy a ``<file>`` slot (folder / empty=True / source_text)."""
     from agent.constants import coerce_bool
 
-    if parsed_args is not None:
-        parsed = parsed_args
-    else:
-        parsed, parse_error = parse_tool_arguments(raw_arguments, tool_name="create_file")
-        if parse_error is not None or not isinstance(parsed, dict):
-            return False
+    parsed = _resolve_parsed_args(raw_arguments, "create_file", parsed_args)
+    if parsed is None:
+        return False
     file_type = parsed.get("file_type")
     if isinstance(file_type, str) and file_type.strip().lower() == "folder":
         return True
@@ -328,12 +287,10 @@ def _is_non_slotted_create_file(
 def _is_overdue_non_conflicting_tool(
     tool_name: str, raw_arguments: str, *, parsed_args: dict[str, Any] | None = None
 ) -> bool:
-    """严格不与待写 <file> 槽位冲突的只读/元数据调用。"""
-    if tool_name in _OVERDUE_NON_CONFLICTING_TOOLS:
-        return True
-    if tool_name == "create_file":
-        return _is_non_slotted_create_file(raw_arguments, parsed_args=parsed_args)
-    return False
+    return tool_name in _OVERDUE_NON_CONFLICTING_TOOLS or (
+        tool_name == "create_file"
+        and _is_non_slotted_create_file(raw_arguments, parsed_args=parsed_args)
+    )
 
 
 def _match_same_target_pending_writer_repeat(
@@ -344,24 +301,16 @@ def _match_same_target_pending_writer_repeat(
     *,
     parsed_args: dict[str, Any] | None = None,
 ) -> str | None:
-    """若 write_chapter / create_file 指向已在等待正文的同一目标（且 file_type 兼容），返回其 file_id。"""
+    """Return matching ``file_id`` if ``write_chapter``/``create_file`` repeats the pending target."""
     if tool_name == "create_file":
-        if parsed_args is not None:
-            parsed = parsed_args
-        else:
-            parsed, parse_error = parse_tool_arguments(raw_arguments, tool_name="create_file")
-            if parse_error is not None or not isinstance(parsed, dict):
-                return None
-        raw_title = parsed.get("title")
-        title = raw_title.strip() if isinstance(raw_title, str) else ""
+        parsed = _resolve_parsed_args(raw_arguments, "create_file", parsed_args)
+        if parsed is None:
+            return None
+        title = parsed.get("title").strip() if isinstance(parsed.get("title"), str) else ""
         if not title:
             return None
         raw_type = parsed.get("file_type")
-        req_type = (
-            raw_type.strip().lower()
-            if isinstance(raw_type, str) and raw_type.strip()
-            else "draft"
-        )
+        req_type = raw_type.strip().lower() if isinstance(raw_type, str) and raw_type.strip() else "draft"
         for entry in overdue:
             entry_id = str(entry.get("id") or "")
             if not entry_id or str(entry.get("title") or "").strip() != title:
@@ -380,18 +329,13 @@ def _match_same_target_pending_writer_repeat(
         from agent.tools.tool_inputs import WriteChapterInput, validate_tool_input
         from utils.title_sequence import extract_sequence_number, prefixed_chapter_heading
 
-        if parsed_args is not None:
-            parsed = parsed_args
-        else:
-            parsed, parse_error = parse_tool_arguments(raw_arguments, tool_name="write_chapter")
-            if parse_error is not None or not isinstance(parsed, dict):
-                return None
+        parsed = _resolve_parsed_args(raw_arguments, "write_chapter", parsed_args)
+        if parsed is None:
+            return None
         validated, validation_error = validate_tool_input(
             WriteChapterInput, parsed, tool_name="write_chapter"
         )
-        if validation_error is not None or validated is None:
-            return None
-        if bool(validated.empty):
+        if validation_error is not None or validated is None or bool(validated.empty):
             return None
 
         unit = "章" if validated.file_type == "draft" else "集"
@@ -404,58 +348,40 @@ def _match_same_target_pending_writer_repeat(
                 continue
             armed = req_ctx.pending_chapter_replacement(entry_id)
             if isinstance(armed, dict):
-                armed_chapter = armed.get("chapter")
                 armed_type = str(armed.get("file_type") or "").strip().lower()
-                if armed_chapter == validated.chapter and (not armed_type or armed_type == validated.file_type):
+                if armed.get("chapter") == validated.chapter and (
+                    not armed_type or armed_type == validated.file_type
+                ):
                     return entry_id
-            entry_title = str(entry.get("title") or "").strip()
-            if entry_title:
+            if entry_title := str(entry.get("title") or "").strip():
                 entry_seq = extract_sequence_number(entry_title, unit=unit)
                 if entry_seq is None:
                     prefixed = prefixed_chapter_heading(entry_title, unit)
                     entry_seq = prefixed[0] if prefixed is not None else None
-                if entry_seq is not None and entry_seq == validated.chapter:
-                    return entry_id
-                if validated.title and entry_title == validated.title:
+                if (entry_seq is not None and entry_seq == validated.chapter) or (
+                    validated.title and entry_title == validated.title
+                ):
                     return entry_id
         return None
 
     return None
 
 
-def _is_same_target_pending_writer_repeat(
-    tool_name: str,
-    raw_arguments: str,
-    overdue: list[dict[str, Any]],
-    req_ctx: AgentRequestContext,
-    *,
-    parsed_args: dict[str, Any] | None = None,
-) -> bool:
-    """判断 write_chapter / create_file 是否指向当前已在等待正文的同一个目标，交由工具层既有吸收逻辑处理。"""
-    return (
-        _match_same_target_pending_writer_repeat(
-            tool_name, raw_arguments, overdue, req_ctx, parsed_args=parsed_args
-        )
-        is not None
-    )
-
-
 def _attach_pending_file_reminder(
     output: str, title: str, *, parsed_output: dict[str, Any] | None = None
 ) -> str:
-    """在放行的非冲突工具结果上附带一行待写 <file> 提醒，不改变 status，不触发 runner 提前结束。"""
     payload = parsed_output if parsed_output is not None else _parse_json_dict(output)
-    if not isinstance(payload, dict):
-        return output
-    if "pending_file_reminder" in payload:
+    if not isinstance(payload, dict) or "pending_file_reminder" in payload:
         return output
     data = payload.get("data")
     if isinstance(data, dict) and data.get("awaiting_body") is True:
         return output
-    reminded = dict(payload)
-    reminded["pending_file_reminder"] = (
-        f"「{title}」仍在等待正文，完成本步后请以 <file> 开头写完它的正文并用 </file> 结束。"
-    )
+    reminded = {
+        **payload,
+        "pending_file_reminder": (
+            f"「{title}」仍在等待正文，完成本步后请以 <file> 开头写完它的正文并用 </file> 结束。"
+        ),
+    }
     return json.dumps(reminded, ensure_ascii=False, separators=(",", ":"))
 
 
@@ -465,26 +391,25 @@ def _cancels_overdue_file(
     *,
     parsed_args: dict[str, Any] | None = None,
 ) -> str | None:
-    """delete_file 的参数正好是「取消一份待写文件」（精确 id、非递归）时返回这个 id，否则 None。"""
+    """Return the overdue ``file_id`` if ``delete_file`` cleanly cancels it (exact id, non-recursive)."""
     from agent.tools.tool_inputs import DeleteFileInput, validate_tool_input
 
-    if parsed_args is not None:
-        parsed = parsed_args
-    else:
-        parsed, parse_error = parse_tool_arguments(raw_arguments, tool_name="delete_file")
-        if parse_error is not None or not isinstance(parsed, dict):
-            return None
-    validated, validation_error = validate_tool_input(DeleteFileInput, parsed, tool_name="delete_file")
-    if validation_error is not None or validated is None:
+    parsed = _resolve_parsed_args(raw_arguments, "delete_file", parsed_args)
+    if parsed is None:
         return None
-    if validated.id in overdue_ids and not validated.recursive:
+    validated, validation_error = validate_tool_input(DeleteFileInput, parsed, tool_name="delete_file")
+    if validation_error is None and validated is not None and validated.id in overdue_ids and not validated.recursive:
         return validated.id
     return None
 
 
 def _deleted(output: str, *, parsed_output: dict[str, Any] | None = None) -> bool:
     payload = parsed_output if parsed_output is not None else _parse_json_dict(output)
-    return isinstance(payload, dict) and payload.get("status") == "success" and payload.get("mutation_applied") is True
+    return (
+        isinstance(payload, dict)
+        and payload.get("status") == "success"
+        and payload.get("mutation_applied") is True
+    )
 
 
 def file_body_pending_text(tool_name: str, title: str) -> str:
@@ -507,7 +432,6 @@ def wall_clock_wrap_up_text(tool_name: str) -> str:
 
 
 def tool_not_found_text(tool_name: str, *, english: bool = False) -> str:
-    """Build the localized structured ``tool_not_found`` error returned to the model."""
     message = (
         f"Tool `{tool_name}` is not in the currently available tool list; the call was not executed. "
         "Use only tools provided in the current tool list and do not call retired or nonexistent tool names."
@@ -515,11 +439,7 @@ def tool_not_found_text(tool_name: str, *, english: bool = False) -> str:
         else f"工具 {tool_name} 不在当前可用的工具清单里，调用未执行。"
         "请只使用当前已提供的可用工具完成任务，不要再调用已停用或不存在的工具名。"
     )
-    return tool_error_text(
-        message,
-        error_type="tool_not_found",
-        tool_name=tool_name,
-    )
+    return tool_error_text(message, error_type="tool_not_found", tool_name=tool_name)
 
 
 def _maybe_reset_breaker_for_batch_replace(
@@ -541,35 +461,20 @@ def _maybe_reset_breaker_for_batch_replace(
     if not isinstance(data, dict) or data.get("dry_run") is True:
         return
     modified_ids = [
-        str(item.get("id") or "").strip()
+        fid
         for item in (data.get("files") or [])
-        if isinstance(item, dict) and str(item.get("id") or "").strip()
+        if isinstance(item, dict) and (fid := str(item.get("id") or "").strip())
     ]
-    if not modified_ids:
-        return
-    if len(modified_ids) >= 2 or any(fid != failure_breaker._last_mutated_file_id for fid in modified_ids):
+    if modified_ids and (
+        len(modified_ids) >= 2
+        or any(fid != failure_breaker._last_mutated_file_id for fid in modified_ids)
+    ):
         failure_breaker.consecutive_failures = 0
         failure_breaker._last_mutated_file_id = modified_ids[-1]
 
 
 class ToolExecutor:
-    """Sequential (concurrency=1) project tool executor with the 5-layer sync guard pipeline.
-
-    Layers executed per call:
-    - L1: ``failure_breaker.is_open`` / ``read_guard.is_open`` short-circuit.
-    - Tool lookup: unknown/unexposed ``tool_name`` returns localized ``tool_not_found``
-      passed through ``failure_breaker.observe`` (does not trip breaker).
-    - Single JSON parse: ``parse_tool_arguments`` (skipped if caller already parsed).
-    - L2: ``overdue_file_bodies`` guard (exact ``delete_file`` cancel exemption,
-      bounded non-conflicting allowance, bounded same-target repeat absorption,
-      otherwise ``file_body_pending``).
-    - L3: ``wall_clock_wrap_up`` synchronous block when ``run_meter.wall_clock_landing_injected``.
-    - L4: ``edit_guard.plan`` / ``read_guard.plan`` (and post-call ``observe``).
-    - L5: ``invoke_project_tool`` inside ``run_meter.measure_stage("tool")`` +
-      ``req_ctx.tool_call_scope(call_id)``, plus pending file type stamping,
-      business failure counting, cancel cleanup, ``failure_breaker.observe``,
-      and ``batch_replace_files`` cross-file breaker reset.
-    """
+    """Sequential (concurrency=1) project tool executor with 5-layer sync guard pipeline."""
 
     def __init__(
         self,
@@ -592,7 +497,7 @@ class ToolExecutor:
         self._tool_functions = tool_functions
         if exposed_tool_names is not None:
             self._allowed_tool_names: frozenset[str] = frozenset(
-                str(name).strip() for name in exposed_tool_names if str(name).strip()
+                cleaned for name in exposed_tool_names if (cleaned := str(name).strip())
             )
         elif tool_functions is not None:
             self._allowed_tool_names = frozenset(tool_functions.keys())
@@ -624,30 +529,22 @@ class ToolExecutor:
         run_meter = self._run_meter
         call_id = tool_call_id if isinstance(tool_call_id, str) and tool_call_id else None
 
-        # L1: Short-circuit immediately once failure_breaker or read_guard has opened.
+        # L1: Short-circuit once failure_breaker or read_guard has opened.
         if failure_breaker is not None and failure_breaker.is_open:
             return failure_breaker.short_circuit_text(tool_name)
         if read_guard is not None and read_guard.is_open:
             return read_guard.short_circuit_text(tool_name)
 
-        # Tool exposure/registration check (never raises; never trips failure_breaker).
+        # Tool lookup (never raises; never trips failure_breaker).
         functions = TOOL_FUNCTIONS if self._tool_functions is None else self._tool_functions
         if tool_name not in self._allowed_tool_names or tool_name not in functions:
             text = tool_not_found_text(tool_name, english=self._english)
-            if failure_breaker is not None:
-                text = failure_breaker.observe(tool_name, "", text)
-            return text
+            return failure_breaker.observe(tool_name, "", text) if failure_breaker is not None else text
 
-        # Single JSON parse per tool call (reuses caller's parse result when provided).
         if parsed_args is None and parse_error_text is None:
-            parsed_args, parse_error_text = parse_tool_arguments(
-                raw_arguments, tool_name=tool_name
-            )
+            parsed_args, parse_error_text = parse_tool_arguments(raw_arguments, tool_name=tool_name)
 
-        async def invoke_allowed(
-            arguments: str,
-            resolved_parsed_args: dict[str, Any] | None,
-        ) -> str:
+        async def invoke_allowed(arguments: str, resolved_parsed_args: dict[str, Any] | None) -> str:
             if resolved_parsed_args is None and parse_error_text is not None:
                 return parse_error_text
             return await invoke_project_tool(
@@ -672,18 +569,15 @@ class ToolExecutor:
             else None
         )
         overdue_reminder_title: str | None = None
-        wall_clock_wrapping = (
-            run_meter is not None
-            and getattr(run_meter, "wall_clock_landing_injected", False)
+        wall_clock_wrapping = run_meter is not None and getattr(
+            run_meter, "wall_clock_landing_injected", False
         )
         if cancelled_id is not None:
             overdue = []
         elif (
             overdue
             and req_ctx is not None
-            and _is_overdue_non_conflicting_tool(
-                tool_name, raw_arguments, parsed_args=parsed_args
-            )
+            and _is_overdue_non_conflicting_tool(tool_name, raw_arguments, parsed_args=parsed_args)
         ):
             if (
                 parsed_args is None
@@ -709,24 +603,25 @@ class ToolExecutor:
                 overdue = []
 
         parsed_output: dict[str, Any] | None = None
+
+        def _refresh_parsed(updated: str) -> str:
+            nonlocal parsed_output
+            if updated != output:
+                parsed_output = _parse_json_dict(updated)
+            return updated
+
         if overdue:
             output = file_body_pending_text(tool_name, overdue[0]["title"])
             if run_meter is not None:
-                run_meter.record_tool_failure(
-                    tool_name, "file_body_pending", rolled_back_batch=False
-                )
-        elif (
-            run_meter is not None
-            and getattr(run_meter, "wall_clock_landing_injected", False)
-            and cancelled_id is None
-        ):
+                run_meter.record_tool_failure(tool_name, "file_body_pending", rolled_back_batch=False)
+        elif wall_clock_wrapping and cancelled_id is None and run_meter is not None:
             # L3: Synchronous wall-clock wrap-up block.
             output = wall_clock_wrap_up_text(tool_name)
             run_meter.record_tool_failure(
                 tool_name, WALL_CLOCK_WRAP_UP_ERROR_TYPE, rolled_back_batch=False
             )
         else:
-            # L4 + L5: Edit guard -> Read guard -> Controlled execution -> Post-call observation.
+            # L4 + L5: Edit guard -> Read guard -> Execution -> Post-call observation.
             edit_plan = (
                 edit_guard.plan(tool_name, raw_arguments, parsed_args=parsed_args)
                 if edit_guard is not None
@@ -735,64 +630,41 @@ class ToolExecutor:
             if edit_plan is not None and edit_plan.blocked_output is not None:
                 output = edit_plan.blocked_output
             else:
-                effective_raw = (
-                    edit_plan.arguments
-                    if edit_plan is not None and edit_plan.arguments is not None
-                    else raw_arguments
-                )
-                effective_parsed = (
-                    edit_plan.parsed_arguments
-                    if edit_plan is not None and edit_plan.arguments is not None
-                    else parsed_args
-                )
+                has_rewritten = edit_plan is not None and edit_plan.arguments is not None
+                effective_raw = edit_plan.arguments if has_rewritten else raw_arguments
+                effective_parsed = edit_plan.parsed_arguments if has_rewritten else parsed_args
                 if read_guard is not None:
-                    plan = read_guard.plan(
-                        tool_name, effective_raw, parsed_args=effective_parsed
-                    )
+                    plan = read_guard.plan(tool_name, effective_raw, parsed_args=effective_parsed)
                     if plan.blocked_output is not None:
                         output = plan.blocked_output
                     else:
                         output = await invoke_allowed(plan.arguments, plan.parsed_arguments)
                         parsed_output = _parse_json_dict(output)
-                        observed = read_guard.observe(
-                            tool_name, plan, output, parsed_output=parsed_output
+                        output = _refresh_parsed(
+                            read_guard.observe(tool_name, plan, output, parsed_output=parsed_output)
                         )
-                        if observed != output:
-                            output = observed
-                            parsed_output = _parse_json_dict(output)
                 else:
                     output = await invoke_allowed(effective_raw, effective_parsed)
                     parsed_output = _parse_json_dict(output)
+
             if edit_guard is not None and edit_plan is not None and edit_plan.blocked_output is None:
                 if parsed_output is None:
                     parsed_output = _parse_json_dict(output)
-                observed = edit_guard.observe(
-                    tool_name, edit_plan, output, parsed_output=parsed_output
+                output = _refresh_parsed(
+                    edit_guard.observe(tool_name, edit_plan, output, parsed_output=parsed_output)
                 )
-                if observed != output:
-                    output = observed
-                    parsed_output = _parse_json_dict(output)
-            if (
-                overdue_reminder_title is not None
-                and req_ctx is not None
-                and req_ctx.overdue_file_bodies()
-            ):
+            if overdue_reminder_title is not None and req_ctx is not None and req_ctx.overdue_file_bodies():
                 if parsed_output is None:
                     parsed_output = _parse_json_dict(output)
-                reminded = _attach_pending_file_reminder(
-                    output, overdue_reminder_title, parsed_output=parsed_output
+                output = _refresh_parsed(
+                    _attach_pending_file_reminder(
+                        output, overdue_reminder_title, parsed_output=parsed_output
+                    )
                 )
-                if reminded != output:
-                    output = reminded
-                    parsed_output = _parse_json_dict(output)
 
         if parsed_output is None:
             parsed_output = _parse_json_dict(output)
-        if (
-            cancelled_id is not None
-            and _deleted(output, parsed_output=parsed_output)
-            and req_ctx is not None
-        ):
+        if cancelled_id is not None and _deleted(output, parsed_output=parsed_output) and req_ctx is not None:
             req_ctx.clear_pending_empty_file(cancelled_id)
         if failure_breaker is not None:
             output = failure_breaker.observe(
