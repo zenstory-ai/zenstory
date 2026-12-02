@@ -30,6 +30,7 @@ class RunExecutionPolicy:
 
     defer_wall_clock_soft_landing: bool = False
     deferred_wall_clock_exhausted: dict[str, Any] | None = None
+    soft_stopped_by_breaker: bool = False
 
 
 @dataclass(frozen=True)

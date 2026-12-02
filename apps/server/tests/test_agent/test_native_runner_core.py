@@ -522,6 +522,8 @@ async def test_gap2_repetition_early_stop_settles_cost_and_clears_run_items(
         "核对每一笔陈年旧账的来龙去脉，好决定明日早朝之前究竟该如何应对各方盘问。\n"
     ) * 6
 
+    stream_closed = asyncio.Event()
+
     class RepeatingStream(httpx.AsyncByteStream):
         async def __aiter__(self) -> AsyncIterator[bytes]:
             yield _sse_frame("response.created", {"type": "response.created", "response": {"id": "resp_r"}})
@@ -530,7 +532,13 @@ async def test_gap2_repetition_early_stop_settles_cost_and_clears_run_items(
                     "response.output_text.delta",
                     {"type": "response.output_text.delta", "delta": passage},
                 )
-            await asyncio.sleep(10)
+            try:
+                await asyncio.sleep(10)
+            finally:
+                stream_closed.set()
+
+        async def aclose(self) -> None:
+            stream_closed.set()
 
     transport = httpx.MockTransport(
         lambda _req: httpx.Response(
@@ -572,6 +580,7 @@ async def test_gap2_repetition_early_stop_settles_cost_and_clears_run_items(
         ):
             events.append(ev)
 
+    await asyncio.wait_for(stream_closed.wait(), timeout=2.0)
     await drain_pending_cost_settlements()
     await llm_usage_service.drain_pending_usage_records()
     await http_client.aclose()
