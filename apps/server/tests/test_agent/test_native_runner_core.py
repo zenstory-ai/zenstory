@@ -53,14 +53,17 @@ from agent.core.stream_processor import LEAKED_TOOL_CALL_STOP_REASON
 from agent.core.workflow_events import StreamEvent, StreamEventType
 from agent.runtime import (
     OUTPUT_CAPPED_KEY,
+    OUTPUT_TRUNCATED_STOP_REASON,
     TOOL_FAILURE_STOP_REASON,
     WALL_CLOCK_WRAP_UP_ERROR_TYPE,
     FailoverStreamClient,
     ModelTurnInput,
     ProviderIncompleteResponseError,
     ProviderStreamEvent,
+    ReasoningDelta,
     ResponseDone,
     ResponseStarted,
+    RunExecutionPolicy,
     TextDelta,
     agent_usage_attribution,
     run_native_streaming_agent,
@@ -931,3 +934,276 @@ async def test_hook1_past_wrap_up_overlap_arms_wall_clock_landing_and_blocks_too
     assert all(inp.system_prompt == "STATIC_SYSTEM_PROMPT" for inp in model.received_inputs)
     assert any("系统提醒" in str(item.get("content", "")) for item in model.received_inputs[0].items)
     assert not any("系统提醒" in str(item.get("content", "")) for item in state["run_items"])
+
+
+# ---------------------------------------------------------------------------
+# Review fixes: truncated tool args on output_capped, usage_output_tokens_at_cap,
+#               #539 update_project soft-skip / soft-stop, Stage 0 try/finally
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_output_capped_blocks_truncated_tool_args_and_marks_incomplete_while_normal_turn_repairs(
+    monkeypatch,
+):
+    """output_capped=True refuses json_repair on truncated edit_file JSON (zero write, status='incomplete',
+    paired function_call_output), while output_capped=False still repairs minor malformed JSON."""
+    written_payloads: list[dict[str, Any]] = []
+
+    async def fake_edit_file(args, **_kwargs):
+        written_payloads.append(dict(args))
+        return _mcp_json({"status": "success", "mutation_applied": True, "data": {"id": args.get("id", "")}})
+
+    _patch_tool(monkeypatch, "edit_file", fake_edit_file)
+
+    # (a) output_capped=True with half-written JSON that json_repair WOULD normally close.
+    truncated_raw = '{"id":"ch-1","edits":[{"op":"append","text":"半截未写完的正文'
+    model_capped = ScriptedModelClient(
+        [
+            _ScriptedTurn(
+                events=[
+                    ResponseStarted(),
+                    ResponseDone(
+                        output_items=[_fc_item("call-trunc", "edit_file", truncated_raw)],
+                        usage={"input_tokens": 100, "output_tokens": 16000},
+                        output_capped=True,
+                        stop_basis="response_incomplete_max_output_tokens",
+                    ),
+                ]
+            ),
+            _ScriptedTurn(
+                events=[
+                    ResponseStarted(),
+                    TextDelta("我将拆分更小片段重试。"),
+                    ResponseDone(output_items=[_msg_item("我将拆分更小片段重试。")], usage={"input_tokens": 200, "output_tokens": 30}),
+                ]
+            ),
+        ]
+    )
+    state_capped = _make_state()
+    events_capped = await _collect_events(state_capped, model_capped)
+
+    assert written_payloads == []
+    tool_res = next(e for e in events_capped if e.type == StreamEventType.TOOL_RESULT)
+    err_payload = json.loads(tool_res.data["result"]["content"][0]["text"])
+    assert err_payload["status"] == "error"
+    assert err_payload["error_type"] == te_mod.TRUNCATED_TOOL_ARGUMENTS_ERROR_TYPE
+
+    # Verify transcript / replay history marks function_call status="incomplete" AND pairs function_call_output.
+    turn2_items = model_capped.received_inputs[1].items
+    fc_in_history = next(it for it in turn2_items if it.get("type") == "function_call")
+    fco_in_history = next(it for it in turn2_items if it.get("type") == "function_call_output")
+    assert fc_in_history["call_id"] == "call-trunc"
+    assert fc_in_history["status"] == "incomplete"
+    assert fco_in_history["call_id"] == "call-trunc"
+    assert json.loads(fco_in_history["output"])["error_type"] == te_mod.TRUNCATED_TOOL_ARGUMENTS_ERROR_TYPE
+    assert any(it.get("type") == "function_call" and it.get("status") == "incomplete" for it in state_capped["run_items"])
+
+    # (b) output_capped=False with minor malformed JSON (trailing comma) -> json_repair still works.
+    minor_malformed_raw = '{"id":"ch-1","edits":[{"op":"append","text":"完整续写正文",}]}'
+    model_normal = ScriptedModelClient(
+        [
+            _ScriptedTurn(
+                events=[
+                    ResponseStarted(),
+                    ResponseDone(
+                        output_items=[_fc_item("call-ok", "edit_file", minor_malformed_raw)],
+                        usage={"input_tokens": 100, "output_tokens": 80},
+                        output_capped=False,
+                        stop_basis="completed",
+                    ),
+                ]
+            ),
+            _ScriptedTurn(
+                events=[
+                    ResponseStarted(),
+                    TextDelta("已补写完成。"),
+                    ResponseDone(output_items=[_msg_item("已补写完成。")], usage={"input_tokens": 200, "output_tokens": 20}),
+                ]
+            ),
+        ]
+    )
+    state_normal = _make_state()
+    await _collect_events(state_normal, model_normal)
+    assert len(written_payloads) == 1
+    assert written_payloads[0]["id"] == "ch-1"
+    fc_normal = next(it for it in state_normal["run_items"] if it.get("type") == "function_call")
+    assert fc_normal["status"] == "completed"
+
+
+@pytest.mark.asyncio
+async def test_runner_usage_output_tokens_at_cap_fallback_path(monkeypatch):
+    """When adapter leaves output_capped=False and stop_basis='' while output_tokens >= 98% cap,
+    runner falls back to usage_output_tokens_at_cap (and respects explicit stop_basis='completed')."""
+    monkeypatch.setattr(runtime_runner, "AGENT_OPENAI_AGENTS_MAX_OUTPUT_TOKENS", 1000)
+
+    # (a) Text turn with stop_basis="" and output_tokens=980 -> MESSAGE_END has OUTPUT_CAPPED_KEY=True.
+    model_fallback = ScriptedModelClient(
+        [
+            _ScriptedTurn(
+                events=[
+                    ResponseStarted(),
+                    TextDelta("输出到上限"),
+                    ResponseDone(
+                        output_items=[_msg_item("输出到上限")],
+                        usage={"input_tokens": 100, "output_tokens": 980},
+                        output_capped=False,
+                        stop_basis="",
+                    ),
+                ]
+            )
+        ]
+    )
+    events_fallback = await _collect_events(_make_state(), model_fallback)
+    assert events_fallback[-1].type == StreamEventType.MESSAGE_END
+    assert events_fallback[-1].data.get(OUTPUT_CAPPED_KEY) is True
+
+    # (b) Thinking-only turn with stop_basis="" and output_tokens=980 -> OUTPUT_TRUNCATED_STOP_REASON.
+    model_thinking = ScriptedModelClient(
+        [
+            _ScriptedTurn(
+                events=[
+                    ResponseStarted(),
+                    ReasoningDelta("一直在思考"),
+                    ResponseDone(
+                        output_items=[
+                            {"type": "reasoning", "summary": [{"type": "summary_text", "text": "一直在思考"}]}
+                        ],
+                        usage={"input_tokens": 100, "output_tokens": 980},
+                        output_capped=False,
+                        stop_basis="",
+                    ),
+                ]
+            )
+        ]
+    )
+    events_thinking = await _collect_events(_make_state(), model_thinking)
+    assert [e.type for e in events_thinking[-2:]] == [StreamEventType.MESSAGE_END, StreamEventType.ERROR]
+    assert events_thinking[-2].data["stop_reason"] == OUTPUT_TRUNCATED_STOP_REASON
+
+    # (c) Explicit stop_basis="completed" with output_tokens=990 must NOT false-trip output_capped.
+    model_completed = ScriptedModelClient(
+        [
+            _ScriptedTurn(
+                events=[
+                    ResponseStarted(),
+                    TextDelta("正常收尾"),
+                    ResponseDone(
+                        output_items=[_msg_item("正常收尾")],
+                        usage={"input_tokens": 100, "output_tokens": 990},
+                        output_capped=False,
+                        stop_basis="completed",
+                    ),
+                ]
+            )
+        ]
+    )
+    events_completed = await _collect_events(_make_state(), model_completed)
+    assert events_completed[-1].type == StreamEventType.MESSAGE_END
+    assert events_completed[-1].data.get(OUTPUT_CAPPED_KEY) is None
+
+
+@pytest.mark.asyncio
+async def test_runner_update_project_overflow_soft_skip_and_soft_stop(monkeypatch):
+    """#539: 3rd update_project overflow emits one-shot reminder without setting landing_injected;
+    4th overflow sets run_policy.soft_stopped_by_breaker=True and emits wrap-up TEXT + MESSAGE_END(end_turn)."""
+
+    async def failing_update_project(_args, **_kwargs):
+        return _mcp_json(
+            {
+                "status": "error",
+                "error": "summary 超过上限",
+                "error_type": "project_field_too_long",
+                "field_name": "summary",
+                "actual_length": 2500,
+                "recommended_target": 1200,
+            }
+        )
+
+    _patch_tool(monkeypatch, "update_project", failing_update_project)
+
+    def _overflow_turn(idx: int) -> _ScriptedTurn:
+        return _ScriptedTurn(
+            events=[
+                ResponseStarted(),
+                ResponseDone(
+                    output_items=[_fc_item(f"up-{idx}", "update_project", {"summary": f"长摘要{idx}"})],
+                    usage={"input_tokens": 100, "output_tokens": 40},
+                ),
+            ]
+        )
+
+    # (a) 3rd overflow -> one-shot reminder injected on turn 4, model complies -> clean end_turn, no ITERATION_EXHAUSTED.
+    policy_skip = RunExecutionPolicy()
+    model_skip = ScriptedModelClient(
+        [
+            _overflow_turn(1),
+            _overflow_turn(2),
+            _overflow_turn(3),
+            _ScriptedTurn(
+                events=[
+                    ResponseStarted(),
+                    TextDelta("已保存章节，暂不更新项目记忆。"),
+                    ResponseDone(
+                        output_items=[_msg_item("已保存章节，暂不更新项目记忆。")],
+                        usage={"input_tokens": 200, "output_tokens": 30},
+                    ),
+                ]
+            ),
+        ]
+    )
+    state_skip = _make_state()
+    events_skip = await _collect_events(state_skip, model_skip, run_policy=policy_skip)
+
+    assert len(model_skip.received_inputs) == 4
+    assert any(
+        runtime_runner.LOOP_UPDATE_PROJECT_SOFT_SKIP_PROMPT in str(it.get("content", ""))
+        for it in model_skip.received_inputs[3].items
+    )
+    assert not any(e.type == StreamEventType.ITERATION_EXHAUSTED for e in events_skip)
+    assert not any(e.type == StreamEventType.ERROR for e in events_skip)
+    assert events_skip[-1].type == StreamEventType.MESSAGE_END
+    assert events_skip[-1].data["stop_reason"] == "end_turn"
+    assert policy_skip.soft_stopped_by_breaker is False
+
+    # (b) 4th overflow -> non-fatal soft-stop: sets soft_stopped_by_breaker, emits wrap-up TEXT + MESSAGE_END(end_turn), no ERROR.
+    policy_stop = RunExecutionPolicy()
+    model_stop = ScriptedModelClient(
+        [
+            _overflow_turn(1),
+            _overflow_turn(2),
+            _overflow_turn(3),
+            _overflow_turn(4),
+            _ScriptedTurn(events=[ResponseDone(output_items=[_msg_item("should not run")])]),
+        ]
+    )
+    state_stop = _make_state()
+    events_stop = await _collect_events(state_stop, model_stop, run_policy=policy_stop)
+
+    assert len(model_stop.received_inputs) == 4
+    assert policy_stop.soft_stopped_by_breaker is True
+    assert not any(e.type == StreamEventType.ERROR for e in events_stop)
+    text_events = [e for e in events_stop if e.type == StreamEventType.TEXT]
+    assert text_events and "项目记忆" in text_events[-1].data["text"]
+    assert events_stop[-1].type == StreamEventType.MESSAGE_END
+    assert events_stop[-1].data["stop_reason"] == "end_turn"
+
+
+@pytest.mark.asyncio
+async def test_stage0_init_exception_is_caught_by_main_try_and_records_run(monkeypatch):
+    """Exceptions during Stage 0 init are caught cleanly by the main try/except/finally block."""
+
+    async def boom_preferred_model(_sid):
+        raise RuntimeError("stage0 boom")
+
+    monkeypatch.setattr(runtime_runner, "_preferred_model_name", boom_preferred_model)
+    run_meter = AgentRunMeter()
+    state = _make_state(run_meter=run_meter, run_items=[{"role": "user", "content": "stale"}])
+    events = await _collect_events(state, ScriptedModelClient([]))
+
+    assert len(events) == 1
+    assert events[0].type == StreamEventType.ERROR
+    assert events[0].data["error_type"] == "RuntimeError"
+    assert events[0].data["refundable"] is True
+    assert run_meter.agent_runs == 1
+    assert "run_items" not in state

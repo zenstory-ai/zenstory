@@ -39,6 +39,22 @@ _MAX_ABSORBED_PENDING_WRITER_REPEATS = 1
 
 WALL_CLOCK_WRAP_UP_ERROR_TYPE = "wall_clock_wrap_up"
 _WALL_CLOCK_WRAP_UP_USER_MESSAGE = "本轮已进入收尾阶段，这一步留到下一轮继续。"
+TRUNCATED_TOOL_ARGUMENTS_ERROR_TYPE = "truncated_tool_arguments"
+
+
+def truncated_tool_arguments_text(tool_name: str, *, english: bool = False) -> str:
+    message = (
+        f"Tool `{tool_name}` arguments were truncated at the model output limit, so the call was not executed "
+        "and no changes were applied. Retry in smaller chunks so the complete tool arguments fit within one reply."
+        if english
+        else f"工具 {tool_name} 的调用参数在单次输出上限处被截断，本次调用未执行，也未改动任何文件。"
+        "请拆分成更小的片段重新调用，确保在单次输出内完整生成工具参数。"
+    )
+    return tool_error_text(
+        message,
+        error_type=TRUNCATED_TOOL_ARGUMENTS_ERROR_TYPE,
+        tool_name=tool_name,
+    )
 
 
 def _normalize_tool_result_text(result: Any) -> str:
@@ -50,9 +66,37 @@ def _normalize_tool_result_text(result: Any) -> str:
 
 
 def parse_tool_arguments(
-    raw_arguments: str, *, tool_name: str
+    raw_arguments: str,
+    *,
+    tool_name: str,
+    output_capped: bool = False,
+    english: bool = False,
 ) -> tuple[dict[str, Any] | None, str | None]:
-    """Parse tool arguments JSON once with ``json_repair`` fallback."""
+    """Parse tool arguments JSON once; refuse ``json_repair`` when the model turn hit output cap."""
+    if output_capped:
+        try:
+            strict_parsed = json.loads(raw_arguments)
+        except (json.JSONDecodeError, TypeError) as exc:
+            strict_parsed = None
+            strict_error: str | None = str(exc)
+        else:
+            strict_error = (
+                None
+                if isinstance(strict_parsed, dict)
+                else f"tool_input must be a JSON object, got {type(strict_parsed).__name__}"
+            )
+        if strict_error is None and isinstance(strict_parsed, dict):
+            return strict_parsed, None
+        log_with_context(
+            logger,
+            30,  # WARNING
+            "Refusing to repair truncated tool input JSON on output-capped turn",
+            tool_name=tool_name,
+            error=strict_error,
+            raw_arguments_len=len(raw_arguments),
+        )
+        return None, truncated_tool_arguments_text(tool_name, english=english)
+
     parsed, parse_error, parse_metadata = parse_json_object(raw_arguments, tool_name=tool_name)
     if parse_error is None:
         if parse_metadata.get("strategy") == "json_repair":
@@ -520,6 +564,7 @@ class ToolExecutor:
         tool_call_id: str | None = None,
         parsed_args: dict[str, Any] | None = None,
         parse_error_text: str | None = None,
+        output_capped: bool = False,
     ) -> str:
         """Execute a single tool call through all 5 synchronous guard layers."""
         req_ctx = self._request_context
@@ -542,7 +587,12 @@ class ToolExecutor:
             return failure_breaker.observe(tool_name, "", text) if failure_breaker is not None else text
 
         if parsed_args is None and parse_error_text is None:
-            parsed_args, parse_error_text = parse_tool_arguments(raw_arguments, tool_name=tool_name)
+            parsed_args, parse_error_text = parse_tool_arguments(
+                raw_arguments,
+                tool_name=tool_name,
+                output_capped=output_capped,
+                english=self._english,
+            )
 
         async def invoke_allowed(arguments: str, resolved_parsed_args: dict[str, Any] | None) -> str:
             if resolved_parsed_args is None and parse_error_text is not None:
@@ -610,7 +660,10 @@ class ToolExecutor:
                 parsed_output = _parse_json_dict(updated)
             return updated
 
-        if overdue:
+        if parsed_args is None and parse_error_text is not None and output_capped:
+            # Never repair or execute truncated arguments from an output-capped model turn.
+            output = parse_error_text
+        elif overdue:
             output = file_body_pending_text(tool_name, overdue[0]["title"])
             if run_meter is not None:
                 run_meter.record_tool_failure(tool_name, "file_body_pending", rolled_back_batch=False)
@@ -620,6 +673,8 @@ class ToolExecutor:
             run_meter.record_tool_failure(
                 tool_name, WALL_CLOCK_WRAP_UP_ERROR_TYPE, rolled_back_batch=False
             )
+        elif parsed_args is None and parse_error_text is not None:
+            output = parse_error_text
         else:
             # L4 + L5: Edit guard -> Read guard -> Execution -> Post-call observation.
             edit_plan = (
@@ -683,11 +738,13 @@ class ToolExecutor:
 
 
 __all__ = [
+    "TRUNCATED_TOOL_ARGUMENTS_ERROR_TYPE",
     "ToolExecutor",
     "WALL_CLOCK_WRAP_UP_ERROR_TYPE",
     "file_body_pending_text",
     "invoke_project_tool",
     "parse_tool_arguments",
     "tool_not_found_text",
+    "truncated_tool_arguments_text",
     "wall_clock_wrap_up_text",
 ]

@@ -914,82 +914,89 @@ async def run_native_streaming_agent(
         )
         return
 
-    initial_steering: MessageList = []
-    async for steering_event in _drain_steering_messages(
-        get_steering_messages,
-        error_message="Failed to retrieve steering messages for native agent run",
-        on_content=lambda text: initial_steering.append({"role": "user", "content": text}),
-    ):
-        yield steering_event
-
-    base_items: list[Any] = (
-        previous_items
-        if continuing and isinstance(previous_items, list)
-        else list(state.get("history_items") or [])
-        if isinstance(state.get("history_items"), list)
-        else []
-    )
-    run_input = build_run_input(
-        base_items,
-        pending_steering=_take_pending_steering(state),
-        user_message=str(state.get("user_message") or ""),
-        initial_steering=initial_steering,
-        agent_directive=agent_directive,
-    )
-    transcript_items: list[dict[str, Any]] = list(run_input)
-
-    start_model = await _preferred_model_name(req_ctx.session_id)
-    yield StreamEvent(
-        type=StreamEventType.MESSAGE_START,
-        data={"model": start_model, "agent_type": agent_type},
-    )
-
-    attribution = agent_usage_attribution(req_ctx)
-    active_model_client: Any = (
-        model_client
-        if model_client is not None
-        else FailoverStreamClient(
-            req_ctx.session_id,
-            on_served=run_meter.record_served_model,
-            on_served_provider=run_meter.record_served_provider,
-            usage_attribution=attribution,
-        )
-    )
-    tool_executor = ToolExecutor(
-        request_context=req_ctx,
-        failure_breaker=failure_breaker,
-        read_guard=read_guard,
-        edit_guard=edit_guard,
-        run_meter=run_meter,
-        english=english,
-    )
-    turn_budget = _TurnBudgetController(
-        run_meter,
-        trimmer=IntraRunToolOutputTrimmer(),
-        max_turns=AGENT_TOOL_CALL_MAX_ITERATIONS,
-        read_guard=read_guard,
-        request_context=req_ctx,
-        failure_breaker=failure_breaker,
-        english=english,
-    )
     model_timer = ModelCallTimer(run_meter)
-    reasoning_loop_guard = ReasoningLoopGuard()
-    tool_arg_tracker = _ToolArgProgressTracker(english=english)
-
-    mark_attempted = getattr(state.get("run_outcome"), "mark_provider_attempted", None)
-
-    def _transport_scope() -> Any:
-        return on_model_transport_start(mark_attempted) if callable(mark_attempted) else contextlib.nullcontext()
-
-    repetition_stopped = leaked_tool_call_stopped = max_turns_exhausted = False
-    turn_usages: list[Any] = []
-    last_turn_output_items: list[dict[str, Any]] | None = None
-    last_turn_usage: Any = None
-    last_turn_output_capped = False
-    last_turn_stop_basis = ""
+    active_model_client: Any = None
+    start_model = ""
     timing_outcome: TimingOutcome = "completed"
 
     try:
+        initial_steering: MessageList = []
+        async for steering_event in _drain_steering_messages(
+            get_steering_messages,
+            error_message="Failed to retrieve steering messages for native agent run",
+            on_content=lambda text: initial_steering.append({"role": "user", "content": text}),
+        ):
+            yield steering_event
+
+        base_items: list[Any] = (
+            previous_items
+            if continuing and isinstance(previous_items, list)
+            else list(state.get("history_items") or [])
+            if isinstance(state.get("history_items"), list)
+            else []
+        )
+        run_input = build_run_input(
+            base_items,
+            pending_steering=_take_pending_steering(state),
+            user_message=str(state.get("user_message") or ""),
+            initial_steering=initial_steering,
+            agent_directive=agent_directive,
+        )
+        transcript_items: list[dict[str, Any]] = list(run_input)
+
+        start_model = await _preferred_model_name(req_ctx.session_id)
+        yield StreamEvent(
+            type=StreamEventType.MESSAGE_START,
+            data={"model": start_model, "agent_type": agent_type},
+        )
+
+        attribution = agent_usage_attribution(req_ctx)
+        active_model_client = (
+            model_client
+            if model_client is not None
+            else FailoverStreamClient(
+                req_ctx.session_id,
+                on_served=run_meter.record_served_model,
+                on_served_provider=run_meter.record_served_provider,
+                usage_attribution=attribution,
+            )
+        )
+        tool_executor = ToolExecutor(
+            request_context=req_ctx,
+            failure_breaker=failure_breaker,
+            read_guard=read_guard,
+            edit_guard=edit_guard,
+            run_meter=run_meter,
+            english=english,
+        )
+        turn_budget = _TurnBudgetController(
+            run_meter,
+            trimmer=IntraRunToolOutputTrimmer(),
+            max_turns=AGENT_TOOL_CALL_MAX_ITERATIONS,
+            read_guard=read_guard,
+            request_context=req_ctx,
+            failure_breaker=failure_breaker,
+            english=english,
+        )
+        reasoning_loop_guard = ReasoningLoopGuard()
+        tool_arg_tracker = _ToolArgProgressTracker(english=english)
+
+        mark_attempted = getattr(state.get("run_outcome"), "mark_provider_attempted", None)
+
+        def _transport_scope() -> Any:
+            return (
+                on_model_transport_start(mark_attempted)
+                if callable(mark_attempted)
+                else contextlib.nullcontext()
+            )
+
+        repetition_stopped = leaked_tool_call_stopped = max_turns_exhausted = False
+        turn_usages: list[Any] = []
+        last_turn_output_items: list[dict[str, Any]] | None = None
+        last_turn_usage: Any = None
+        last_turn_output_capped = False
+        last_turn_stop_basis = ""
+
         while True:
             # ---------------- Hook 1: Pre-Call ----------------
             try:
@@ -1132,7 +1139,11 @@ async def run_native_streaming_agent(
 
             # ---------------- Hook 3: Post-Call / Pre-Tool ----------------
             model_timer.finish("completed")
-            output_items = list(turn_done.output_items) if turn_done is not None else []
+            output_items = (
+                [dict(it) if isinstance(it, dict) else it for it in turn_done.output_items]
+                if turn_done is not None
+                else []
+            )
             turn_usage = turn_done.usage if turn_done is not None else None
             turn_usages.append(turn_usage)
             last_turn_output_items = output_items
@@ -1179,7 +1190,14 @@ async def run_native_streaming_agent(
                 call_id = str(fc.get("call_id") or "")
                 raw_args = fc.get("arguments")
                 raw_args_str = raw_args if isinstance(raw_args, str) else ("" if raw_args is None else str(raw_args))
-                parsed_args, parse_error_text = parse_tool_arguments(raw_args_str, tool_name=tool_name)
+                parsed_args, parse_error_text = parse_tool_arguments(
+                    raw_args_str,
+                    tool_name=tool_name,
+                    output_capped=last_turn_output_capped,
+                    english=english,
+                )
+                if last_turn_output_capped and parsed_args is None and parse_error_text is not None:
+                    fc["status"] = "incomplete"
                 tool_calls_count += 1
                 yield StreamEvent(
                     type=StreamEventType.TOOL_USE,
@@ -1196,6 +1214,7 @@ async def run_native_streaming_agent(
                     tool_call_id=call_id or None,
                     parsed_args=parsed_args,
                     parse_error_text=parse_error_text,
+                    output_capped=last_turn_output_capped,
                 )
                 transcript_items.append(
                     {"type": "function_call_output", "call_id": call_id, "output": output_text}

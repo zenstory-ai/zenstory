@@ -6,6 +6,7 @@ NEVER ``client.responses.stream()`` — so ``services/usage/model_call_guard.py`
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any
@@ -222,8 +223,9 @@ class ResponsesStreamAdapter:
         raw_stream = await client.responses.create(**kwargs)
         raw_aiter = raw_stream.__aiter__()
         tracked_calls: dict[int, _TrackedToolCall] = {}
+        done_items: dict[int, Any] = {}
         terminal_seen = False
-        exiting_via_generator_exit = False
+        exiting_via_cancel = False
 
         try:
             async for event in raw_aiter:
@@ -285,6 +287,12 @@ class ResponsesStreamAdapter:
                         )
                 elif event_type == "response.output_item.done":
                     item = get_field(event, "item")
+                    if item is not None:
+                        raw_idx = get_field(event, "output_index")
+                        done_idx = (
+                            raw_idx if isinstance(raw_idx, int) else (max(done_items, default=-1) + 1)
+                        )
+                        done_items[done_idx] = item
                     if get_field(item, "type") == "function_call":
                         output_index = _int_index(event)
                         tc = tracked_calls.setdefault(
@@ -309,7 +317,10 @@ class ResponsesStreamAdapter:
                         output_capped, stop_basis = True, "response_incomplete_max_output_tokens"
                     else:
                         output_capped, stop_basis = False, "completed"
-                    output_items = [_canonicalize_output_item(it) for it in (get_field(resp, "output") or ())]
+                    raw_output = get_field(resp, "output")
+                    if not raw_output and done_items:
+                        raw_output = [done_items[idx] for idx in sorted(done_items)]
+                    output_items = [_canonicalize_output_item(it) for it in (raw_output or ())]
                     for done_ev in _flush_pending_tool_calls(tracked_calls):
                         yield done_ev
                     terminal_seen = True
@@ -331,11 +342,11 @@ class ResponsesStreamAdapter:
                     ),
                     request=httpx.Request("POST", _responses_url(provider)),
                 )
-        except GeneratorExit:
-            exiting_via_generator_exit = True
+        except (GeneratorExit, asyncio.CancelledError):
+            exiting_via_cancel = True
             raise
         finally:
-            if exiting_via_generator_exit:
+            if exiting_via_cancel:
                 teardown_cancelled_adapter_stream(raw_aiter, raw_stream)
             else:
                 await close_adapter_stream(raw_aiter, raw_stream)

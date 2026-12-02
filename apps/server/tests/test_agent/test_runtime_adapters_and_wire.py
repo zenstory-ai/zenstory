@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime
 from typing import Any
@@ -831,3 +832,338 @@ async def test_failover_key_cooled_prevents_backup_from_pinning_session(monkeypa
     next_ordered = await llm_failover.aordered_providers("sess-keycool")
     assert next_ordered[0].slot == SLOT_PRIMARY
     assert next_ordered[0].key_slot == llm_providers.KEY_SLOT_SECONDARY
+
+
+# ---------------------------------------------------------------------------
+# 7. Review fixes: non-blocking timeout failover, terminal fallback,
+#    insufficient_system_resource, usage_ratio_fallback, empty EOF, empty call_id
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("primary_surface", [API_SURFACE_RESPONSES, API_SURFACE_CHAT_COMPLETIONS])
+async def test_adapter_timeout_with_hanging_aclose_fails_over_non_blocking(
+    monkeypatch, primary_surface: str
+):
+    """Stream timeout (CancelledError) must NOT synchronously await a hanging aclose()/close();
+    FailoverStreamClient must switch to backup in < 0.3s and still schedule cancelled settlement."""
+    llm_failover.reset_failover_state()
+    settlement_scheduled = False
+
+    class _HangingRawStream:
+        def _schedule_cancelled_settlement(self) -> None:
+            nonlocal settlement_scheduled
+            settlement_scheduled = True
+
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self):
+            await asyncio.sleep(5.0)
+            raise StopAsyncIteration
+
+        async def aclose(self) -> None:
+            await asyncio.sleep(5.0)
+
+        async def close(self) -> None:
+            await asyncio.sleep(5.0)
+
+    class _HangingEndpoint:
+        async def create(self, **_kwargs):
+            return _HangingRawStream()
+
+    class _HangingChat:
+        completions = _HangingEndpoint()
+
+    class _HangingClient:
+        responses = _HangingEndpoint()
+        chat = _HangingChat()
+
+    if primary_surface == API_SURFACE_RESPONSES:
+        primary = ModelProvider(
+            slot=SLOT_PRIMARY,
+            kind=MINIMAX,
+            model="MiniMax-M3.1-Flash",
+            api_key="sk-primary",
+            base_url="https://mock.invalid/v1",
+            reasoning_effort="high",
+            key_slot=KEY_SLOT_PRIMARY,
+            api_surface=API_SURFACE_RESPONSES,
+            first_event_timeout_s=0.05,
+            stream_idle_timeout_s=0.05,
+        )
+        backup = _deepseek_provider(slot=SLOT_BACKUP)
+    else:
+        primary = ModelProvider(
+            slot=SLOT_PRIMARY,
+            kind=DEEPSEEK,
+            model="deepseek-flash",
+            api_key="sk-primary",
+            base_url="https://mock.invalid/v1",
+            reasoning_effort=None,
+            key_slot=KEY_SLOT_PRIMARY,
+            api_surface=API_SURFACE_CHAT_COMPLETIONS,
+            first_event_timeout_s=0.05,
+            stream_idle_timeout_s=0.05,
+        )
+        backup = _minimax_provider(slot=SLOT_BACKUP)
+
+    monkeypatch.setattr(llm_providers, "configured_providers", lambda **_kw: [primary, backup])
+    backup_adapter = _ScriptedAdapter(
+        {
+            backup.name: [
+                ResponseStarted(),
+                TextDelta("备源秒切"),
+                ResponseDone(output_items=[]),
+            ]
+        }
+    )
+
+    def _adapter_factory(provider: ModelProvider):
+        if provider.slot == SLOT_PRIMARY:
+            return adapter_for_provider(provider)
+        return backup_adapter
+
+    fc = FailoverStreamClient(
+        f"sess-hang-{primary_surface}",
+        adapter_factory=_adapter_factory,
+        client_factory=lambda _p: _HangingClient(),
+    )
+
+    started_at = time.monotonic()
+    events = [
+        ev
+        async for ev in fc.stream_turn(
+            ModelTurnInput(system_prompt="SYS", items=[{"role": "user", "content": "hi"}])
+        )
+    ]
+    elapsed_s = time.monotonic() - started_at
+
+    assert elapsed_s < 0.3, f"Failover blocked for {elapsed_s:.3f}s on hanging aclose()"
+    assert settlement_scheduled is True
+    assert any(ev == TextDelta("备源秒切") for ev in events)
+    assert fc.served_provider_name == backup.name
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("terminal_type", "status", "incomplete_reason", "expected_capped"),
+    [
+        ("response.completed", "completed", None, False),
+        ("response.incomplete", "incomplete", "max_output_tokens", True),
+    ],
+)
+async def test_responses_adapter_terminal_event_missing_output_falls_back_to_done_items(
+    terminal_type: str,
+    status: str,
+    incomplete_reason: str | None,
+    expected_capped: bool,
+):
+    """When response.completed / response.incomplete omits output, normalize collected output_item.done items."""
+    terminal_resp = _make_response(
+        status=status,
+        text="",
+        incomplete_reason=incomplete_reason,
+    ).model_dump(mode="json")
+    terminal_resp["output"] = []
+
+    sse = _responses_sse([
+        {"type": "response.created", "sequence_number": 0, "response": terminal_resp},
+        # Out-of-order output_index to verify sorting by output_index.
+        {
+            "type": "response.output_item.done",
+            "sequence_number": 1,
+            "output_index": 2,
+            "item": {
+                "id": "fc_fallback_2",
+                "type": "function_call",
+                "call_id": "call_fb_2",
+                "name": "read_files",
+                "arguments": '{"ids":["f1"]}',
+                "status": "completed",
+            },
+        },
+        {
+            "type": "response.output_item.done",
+            "sequence_number": 2,
+            "output_index": 0,
+            "item": {
+                "id": "rs_fallback_0",
+                "type": "reasoning",
+                "summary": [],
+                "content": [{"type": "reasoning_text", "text": "先思考"}],
+                "encrypted_content": "enc_fb_0",
+                "status": "completed",
+            },
+        },
+        {
+            "type": "response.output_item.done",
+            "sequence_number": 3,
+            "output_index": 1,
+            "item": {
+                "id": "msg_fallback_1",
+                "type": "message",
+                "role": "assistant",
+                "status": "completed",
+                "content": [{"type": "output_text", "text": "兜底正文", "annotations": []}],
+            },
+        },
+        {"type": terminal_type, "sequence_number": 4, "response": terminal_resp},
+    ])
+    events = await _run_adapter_sse(ResponsesStreamAdapter(), _minimax_provider(), sse)
+    final = events[-1]
+    assert isinstance(final, ResponseDone)
+    assert final.output_capped is expected_capped
+    assert [it["type"] for it in final.output_items] == ["reasoning", "message", "function_call"]
+    assert final.output_items[0]["encrypted_content"] == "enc_fb_0"
+    assert final.output_items[1]["content"][0]["text"] == "兜底正文"
+    assert final.output_items[2]["call_id"] == "call_fb_2"
+
+
+@pytest.mark.asyncio
+async def test_chat_adapter_insufficient_system_resource_failover_and_post_answer_error(monkeypatch):
+    """DeepSeek finish_reason='insufficient_system_resource' raises in-stream APIError:
+    pre-answer triggers failover; post-answer sets unrecovered_provider_error."""
+    pre_answer_sse = _chat_sse([
+        _chat_chunk([{"index": 0, "delta": {"role": "assistant", "content": ""}, "finish_reason": None}]),
+        _chat_chunk([{"index": 0, "delta": {"reasoning_content": "思考中"}, "finish_reason": None}]),
+        _chat_chunk([{"index": 0, "delta": {}, "finish_reason": "insufficient_system_resource"}]),
+    ])
+    with pytest.raises(openai.APIError) as exc_info:
+        await _run_adapter_sse(ChatCompletionsStreamAdapter(), _deepseek_provider(), pre_answer_sse)
+
+    err = exc_info.value
+    assert getattr(err, "status_code", None) is None
+    assert err.code == "insufficient_system_resource"
+    assert isinstance(err.body, dict) and err.body["error"]["code"] == "insufficient_system_resource"
+    assert llm_failover.is_in_stream_error(err) is True
+    assert llm_failover.is_upstream_provider_error(err) is True
+
+    # Pre-answer failover via FailoverStreamClient -> switches to backup cleanly.
+    llm_failover.reset_failover_state()
+    deepseek = _deepseek_provider(slot=SLOT_PRIMARY)
+    minimax = _minimax_provider(slot=SLOT_BACKUP)
+    monkeypatch.setattr(llm_providers, "configured_providers", lambda **_kw: [deepseek, minimax])
+
+    async def handle_pre(_req: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=pre_answer_sse)
+
+    backup_adapter = _ScriptedAdapter(
+        {"minimax": [ResponseStarted(), TextDelta("备源接管"), ResponseDone(output_items=[])]}
+    )
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle_pre)) as hc:
+        ds_client = AsyncOpenAI(api_key="k", base_url="https://mock.invalid/v1", http_client=hc)
+        fc = FailoverStreamClient(
+            "sess-isr-pre",
+            adapter_factory=lambda p: ChatCompletionsStreamAdapter() if p.slot == SLOT_PRIMARY else backup_adapter,
+            client_factory=lambda _p: ds_client,
+        )
+        events = [
+            ev
+            async for ev in fc.stream_turn(
+                ModelTurnInput(system_prompt="SYS", items=[{"role": "user", "content": "hi"}])
+            )
+        ]
+    assert any(ev == TextDelta("备源接管") for ev in events)
+    assert fc.unrecovered_provider_error is None
+
+    # Post-answer (after TextDelta) -> does NOT fail over; records unrecovered_provider_error.
+    llm_failover.reset_failover_state()
+    post_answer_sse = _chat_sse([
+        _chat_chunk([{"index": 0, "delta": {"content": "已经输出部分正文"}, "finish_reason": None}]),
+        _chat_chunk([{"index": 0, "delta": {}, "finish_reason": "insufficient_system_resource"}]),
+    ])
+
+    async def handle_post(_req: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=post_answer_sse)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle_post)) as hc:
+        ds_client = AsyncOpenAI(api_key="k", base_url="https://mock.invalid/v1", http_client=hc)
+        fc_post = FailoverStreamClient(
+            "sess-isr-post",
+            adapter_factory=lambda p: ChatCompletionsStreamAdapter() if p.slot == SLOT_PRIMARY else backup_adapter,
+            client_factory=lambda _p: ds_client,
+        )
+        with pytest.raises(openai.APIError) as post_exc:
+            async for _ in fc_post.stream_turn(
+                ModelTurnInput(system_prompt="SYS", items=[{"role": "user", "content": "hi"}])
+            ):
+                pass
+    assert post_exc.value.code == "insufficient_system_resource"
+    assert fc_post.unrecovered_provider_error is post_exc.value
+    assert llm_failover.is_upstream_provider_error(fc_post.unrecovered_provider_error) is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("completion_tokens", "expected_capped", "expected_basis"),
+    [
+        (980, True, "usage_ratio_fallback"),
+        (979, False, "completed"),
+    ],
+)
+async def test_chat_adapter_usage_ratio_fallback_when_finish_reason_missing(
+    completion_tokens: int, expected_capped: bool, expected_basis: str
+):
+    """When finish_reason is omitted, completion_tokens >= 98% of max_tokens triggers usage_ratio_fallback."""
+    sse = _chat_sse([
+        _chat_chunk([{"index": 0, "delta": {"content": "一段很长的输出"}, "finish_reason": None}]),
+        _chat_chunk(
+            [],
+            usage={
+                "prompt_tokens": 100,
+                "completion_tokens": completion_tokens,
+                "total_tokens": 100 + completion_tokens,
+            },
+        ),
+    ])
+    events = await _run_adapter_sse(
+        ChatCompletionsStreamAdapter(),
+        _deepseek_provider(),
+        sse,
+        turn_input=ModelTurnInput(
+            system_prompt="SYS", items=[{"role": "user", "content": "hi"}], max_output_tokens=1000
+        ),
+    )
+    final = events[-1]
+    assert isinstance(final, ResponseDone)
+    assert final.output_capped is expected_capped
+    assert final.stop_basis == expected_basis
+
+
+@pytest.mark.asyncio
+async def test_chat_adapter_unexpected_empty_eof_raises_api_connection_error():
+    """Chat Completions stream ending with no finish_reason, no usage, and zero output raises APIConnectionError."""
+    empty_sse = _chat_sse([
+        _chat_chunk([{"index": 0, "delta": {"role": "assistant", "content": ""}, "finish_reason": None}]),
+    ])
+    with pytest.raises(openai.APIConnectionError):
+        await _run_adapter_sse(ChatCompletionsStreamAdapter(), _deepseek_provider(), empty_sse)
+
+
+@pytest.mark.asyncio
+async def test_chat_adapter_empty_call_id_synthesizes_fallback_id():
+    """When a Chat Completions tool_call omits id, synthesize non-empty call_{idx} for ToolCallDone and output_items."""
+    sse = _chat_sse([
+        _chat_chunk(
+            [
+                {
+                    "index": 0,
+                    "delta": {
+                        "tool_calls": [
+                            {"index": 0, "id": "", "type": "function", "function": {"name": "read_files", "arguments": '{"ids":["f1"]}'}},
+                            {"index": 1, "type": "function", "function": {"name": "search_files", "arguments": '{"query":"剑"}'}},
+                        ]
+                    },
+                    "finish_reason": "tool_calls",
+                }
+            ]
+        )
+    ])
+    events = await _run_adapter_sse(ChatCompletionsStreamAdapter(), _deepseek_provider(), sse)
+    done_events = [ev for ev in events if isinstance(ev, ToolCallDone)]
+    assert [ev.call_id for ev in done_events] == ["call_0", "call_1"]
+    final = events[-1]
+    assert isinstance(final, ResponseDone)
+    fc_items = [it for it in final.output_items if it.get("type") == "function_call"]
+    assert [it["call_id"] for it in fc_items] == ["call_0", "call_1"]

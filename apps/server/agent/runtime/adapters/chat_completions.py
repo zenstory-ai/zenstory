@@ -7,9 +7,13 @@ Hard cost-guard invariant: MUST call
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any
+
+import httpx
+import openai
 
 from agent.core.llm_providers import ModelProvider
 from agent.runtime.adapters import (
@@ -49,6 +53,27 @@ class _ToolCallAcc:
     name: str = ""
     arguments_parts: list[str] = field(default_factory=list)
     started_emitted: bool = False
+
+
+def _chat_url(provider: ModelProvider) -> str:
+    return (
+        f"{provider.base_url.rstrip('/')}/chat/completions"
+        if provider.base_url
+        else "https://chat.local/v1/chat/completions"
+    )
+
+
+def _build_insufficient_resource_error(provider: ModelProvider) -> openai.APIError:
+    """Convert DeepSeek ``finish_reason='insufficient_system_resource'`` to an in-stream ``APIError``."""
+    code = "insufficient_system_resource"
+    message = f"Chat Completions stream failed ({code}): provider={provider.name}"
+    exc = openai.APIError(
+        message=message,
+        request=httpx.Request("POST", _chat_url(provider)),
+        body={"error": {"code": code, "message": message}},
+    )
+    exc.code = code
+    return exc
 
 
 class ChatCompletionsStreamAdapter:
@@ -101,7 +126,7 @@ class ChatCompletionsStreamAdapter:
         refusal_parts: list[str] = []
         tool_calls: dict[int, _ToolCallAcc] = {}
         warned_extra_choice = False
-        exiting_via_generator_exit = False
+        exiting_via_cancel = False
 
         try:
             async for chunk in raw_aiter:
@@ -192,12 +217,33 @@ class ChatCompletionsStreamAdapter:
             refusal_content = "".join(refusal_parts)
             ordered_tool_calls = [tool_calls[idx] for idx in sorted(tool_calls)]
 
+            if finish_reason == "insufficient_system_resource":
+                raise _build_insufficient_resource_error(provider)
+
+            if (
+                finish_reason is None
+                and latest_usage is None
+                and not reasoning_parts
+                and not text_parts
+                and not refusal_parts
+                and not tool_calls
+            ):
+                raise openai.APIConnectionError(
+                    message=(
+                        f"Chat Completions stream ended unexpectedly with no output "
+                        f"(provider={provider.name})"
+                    ),
+                    request=httpx.Request("POST", _chat_url(provider)),
+                )
+
             if finish_reason == "content_filter" and not (
                 text_content or refusal_content or ordered_tool_calls
             ):
                 raise ProviderIncompleteResponseError(reason="content_filter", provider=provider.name)
 
-            for acc in ordered_tool_calls:
+            for idx, acc in enumerate(ordered_tool_calls):
+                if not acc.call_id:
+                    acc.call_id = f"call_{idx}"
                 if not acc.started_emitted and acc.name:
                     acc.started_emitted = True
                     yield ToolCallStart(
@@ -245,11 +291,11 @@ class ChatCompletionsStreamAdapter:
                 output_capped=output_capped,
                 stop_basis=stop_basis,
             )
-        except GeneratorExit:
-            exiting_via_generator_exit = True
+        except (GeneratorExit, asyncio.CancelledError):
+            exiting_via_cancel = True
             raise
         finally:
-            if exiting_via_generator_exit:
+            if exiting_via_cancel:
                 teardown_cancelled_adapter_stream(raw_aiter, raw_stream)
             else:
                 await close_adapter_stream(raw_aiter, raw_stream)
