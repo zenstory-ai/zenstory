@@ -217,6 +217,7 @@ agent/
 `AGENT_TOOL_CALL_MAX_ITERATIONS`（60，单次 run 的最大模型轮次 `max_turns`，最后 `runner.SOFT_LANDING_TURNS` 轮提示收尾）、
 `AGENT_RUN_MAX_MODEL_CALLS`（120，请求级）、`AGENT_RUN_WALL_CLOCK_TIMEOUT_S`（780，须早于 Railway 900 秒断连）、
 `AGENT_RUN_WRAP_UP_AFTER_S`（默认时限减 240 秒：之后每次模型调用都提醒收尾、不再开新的 run，且已注入墙钟收尾提醒的调用里模型继续发出的工具由 `runtime/tool_executor.py` 以 `wall_clock_wrap_up` 同步拦截、达上限由 Hook 5 同步结束 run，避免拖到 780s 硬超时击穿 `wire_prefix_cache`；两种收尾和已有写入的墙钟硬超时都发 `limit=wall_clock` 暂停卡，这一轮记 `run_deadline_exceeded`，见 [pause-card][n-pause-card]）、
+`AGENT_RUN_REASONING_CUT_AFTER_S`（默认 `max(收尾时刻, 时限减 60 秒)`，即 720：收尾提醒只在调用前生效，已经在流式输出的调用到这个时刻仍只有思考——没出正文、没发工具调用或拒答——时，runner 的 Hook 2 截停这次调用，按 runner 墙钟收尾同一路径发 `limit=wall_clock` 暂停卡、记 `run_deadline_exceeded`；已出正文、`<file>` 正文或工具调用的调用不截，照旧跑到硬时限，见 [reasoning-deadline-cut][n-reasoning-cut]）、
 `AGENT_SSE_HEARTBEAT_INTERVAL_S`（15）、
 `AGENT_LOOP_COMPACT_AT_TOKENS`（300000）、`AGENT_LOOP_COMPACT_KEEP_USER_TOKENS`（20000）、`AGENT_LOOP_COMPACT_MAX_OUTPUT_TOKENS`（24000）、
 `AGENT_LOOP_COMPACT_INPUT_MAX_TOKENS`（700000）、`AGENT_LOOP_RUN_HISTORY_MAX_TOKENS`（750000）、`AGENT_LOOP_TURN_CONTEXT_MAX_TOKENS`（120000）。见 [runtime-budget-and-heartbeat][n-budget]、
@@ -338,6 +339,7 @@ create_file 录入本轮作者资料时可传 `source_text`：只接受原始作
 [n-body-no-tools]: ../../../.agents/notes/implemented/bug-fix/2026-11-17-loop-body-reply-without-tools.md
 [n-wrap-up]: ../../../.agents/notes/implemented/bug-fix/2026-10-21-wall-clock-wrap-up.md
 [n-pause-card]: ../../../.agents/notes/implemented/bug-fix/2026-10-31-wall-clock-pause-card-and-receipt.md
+[n-reasoning-cut]: ../../../.agents/notes/implemented/bug-fix/2026-12-03-reasoning-only-call-deadline-cut.md
 [n-drain]: ../../../.agents/notes/implemented/architecture/2026-10-21-deploy-drain-ends-running-generations.md
 [n-account-tasks]: ../../../.agents/notes/implemented/feature/2026-11-05-account-concurrency-availability-first.md
 [n-loop]: ../../../.agents/notes/implemented/architecture/2026-11-16-single-loop-agent.md

@@ -15,7 +15,11 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from config.agent_runtime import AGENT_RUN_MAX_MODEL_CALLS, AGENT_RUN_WRAP_UP_AFTER_S
+from config.agent_runtime import (
+    AGENT_RUN_MAX_MODEL_CALLS,
+    AGENT_RUN_REASONING_CUT_AFTER_S,
+    AGENT_RUN_WRAP_UP_AFTER_S,
+)
 
 from .server_drain import is_draining
 
@@ -73,6 +77,8 @@ class AgentRunMeter:
     # 请求开始的时刻（monotonic）：到 wrap_up_after_s 就提醒收尾、不再开新的 agent run。
     started_at: float = field(default_factory=time.monotonic)
     wrap_up_after_s: float = AGENT_RUN_WRAP_UP_AFTER_S
+    # 到这个时刻仍只在思考（没出正文、没发工具调用）的模型调用由 runner 截停并按墙钟收尾落地。
+    reasoning_cut_after_s: float = AGENT_RUN_REASONING_CUT_AFTER_S
 
     # Diagnostic origin does not alter the existing wrap-up budget clock.
     timing_origin: float | None = None
@@ -142,6 +148,11 @@ class AgentRunMeter:
     def past_wrap_up(self) -> bool:
         """请求时间快用完了：到达收尾时刻（默认离墙钟时限 4 分钟），或进程正在为发布交接收尾。"""
         return is_draining() or self.elapsed_s() >= self.wrap_up_after_s
+
+    @property
+    def past_reasoning_cut(self) -> bool:
+        """离墙钟硬时限只剩收尾余量：仍只在思考的模型调用应截停（见 runner 的 Hook 2）。"""
+        return self.elapsed_s() >= self.reasoning_cut_after_s
 
     def record_served_model(self, model: str) -> None:
         self.last_served_model = model
