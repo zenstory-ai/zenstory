@@ -662,6 +662,16 @@ def _take_pending_steering(state: WritingState) -> list[str]:
     return [str(c) for c in raw if isinstance(c, str) and c]
 
 
+def record_steering_delivered(state: WritingState, count: int) -> None:
+    """Count steering messages that were placed into a model run input.
+
+    Steering is delivered in drain order (pending first, then this run's initial drain), so
+    the counter is the length of the delivered prefix of everything drained this round.
+    """
+    if count > 0:
+        state["steering_delivered"] = int(state.get("steering_delivered") or 0) + count
+
+
 def append_pending_steering(state: WritingState, messages: list[str]) -> None:
     non_empty = [c for c in messages if c]
     if non_empty:
@@ -935,13 +945,15 @@ async def run_native_streaming_agent(
             if isinstance(state.get("history_items"), list)
             else []
         )
+        delivered_steering = _take_pending_steering(state)
         run_input = build_run_input(
             base_items,
-            pending_steering=_take_pending_steering(state),
+            pending_steering=delivered_steering,
             user_message=str(state.get("user_message") or ""),
             initial_steering=initial_steering,
             agent_directive=agent_directive,
         )
+        record_steering_delivered(state, len(delivered_steering) + len(initial_steering))
         transcript_items: list[dict[str, Any]] = list(run_input)
 
         start_model = await _preferred_model_name(req_ctx.session_id)
@@ -1593,6 +1605,7 @@ __all__ = [
     "TOOL_PREPARING_STEP",
     "append_pending_steering",
     "build_run_input",
+    "record_steering_delivered",
     "extract_text_from_message_content",
     "normalize_messages_for_agent",
     "run_native_streaming_agent",

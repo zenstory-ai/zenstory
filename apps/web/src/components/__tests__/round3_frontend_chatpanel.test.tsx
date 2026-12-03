@@ -146,8 +146,14 @@ vi.mock('../../hooks/useChatStreaming', () => ({
   }),
 }))
 
+const capturedAgentStreamOptions = vi.hoisted(() => ({
+  options: null as Record<string, unknown> | null,
+}))
+
 vi.mock('../../hooks/useAgentStream', () => ({
-  useAgentStream: () => ({
+  useAgentStream: (_projectId: string, options: Record<string, unknown>) => {
+    capturedAgentStreamOptions.options = options
+    return {
     _version: React.useSyncExternalStore(
       (listener: () => void) => {
         streamStore.listeners.add(listener)
@@ -167,7 +173,8 @@ vi.mock('../../hooks/useAgentStream', () => ({
     errorCode: null,
     sessionId: mockAgentStreamState.sessionId,
     sendSteeringMessage: sendSteeringMessageMock,
-  }),
+    }
+  },
 }))
 
 vi.mock('../../hooks/useDraftPersistence', () => ({
@@ -421,6 +428,78 @@ describe('F-28 /agent/steer 404（本轮已收尾）退回一般发送', () => {
 
     expect(settled).toBe('resolved')
     expect(startStreamMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('终止帧带回模型没看到的补充：提示并可放回输入框，不自动发送', () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const panel = () => (
+    <QueryClientProvider client={client}>
+      <ChatPanel />
+    </QueryClientProvider>
+  )
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    capturedMessageInputProps.props = null
+    capturedAgentStreamOptions.options = null
+    mockAgentStreamState.isStreaming = true
+    mockAgentStreamState.sessionId = 'session-1'
+    composerState.projectId = 'project-1'
+    draftMocks.draft = ''
+  })
+
+  async function finishRoundWithUnseenSteering(texts: string[]) {
+    getRecentMessagesMock.mockResolvedValueOnce([{
+      id: 'assistant-message',
+      role: 'assistant',
+      content: '写好了',
+      created_at: '2026-12-01T10:00:00.000Z',
+      session_id: 'session-1',
+    }])
+    const view = rtlRender(panel())
+    await waitFor(() => expect(screen.getByTestId('mock-message-list')).toBeInTheDocument())
+    const onUnconsumedSteering = capturedAgentStreamOptions.options?.onUnconsumedSteering as
+      | ((texts: string[]) => void)
+      | undefined
+    expect(typeof onUnconsumedSteering).toBe('function')
+    act(() => onUnconsumedSteering!(texts))
+    mockAgentStreamState.isStreaming = false
+    mockAgentStreamState.sessionId = null
+    act(() => notifyStream())
+    view.rerender(panel())
+    return view
+  }
+
+  it('shows the notice with the text after the round ends; put-back fills the input and sends nothing', async () => {
+    await finishRoundWithUnseenSteering(['结尾别大团圆'])
+
+    const note = await screen.findByTestId('chat-steering-unseen-note')
+    expect(note).toHaveTextContent('结尾别大团圆')
+    expect(note).toHaveTextContent('chat:input.steerUnseen')
+
+    fireEvent.click(screen.getByTestId('chat-steering-unseen-return'))
+
+    expect(draftMocks.saveDraft).toHaveBeenCalledWith('结尾别大团圆')
+    expect(startStreamMock).not.toHaveBeenCalled()
+    expect(sendSteeringMessageMock).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.queryByTestId('chat-steering-unseen-note')).not.toBeInTheDocument())
+  })
+
+  it('appends to an existing draft instead of replacing it', async () => {
+    draftMocks.draft = '下一章写雪夜'
+    await finishRoundWithUnseenSteering(['结尾别大团圆'])
+
+    fireEvent.click(await screen.findByTestId('chat-steering-unseen-return'))
+
+    expect(draftMocks.saveDraft).toHaveBeenCalledWith('下一章写雪夜\n结尾别大团圆')
+  })
+
+  it('passes the put-back action to the message list for reloaded steering rows', async () => {
+    rtlRender(panel())
+    await waitFor(() => expect(screen.getByTestId('mock-message-input')).toBeInTheDocument())
+    const props = messageListMock.mock.lastCall?.[0] as Record<string, unknown> | undefined
+    expect(typeof props?.onReturnSteeringToInput).toBe('function')
   })
 })
 

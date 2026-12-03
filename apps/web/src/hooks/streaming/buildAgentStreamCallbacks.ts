@@ -121,6 +121,7 @@ export interface BuildAgentStreamCallbacksParams {
     | "onWorkflowStopped"
     | "onSessionStarted"
     | "onSteeringReceived"
+    | "onUnconsumedSteering"
     | "onHistoryCompacted"
     | "onQuotaRefunded"
   >;
@@ -321,6 +322,11 @@ export function buildAgentStreamCallbacks({
     onSteeringReceived: (message_id, preview) => {
       if (isStaleEvent()) return;
       callbacks.onSteeringReceived?.(message_id, preview);
+    },
+
+    onUnconsumedSteering: (texts) => {
+      if (isStaleEvent()) return;
+      callbacks.onUnconsumedSteering?.(texts);
     },
 
     onHistoryCompacted: (summary) => {

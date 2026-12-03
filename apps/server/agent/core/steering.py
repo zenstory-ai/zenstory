@@ -78,6 +78,10 @@ def sanitize_steering_content(content: str, max_length: int = MAX_STEERING_MESSA
     return sanitized
 
 
+# 落库插话行 message_metadata.kind 的取值（与 consumed_by_model 一起区分插话与普通作者消息）。
+STEERING_MESSAGE_KIND = "steering"
+
+
 @dataclass
 class SteeringMessage:
     """A steering message from the user."""

@@ -513,6 +513,8 @@ export interface UseAgentStreamOptions {
   onSessionStarted?: (sessionId: string) => void;
   /** Called when steering message is received */
   onSteeringReceived?: (messageId: string, preview: string) => void;
+  /** The terminal frame named steering this round drained but the model never saw (before onComplete / onError). */
+  onUnconsumedSteering?: (texts: string[]) => void;
   /** Called when earlier conversation was summarized before this round */
   onHistoryCompacted?: (summary: string) => void;
   /** Called after the terminal frame when the backend actually refunded this round */

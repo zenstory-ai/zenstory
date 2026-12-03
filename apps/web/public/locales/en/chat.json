@@ -81,6 +81,8 @@
     "steerSentAsNextMessage": "This reply is wrapping up — your note will go out as the next message",
     "steerReturnedToInput": "Your note wasn't sent — it's back in the input box",
     "steerFailed": "Couldn't send. Please try again.",
+    "steerUnseen": "This note arrived after the reply had finished, so the AI didn't see it.",
+    "steerUnseenReturn": "Put it back in the input box",
     "attachedMaterials": "Referenced materials:",
     "quotedText": "Quoted text:",
     "addToContext": "Quote in chat",

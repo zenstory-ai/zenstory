@@ -332,6 +332,43 @@ describe('agentApi', () => {
       expect(onHistoryCompacted).toHaveBeenCalledWith('交接摘要')
     })
 
+    it('reports steering the model never saw from done and error frames, before the terminal callback', async () => {
+      for (const frame of [
+        `event: done\ndata: ${JSON.stringify({ assistant_message_id: 'm-1', unconsumed_steering: [{ id: 'steer-1', content: '结尾别大团圆' }, { id: 'steer-2', content: '  ' }] })}\n\n`,
+        `event: error\ndata: ${JSON.stringify({ message: 'x', code: 'ERR_INTERNAL_SERVER_ERROR', unconsumed_steering: [{ id: 'steer-1', content: '结尾别大团圆' }] })}\n\n`,
+      ]) {
+        const order: string[] = []
+        const onUnconsumedSteering = vi.fn((texts: string[]) => order.push(`steering:${texts.join('|')}`))
+        const onDone = vi.fn(() => order.push('done'))
+        const onError = vi.fn(() => order.push('error'))
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          body: createMockStream([frame]),
+        }))
+
+        await runStream({ project_id: 'test-project', message: 'test' }, { onUnconsumedSteering, onDone, onError })
+
+        expect(onUnconsumedSteering).toHaveBeenCalledTimes(1)
+        expect(onUnconsumedSteering).toHaveBeenCalledWith(['结尾别大团圆'])
+        expect(order[0]).toBe('steering:结尾别大团圆')
+        expect(order).toHaveLength(2)
+      }
+    })
+
+    it('does not report unseen steering when the terminal frame has none', async () => {
+      const onUnconsumedSteering = vi.fn()
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        body: createMockStream(['event: done\ndata: {"assistant_message_id":"m-1"}\n\n']),
+      }))
+
+      await runStream({ project_id: 'test-project', message: 'test' }, { onUnconsumedSteering })
+
+      expect(onUnconsumedSteering).not.toHaveBeenCalled()
+    })
+
     it('passes done.charged (true and false) through onDone without inventing a refund frame', async () => {
       for (const charged of [true, false]) {
         const onDone = vi.fn()

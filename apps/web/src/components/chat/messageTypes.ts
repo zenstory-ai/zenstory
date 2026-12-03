@@ -79,6 +79,11 @@ export interface Message {
    * arrived): hide feedback instead of showing "still saving" forever.
    */
   feedbackUnavailable?: boolean;
+  /**
+   * User row only: a steering note the round drained but never put in front of the model
+   * (server metadata `kind: "steering"`, `consumed_by_model: false`).
+   */
+  steeringUnseen?: boolean;
 }
 
 /**
@@ -122,6 +127,8 @@ export interface MessageListProps {
       lastAgent?: string;
     }
   ) => void;
+  /** Put a steering note the AI never saw back into the composer (does not send it). */
+  onReturnSteeringToInput?: (text: string) => void;
   /**
    * Ref to the scroll container element (from parent).
    * Used by the virtualizer to determine scroll position.
@@ -168,4 +175,5 @@ export interface RowDataProps {
   /** Callback invoked when user chooses a guided action after iteration exhaustion */
   onIterationAssistAction?: MessageListProps['onIterationAssistAction'];
   nextStepsBlocked?: boolean;
+  onReturnSteeringToInput?: MessageListProps['onReturnSteeringToInput'];
 }

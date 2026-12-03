@@ -186,6 +186,7 @@ class MessageManager:
         assistant_display_events: list[dict[str, Any]] | None = None,
         user_created_at: datetime | None = None,
         assistant_extra_metadata: dict[str, Any] | None = None,
+        steering_metadata: list[dict[str, Any] | None] | None = None,
     ) -> str | None:
         """
         Save messages to chat history.
@@ -204,6 +205,8 @@ class MessageManager:
                 their own user-role turns so they survive into later requests
             assistant_display_events: Ordered renderer timeline for the assistant
                 row; omitted for legacy callers that do not provide one
+            steering_metadata: Per-steering-row message_metadata, index-aligned with
+                ``steering_messages`` (``kind`` / ``consumed_by_model`` / ``enqueued_at``)
 
         Returns:
             Persisted assistant message ID when history save succeeds
@@ -223,6 +226,7 @@ class MessageManager:
                 assistant_display_events,
                 user_created_at=user_created_at,
                 assistant_extra_metadata=assistant_extra_metadata,
+                steering_metadata=steering_metadata,
             )
         return self._save_messages_with_session(
             session,
@@ -238,6 +242,7 @@ class MessageManager:
             assistant_display_events,
             user_created_at=user_created_at,
             assistant_extra_metadata=assistant_extra_metadata,
+            steering_metadata=steering_metadata,
         )
 
     def _save_messages_sync(
@@ -254,6 +259,7 @@ class MessageManager:
         assistant_display_events: list[dict[str, Any]] | None = None,
         user_created_at: datetime | None = None,
         assistant_extra_metadata: dict[str, Any] | None = None,
+        steering_metadata: list[dict[str, Any] | None] | None = None,
     ) -> str | None:
         """Persist chat history with a fresh sync DB session."""
         with create_session() as session:
@@ -271,6 +277,7 @@ class MessageManager:
                 assistant_display_events,
                 user_created_at=user_created_at,
                 assistant_extra_metadata=assistant_extra_metadata,
+                steering_metadata=steering_metadata,
             )
 
     def _save_messages_with_session(
@@ -289,6 +296,7 @@ class MessageManager:
         persist_empty_assistant: bool = False,
         user_created_at: datetime | None = None,
         assistant_extra_metadata: dict[str, Any] | None = None,
+        steering_metadata: list[dict[str, Any] | None] | None = None,
     ) -> str | None:
         """Core chat-history persistence logic using the provided session.
 
@@ -352,19 +360,30 @@ class MessageManager:
             # turns (between the original user message and the assistant reply),
             # so node-boundary steering survives into the next request's history
             # instead of being dropped when the stream ends.
+            # steering_metadata 与 steering_messages 按下标对齐：记下这条插话是否真的交给过模型。
             steering_saved = 0
-            for steering_text in steering_messages or []:
+            for index, steering_text in enumerate(steering_messages or []):
                 if not isinstance(steering_text, str):
                     continue
                 if "\x00" in steering_text:
                     steering_text = steering_text.replace("\x00", "")
                 if not steering_text.strip():
                     continue
+                steering_row_metadata = (
+                    steering_metadata[index]
+                    if steering_metadata is not None and index < len(steering_metadata)
+                    else None
+                )
                 session.add(
                     ChatMessage(
                         session_id=chat_session.id,
                         role="user",
                         content=steering_text,
+                        **(
+                            {"message_metadata": json_module.dumps(steering_row_metadata, ensure_ascii=False)}
+                            if isinstance(steering_row_metadata, dict) and steering_row_metadata
+                            else {}
+                        ),
                     )
                 )
                 steering_saved += 1

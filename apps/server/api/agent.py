@@ -1071,6 +1071,7 @@ class _AgentStreamSettlement:
             charged=not refund_applied,
             produced_output=self.tracker.produced_output,
             file_mutated=self.confirmed_file_mutation(delivery),
+            unconsumed_steering=self.run_outcome.unconsumed_steering or None,
             # 与之后落库的 stop_outcome.written_files 同一份：停止当场的说明
             # 就能写明保存了哪些文件，不必等刷新。
             **delivery,
