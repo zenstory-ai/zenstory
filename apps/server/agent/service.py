@@ -1273,20 +1273,20 @@ class AgentService:
             for steering_msg in steering_pending:
                 if not steering_msg.content:
                     continue
-                consumed_steering.append(str(steering_msg.content))
                 enqueued_at = getattr(steering_msg, "created_at", None)
-                drained_steering.append(
-                    {
-                        "id": str(steering_msg.id or ""),
-                        "content": str(steering_msg.content),
-                        "enqueued_at": (
-                            # 队列里是不带时区的本地时间：换成 UTC 再记。
-                            enqueued_at.astimezone(UTC).isoformat()
-                            if isinstance(enqueued_at, datetime)
-                            else None
-                        ),
-                    }
-                )
+                record = {
+                    "id": str(steering_msg.id or ""),
+                    "content": str(steering_msg.content),
+                    "enqueued_at": (
+                        # 队列里是不带时区的本地时间：换成 UTC 再记。
+                        enqueued_at.astimezone(UTC).isoformat()
+                        if isinstance(enqueued_at, datetime)
+                        else None
+                    ),
+                }
+                # 先算好记录再同时追加，两张表始终等长。
+                consumed_steering.append(str(steering_msg.content))
+                drained_steering.append(record)
             return payload
 
         def _steering_delivered_count() -> int:
@@ -1539,11 +1539,12 @@ class AgentService:
         def _append_late_steering_sync(late: list[str]) -> int:
             """整轮历史落库之后才取出的插话：单独追加，并记下模型没看到它们。"""
             row_metadata = _steering_row_metadata()
-            # late 总是 drained_steering 的尾部（每次取出都同时追加文本与 metadata），所以取同长度的尾段。
-            assert len(row_metadata) >= len(late)
+            # late 总是 drained_steering 的尾部（每次取出都同时追加文本与 metadata），所以取同长度的尾段；
+            # 万一长度对不上也照样落库，只是缺 metadata，不让这批插话丢失。
+            padded: list[Any] = [None] * len(late) + list(row_metadata)
             return _append_user_messages_sync(
                 late,
-                row_metadata_list=row_metadata[len(row_metadata) - len(late):] if late else None,
+                row_metadata_list=padded[-len(late):] if late else None,
             )
 
         async def _finish_history_write(write: Any, *args: Any) -> Any:
@@ -2423,6 +2424,8 @@ class AgentService:
                     history_save_task.add_done_callback(_consume_history_save_error)
                     assistant_message_id = await asyncio.shield(history_save_task)
                     if run_outcome is not None:
+                        # 先填好再交出消息 id：存档之后、done 帧之前按停止，停止的 done 帧也带上模型没看到的插话。
+                        run_outcome.unconsumed_steering = _unconsumed_steering()
                         run_outcome.resolve_message_id(assistant_message_id)
                     completed_wire_items = writing_state.get("run_items")
                     has_unconsumed_steering = bool(writing_state.get("pending_steering"))
