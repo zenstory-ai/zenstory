@@ -72,7 +72,7 @@ agent/
 │   ├── wire.py             # ItemWireConverter：主循环与 compaction.py 共用的单一线格式事实源
 │   ├── stream_timeouts.py  # 两级流超时（first_event / idle，扣除下游 yield 耗时）+ 2s 后台异步 teardown
 │   ├── adapters/           # 薄协议流式适配器（直连 AsyncOpenAI .create(..., stream=True)）
-│   │   ├── responses.py    # ResponsesStreamAdapter（MiniMax /v1/responses，原生处理 response.incomplete）
+│   │   ├── responses.py    # ResponsesStreamAdapter（MiniMax /v1/responses，原生处理 response.incomplete；终态后有界读完响应体，连接回池复用）
 │   │   └── chat_completions.py # ChatCompletionsStreamAdapter（DeepSeek /v1/chat/completions 与回滚路径）
 │   ├── failover_client.py  # FailoverStreamClient：每次模型调用按主备选择供应商、双 Key 粘性与流中切换
 │   ├── tool_executor.py    # 顺序工具执行器（concurrency=1）、5 层同步守卫管道、tool_not_found 处理

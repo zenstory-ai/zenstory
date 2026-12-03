@@ -21,6 +21,7 @@ from agent.runtime.adapters import (
     build_function_call_item,
     clean_str,
     close_adapter_stream,
+    drain_after_terminal,
     resolve_max_output_tokens,
     teardown_cancelled_adapter_stream,
 )
@@ -330,6 +331,8 @@ class ResponsesStreamAdapter:
                         output_capped=output_capped,
                         stop_basis=stop_basis,
                     )
+                    # 读到响应体结尾再关闭，连接才回到连接池；下一次调用不必重新握手。
+                    await drain_after_terminal(raw_aiter)
                     return
                 elif event_type in ("response.failed", "error", "response.error"):
                     raise _build_stream_api_error(event, provider)
