@@ -73,6 +73,9 @@ class RunOutcome:
     inflight_tool_writes: list[tuple[str, asyncio.Future[Any]]] = field(default_factory=list)
     # 截停后才完成的写工具结果，按 tool_result 帧的格式（tool_name / status / data），补记进产物 tracker 与 RoundWrittenFiles。
     committed_tool_results: list[dict[str, Any]] = field(default_factory=list)
+    # 停止 / 断线补存时取出、模型始终没看到的插话 [{id, content}]：在交回消息 id 之前写入，
+    # 路由层停止当场的 done 帧据此带 unconsumed_steering。
+    unconsumed_steering: list[dict[str, str]] = field(default_factory=list)
     _message_id: asyncio.Future[str | None] | None = field(default=None, repr=False)
 
     def mark_provider_attempted(self) -> None:

@@ -81,6 +81,8 @@
     "steerSentAsNextMessage": "This reply is wrapping up — your note will go out as the next message",
     "steerReturnedToInput": "Your note wasn't sent — it's back in the input box",
     "steerFailed": "Couldn't send. Please try again.",
+    "steerUnseen": "This note arrived after the reply had finished, so the AI didn't see it.",
+    "steerUnseenReturn": "Put it back in the input box",
     "attachedMaterials": "Referenced materials:",
     "quotedText": "Quoted text:",
     "addToContext": "Quote in chat",
@@ -297,6 +299,7 @@
     "readonlyGroupSummary": "Checked {{count}} references",
     "readonlyGroupSummary_one": "Checked {{count}} reference",
     "readonlyGroupSummary_other": "Checked {{count}} references",
+    "editRecovered": "AI relocated the passage and completed this edit",
     "update_status_description": "Record project information",
     "edit_success": "Edit done",
     "edit_no_changes": "No changes needed; file unchanged",
@@ -350,7 +353,7 @@
       "generic": "This step did not complete; the file was not changed."
     },
     "partialFailureHint": {
-      "notFound": "Could not find the target passage for the remaining edit; it did not apply.",
+      "notFound": "Some target passages were not found in the original text, so those spots were not changed; the other edits were saved.",
       "ambiguous": "The target passage for the remaining edit appeared more than once; it did not apply.",
       "noChange": "The skipped edit matched the existing text, so no change was needed.",
       "invalidEdit": "Part of the edit instructions was incomplete; the remaining edit did not apply.",

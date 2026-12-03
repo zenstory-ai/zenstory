@@ -15,7 +15,10 @@ keyword or regex heuristics.
 Strict exemptions (never counted / never blocked):
 - Failed or no-mutation calls (``status == "error"`` or ``mutation_applied=False``)
   — handled by ``ToolFailureBreaker``; ``status="partial"`` calls with
-  ``mutation_applied=True`` DO count as real edits and update tracked length;
+  ``mutation_applied=True`` DO count as real edits and update tracked length,
+  except that on a just-written chapter the first partial call whose
+  ``failed_edits`` need a retry (anchor_not_found / stale_content) does not
+  consume the post-write budget, leaving room for one repair call;
 - Pure ``op="append"`` calls (e.g. ``_BODY_CUT_CONTEXT`` truncation continuation);
 - Bulk batches (``len(edits) >= 6``) on existing files so legitimate 10–30 edit
   outline/chapter sweeps never get blocked;
@@ -266,6 +269,7 @@ def _snapshot_content(request_context: Any, file_id: str) -> str | None:
 class _FileEditState:
     post_write_clean_calls: int = 0
     post_write_bulk_calls: int = 0
+    post_write_repair_exempted: bool = False
     clean_non_bulk_calls: int = 0
     consecutive_micro_calls: int = 0
     cumulative_replaced_chars: int = 0
@@ -902,6 +906,13 @@ class RepeatEditGuard:
         if plan.written_this_turn:
             if plan.is_bulk and state.post_write_bulk_calls < POST_WRITE_BULK_ALLOWANCE:
                 state.post_write_bulk_calls += 1
+                return output_text
+            # A partial result whose failed_edits need a retry (anchor_not_found /
+            # stale_content) leaves work unfinished: the first such call per file does
+            # not consume the post-write budget so the follow-up repair edit can run.
+            # Later ones count normally, so the cap still bounds the loop.
+            if status == "partial" and needs_recovery_read and not state.post_write_repair_exempted:
+                state.post_write_repair_exempted = True
                 return output_text
             state.post_write_clean_calls += 1
             if state.post_write_clean_calls == POST_WRITE_HINT_AT:

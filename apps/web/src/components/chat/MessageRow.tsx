@@ -19,6 +19,7 @@ import {
 } from '../chatCardStyles';
 import { OrderedMessageItems } from './OrderedMessageItems';
 import { ReadOnlyToolGroup } from './ReadOnlyToolGroup';
+import { SteeringUnseenNote } from './SteeringUnseenNote';
 import {
   IterationExhaustedCard,
   UserStoppedNote,
@@ -56,6 +57,7 @@ export const MessageRow = React.memo(function MessageRow({
   showDailyCount = true,
   onIterationAssistAction,
   nextStepsBlocked = false,
+  onReturnSteeringToInput,
 }: RowDataProps): React.ReactElement {
   const { t } = useTranslation(['chat']);
   const { isMobile, switchToEditor } = useMobileLayout();
@@ -196,6 +198,11 @@ export const MessageRow = React.memo(function MessageRow({
               </div>
             </div>
           )
+        )}
+        {isUser && message.steeringUnseen && hasDisplayContent && (
+          <div className="flex justify-end text-right">
+            <SteeringUnseenNote text={message.content} onReturnToInput={onReturnSteeringToInput} />
+          </div>
         )}
 
         {/* Tool calls */}

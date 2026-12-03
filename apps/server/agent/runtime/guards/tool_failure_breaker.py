@@ -9,7 +9,10 @@ agent run（同一轮里的续跑不会让计数归零）。
 熔断判定只看工具结果本身（工具名 + 归一化参数 + 归一化错误），不依赖错误来源：
 - 同一调用（同名 + 同参数）以等价错误连续失败 MAX_IDENTICAL_TOOL_FAILURES 次 → 熔断；
 - edit_file 的无效文件标识（跨不同标识）累计 MAX_IDENTICAL_TOOL_FAILURES 次 → 按恢复失败族熔断；
-- 本次请求累计失败 MAX_TOOL_FAILURES_PER_REQUEST 次（参数/错误各不相同的乱试）→ 熔断；
+- 本次请求连续未推进（期间没有跨文件有效写入，含 batch_replace_files 的真实改动）失败
+  MAX_TOOL_FAILURES_PER_REQUEST 次（参数/错误各不相同的乱试）→ 熔断；只读工具的 files_not_found
+  不计入这项连续计数，只计累计上限；
+- 本次请求累计失败达 lifetime_failure_cap 次 → 熔断；
 - 不存在或已停用的工具名（``tool_not_found``）未实际执行，只返回结构化错误引导模型改用可用工具，不计入熔断。
 第一、二次失败照常把错误交还模型，让它有机会换参数/换方法自行恢复；
 同一调用一旦成功，它的连续失败计数清零。
@@ -43,7 +46,7 @@ MAX_TOOL_FAILURES_PER_REQUEST = 10
 # 防止多文件交替空转无限循环。
 MAX_LIFETIME_TOOL_FAILURES_MULTIPLIER = 3
 
-# 允许作为「跨文件有效写入推进」重置连续失败计数的写工具。
+# 允许作为「跨文件有效写入推进」重置连续失败计数的单文件写工具（batch_replace_files 见下）。
 _MUTATION_TOOL_NAMES: frozenset[str] = frozenset({
     "edit_file",
     "create_file",
@@ -51,6 +54,15 @@ _MUTATION_TOOL_NAMES: frozenset[str] = frozenset({
     "rename_file",
     "delete_file",
 })
+
+# 跨文件批量替换：结果没有顶层 id，真实改动的文件列在 data.files[*].id。
+_BATCH_MUTATION_TOOL_NAME = "batch_replace_files"
+
+# 只读工具按 id 读取时「请求的文件全都不存在」（files_not_found）：没有副作用，
+# 不计入「连续未推进」计数（与 update_project 字段超限同样只计累计上限），
+# 仍参与同参数连续三次熔断与请求累计上限（lifetime_failure_cap）。
+_READ_ONLY_TOOL_NAMES: frozenset[str] = frozenset({"read_files", "search_files", "query_files"})
+_READ_MISS_ERROR_TYPE = "files_not_found"
 
 # 同一条模型回复里并列发出多个流式 create_file / write_chapter 时，第 1 个占住待写槽位，
 # 同批其余调用在模型看到 awaiting_body 之前就被同步挡回（pending_empty_file_unwritten）。
@@ -253,32 +265,47 @@ def _is_guard_skipped_payload(payload: dict[str, Any] | None) -> bool:
     return payload.get("error_type") in EDIT_GUARD_ERROR_TYPES
 
 
-def _verified_mutated_file_id(
+def _verified_mutated_file_ids(
     tool_name: str,
     raw_arguments: str,
     payload: dict[str, Any] | None,
     *,
     parsed_args: dict[str, Any] | None = None,
-) -> str:
-    """工具结果代表一次真实落盘的文件改动时返回目标 file_id，否则返回空串。
+) -> list[str]:
+    """工具结果代表真实落盘的文件改动时返回被改动的 file_id 列表，否则返回空列表。
 
     未写正文的空占位（awaiting_body=True）、无改动回执（mutation_applied=False）、
-    全失败（all_failed=True）与纯只读/元数据工具都不算有效文件改动。
+    全失败（all_failed=True）、dry_run 预览与纯只读/元数据工具都不算有效文件改动。
+    batch_replace_files 只认结果里逐文件列出的 data.files[*].id，不从参数推断。
     """
-    if tool_name not in _MUTATION_TOOL_NAMES or payload is None:
-        return ""
+    if payload is None:
+        return []
+    if tool_name not in _MUTATION_TOOL_NAMES and tool_name != _BATCH_MUTATION_TOOL_NAME:
+        return []
     status = str(payload.get("status") or "").strip().lower()
     if status not in {"success", "partial"}:
-        return ""
+        return []
     if payload.get("guard_skipped") is True or payload.get("mutation_applied") is False:
-        return ""
+        return []
     data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
     if data.get("all_failed") is True or data.get("awaiting_body") is True:
-        return ""
+        return []
     if data.get("mutation_applied") is False:
-        return ""
+        return []
+    if tool_name == _BATCH_MUTATION_TOOL_NAME:
+        if payload.get("mutation_applied") is not True or data.get("dry_run") is True:
+            return []
+        files = data.get("files")
+        if not isinstance(files, list):
+            return []
+        ids: list[str] = []
+        for item in files:
+            raw = item.get("id") if isinstance(item, dict) else None
+            if isinstance(raw, str) and raw.strip() and raw.strip() not in ids:
+                ids.append(raw.strip())
+        return ids
     raw_id = data.get("id") or payload.get("id") or _file_id_from_arguments(raw_arguments, parsed_args=parsed_args)
-    return raw_id.strip() if isinstance(raw_id, str) and raw_id.strip() else ""
+    return [raw_id.strip()] if isinstance(raw_id, str) and raw_id.strip() else []
 
 
 def _preview(text: str) -> str:
@@ -432,12 +459,13 @@ class ToolFailureBreaker:
                 self._counted_file_not_found_batches.clear()
             # 跨文件的真实有效写入（非空占位、非无改动）推进了批量任务，重置连续失败计数；
             # 同文件重复写入不重置，防止单文件交替空转；total_failures 仍单调递增并受 lifetime_failure_cap 兜底。
-            mutated_file_id = _verified_mutated_file_id(
+            # batch_replace_files 一次改动多个文件：只要有一个改动文件不同于上一次写入目标就算推进。
+            mutated_file_ids = _verified_mutated_file_ids(
                 tool_name, raw_arguments, raw_payload, parsed_args=parsed_args
             )
-            if mutated_file_id and mutated_file_id != self._last_mutated_file_id:
+            if any(fid != self._last_mutated_file_id for fid in mutated_file_ids):
                 self.consecutive_failures = 0
-                self._last_mutated_file_id = mutated_file_id
+                self._last_mutated_file_id = mutated_file_ids[-1]
             return output_text
 
         error_type = payload.get("error_type")
@@ -497,7 +525,8 @@ class ToolFailureBreaker:
             return output_text
 
         self.total_failures += 1
-        self.consecutive_failures += 1
+        if not (tool_name in _READ_ONLY_TOOL_NAMES and error_type == _READ_MISS_ERROR_TYPE):
+            self.consecutive_failures += 1
         streak: _CallStreak | None = None
         if error_type not in _ORDERING_ERROR_TYPES:
             fingerprint = _error_fingerprint(payload)

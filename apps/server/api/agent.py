@@ -658,6 +658,9 @@ class _AgentStreamSettlement:
     # (billing_reason, should_refund, refund_applied)；整个请求只结算一次。
     settlement: tuple[str, bool, bool] | None = None
     error_delivery: dict[str, Any] = field(default_factory=dict)
+    # 非时限的 error 帧已经交给作者（回执可能为空：本轮没写文件）。时限自己的超时帧不算，
+    # 那条路径另按 deadline_cut 记终态（暂停卡 / 超时）。
+    error_frame_seen: bool = False
     partial_delivery: dict[str, Any] = field(default_factory=dict)
     completed_delivery: dict[str, Any] = field(default_factory=dict)
     known_incomplete: bool = False
@@ -775,6 +778,7 @@ class _AgentStreamSettlement:
             self.completed_delivery = receipt
             return StreamEvent(type=EventType.DONE, data={**data, **receipt}).to_sse()
         self.error_delivery = delivery
+        self.error_frame_seen = True
         return StreamEvent(type=EventType.ERROR, data={**data, **delivery}).to_sse()
 
     def deadline_error(self) -> Any:
@@ -1067,6 +1071,7 @@ class _AgentStreamSettlement:
             charged=not refund_applied,
             produced_output=self.tracker.produced_output,
             file_mutated=self.confirmed_file_mutation(delivery),
+            unconsumed_steering=self.run_outcome.unconsumed_steering or None,
             # 与之后落库的 stop_outcome.written_files 同一份：停止当场的说明
             # 就能写明保存了哪些文件，不必等刷新。
             **delivery,
@@ -1163,7 +1168,7 @@ class _AgentStreamSettlement:
             and self.knows_stop_contract
         ):
             self.schedule_round_outcome(refund_applied)
-        elif self.error_delivery and self.knows_stop_contract:
+        elif self.error_frame_seen and self.knows_stop_contract:
             self.schedule_round_outcome(refund_applied, stop_kind="error", delivery=self.error_delivery)
         elif deadline_cut and not settlement_pending and self.knows_stop_contract:
             # 时限截停（含审稿后返修被打断）：超时终态已先发出，这里等残稿补存交回消息 id 后

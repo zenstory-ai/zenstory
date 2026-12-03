@@ -82,6 +82,15 @@ AGENT_RUN_WALL_CLOCK_TIMEOUT_S = get_int_env("AGENT_RUN_WALL_CLOCK_TIMEOUT_S", 7
 AGENT_RUN_WRAP_UP_AFTER_S = get_int_env(
     "AGENT_RUN_WRAP_UP_AFTER_S", max(60, AGENT_RUN_WALL_CLOCK_TIMEOUT_S - 240)
 )
+# The wrap-up above only acts before a model call. A call that started earlier and is still
+# streaming reasoning only (no text, no tool call, so no <file> body either) at this point is
+# stopped and the round lands through the same wall-clock pause card, instead of thinking on
+# until the hard deadline. 60s margin covers stream teardown, the pause card, history saving
+# and the quota frame. Calls that have started text or a tool call are never cut here.
+AGENT_RUN_REASONING_CUT_AFTER_S = get_int_env(
+    "AGENT_RUN_REASONING_CUT_AFTER_S",
+    max(AGENT_RUN_WRAP_UP_AFTER_S, AGENT_RUN_WALL_CLOCK_TIMEOUT_S - 60),
+)
 
 # Deploy handover (agent/core/server_drain.py): after SIGTERM, Uvicorn keeps open
 # requests for --timeout-graceful-shutdown (295 s) and Railway kills the process at

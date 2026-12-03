@@ -43,6 +43,7 @@ export const MessageList = React.memo(
     streamRenderItems,
     onIterationAssistAction,
     nextStepsBlocked,
+    onReturnSteeringToInput,
     scrollContainerRef: externalScrollContainerRef,
   }, ref) => {
     const { isMobile } = useMobileLayout();
@@ -124,6 +125,7 @@ export const MessageList = React.memo(
             showDailyCount={showDailyCount}
             onIterationAssistAction={onIterationAssistAction}
             nextStepsBlocked={nextStepsBlocked}
+            onReturnSteeringToInput={onReturnSteeringToInput}
           />
         ))}
 
@@ -167,6 +169,7 @@ export const MessageList = React.memo(
     if (prevProps.feedbackPendingMessageId !== nextProps.feedbackPendingMessageId) return false;
     if (prevProps.showDailyCount !== nextProps.showDailyCount) return false;
     if (prevProps.nextStepsBlocked !== nextProps.nextStepsBlocked) return false;
+    if (prevProps.onReturnSteeringToInput !== nextProps.onReturnSteeringToInput) return false;
     if (prevProps.messages !== nextProps.messages) return false;
     if (prevProps.streamRenderItems !== nextProps.streamRenderItems) return false;
 

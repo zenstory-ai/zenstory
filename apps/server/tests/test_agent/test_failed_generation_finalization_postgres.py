@@ -603,7 +603,8 @@ def test_finalization_failure_is_best_effort_and_releases(pg_engine, actors, mon
         count, rows = history(pg_engine, actors[2])
         assert count == len(rows) == (2 if failure == "compensation" else 4)
         expected_log = {
-            "drain": "Failed to drain steering queue before cleanup",
+            # 出错时插话在错误帧之前取出并封存，第一次取出失败记在这里。
+            "drain": "Failed to drain steering queue before error frame",
             "compensation": "Failed to persist partial history after stream failure",
             "late_append": "Failed to persist late steering messages after history save",
         }[failure]

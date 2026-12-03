@@ -17,6 +17,7 @@ class WritingState(TypedDict, total=False):
         history_items: Cross-turn history in Responses-style wire-format items (before this turn)
         run_items: Current turn's append-only wire-format transcript
         pending_steering: Steering messages drained during/after a run, awaiting the next run
+        steering_delivered: How many drained steering messages (in drain order) were put into a model run input
     """
 
     # Input fields
@@ -37,6 +38,9 @@ class WritingState(TypedDict, total=False):
     run_items: list[Any]
     # 运行中/边界消费到、尚未喂进下一次 run 的作者插话文本。
     pending_steering: list[str]
+    # 已经放进某次 run 输入、真正交给模型的插话条数（按取出顺序计的前缀长度）。
+    # service 据此区分已被模型看到的插话与本轮结束后才取出 / 一直没等到下一次 run 的插话。
+    steering_delivered: int
 
     # Run state
     previous_output_truncations: int

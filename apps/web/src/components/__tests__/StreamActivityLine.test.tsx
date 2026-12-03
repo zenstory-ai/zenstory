@@ -65,39 +65,36 @@ describe('StreamActivityLine', () => {
     expect(screen.getByText('chat:activity.elapsed:{"seconds":2}')).toBeInTheDocument()
   })
 
-  it('renders live tool-argument preparation status cleanly without being masked by generic elapsed copy', () => {
+  it('does not repeat the live status that the active pill above already shows', () => {
     vi.useFakeTimers()
     let liveStatus: string | null = '正在准备编辑文件…'
-    render(<StreamActivityLine startedAt={Date.now()} statusText={() => liveStatus} />)
+    render(<StreamActivityLine startedAt={Date.now()} statusText={() => liveStatus} isThinking />)
 
-    expect(screen.getByTestId('stream-activity-stage')).toHaveTextContent('正在准备编辑文件…')
-    expect(screen.getByText('chat:activity.seconds:{"seconds":0}')).toBeInTheDocument()
-    expect(screen.queryByText(/chat:activity\.elapsed/)).not.toBeInTheDocument()
+    expect(screen.queryByTestId('stream-activity-stage')).not.toBeInTheDocument()
+    expect(screen.queryByText(/正在准备编辑文件/)).not.toBeInTheDocument()
+    expect(screen.getByText('chat:activity.elapsed:{"seconds":0}')).toBeInTheDocument()
 
-    // Progress heartbeat updates smoothly in place on tick.
-    liveStatus = '正在准备编辑文件…\n  （已生成 1,500 字）'
+    // A live status also keeps the thinking phase label from competing with the pill.
     act(() => {
-      vi.advanceTimersByTime(1000)
-    })
-    expect(screen.getByTestId('stream-activity-stage')).toHaveTextContent('正在准备编辑文件… （已生成 1,500 字）')
-    expect(screen.getByText('chat:activity.seconds:{"seconds":1}')).toBeInTheDocument()
-
-    // Empty/cleared status falls back cleanly to generic elapsed copy.
-    liveStatus = '   '
-    act(() => {
-      vi.advanceTimersByTime(1000)
+      vi.advanceTimersByTime(LONG_THINKING_DRAFTING_AFTER_S * 1000)
     })
     expect(screen.queryByTestId('stream-activity-stage')).not.toBeInTheDocument()
-    expect(screen.getByText('chat:activity.elapsed:{"seconds":2}')).toBeInTheDocument()
+    expect(screen.getByText(`chat:activity.elapsed:{"seconds":${LONG_THINKING_DRAFTING_AFTER_S}}`)).toBeInTheDocument()
+
+    // Once the status clears, the thinking phase label returns.
+    liveStatus = null
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
+    expect(screen.getByTestId('stream-activity-stage')).toHaveTextContent('chat:activity.thinkingDrafting')
   })
 
-  it('prefers active bodyWrite progress over generic statusText and updates string statusText immediately', () => {
+  it('prefers active bodyWrite progress while a status is live', () => {
     vi.useFakeTimers()
-    let snapshot: { title: string; words: number } | null = { title: '第二章', words: 420 }
-    const { rerender } = render(
+    render(
       <StreamActivityLine
         startedAt={Date.now()}
-        bodyWrite={() => snapshot}
+        bodyWrite={() => ({ title: '第二章', words: 420 })}
         statusText="正在准备编辑文件…"
       />,
     )
@@ -105,16 +102,6 @@ describe('StreamActivityLine', () => {
     expect(screen.getByTestId('stream-activity-stage')).toHaveTextContent(
       'chat:activity.writingBodyWords:{"title":"第二章","count":420,"words":"420"}',
     )
-
-    snapshot = null
-    rerender(
-      <StreamActivityLine
-        startedAt={Date.now()}
-        bodyWrite={() => snapshot}
-        statusText="正在准备检索文件…"
-      />,
-    )
-    expect(screen.getByTestId('stream-activity-stage')).toHaveTextContent('正在准备检索文件…')
   })
 
   it('shows calm localized thinking phases after 20s and 45s when thinking runs with 0 visible prose', () => {

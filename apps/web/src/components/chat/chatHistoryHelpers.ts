@@ -357,8 +357,18 @@ export const mapBackendHistoryMessages = (
       displayItems: parseChatDisplayEvents(parsedMetadata, orderedToolCalls ?? [], createdAt, t),
       stopOutcome:
         msg.role === "assistant" ? parseRoundStopOutcome(parsedMetadata) ?? undefined : undefined,
+      ...(msg.role === "user" && isUnseenSteeringMetadata(parsedMetadata)
+        ? { steeringUnseen: true }
+        : {}),
     };
   });
+
+/** 落库的插话行：服务端记下它只在本轮最后一步之后才取出，模型没有看到（结构化 metadata）。 */
+export function isUnseenSteeringMetadata(metadata: Record<string, unknown> | null): boolean {
+  return Boolean(
+    metadata && metadata.kind === "steering" && metadata.consumed_by_model === false,
+  );
+}
 
 export function mergeEarlierHistoryMessages(
   fetchedHistory: Message[],

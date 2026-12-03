@@ -20,7 +20,7 @@ import threading
 import time
 import uuid
 from collections.abc import AsyncGenerator
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import desc
@@ -62,6 +62,7 @@ from .core.run_meter import AgentRunMeter
 from .core.session_loader import SessionLoader
 from .core.steering import (
     _RUN_HEARTBEAT_INTERVAL_S,
+    STEERING_MESSAGE_KIND,
     cleanup_steering_queue_async,
     create_steering_queue_async,
     drain_and_seal_steering_async,
@@ -1195,6 +1196,10 @@ class AgentService:
         all_tool_calls: list[dict[str, Any]] = []
         tool_call_index_by_id: dict[str, int] = {}
         consumed_steering: list[str] = []
+        # 与 consumed_steering 一一对应的结构化记录（id / 入队时间），按取出顺序。
+        drained_steering: list[dict[str, Any]] = []
+        # 指向本轮的 writing_state：runner 在那里记已交给模型的插话条数（steering_delivered）。
+        steering_delivery_source: dict[str, Any] = {}
         assistant_response = ""
         protocol_whitespace_pending = False
         protocol_whitespace_buf = ""
@@ -1243,6 +1248,8 @@ class AgentService:
         prepare_cancel_event = threading.Event()
         history_save_task: asyncio.Task | None = None
         cancellation_save_task: asyncio.Task | None = None
+        # 异常路径在发 error 帧之前已经 drain 出来的晚到插话（finally 里照常补存）。
+        failure_late_steering: list[str] = []
 
         # Steering callback for the agent loop. 定义在 try 之前：取消/失败
         # 路径的兜底 drain 也依赖它，不能等到工作流启动处才可用。
@@ -1259,13 +1266,58 @@ class AgentService:
             else:
                 steering_pending = await steering_queue.get_pending()
             payload = [{"id": m.id, "content": m.content} for m in steering_pending]
-            # Record what the run actually consumed so it can be persisted to
-            # chat history (otherwise node-boundary steering is lost on the
-            # next request).
-            consumed_steering.extend(
-                str(item["content"]) for item in payload if item.get("content")
-            )
+            # Record what the run drained so it can be persisted to chat history
+            # (otherwise node-boundary steering is lost on the next request).
+            # Whether the model actually saw it is decided later from
+            # writing_state["steering_delivered"] (see _steering_row_metadata).
+            for steering_msg in steering_pending:
+                if not steering_msg.content:
+                    continue
+                enqueued_at = getattr(steering_msg, "created_at", None)
+                record = {
+                    "id": str(steering_msg.id or ""),
+                    "content": str(steering_msg.content),
+                    "enqueued_at": (
+                        # 队列里是不带时区的本地时间：换成 UTC 再记。
+                        enqueued_at.astimezone(UTC).isoformat()
+                        if isinstance(enqueued_at, datetime)
+                        else None
+                    ),
+                }
+                # 先算好记录再同时追加，两张表始终等长。
+                consumed_steering.append(str(steering_msg.content))
+                drained_steering.append(record)
             return payload
+
+        def _steering_delivered_count() -> int:
+            state = steering_delivery_source.get("state")
+            delivered = state.get("steering_delivered") if isinstance(state, dict) else 0
+            return max(0, min(int(delivered or 0), len(drained_steering)))
+
+        def _steering_row_metadata() -> list[dict[str, Any]]:
+            """每条已取出插话的结构化事实，与 consumed_steering 按下标对齐。
+
+            consumed_by_model 来自 runner 记下的已交付前缀长度（插话按取出顺序进入 run 输入）：
+            本轮结束后才取出、或取出后没等到下一次 run 的插话都是 False。
+            """
+            delivered = _steering_delivered_count()
+            rows: list[dict[str, Any]] = []
+            for index, entry in enumerate(drained_steering):
+                row: dict[str, Any] = {
+                    "kind": STEERING_MESSAGE_KIND,
+                    "consumed_by_model": index < delivered,
+                }
+                if entry.get("enqueued_at"):
+                    row["enqueued_at"] = entry["enqueued_at"]
+                rows.append(row)
+            return rows
+
+        def _unconsumed_steering() -> list[dict[str, str]]:
+            """本轮取出、但模型始终没看到的插话（终止帧 unconsumed_steering 字段）。"""
+            return [
+                {"id": entry["id"], "content": entry["content"]}
+                for entry in drained_steering[_steering_delivered_count():]
+            ]
 
         def _has_assistant_payload() -> bool:
             """本轮是否产生过值得写成一条 assistant 消息的内容。
@@ -1319,6 +1371,7 @@ class AgentService:
             *,
             first_created_at: datetime | None = None,
             first_metadata: dict[str, Any] | None = None,
+            row_metadata_list: list[dict[str, Any] | None] | None = None,
         ) -> int:
             """把若干条文本作为 user 行追加进当前会话（不重写整轮历史）。
 
@@ -1330,6 +1383,8 @@ class AgentService:
             message_count 按实际写入的行数递增，避免计数漂移。
             first_created_at：texts[0] 是本轮作者发的那条消息时传入发出时间；晚到的
             steering 不传。first_metadata 同理只写在 texts[0] 上（本轮的压缩记录）。
+            row_metadata_list：与 texts 按下标对齐的每行 metadata（插话行的 kind /
+            consumed_by_model）；texts[0] 上与 first_metadata 合并。
             """
             from models import ChatMessage, ChatSession
 
@@ -1369,7 +1424,15 @@ class AgentService:
                     if "\x00" in text:
                         text = text.replace("\x00", "")
                     sent_at = first_created_at if index == 0 else None
-                    row_metadata = first_metadata if index == 0 else None
+                    listed_metadata = (
+                        row_metadata_list[index]
+                        if row_metadata_list is not None and index < len(row_metadata_list)
+                        else None
+                    )
+                    row_metadata = {
+                        **(listed_metadata if isinstance(listed_metadata, dict) else {}),
+                        **(first_metadata if index == 0 and isinstance(first_metadata, dict) else {}),
+                    } or None
                     append_session.add(
                         ChatMessage(
                             session_id=chat_session.id,
@@ -1473,6 +1536,17 @@ class AgentService:
                 )
             return list(consumed_steering[already_consumed:])
 
+        def _append_late_steering_sync(late: list[str]) -> int:
+            """整轮历史落库之后才取出的插话：单独追加，并记下模型没看到它们。"""
+            row_metadata = _steering_row_metadata()
+            # late 总是 drained_steering 的尾部（每次取出都同时追加文本与 metadata），所以取同长度的尾段；
+            # 万一长度对不上也照样落库，只是缺 metadata，不让这批插话丢失。
+            padded: list[Any] = [None] * len(late) + list(row_metadata)
+            return _append_user_messages_sync(
+                late,
+                row_metadata_list=padded[-len(late):] if late else None,
+            )
+
         async def _finish_history_write(write: Any, *args: Any) -> Any:
             """Keep finalization ownership until an uncancellable SQL worker finishes."""
             write_task = asyncio.create_task(asyncio.to_thread(write, *args))
@@ -1533,6 +1607,7 @@ class AgentService:
                     [message, *consumed_steering],
                     first_created_at=user_sent_at,
                     first_metadata=_loop_user_row_metadata(),
+                    row_metadata_list=[None, *_steering_row_metadata()],
                 )
                 return None
 
@@ -1555,7 +1630,8 @@ class AgentService:
                     all_tool_calls if all_tool_calls else None,
                     None,
                     assistant_status_cards=assistant_status_cards or None,
-                    steering_messages=consumed_steering or None,
+                    steering_messages=list(consumed_steering) or None,
+                    steering_metadata=_steering_row_metadata() or None,
                     assistant_display_events=normalize_assistant_display_events(assistant_display_events),
                     assistant_usage=_accumulated_usage(),
                     assistant_stop_reason=stop_reason,
@@ -1774,6 +1850,7 @@ class AgentService:
                 "run_outcome": run_outcome,
                 "request_context": request_context,
             }
+            steering_delivery_source["state"] = writing_state
             writing_state["history_items"] = loop_history.items
             # 前几轮连续停在输出上限的次数（来自重建的跨轮历史）。
             writing_state["previous_output_truncations"] = loop_history.trailing_output_truncations
@@ -2086,6 +2163,14 @@ class AgentService:
                             # Record fatal error status & stop_reason before yielding so a
                             # client disconnect right on `event: error` still preserves them.
                             had_stream_error = True
+                            # 致命错误之后本轮不会再开 run：先 drain 并封口，error 帧带上模型
+                            # 没看到的插话（之后的 /agent/steer 回 404，前端改作下一条消息）。
+                            await _drain_late_steering(
+                                failure_message="Failed to drain steering messages before stream error"
+                            )
+                            unconsumed_on_error = _unconsumed_steering()
+                            if unconsumed_on_error and isinstance(event.data, dict):
+                                event.data["unconsumed_steering"] = unconsumed_on_error
                             meta_stop = stream_adapter.get_last_message_metadata().get("stop_reason")
                             err_stop = (
                                 meta_stop
@@ -2299,6 +2384,7 @@ class AgentService:
                                 [message, *consumed_steering],
                                 first_created_at=user_sent_at,
                                 first_metadata=_loop_user_row_metadata(),
+                                row_metadata_list=[None, *_steering_row_metadata()],
                             )
                             history_saved = True
                             return None
@@ -2318,7 +2404,8 @@ class AgentService:
                             assistant_stop_reason=assistant_stop_reason,
                             assistant_usage=assistant_usage,
                             assistant_status_cards=assistant_status_cards or None,
-                            steering_messages=consumed_steering or None,
+                            steering_messages=list(consumed_steering) or None,
+                            steering_metadata=_steering_row_metadata() or None,
                             assistant_display_events=normalize_assistant_display_events(assistant_display_events),
                             user_created_at=user_sent_at,
                             assistant_extra_metadata=_loop_extra_metadata(),
@@ -2337,6 +2424,8 @@ class AgentService:
                     history_save_task.add_done_callback(_consume_history_save_error)
                     assistant_message_id = await asyncio.shield(history_save_task)
                     if run_outcome is not None:
+                        # 先填好再交出消息 id：存档之后、done 帧之前按停止，停止的 done 帧也带上模型没看到的插话。
+                        run_outcome.unconsumed_steering = _unconsumed_steering()
                         run_outcome.resolve_message_id(assistant_message_id)
                     completed_wire_items = writing_state.get("run_items")
                     has_unconsumed_steering = bool(writing_state.get("pending_steering"))
@@ -2524,6 +2613,7 @@ class AgentService:
                             assistant_message_id=assistant_message_id,
                             session_id=session_id,
                             file_mutated=pending_done_payload.get("file_mutated") is True,
+                            unconsumed_steering=_unconsumed_steering() or None,
                         ).to_sse()
                 finally:
                     request_context.clear()
@@ -2574,26 +2664,32 @@ class AgentService:
                     # 不能整轮重写（user/steering/assistant 会写两遍），但仍要
                     # 处理这段窗口里新入队的 steering，否则它们会随队列清理
                     # 一起消失。
+                    saved_round_message_id: str | None = None
                     if history_save_task is not None:
                         await asyncio.wait({history_save_task})
                         if (
-                            run_outcome is not None
-                            and history_saved
+                            history_saved
                             and not history_save_task.cancelled()
                             and history_save_task.exception() is None
                         ):
-                            run_outcome.resolve_message_id(history_save_task.result())
+                            saved_round_message_id = history_save_task.result()
 
                     late_steering = await _drain_late_steering(
                         failure_message=(
                             "Failed to drain steering queue before cancellation save"
                         )
                     )
+                    # 停止当场的 done 帧（路由层等消息 id 时一并读取）带上模型没看到的插话：
+                    # 先记下再交回消息 id。
+                    if run_outcome is not None:
+                        run_outcome.unconsumed_steering = _unconsumed_steering()
+                        if saved_round_message_id is not None:
+                            run_outcome.resolve_message_id(saved_round_message_id)
 
                     if history_saved:
                         if late_steering:
                             await _finish_history_write(
-                                _append_user_messages_sync, late_steering
+                                _append_late_steering_sync, late_steering
                             )
                             await ainvalidate_wire_prefix(session_id)
                         elif not stored_wire_prefix or (
@@ -2649,6 +2745,11 @@ class AgentService:
                 run_outcome.saved_file_word_counts.update(saved_counts)
             if run_outcome is not None:
                 await run_outcome.settle_inflight_tool_writes(STREAM_FILE_SAVE_TIMEOUT_S)
+            # 本轮不会再开 run：先 drain 并封口，error 帧带上模型没看到的插话；
+            # 这里取出的插话由下面 finally 照常落库。
+            failure_late_steering = await _drain_late_steering(
+                failure_message="Failed to drain steering queue before error frame"
+            )
             yield error_event(
                 error_info.message,
                 code=error_info.code,
@@ -2658,6 +2759,7 @@ class AgentService:
                     if run_outcome is not None
                     else error_info.refundable
                 ),
+                unconsumed_steering=_unconsumed_steering() or None,
             ).to_sse()
 
         finally:
@@ -2701,9 +2803,12 @@ class AgentService:
                     # steering（正常路径在保存历史前已 drain 过，这里覆盖请求失败
                     # 未走到保存点、以及「历史刚落库到队列被删」这段窗口里新入队
                     # 的消息），保证已确认 queued 的输入不会凭空消失。
-                    late_steering = await _drain_late_steering(
-                        failure_message="Failed to drain steering queue before cleanup"
-                    )
+                    late_steering = [
+                        *failure_late_steering,
+                        *await _drain_late_steering(
+                            failure_message="Failed to drain steering queue before cleanup"
+                        ),
+                    ]
 
                     if user_id and not history_saved:
                         # 与取消路径对等的补偿保存：本轮只要产生过任何值得保留的
@@ -2738,7 +2843,7 @@ class AgentService:
                         # 更不能随队列一起删掉。
                         try:
                             await _finish_history_write(
-                                _append_user_messages_sync, late_steering
+                                _append_late_steering_sync, late_steering
                             )
                             await ainvalidate_wire_prefix(session_id)
                         except Exception as exc:

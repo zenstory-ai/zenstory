@@ -1789,6 +1789,63 @@ async def test_partial_delivery_is_identical_live_and_after_history_reload(clien
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize(
+    ("error_data", "terminal_model_failure", "charged"),
+    [
+        (
+            {"message": "x", "code": "ERR_AGENT_UPSTREAM_UNAVAILABLE", "retryable": True, "refundable": True},
+            True,
+            False,
+        ),
+        (
+            {"message": "x", "code": "ERR_AGENT_TOOL_FAILURE_LIMIT", "retryable": False, "refundable": False},
+            False,
+            True,
+        ),
+    ],
+    ids=["refunded_model_error", "charged_tool_failure_circuit"],
+)
+async def test_error_without_writes_still_records_the_round_end_after_reload(
+    client, db_session, error_data, terminal_model_failure, charged
+):
+    """出错收尾、本轮没写任何文件：error 帧回执为空，仍要把「已中断」终态写回助手消息，
+    刷新后作者看到同一行收尾说明（计费照旧：模型错误退还，工具连续失败计入）。"""
+    from models import ChatMessage
+
+    _token, project, user = await _login_with_project(client, db_session)
+    message_id, _placeholder, _filled, _older = _seed_round(db_session, project, user)
+
+    async def frames():
+        yield _sse("session_started", {"session_id": "s1"})
+        yield _sse("thinking_content", {"content": "先看看第四章。"})
+        yield _sse("error", error_data)
+
+    with (
+        patch(
+            "api.agent.get_agent_service",
+            return_value=_FakeService(
+                frames, message_id, provider_attempted=True, terminal_model_failure=terminal_model_failure
+            ),
+        ),
+        patch("api.agent.quota_service.reserve_ai_conversation", return_value=_CHARGED_PERIOD),
+        patch("api.agent.quota_service.release_ai_conversation", return_value=True) as refund,
+    ):
+        response = await _stream(db_session, user, project, None)
+        text = "".join([frame async for frame in response.body_iterator])
+        if agent_api._round_outcome_tasks:
+            await asyncio.gather(*agent_api._round_outcome_tasks)
+
+    error = _frame_data(text, "error")
+    assert error["code"] == error_data["code"]
+    assert "written_files" not in error and "unwritten_files" not in error
+    assert refund.called is not charged
+    db_session.expire_all()
+    metadata = json.loads(db_session.get(ChatMessage, message_id).message_metadata)
+    assert metadata["stop_reason"] == "error"
+    assert metadata["stop_outcome"] == {"reason": "error", "charged": charged, "saved_output": False}
+
+
+@pytest.mark.integration
 async def test_rolled_back_empty_file_still_records_incomplete_without_a_delivery_list(client, db_session):
     done, metadata, _file = await _run_completed_round(
         client,

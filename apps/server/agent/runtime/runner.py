@@ -662,6 +662,16 @@ def _take_pending_steering(state: WritingState) -> list[str]:
     return [str(c) for c in raw if isinstance(c, str) and c]
 
 
+def record_steering_delivered(state: WritingState, count: int) -> None:
+    """Count steering messages that were placed into a model run input.
+
+    Steering is delivered in drain order (pending first, then this run's initial drain), so
+    the counter is the length of the delivered prefix of everything drained this round.
+    """
+    if count > 0:
+        state["steering_delivered"] = int(state.get("steering_delivered") or 0) + count
+
+
 def append_pending_steering(state: WritingState, messages: list[str]) -> None:
     non_empty = [c for c in messages if c]
     if non_empty:
@@ -771,6 +781,7 @@ def _build_exhausted_payload(
     model_turns: int,
     run_meter: AgentRunMeter,
     english: bool,
+    summarized: bool = True,
 ) -> tuple[str, dict[str, Any], dict[str, Any]]:
     if time_landed:
         log_msg = "Agent run soft-landed near the wall-clock limit"
@@ -783,12 +794,21 @@ def _build_exhausted_payload(
             run_meter.max_model_calls,
             LANDING_LIMIT_WALL_CLOCK,
         )
-        reason = (
-            "This round nearly ran out of time, so the AI wrapped up with a progress summary. "
-            'The task may not be finished; reply "continue" to pick it up.'
-            if english
-            else "这一轮的时间快用完了，AI 先写下了阶段总结。任务可能还没做完，回复「继续」就能接着做。"
-        )
+        if summarized:
+            reason = (
+                "This round nearly ran out of time, so the AI wrapped up with a progress summary. "
+                'The task may not be finished; reply "continue" to pick it up.'
+                if english
+                else "这一轮的时间快用完了，AI 先写下了阶段总结。任务可能还没做完，回复「继续」就能接着做。"
+            )
+        else:
+            # 只在思考的调用在时限前被截断：模型没有写总结，只说明已写进文件的内容都保存了。
+            reason = (
+                "This round ran out of time; everything already written to files is saved. "
+                'The task may not be finished; reply "continue" to pick it up.'
+                if english
+                else "这一轮的时间用完了，已经写进文件的内容都保存了。任务可能还没做完，回复「继续」就能接着做。"
+            )
     elif budget_landed:
         log_msg = "Agent run soft-landed at the request model-call budget"
         limit_fields = {}
@@ -935,13 +955,15 @@ async def run_native_streaming_agent(
             if isinstance(state.get("history_items"), list)
             else []
         )
+        delivered_steering = _take_pending_steering(state)
         run_input = build_run_input(
             base_items,
-            pending_steering=_take_pending_steering(state),
+            pending_steering=delivered_steering,
             user_message=str(state.get("user_message") or ""),
             initial_steering=initial_steering,
             agent_directive=agent_directive,
         )
+        record_steering_delivered(state, len(delivered_steering) + len(initial_steering))
         transcript_items: list[dict[str, Any]] = list(run_input)
 
         start_model = await _preferred_model_name(req_ctx.session_id)
@@ -991,6 +1013,8 @@ async def run_native_streaming_agent(
             )
 
         repetition_stopped = leaked_tool_call_stopped = max_turns_exhausted = False
+        # A reasoning-only call cut near the hard deadline (lands like the wall-clock wrap-up).
+        reasoning_deadline_cut = False
         turn_usages: list[Any] = []
         last_turn_output_items: list[dict[str, Any]] | None = None
         last_turn_usage: Any = None
@@ -1026,6 +1050,9 @@ async def run_native_streaming_agent(
             call_text: list[str] = []
             call_text_length = repetition_checked_at = call_reasoning_length = 0
             call_head_checked = False
+            # This call has started a tool call or refusal (structured stream events; text is
+            # tracked by call_text_length). Such a call is never cut near the deadline.
+            call_answer_started = False
             reasoning_loop_guard.reset()
             tool_arg_tracker.reset()
             turn_done: ResponseDone | None = None
@@ -1045,6 +1072,7 @@ async def run_native_streaming_agent(
                         call_text = []
                         call_text_length = repetition_checked_at = call_reasoning_length = 0
                         call_head_checked = False
+                        call_answer_started = False
                         reasoning_loop_guard.reset()
                         tool_arg_tracker.reset()
                     elif isinstance(event, TextDelta):
@@ -1085,6 +1113,7 @@ async def run_native_streaming_agent(
                                     repetition_stopped = True
                                     break
                     elif isinstance(event, RefusalDelta):
+                        call_answer_started = call_answer_started or bool(event.delta)
                         continue
                     elif isinstance(event, ReasoningDelta):
                         if thinking := event.delta:
@@ -1106,9 +1135,31 @@ async def run_native_streaming_agent(
                                 )
                                 repetition_stopped = True
                                 break
+                            if (
+                                call_text_length == 0
+                                and not call_answer_started
+                                and run_meter.past_reasoning_cut
+                            ):
+                                # Still only thinking this close to the hard deadline: no text, no
+                                # tool call and so no <file> body has started. Stop this call and
+                                # land the round through the wall-clock pause card now.
+                                log_with_context(
+                                    logger,
+                                    30,  # WARNING
+                                    "Reasoning-only model call cut near the wall-clock limit",
+                                    agent_type=agent_type,
+                                    elapsed_s=round(run_meter.elapsed_s(), 1),
+                                    reasoning_cut_after_s=run_meter.reasoning_cut_after_s,
+                                    call_reasoning_length=call_reasoning_length,
+                                    model_turns=turn_budget.calls,
+                                )
+                                reasoning_deadline_cut = True
+                                break
                     elif isinstance(event, ToolCallStart):
+                        call_answer_started = True
                         yield tool_arg_tracker.on_start(event)
                     elif isinstance(event, ToolCallArgsDelta):
+                        call_answer_started = True
                         if progress_ev := tool_arg_tracker.on_delta(event):
                             yield progress_ev
                     elif isinstance(event, ToolCallDone):
@@ -1135,6 +1186,12 @@ async def run_native_streaming_agent(
 
             if repetition_stopped or leaked_tool_call_stopped:
                 model_timer.finish("interrupted")
+                break
+            if reasoning_deadline_cut:
+                model_timer.finish("interrupted")
+                # Land exactly like the wall-clock wrap-up (pause card + run_deadline_exceeded).
+                turn_budget.landing_injected = True
+                turn_budget.landing_limit = LANDING_LIMIT_WALL_CLOCK
                 break
 
             # ---------------- Hook 3: Post-Call / Pre-Tool ----------------
@@ -1374,8 +1431,13 @@ async def run_native_streaming_agent(
             return
 
         last_output_tokens = usage_output_tokens(last_turn_usage)
-        output_at_cap, stop_basis = _resolve_output_cap(
-            last_turn_output_capped, last_turn_stop_basis, active_model_client, last_output_tokens
+        # A cut call has no response of its own; the previous call's cap state does not describe it.
+        output_at_cap, stop_basis = (
+            (False, "reasoning_deadline_cut")
+            if reasoning_deadline_cut
+            else _resolve_output_cap(
+                last_turn_output_capped, last_turn_stop_basis, active_model_client, last_output_tokens
+            )
         )
         if not max_turns_exhausted and output_at_cap and _response_is_thinking_only(last_turn_output_items):
             log_with_context(
@@ -1422,6 +1484,7 @@ async def run_native_streaming_agent(
                 model_turns=model_turns,
                 run_meter=run_meter,
                 english=english,
+                summarized=not reasoning_deadline_cut,
             )
             log_with_context(
                 logger,
@@ -1553,6 +1616,7 @@ __all__ = [
     "TOOL_PREPARING_STEP",
     "append_pending_steering",
     "build_run_input",
+    "record_steering_delivered",
     "extract_text_from_message_content",
     "normalize_messages_for_agent",
     "run_native_streaming_agent",

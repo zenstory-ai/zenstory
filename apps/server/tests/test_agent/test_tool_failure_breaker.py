@@ -546,6 +546,178 @@ def test_identical_and_file_not_found_protections_remain_strict_after_batch_succ
     assert breaker_nf.is_open and breaker_nf.trip.reason == TRIP_REASON_RECOVERY
 
 
+def _batch_replace_ok(file_ids: list[str], *, status: str = "success") -> str:
+    """batch_replace_files 的真实结果形状：顶层无 id，改动文件在 data.files[*].id。"""
+    return json.dumps(
+        {
+            "status": status,
+            "mutation_applied": bool(file_ids),
+            "data": {
+                "dry_run": False,
+                "mutation_applied": bool(file_ids),
+                "modified_files": len(file_ids),
+                "total_replacements": len(file_ids),
+                "files": [{"id": fid, "title": fid, "replacements": 1} for fid in file_ids],
+                "skipped_files": [],
+            },
+        },
+        ensure_ascii=False,
+    )
+
+
+def _file_not_found(tool_name: str, idx: int) -> tuple[str, str, str]:
+    return (
+        tool_name,
+        json.dumps({"id": f"missing-{idx}", "new_name": f"n{idx}"}),
+        _error("文件不存在或已删除", error_type="file_not_found"),
+    )
+
+
+@pytest.mark.unit
+def test_successful_batch_replace_progress_resets_consecutive_failures():
+    """跨文件批量替换持续推进、中间零星失败时，不得累计到请求级十次致命熔断。"""
+    breaker = ToolFailureBreaker()
+    for idx in range(45):
+        breaker.observe(
+            "batch_replace_files",
+            json.dumps({"old_text": f"旧{idx}", "new_text": f"新{idx}"}, ensure_ascii=False),
+            _batch_replace_ok([f"ch-{idx}-a", f"ch-{idx}-b"]),
+        )
+        if idx % 5 == 4:
+            breaker.observe(*_file_not_found("rename_file", idx))
+    assert breaker.total_failures == 9
+    assert breaker.consecutive_failures <= 1
+    assert not breaker.is_open
+
+
+@pytest.mark.unit
+def test_partial_batch_replace_with_modified_files_counts_as_progress():
+    breaker = ToolFailureBreaker()
+    for idx in range(MAX_TOOL_FAILURES_PER_REQUEST - 1):
+        breaker.observe(*_file_not_found("delete_file", idx))
+    assert breaker.consecutive_failures == MAX_TOOL_FAILURES_PER_REQUEST - 1
+    breaker.observe(
+        "batch_replace_files",
+        json.dumps({"old_text": "甲", "new_text": "乙"}, ensure_ascii=False),
+        _batch_replace_ok(["ch-1"], status="partial"),
+    )
+    assert breaker.consecutive_failures == 0
+    breaker.observe(*_file_not_found("delete_file", 99))
+    assert not breaker.is_open
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "output",
+    [
+        # dry_run 预览：没有落盘
+        json.dumps(
+            {"status": "success", "mutation_applied": False, "data": {"dry_run": True, "files": [{"id": "ch-1"}]}}
+        ),
+        # 未修改任何文件
+        json.dumps({"status": "success", "mutation_applied": False, "data": {"modified_files": 0, "files": []}}),
+        # 声称已修改但没有任何文件 id
+        json.dumps({"status": "success", "mutation_applied": True, "data": {"modified_files": 1, "files": []}}),
+    ],
+)
+def test_batch_replace_without_verified_changed_files_does_not_reset(output):
+    breaker = ToolFailureBreaker()
+    for idx in range(MAX_TOOL_FAILURES_PER_REQUEST):
+        breaker.observe(*_file_not_found("delete_file", idx))
+        if idx < MAX_TOOL_FAILURES_PER_REQUEST - 1:
+            breaker.observe("batch_replace_files", json.dumps({"old_text": f"a{idx}", "new_text": "b"}), output)
+            assert not breaker.is_open
+    assert breaker.is_open
+    assert breaker.trip.reason == TRIP_REASON_TOTAL
+
+
+@pytest.mark.unit
+def test_batch_replace_progress_keeps_invalid_id_and_lifetime_protections():
+    breaker_nf = ToolFailureBreaker()
+    breaker_nf.observe(
+        "batch_replace_files", '{"old_text": "a", "new_text": "b"}', _batch_replace_ok(["ch-1", "ch-2"])
+    )
+    for idx in range(MAX_IDENTICAL_TOOL_FAILURES):
+        breaker_nf.observe(
+            "edit_file",
+            json.dumps({"id": f"missing-uuid-{idx}", "edits": [{"op": "append", "text": "x"}]}),
+            _error("文件不存在或已删除", error_type="file_not_found"),
+        )
+    assert breaker_nf.is_open and breaker_nf.trip.reason == TRIP_REASON_RECOVERY
+
+    breaker_life = ToolFailureBreaker()
+    for idx in range(40):
+        breaker_life.observe(*_file_not_found("rename_file", idx))
+        if breaker_life.is_open:
+            break
+        breaker_life.observe(
+            "batch_replace_files",
+            json.dumps({"old_text": f"a{idx}", "new_text": "b"}),
+            _batch_replace_ok([f"ch-{idx}"]),
+        )
+    assert breaker_life.is_open
+    assert breaker_life.trip.reason == TRIP_REASON_TOTAL
+    assert breaker_life.trip.failures == breaker_life.lifetime_failure_cap
+
+
+def _read_miss() -> str:
+    return _error(
+        "未找到请求的任意文件（文件不存在、已删除或不属于当前项目）。",
+        error_type="files_not_found",
+        missing_ids=["x"],
+    )
+
+
+@pytest.mark.unit
+def test_read_misses_interleaved_with_successful_reads_do_not_trip_consecutive_cap():
+    """只读缺失没有副作用：与成功读取交替时不得凑满请求级连续十次致命熔断。"""
+    breaker = ToolFailureBreaker()
+    for idx in range(MAX_TOOL_FAILURES_PER_REQUEST + 5):
+        breaker.observe(
+            "read_files",
+            json.dumps({"ids": [f"ch-{idx}"]}),
+            json.dumps({"status": "success", "data": [{"id": f"ch-{idx}", "content": "正文"}]}, ensure_ascii=False),
+        )
+        breaker.observe("read_files", json.dumps({"ids": [f"guess-{idx}"]}), _read_miss())
+    assert breaker.total_failures == MAX_TOOL_FAILURES_PER_REQUEST + 5
+    assert breaker.consecutive_failures == 0
+    assert not breaker.is_open
+
+
+@pytest.mark.unit
+def test_read_misses_still_trip_identical_repeat_and_lifetime_cap():
+    breaker = ToolFailureBreaker()
+    args = json.dumps({"ids": ["guess-1"]})
+    for _ in range(MAX_IDENTICAL_TOOL_FAILURES):
+        breaker.observe("read_files", args, _read_miss())
+    assert breaker.is_open and breaker.trip.reason == TRIP_REASON_IDENTICAL
+
+    breaker_life = ToolFailureBreaker()
+    for idx in range(breaker_life.lifetime_failure_cap):
+        breaker_life.observe("read_files", json.dumps({"ids": [f"guess-{idx}"]}), _read_miss())
+    assert breaker_life.is_open
+    assert breaker_life.trip.reason == TRIP_REASON_TOTAL
+    assert breaker_life.trip.failures == breaker_life.lifetime_failure_cap
+
+
+@pytest.mark.unit
+def test_read_misses_do_not_mask_write_failures_toward_consecutive_cap():
+    """只读缺失不计入连续计数，也不清零已有的写入失败连续计数。"""
+    breaker = ToolFailureBreaker()
+    for idx in range(MAX_TOOL_FAILURES_PER_REQUEST):
+        breaker.observe(
+            "edit_file",
+            json.dumps({"id": "ch-1", "old": f"s{idx}"}),
+            _error("找不到片段", error_type="anchor_not_found"),
+        )
+        if idx < MAX_TOOL_FAILURES_PER_REQUEST - 1:
+            breaker.observe("read_files", json.dumps({"ids": [f"guess-{idx}"]}), _read_miss())
+            assert not breaker.is_open
+    assert breaker.is_open
+    assert breaker.trip.reason == TRIP_REASON_TOTAL
+    assert breaker.trip.failures == MAX_TOOL_FAILURES_PER_REQUEST
+
+
 # ---------------------------------------------------------------------------
 # 接线：工具回调与 tool_use_behavior
 # ---------------------------------------------------------------------------

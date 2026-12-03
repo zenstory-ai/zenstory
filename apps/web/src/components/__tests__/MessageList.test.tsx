@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MessageList, type Message, type MessageListRef } from '../MessageList'
+import { mapBackendHistoryMessages } from '../chat/chatHistoryHelpers'
 import { useEffect, useRef } from 'react'
 import { MobileLayoutProvider, useMobileLayout } from '../../contexts/MobileLayoutContext'
 
@@ -149,6 +150,35 @@ describe('MessageList', () => {
     render(<MessageList messages={[createMessage({ role: 'assistant', content: '', displayItems })]} />)
     expect(screen.getByTestId('history-compaction-marker')).toHaveTextContent('compaction.done')
     expect(screen.queryByRole('button', { name: /compaction\.done/ })).not.toBeInTheDocument()
+  })
+
+  it('after reload, marks a steering row the AI never saw and puts it back into the input on click', () => {
+    const history = mapBackendHistoryMessages(
+      [
+        { id: 'u1', session_id: 's', role: 'user', content: '写第一章', created_at: '2026-12-01T10:00:00Z' },
+        {
+          id: 'u2', session_id: 's', role: 'user', content: '主角改名叫林川', created_at: '2026-12-01T10:00:05Z',
+          metadata: JSON.stringify({ kind: 'steering', consumed_by_model: true }),
+        },
+        { id: 'a1', session_id: 's', role: 'assistant', content: '写好了', created_at: '2026-12-01T10:01:00Z' },
+        {
+          id: 'u3', session_id: 's', role: 'user', content: '结尾别大团圆', created_at: '2026-12-01T10:01:01Z',
+          metadata: JSON.stringify({ kind: 'steering', consumed_by_model: false, enqueued_at: '2026-12-01T10:00:59+00:00' }),
+        },
+      ] as Parameters<typeof mapBackendHistoryMessages>[0],
+      ((key: string) => key) as Parameters<typeof mapBackendHistoryMessages>[1],
+    )
+    expect(history.map((message) => Boolean(message.steeringUnseen))).toEqual([false, false, false, true])
+
+    const onReturnSteeringToInput = vi.fn()
+    render(<MessageList messages={history} onReturnSteeringToInput={onReturnSteeringToInput} />)
+
+    const notes = screen.getAllByTestId('chat-steering-unseen-note')
+    expect(notes).toHaveLength(1)
+    expect(notes[0]).toHaveTextContent('chat:input.steerUnseen')
+    fireEvent.click(screen.getByTestId('chat-steering-unseen-return'))
+    expect(onReturnSteeringToInput).toHaveBeenCalledTimes(1)
+    expect(onReturnSteeringToInput).toHaveBeenCalledWith('结尾别大团圆')
   })
 
   it('renders without crashing', () => {

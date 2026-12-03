@@ -81,6 +81,8 @@
     "steerSentAsNextMessage": "这一轮已收尾，这句会在它结束后作为新消息发出",
     "steerReturnedToInput": "这句补充没有发出，已放回输入框",
     "steerFailed": "补充没有发出，请重试",
+    "steerUnseen": "这句补充在本轮结束后才送到，AI 没有看到。",
+    "steerUnseenReturn": "放回输入框",
     "attachedMaterials": "引用素材：",
     "quotedText": "引用文本：",
     "addToContext": "引用到对话",
@@ -297,6 +299,7 @@
     "readonlyGroupSummary": "已查阅 {{count}} 项资料",
     "readonlyGroupSummary_one": "已查阅 {{count}} 项资料",
     "readonlyGroupSummary_other": "已查阅 {{count}} 项资料",
+    "editRecovered": "AI 已重新定位并完成这处修改",
     "update_status_description": "记录项目信息",
     "edit_success": "修改完成",
     "edit_no_changes": "内容一致，未做改动",
@@ -350,7 +353,7 @@
       "generic": "这一步未能完成，文件未改动。"
     },
     "partialFailureHint": {
-      "notFound": "部分目标片段未在原文中找到，其余修改未生效。",
+      "notFound": "部分目标片段未在原文中找到，这几处没有修改；其余修改已保存。",
       "ambiguous": "部分目标片段在原文中出现多处，其余修改未生效。",
       "noChange": "未生效的修改与原文一致，无需改动。",
       "invalidEdit": "部分修改参数不完整，其余修改未生效。",

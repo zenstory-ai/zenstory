@@ -298,8 +298,10 @@ export function useChatQuotaEffectsAndNotes({
       : null;
 
   const lastMessage = messages[messages.length - 1];
+  // 模型没看到的补充有自己的说明和「放回输入框」，不再提供「重新发送」（那会直接计额发出）。
   const unansweredUserMessage =
     lastMessage?.role === "user" &&
+    !lastMessage.steeringUnseen &&
     !isStreaming &&
     !isThinking &&
     !isLoadingHistory &&

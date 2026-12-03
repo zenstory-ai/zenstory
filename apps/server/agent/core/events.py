@@ -168,6 +168,7 @@ def error_event(
     refundable: bool | None = None,
     reason: str | None = None,
     file_id: str | None = None,
+    unconsumed_steering: list[dict[str, str]] | None = None,
 ) -> StreamEvent:
     """Create an error event."""
     data: dict[str, Any] = {
@@ -179,6 +180,8 @@ def error_event(
     }
     if file_id is not None:
         data["file_id"] = file_id
+    if unconsumed_steering:
+        data["unconsumed_steering"] = unconsumed_steering
     return StreamEvent(type=EventType.ERROR, data=data)
 
 
@@ -191,8 +194,13 @@ def done_event(
     produced_output: bool | None = None,
     written_files: list[dict[str, Any]] | None = None,
     unwritten_files: list[dict[str, Any]] | None = None,
+    unconsumed_steering: list[dict[str, str]] | None = None,
 ) -> StreamEvent:
-    """Create a done event."""
+    """Create a done event.
+
+    unconsumed_steering: this round's steering ``[{id, content}]`` that was drained but never
+    placed into a model input (arrived after the last run boundary, or the round ended first).
+    """
     data: dict[str, Any] = {
         "file_mutated": file_mutated,
         "assistant_message_id": assistant_message_id,
@@ -209,6 +217,8 @@ def done_event(
         data["written_files"] = written_files
     if unwritten_files:
         data["unwritten_files"] = unwritten_files
+    if unconsumed_steering:
+        data["unconsumed_steering"] = unconsumed_steering
     return StreamEvent(type=EventType.DONE, data=data)
 
 

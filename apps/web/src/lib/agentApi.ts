@@ -212,7 +212,24 @@ type StreamErrorEventData = {
   reason?: string;
   written_files?: unknown;
   unwritten_files?: unknown;
+  unconsumed_steering?: unknown;
 };
+
+/**
+ * done / error 帧的 unconsumed_steering：这一轮取出、但模型始终没看到的插话（本轮最后一个
+ * 边界之后才到，或这一轮先结束了）。只取非空文本，保持服务端顺序。
+ */
+export function parseUnconsumedSteering(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const texts: string[] = [];
+  for (const item of raw) {
+    if (item && typeof item === "object") {
+      const content = (item as { content?: unknown }).content;
+      if (typeof content === "string" && content.trim()) texts.push(content);
+    }
+  }
+  return texts;
+}
 
 /**
  * quota_refunded 帧的说法：失控停止未扣额（历史兼容） / 去AI味零改动未扣额 /
@@ -254,6 +271,8 @@ export interface StreamDoneData {
   no_file_changes?: boolean;
   /** Incomplete round: a step was only written out as text and never ran. */
   unexecuted_tool_text?: boolean;
+  /** Steering this round drained but never put in front of the model. */
+  unconsumed_steering?: { id?: string; content?: string }[];
 }
 
 function streamErrorForAuthor(data: StreamErrorEventData): string {
@@ -432,6 +451,11 @@ export function streamAgentRequest(
      */
     onResponseStarted?: (detach: boolean) => void;
     onSteeringReceived?: (messageId: string, preview: string) => void;
+    /**
+     * 终止帧（done / error）带回的插话：这一轮取出了它们，但模型始终没有看到。
+     * 在 onDone / onError 之前调用；没有这类插话时不调用。
+     */
+    onUnconsumedSteering?: (texts: string[]) => void;
     /** Earlier conversation was summarized before this round; `summary` is what the AI now works from. */
     onHistoryCompacted?: (summary: string) => void;
     onDone?: (data: StreamDoneData) => void;
@@ -786,12 +810,16 @@ export function streamAgentRequest(
           case "done": {
             const data = event.data as StreamDoneData;
             receivedTerminalEvent = true;
+            const unseenSteering = parseUnconsumedSteering(data.unconsumed_steering);
+            if (unseenSteering.length > 0) callbacks.onUnconsumedSteering?.(unseenSteering);
             callbacks.onDone?.(data);
             break;
           }
           case "error": {
             const data = event.data as StreamErrorEventData;
             receivedTerminalEvent = true;
+            const unseenSteering = parseUnconsumedSteering(data.unconsumed_steering);
+            if (unseenSteering.length > 0) callbacks.onUnconsumedSteering?.(unseenSteering);
             callbacks.onError?.(
               streamErrorForAuthor(data),
               data.code,

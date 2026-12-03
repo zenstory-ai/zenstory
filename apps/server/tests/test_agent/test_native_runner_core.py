@@ -1207,3 +1207,143 @@ async def test_stage0_init_exception_is_caught_by_main_try_and_records_run(monke
     assert events[0].data["refundable"] is True
     assert run_meter.agent_runs == 1
     assert "run_items" not in state
+
+
+# ---------------------------------------------------------------------------
+# Deadline-aware in-flight cut: a reasoning-only call past the cut point lands
+# through the wall-clock pause card instead of running to the hard deadline.
+# ---------------------------------------------------------------------------
+
+
+class _ClockAdvancingModelClient(ScriptedModelClient):
+    """Streams scripted events; ``("advance", seconds)`` moves the run meter's clock forward."""
+
+    def __init__(self, run_meter: AgentRunMeter, scripts: list[list[Any]]) -> None:
+        super().__init__([])
+        self._run_meter = run_meter
+        self._scripts = list(scripts)
+        self.closed_early = False
+
+    async def stream_turn(self, turn_input: ModelTurnInput) -> AsyncIterator[ProviderStreamEvent]:
+        self.received_inputs.append(turn_input)
+        budget.notify_model_transport_start()
+        finished = False
+        try:
+            for step in self._scripts.pop(0):
+                if isinstance(step, tuple) and step[0] == "advance":
+                    self._run_meter.started_at -= step[1]
+                    continue
+                yield step
+            finished = True
+        finally:
+            if not finished:
+                self.closed_early = True
+
+
+def _cut_meter(elapsed_s: float) -> AgentRunMeter:
+    run_meter = AgentRunMeter(max_model_calls=20, wrap_up_after_s=540.0, reasoning_cut_after_s=720.0)
+    run_meter.started_at = time.monotonic() - elapsed_s
+    return run_meter
+
+
+@pytest.mark.asyncio
+async def test_reasoning_only_call_past_cut_point_lands_with_wall_clock_pause_card():
+    """A call that started before wrap-up and keeps streaming reasoning past the cut point is
+    stopped and the run ends through the wall-clock landing (pause card, run_deadline_exceeded),
+    not left to run to the hard deadline."""
+    run_meter = _cut_meter(500.0)  # the call starts before wrap-up: no landing reminder
+    model = _ClockAdvancingModelClient(
+        run_meter,
+        [
+            [
+                ResponseStarted(),
+                ReasoningDelta("先想一想。"),
+                ("advance", 150.0),  # 650s: before the cut point, keep streaming
+                ReasoningDelta("继续思考。"),
+                ("advance", 100.0),  # 750s: past the cut point, still reasoning only
+                ReasoningDelta("还在思考。"),
+                ReasoningDelta("不应该再被消费。"),
+                ResponseDone(output_items=[_msg_item("too late")], usage={"input_tokens": 1, "output_tokens": 1}),
+            ]
+        ],
+    )
+
+    state = _make_state(run_meter=run_meter)
+    events = await _collect_events(state, model)
+
+    assert model.closed_early is True
+    thinking = [e.data.get("thinking") for e in events if e.type == StreamEventType.THINKING]
+    assert "继续思考。" in thinking
+    assert "不应该再被消费。" not in thinking
+    assert not any(e.type == StreamEventType.ERROR for e in events)
+    exhausted = [e for e in events if e.type == StreamEventType.ITERATION_EXHAUSTED]
+    assert len(exhausted) == 1
+    assert exhausted[0].data["limit"] == runtime_runner.LANDING_LIMIT_WALL_CLOCK
+    assert exhausted[0].data["layer"] == "tool_call"
+    # 被截断的调用没有写总结：卡片不能说「AI 先写下了阶段总结」。
+    assert "阶段总结" not in exhausted[0].data["reason"]
+    assert "已经写进文件的内容都保存了" in exhausted[0].data["reason"]
+    assert events[-1].type == StreamEventType.MESSAGE_END
+    assert events[-1].data["stop_reason"] == runtime_runner.RUN_DEADLINE_STOP_REASON
+    assert OUTPUT_CAPPED_KEY not in events[-1].data
+    # The cut reasoning is not replayed; the saved transcript stays the clean input.
+    assert [item.get("role") for item in state["run_items"]] == ["user"]
+
+
+@pytest.mark.asyncio
+async def test_reasoning_only_call_before_cut_point_is_not_cut():
+    """Long thinking alone (before the cut point) never stops a call."""
+    model_run_meter = _cut_meter(10.0)
+    model = _ClockAdvancingModelClient(
+        model_run_meter,
+        [
+            [
+                ResponseStarted(),
+                ReasoningDelta("想了很久。"),
+                ("advance", 600.0),  # 610s of thinking, still before the cut point
+                ReasoningDelta("终于想好了。"),
+                TextDelta("回复作者。"),
+                ResponseDone(output_items=[_msg_item("回复作者。")], usage={"input_tokens": 5, "output_tokens": 5}),
+            ]
+        ],
+    )
+    events = await _collect_events(_make_state(run_meter=model_run_meter), model)
+
+    assert model.closed_early is False
+    assert not any(e.type == StreamEventType.ITERATION_EXHAUSTED for e in events)
+    assert events[-1].data["stop_reason"] == "end_turn"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("started_answer", ["text", "tool_call"])
+async def test_call_that_started_text_or_tool_call_is_not_cut_past_cut_point(started_answer):
+    """Once a call has produced text (a <file> body included) or a tool call, it runs on."""
+    from agent.runtime import ToolCallStart
+
+    run_meter = _cut_meter(500.0)
+    answer: Any = (
+        TextDelta("<file>正文开头")
+        if started_answer == "text"
+        else ToolCallStart(output_index=0, item_id="it-late", call_id="call-late", name="read_files")
+    )
+    tail = "，正文结尾</file>" if started_answer == "text" else "先停在这里。"
+    model = _ClockAdvancingModelClient(
+        run_meter,
+        [
+            [
+                ResponseStarted(),
+                ReasoningDelta("思考。"),
+                answer,
+                ("advance", 250.0),  # 750s: past the cut point
+                ReasoningDelta("又想了一下。"),
+                TextDelta(tail),
+                ResponseDone(output_items=[_msg_item(tail)], usage={"input_tokens": 5, "output_tokens": 5}),
+            ]
+        ],
+    )
+    events = await _collect_events(_make_state(run_meter=run_meter), model)
+
+    assert model.closed_early is False
+    assert "又想了一下。" in [e.data.get("thinking") for e in events if e.type == StreamEventType.THINKING]
+    assert not any(e.type == StreamEventType.ITERATION_EXHAUSTED for e in events)
+    assert events[-1].data["stop_reason"] == "end_turn"

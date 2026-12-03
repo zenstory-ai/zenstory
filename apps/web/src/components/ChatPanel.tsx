@@ -122,6 +122,7 @@ import {
   RoundStatusNotes,
   SessionRecoveryAlert,
 } from "./chat/ChatStatusBanners";
+import { SteeringUnseenNote } from "./chat/SteeringUnseenNote";
 
 // eslint-disable-next-line react-refresh/only-export-components
 export { mergeEarlierHistoryMessages } from "./chat/chatHistoryHelpers";
@@ -382,6 +383,12 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
     resetScrollStateRef.current();
   }, []);
 
+  // 历史整段替换时清掉上一段对话的「模型没看到的补充」提示（state 在下方声明，经 ref 转接）。
+  const clearUnseenSteeringRef = useRef<() => void>(() => {});
+  const onHistoryReplaced = useCallback(() => {
+    clearUnseenSteeringRef.current();
+  }, []);
+
   const history = useChatHistory({
     currentProjectIdRef,
     userId,
@@ -391,6 +398,7 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
     currentAgentSessionIdRef,
     setSuggestionDisplayState,
     onResetScrollForError,
+    onHistoryReplaced,
   });
 
   const {
@@ -710,6 +718,15 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
     attempt(BACKGROUND_RECONCILE_RETRIES);
   };
 
+  // 刚结束的一轮在终止帧里说明模型没看到的补充（只在本页这一轮结束后显示；刷新后由历史行的 metadata 显示）。
+  const [unseenSteering, setUnseenSteering] = useState<{
+    projectId: string;
+    texts: string[];
+  } | null>(null);
+  useEffect(() => {
+    clearUnseenSteeringRef.current = () => setUnseenSteering(null);
+  }, []);
+
   const {
     state,
     startStream,
@@ -730,6 +747,7 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
   } = useAgentStream(currentProjectId!, {
     onStart: () => {
       streamCallbacks.onStart();
+      setUnseenSteering(null);
       setStreamStartedAt(Date.now());
       terminalStatusCardsRef.current = [];
       settlementUnseenRef.current = false;
@@ -956,6 +974,11 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
       void queryClient.invalidateQueries({ queryKey: firstWorkQueryKey(userId) });
     },
     onSteeringReceived: streamCallbacks.onSteeringReceived,
+    onUnconsumedSteering: (texts) => {
+      if (currentProjectId && texts.length > 0) {
+        setUnseenSteering({ projectId: currentProjectId, texts });
+      }
+    },
     onQuotaRefunded: (kind, removedFiles = []) => {
       if (currentProjectId) {
         quotaState.setQuotaRefund({ projectId: currentProjectId, kind, removedFiles });
@@ -1635,6 +1658,27 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
     });
   }, [steerFallback, isStreaming, handleSendMessage, saveDraft, draft, t]);
 
+  // 模型没看到的补充：只放回输入框末尾，由作者决定是否再发（不自动发送、不计额）。
+  const returnSteeringToInput = useCallback(
+    (text: string) => {
+      saveDraft(draft.trim() ? `${draft.trimEnd()}\n${text}` : text);
+    },
+    [draft, saveDraft],
+  );
+  const returnLiveSteeringToInput = useCallback(
+    (index: number) => {
+      const text = unseenSteering?.texts[index];
+      if (text === undefined) return;
+      returnSteeringToInput(text);
+      setUnseenSteering((prev) => {
+        if (!prev) return prev;
+        const texts = prev.texts.filter((_, i) => i !== index);
+        return texts.length > 0 ? { ...prev, texts } : null;
+      });
+    },
+    [returnSteeringToInput, unseenSteering],
+  );
+
   const handleIterationAssistAction = useCallback(
     (action: "continue" | "split" | "manual") => {
       if (action === "continue") {
@@ -1903,6 +1947,7 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
                       onSubmitFeedback={history.handleSubmitFeedback}
                       feedbackPendingMessageId={history.feedbackPendingMessageId}
                       showDailyCount={quotaState.showDailyCount}
+                      onReturnSteeringToInput={returnSteeringToInput}
                       scrollContainerRef={scroll.messagesScrollContainerRef}
                     />
                   </UndoBlockedContext.Provider>
@@ -1956,6 +2001,18 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
                   onResendLastRound={resendLastRound}
                   onRetryUnanswered={retryUnanswered}
                 />
+
+                {!isStreaming &&
+                  unseenSteering &&
+                  unseenSteering.projectId === currentProjectId &&
+                  unseenSteering.texts.map((text, index) => (
+                    <SteeringUnseenNote
+                      key={`${index}-${text}`}
+                      text={text}
+                      showText
+                      onReturnToInput={() => returnLiveSteeringToInput(index)}
+                    />
+                  ))}
               </div>
             )}
           </div>

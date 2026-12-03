@@ -701,6 +701,21 @@ def _crlf_hint_if_applicable(content: str, pattern: str) -> str:
     return ""
 
 
+def _exact_miss_candidates(content: str, pattern: str, ignore_punct_whitespace: bool) -> str:
+    """Bounded similar-paragraph candidates for a strict ``exact_normalized`` miss.
+
+    Only informs the error message: matching stays strict and nothing is applied.
+    """
+    suggestions = suggest_similar_lines(
+        content,
+        pattern,
+        ignore_punct_whitespace=ignore_punct_whitespace,
+    )
+    if not suggestions:
+        return ""
+    return f"。请从候选片段中逐字复制原文后重试，候选片段: {suggestions}"
+
+
 def _locate_crlf_exact_or_quote_equivalent(
     content: str, pattern: str
 ) -> tuple[str, str, str, str] | None:
@@ -3277,6 +3292,7 @@ class FileEditor:
                 raise _not_found(
                     f"Edit {edit_index}: old text not found in content (exact match)"
                     f"{_crlf_hint_if_applicable(content, old_text)}"
+                    f"{_exact_miss_candidates(content, old_text, ignore_punct_whitespace)}"
                 )
 
             # 3) Fuzzy match (ignore punctuation/whitespace)
@@ -3651,6 +3667,7 @@ class FileEditor:
             raise _not_found(
                 f"Edit {edit_index}: anchor text not found in content (exact match)"
                 f"{_crlf_hint_if_applicable(content, anchor)}"
+                f"{_exact_miss_candidates(content, anchor, ignore_punct_whitespace)}"
             )
 
         fuzzy_stats: dict[str, int] = {}
@@ -3913,6 +3930,7 @@ class FileEditor:
                 raise _not_found(
                     f"Edit {edit_index}: text to delete not found in content (exact match)"
                     f"{_crlf_hint_if_applicable(content, old_text)}"
+                    f"{_exact_miss_candidates(content, old_text, ignore_punct_whitespace)}"
                 )
 
             fuzzy_stats: dict[str, int] = {}

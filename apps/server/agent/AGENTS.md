@@ -217,6 +217,7 @@ agent/
 `AGENT_TOOL_CALL_MAX_ITERATIONS`（60，单次 run 的最大模型轮次 `max_turns`，最后 `runner.SOFT_LANDING_TURNS` 轮提示收尾）、
 `AGENT_RUN_MAX_MODEL_CALLS`（120，请求级）、`AGENT_RUN_WALL_CLOCK_TIMEOUT_S`（780，须早于 Railway 900 秒断连）、
 `AGENT_RUN_WRAP_UP_AFTER_S`（默认时限减 240 秒：之后每次模型调用都提醒收尾、不再开新的 run，且已注入墙钟收尾提醒的调用里模型继续发出的工具由 `runtime/tool_executor.py` 以 `wall_clock_wrap_up` 同步拦截、达上限由 Hook 5 同步结束 run，避免拖到 780s 硬超时击穿 `wire_prefix_cache`；两种收尾和已有写入的墙钟硬超时都发 `limit=wall_clock` 暂停卡，这一轮记 `run_deadline_exceeded`，见 [pause-card][n-pause-card]）、
+`AGENT_RUN_REASONING_CUT_AFTER_S`（默认 `max(收尾时刻, 时限减 60 秒)`，即 720：收尾提醒只在调用前生效，已经在流式输出的调用到这个时刻仍只有思考——没出正文、没发工具调用或拒答——时，runner 的 Hook 2 截停这次调用，按 runner 墙钟收尾同一路径发 `limit=wall_clock` 暂停卡、记 `run_deadline_exceeded`；已出正文、`<file>` 正文或工具调用的调用不截，照旧跑到硬时限，见 [reasoning-deadline-cut][n-reasoning-cut]）、
 `AGENT_SSE_HEARTBEAT_INTERVAL_S`（15）、
 `AGENT_LOOP_COMPACT_AT_TOKENS`（300000）、`AGENT_LOOP_COMPACT_KEEP_USER_TOKENS`（20000）、`AGENT_LOOP_COMPACT_MAX_OUTPUT_TOKENS`（24000）、
 `AGENT_LOOP_COMPACT_INPUT_MAX_TOKENS`（700000）、`AGENT_LOOP_RUN_HISTORY_MAX_TOKENS`（750000）、`AGENT_LOOP_TURN_CONTEXT_MAX_TOKENS`（120000）。见 [runtime-budget-and-heartbeat][n-budget]、
@@ -236,6 +237,7 @@ agent/
 - 墙钟时限由 `SSEStreamPump` 执行：到点先发真实超时终态再等生产者收尾。[platform-deadline][n-deadline]、[deadline-terminal][n-deadline2]
 - 发布交接：SIGTERM 后 `core/server_drain.py` 让所有运行立即按时限收尾提醒，`api/agent.py` 把进行中的泵的时限提前到 `AGENT_DRAIN_STOP_AFTER_S`（240 秒），到点以 `ERR_AGENT_SERVER_RESTARTING` 收尾、计费同墙钟超时（`billing_reason=server_restarting`）；lifespan 关闭前等后台退还与终态任务。[deploy-drain][n-drain]
 - 运行中插话：`/agent/steer` 写入 `core/steering.py` 的队列，runner 在边界处消费。入队与「存在未封口的存活 run」原子判定；工作流结束后、保存历史前的那次 drain 起就封口（本 run 不再把引导喂给模型），释放前的兜底 drain 再封一次；之后的 steer 回 404，前端改为下一条普通消息发送。[steering-busy-409][n-steer]
+  致命错误（流内 error 事件、`process_stream` 异常）在发 error 帧之前就 drain 并封口。runner 把插话放进 run 输入时累加 `state["steering_delivered"]`（按取出顺序的已交付前缀）；落库的插话行带 `message_metadata = {kind: "steering", consumed_by_model, enqueued_at}`，done / error 终止帧（含停止当场的 done，经 `RunOutcome.unconsumed_steering`）带 `unconsumed_steering: [{id, content}]`，前端提示并提供「放回输入框」，不自动发送。跨轮历史照旧把这些行当普通作者消息回放。[unconsumed-steering][n-unconsumed-steer]
 - 账号任务名额：同一账号所有写作任务（`/agent/stream`）合计最多 1 个，跨项目、会话、设备和进程共享；内部模型调用（含压缩）、工具和 `/steer` 不另占。超限 409 `ERR_ACCOUNT_RUNS_BUSY`，不排队、不自动重试、不扣额；前端把这句话和技能退回输入框。名额在预扣额度前原子获取，每 20 秒续租，90 秒没心跳即失效；`process_stream` 接管后在真正结束时释放（取消路径在残稿补存和会话释放之后），接管前的失败由路由释放。Redis 故障或 staging / production 没配 Redis 时放行，不用进程内计数拒绝请求；首次初始化和数据丢失没有等待窗口。只续租当前任务，不批量写回其他任务，避免已释放任务被旧快照复活。故障恢复和首次混合版本发布期间可能暂时超出 1 个，这是优先保障写作可用性的取舍。[account-two-tasks][n-account-tasks]
 - SSE 事件类型见 `core/events.py` 的 `EventType`。
 
@@ -325,6 +327,7 @@ create_file 录入本轮作者资料时可传 `source_text`：只接受原始作
 [n-stop]: ../../../.agents/notes/implemented/architecture/2026-10-09-agent-graceful-stop-and-no-output-refund.md
 [n-flush]: ../../../.agents/notes/implemented/bug-fix/2026-10-05-agent-stream-abort-flushes-file-capture.md
 [n-steer]: ../../../.agents/notes/implemented/bug-fix/2026-10-05-steering-run-heartbeat-and-busy-409.md
+[n-unconsumed-steer]: ../../../.agents/notes/implemented/bug-fix/2026-12-03-unconsumed-steering-signal.md
 [n-context]: ../../../.agents/notes/implemented/bug-fix/2026-10-08-agent-context-full-text-and-working-set.md
 [n-lore]: ../../../.agents/notes/implemented/bug-fix/2026-10-08-agent-context-keeps-characters-and-core-lore.md
 [n-two-replies]: ../../../.agents/notes/implemented/bug-fix/2026-10-10-file-streaming-protocol-two-replies.md
@@ -338,6 +341,7 @@ create_file 录入本轮作者资料时可传 `source_text`：只接受原始作
 [n-body-no-tools]: ../../../.agents/notes/implemented/bug-fix/2026-11-17-loop-body-reply-without-tools.md
 [n-wrap-up]: ../../../.agents/notes/implemented/bug-fix/2026-10-21-wall-clock-wrap-up.md
 [n-pause-card]: ../../../.agents/notes/implemented/bug-fix/2026-10-31-wall-clock-pause-card-and-receipt.md
+[n-reasoning-cut]: ../../../.agents/notes/implemented/bug-fix/2026-12-03-reasoning-only-call-deadline-cut.md
 [n-drain]: ../../../.agents/notes/implemented/architecture/2026-10-21-deploy-drain-ends-running-generations.md
 [n-account-tasks]: ../../../.agents/notes/implemented/feature/2026-11-05-account-concurrency-availability-first.md
 [n-loop]: ../../../.agents/notes/implemented/architecture/2026-11-16-single-loop-agent.md
