@@ -781,6 +781,7 @@ def _build_exhausted_payload(
     model_turns: int,
     run_meter: AgentRunMeter,
     english: bool,
+    summarized: bool = True,
 ) -> tuple[str, dict[str, Any], dict[str, Any]]:
     if time_landed:
         log_msg = "Agent run soft-landed near the wall-clock limit"
@@ -793,12 +794,21 @@ def _build_exhausted_payload(
             run_meter.max_model_calls,
             LANDING_LIMIT_WALL_CLOCK,
         )
-        reason = (
-            "This round nearly ran out of time, so the AI wrapped up with a progress summary. "
-            'The task may not be finished; reply "continue" to pick it up.'
-            if english
-            else "这一轮的时间快用完了，AI 先写下了阶段总结。任务可能还没做完，回复「继续」就能接着做。"
-        )
+        if summarized:
+            reason = (
+                "This round nearly ran out of time, so the AI wrapped up with a progress summary. "
+                'The task may not be finished; reply "continue" to pick it up.'
+                if english
+                else "这一轮的时间快用完了，AI 先写下了阶段总结。任务可能还没做完，回复「继续」就能接着做。"
+            )
+        else:
+            # 只在思考的调用在时限前被截断：模型没有写总结，只说明已写进文件的内容都保存了。
+            reason = (
+                "This round ran out of time; everything already written to files is saved. "
+                'The task may not be finished; reply "continue" to pick it up.'
+                if english
+                else "这一轮的时间用完了，已经写进文件的内容都保存了。任务可能还没做完，回复「继续」就能接着做。"
+            )
     elif budget_landed:
         log_msg = "Agent run soft-landed at the request model-call budget"
         limit_fields = {}
@@ -1474,6 +1484,7 @@ async def run_native_streaming_agent(
                 model_turns=model_turns,
                 run_meter=run_meter,
                 english=english,
+                summarized=not reasoning_deadline_cut,
             )
             log_with_context(
                 logger,

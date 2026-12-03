@@ -16,7 +16,7 @@ Status: implemented
 4. 被截停的这次调用不产生输出项：`run_items` 保留截停前的完整线格式，不回放半截思考；上一调用的输出上限标记不套到这次收尾上（`output_capped` 不置）。
 5. 不截停的情况：调用已经开始正文、`<file>` 正文、工具调用或拒答（照旧跑到硬时限，与改动前一致）；截停时刻之前，无论这次调用已经想了多久（合理的长思考存在，不按思考时长单独截停）。
 6. 观测：截停时记一条 WARNING「Reasoning-only model call cut near the wall-clock limit」（`elapsed_s`、`reasoning_cut_after_s`、`call_reasoning_length`、`model_turns`），之后照旧有「Agent run soft-landed near the wall-clock limit」。
-7. 计费不变：是否计费、是否退还仍由 `StreamBillingTracker` 按已有事实判定；本改动不改谁被计费或退还。被截停调用的用量仍由 `FailoverStreamClient` 写一条 0 token 的取消记录（与其他早停一致）。
+7. 计费不变：是否计费、是否退还仍由 `StreamBillingTracker` 按已有事实判定；本改动不改谁被计费或退还。被截停调用的用量仍由 `FailoverStreamClient` 写一条 0 token 的取消记录（与其他早停一致）。账本里这类轮次的 `billing_reason` 从改动前硬超时的 `run_deadline_exceeded` 变成 `completed`（与已有的软收尾轮次一致），计费结果相同，按 `billing_reason` 统计硬超时的看板会少计这部分。暂停卡文案用「时间用完了，已经写进文件的内容都保存了」，不说模型写了阶段总结，因为被截停的调用没有写。
 
 ## Alternatives considered
 

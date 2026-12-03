@@ -51,6 +51,8 @@ export interface UseChatHistoryOptions {
   currentAgentSessionIdRef: MutableRefObject<string | null>;
   setSuggestionDisplayState: Dispatch<SetStateAction<SuggestionDisplayState>>;
   onResetScrollForError: () => void;
+  /** 整段历史被替换（载入、切换或新建对话）时调用；本页只属于上一段历史的临时提示随之清掉。 */
+  onHistoryReplaced?: () => void;
 }
 
 export function useChatHistory({
@@ -62,6 +64,7 @@ export function useChatHistory({
   currentAgentSessionIdRef,
   setSuggestionDisplayState,
   onResetScrollForError,
+  onHistoryReplaced,
 }: UseChatHistoryOptions) {
   const [isLoadingHistory, setIsLoadingHistory] = useState(false);
   const [hasMoreHistory, setHasMoreHistory] = useState(false);
@@ -194,6 +197,7 @@ export function useChatHistory({
         const loadedMessages = mapBackendHistoryMessages(historyMessages, t);
 
         setMessages(loadedMessages);
+        onHistoryReplaced?.();
         historyLimitRef.current = loadedLimit;
         setHasMoreHistory(hasMore);
         sessionRecoveryBlockedRef.current = null;
@@ -213,6 +217,7 @@ export function useChatHistory({
           return null;
         }
         setMessages([]);
+        onHistoryReplaced?.();
         setHasMoreHistory(false);
         onResetScrollForError();
         setFeedbackPendingMessageId(null);
@@ -228,6 +233,7 @@ export function useChatHistory({
     [
       currentAgentSessionIdRef,
       currentProjectIdRef,
+      onHistoryReplaced,
       onResetScrollForError,
       queryClient,
       setMessages,
@@ -379,6 +385,7 @@ export function useChatHistory({
         setHasMoreHistory(false);
         setIsLoadingMoreHistory(false);
         setMessages([]);
+        onHistoryReplaced?.();
         params.resetScrollState();
         setFeedbackPendingMessageId(null);
         params.clearStreamItems();
@@ -415,6 +422,7 @@ export function useChatHistory({
       currentAgentSessionIdRef,
       currentProjectIdRef,
       loadChatHistory,
+      onHistoryReplaced,
       setMessages,
       setSuggestionDisplayState,
       t,

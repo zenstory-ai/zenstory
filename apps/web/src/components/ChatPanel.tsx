@@ -383,6 +383,12 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
     resetScrollStateRef.current();
   }, []);
 
+  // 历史整段替换时清掉上一段对话的「模型没看到的补充」提示（state 在下方声明，经 ref 转接）。
+  const clearUnseenSteeringRef = useRef<() => void>(() => {});
+  const onHistoryReplaced = useCallback(() => {
+    clearUnseenSteeringRef.current();
+  }, []);
+
   const history = useChatHistory({
     currentProjectIdRef,
     userId,
@@ -392,6 +398,7 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
     currentAgentSessionIdRef,
     setSuggestionDisplayState,
     onResetScrollForError,
+    onHistoryReplaced,
   });
 
   const {
@@ -716,6 +723,9 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
     projectId: string;
     texts: string[];
   } | null>(null);
+  useEffect(() => {
+    clearUnseenSteeringRef.current = () => setUnseenSteering(null);
+  }, []);
 
   const {
     state,
@@ -969,7 +979,7 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
         setUnseenSteering({ projectId: currentProjectId, texts });
       }
     },
-    onQuotaRefunded:(kind, removedFiles = []) => {
+    onQuotaRefunded: (kind, removedFiles = []) => {
       if (currentProjectId) {
         quotaState.setQuotaRefund({ projectId: currentProjectId, kind, removedFiles });
       }

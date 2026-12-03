@@ -1280,6 +1280,9 @@ async def test_reasoning_only_call_past_cut_point_lands_with_wall_clock_pause_ca
     assert len(exhausted) == 1
     assert exhausted[0].data["limit"] == runtime_runner.LANDING_LIMIT_WALL_CLOCK
     assert exhausted[0].data["layer"] == "tool_call"
+    # 被截断的调用没有写总结：卡片不能说「AI 先写下了阶段总结」。
+    assert "阶段总结" not in exhausted[0].data["reason"]
+    assert "已经写进文件的内容都保存了" in exhausted[0].data["reason"]
     assert events[-1].type == StreamEventType.MESSAGE_END
     assert events[-1].data["stop_reason"] == runtime_runner.RUN_DEADLINE_STOP_REASON
     assert OUTPUT_CAPPED_KEY not in events[-1].data

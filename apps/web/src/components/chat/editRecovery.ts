@@ -98,7 +98,7 @@ const cleanlyEditedFileIds = (call: ToolCall): string[] => {
     const result = asObject(call.result);
     const data = asObject(result?.data) ?? result;
     if (data?.dry_run === true) return [];
-    const files = objectList(data?.files).length > 0 ? objectList(data?.files) : objectList(data?.modified_files);
+    const files = objectList(data?.files);
     return files.map((file) => readId(file.id)).filter((id): id is string => Boolean(id));
   }
   return [];

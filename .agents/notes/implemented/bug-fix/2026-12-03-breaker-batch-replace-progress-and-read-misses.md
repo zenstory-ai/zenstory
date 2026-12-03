@@ -11,7 +11,7 @@
 
 ## Decision
 
-- 熔断器的 `_verified_mutated_file_ids` 统一判定写入推进：`batch_replace_files` 在 `status` 为 `success`/`partial`、顶层 `mutation_applied is True`、非 `dry_run`，且 `data.files` 至少列出一个文件 id 时算推进；只要有一个改动文件不同于上一次写入目标，就清零连续计数。只读结果里的文件 id，不从参数推断。删除 `tool_executor.py` 里重复的补丁，行为不变。
+- 熔断器的 `_verified_mutated_file_ids` 统一判定写入推进：`batch_replace_files` 在 `status` 为 `success`/`partial`、顶层 `mutation_applied is True`、非 `dry_run`，且 `data.files` 至少列出一个文件 id 时算推进；只要有一个改动文件不同于上一次写入目标，就清零连续计数。只认结果里的文件 id，不从参数推断。删除 `tool_executor.py` 里重复的补丁，行为不变。
 - 只读工具（`read_files` / `search_files` / `query_files`）的 `files_not_found` 不再累加 `consecutive_failures`，但照常计入 `total_failures`（`lifetime_failure_cap`，默认 30）与同参数连续三次熔断；它也不清零已有的写入失败连续计数。成功读取仍不算推进。
 - 保持不变：同参数三次、`edit_file` 的 `file_not_found` 恢复族三次（猜 id）、30 次累计上限、计费与退还口径（熔断仍不退款，见 [model-error-only-refund](2026-11-20-round-billing-model-error-only-refund.md)）。
 - 未在 `files_not_found` 结果里附「本请求见过的有效 id」：熔断器不跟踪读取结果里的 id，加这一项不是小改动，留待单独评估。

@@ -1539,6 +1539,8 @@ class AgentService:
         def _append_late_steering_sync(late: list[str]) -> int:
             """整轮历史落库之后才取出的插话：单独追加，并记下模型没看到它们。"""
             row_metadata = _steering_row_metadata()
+            # late 总是 drained_steering 的尾部（每次取出都同时追加文本与 metadata），所以取同长度的尾段。
+            assert len(row_metadata) >= len(late)
             return _append_user_messages_sync(
                 late,
                 row_metadata_list=row_metadata[len(row_metadata) - len(late):] if late else None,
