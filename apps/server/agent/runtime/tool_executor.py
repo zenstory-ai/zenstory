@@ -486,37 +486,6 @@ def tool_not_found_text(tool_name: str, *, english: bool = False) -> str:
     return tool_error_text(message, error_type="tool_not_found", tool_name=tool_name)
 
 
-def _maybe_reset_breaker_for_batch_replace(
-    failure_breaker: ToolFailureBreaker,
-    output: str,
-    *,
-    parsed_output: dict[str, Any] | None = None,
-) -> None:
-    """Reset consecutive failures when ``batch_replace_files`` commits cross-file writes."""
-    if failure_breaker.is_open:
-        return
-    payload = parsed_output if parsed_output is not None else _parse_json_dict(output)
-    if not isinstance(payload, dict):
-        return
-    status = str(payload.get("status") or "").strip().lower()
-    if status not in {"success", "partial"} or payload.get("mutation_applied") is not True:
-        return
-    data = payload.get("data")
-    if not isinstance(data, dict) or data.get("dry_run") is True:
-        return
-    modified_ids = [
-        fid
-        for item in (data.get("files") or [])
-        if isinstance(item, dict) and (fid := str(item.get("id") or "").strip())
-    ]
-    if modified_ids and (
-        len(modified_ids) >= 2
-        or any(fid != failure_breaker._last_mutated_file_id for fid in modified_ids)
-    ):
-        failure_breaker.consecutive_failures = 0
-        failure_breaker._last_mutated_file_id = modified_ids[-1]
-
-
 class ToolExecutor:
     """Sequential (concurrency=1) project tool executor with 5-layer sync guard pipeline."""
 
@@ -730,10 +699,6 @@ class ToolExecutor:
                 parsed_output=parsed_output,
                 reply_seq=req_ctx.model_reply_seq() if req_ctx is not None else None,
             )
-            if tool_name == "batch_replace_files":
-                _maybe_reset_breaker_for_batch_replace(
-                    failure_breaker, output, parsed_output=parsed_output
-                )
         return output
 
 
