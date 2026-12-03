@@ -18,6 +18,8 @@ import { useMobileLayout } from '../../contexts/MobileLayoutContext';
 import { CHAT_CARD_SURFACE } from '../chatCardStyles';
 import { ContextItemsView } from './ContextItemsView';
 import { ReadOnlyToolGroup } from './ReadOnlyToolGroup';
+import { RecoveredEditNote } from './RecoveredEditNote';
+import { recoveredEditCallIds } from './editRecovery';
 import {
   IterationExhaustedCard,
   UserStoppedNote,
@@ -66,6 +68,11 @@ export function OrderedMessageItems({
     ?? (agentName && agentName !== agentType ? agentName : null);
 
   const normalizedItems = useMemo(() => normalizeOrderedStreamItems(items), [items]);
+  // Failed / partial edits that a later edit on the same file in this round repaired.
+  const recoveredEdits = useMemo(
+    () => recoveredEditCallIds(normalizedItems.flatMap((item) => (item.type === 'tool_calls' ? item.toolCalls ?? [] : []))),
+    [normalizedItems],
+  );
 
   // Only the last visibly rendered item in an active stream is still live.
   // Earlier thinking blocks stop pulsing as soon as a newer step (tool prep, tool call, prose, or new thinking) starts.
@@ -130,19 +137,22 @@ export function OrderedMessageItems({
           const runs = groupToolCallsForDisplay(toolCalls, item.id);
           return (
             <div key={item.id} className={`${isMobile ? 'mb-2' : 'mb-2.5'} space-y-2`}>
-              {runs.map((run) =>
-                run.kind === 'readonly_group' ? (
-                  <ReadOnlyToolGroup
-                    key={run.key}
-                    calls={run.calls}
-                    isStreaming={isStreaming}
-                    onUndo={onUndo}
-                    onRestoreDeletion={onRestoreDeletion}
-                    chatMessageId={chatMessageId}
-                    onOpenFile={onOpenFile}
-                    onOpenAIMemory={onOpenAIMemory}
-                  />
-                ) : (
+              {runs.map((run) => {
+                if (run.kind === 'readonly_group') {
+                  return (
+                    <ReadOnlyToolGroup
+                      key={run.key}
+                      calls={run.calls}
+                      isStreaming={isStreaming}
+                      onUndo={onUndo}
+                      onRestoreDeletion={onRestoreDeletion}
+                      chatMessageId={chatMessageId}
+                      onOpenFile={onOpenFile}
+                      onOpenAIMemory={onOpenAIMemory}
+                    />
+                  );
+                }
+                const card = (
                   <ToolResultCard
                     key={run.key}
                     type={run.call.status === 'pending' ? 'tool_call' : 'tool_result'}
@@ -160,8 +170,11 @@ export function OrderedMessageItems({
                     onOpenFile={canPassOpenFileForToolCall(run.call) ? onOpenFile : undefined}
                     onOpenAIMemory={onOpenAIMemory}
                   />
-                ),
-              )}
+                );
+                return recoveredEdits.has(run.call.id) ? (
+                  <RecoveredEditNote key={run.key}>{card}</RecoveredEditNote>
+                ) : card;
+              })}
             </div>
           );
         } else if (item.type === 'context' && item.items) {

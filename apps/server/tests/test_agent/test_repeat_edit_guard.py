@@ -766,7 +766,9 @@ def test_no_context_read_resets_consecutive_intercepts_and_partial_failed_edits_
             ensure_ascii=False,
         )
         _run_edit(guard, raw, partial_with_anchor_miss)
-        assert guard._files["ch1"].post_write_clean_calls == 1
+        # First partial-with-failed-edits call is exempt from the post-write budget.
+        assert guard._files["ch1"].post_write_clean_calls == 0
+        assert guard._files["ch1"].post_write_repair_exempted is True
         assert "ch1" in guard._allow_self_read
 
         # One recovery read is now allowed!
@@ -975,5 +977,97 @@ async def test_w3_p0_3_tools_adapter_wires_edit_plan_arguments_for_mixed_batch_q
             # read_guard observed ONLY outline-1, never ch1!
             assert any(k[1] == "outline-1" for k in read_guard._read_counts)
             assert not any(k[1] == "ch1" for k in read_guard._read_counts)
+    finally:
+        req_ctx.clear()
+
+
+def _partial_with_failed_edit(
+    file_id: str, *, error_type: str, new_length: int, new_word_count: int
+) -> str:
+    return json.dumps(
+        {
+            "status": "partial",
+            "mutation_applied": True,
+            "data": {
+                "id": file_id,
+                "title": "第1章",
+                "edits_applied": 1,
+                "new_length": new_length,
+                "new_word_count": new_word_count,
+                "failed_edits": [{"index": 1, "error_type": error_type, "error": "not found"}],
+            },
+        },
+        ensure_ascii=False,
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("error_type", ["anchor_not_found", "stale_content"])
+def test_post_write_partial_with_failed_edits_leaves_room_for_one_repair_call(error_type):
+    """A partial edit whose failed_edits need a retry must not consume the post-write
+    budget: the follow-up repair edit on the just-written chapter still runs."""
+    req_ctx = AgentRequestContext(
+        session=None, user_id="u", project_id="p", session_id="s", read_snapshots=_ReadSnapshots()
+    )
+    try:
+        req_ctx.mark_chapter_body_saved("ch1", "第1章", "draft")
+        req_ctx.record_written_snapshot("ch1", "甲" * 2200, full=True)
+        guard = RepeatEditGuard(request_context=req_ctx)
+        raw = _edit_args("ch1", [{"op": "replace", "old": "甲" * 20, "new": "乙" * 10}], continue_on_error=True)
+
+        out1 = _run_edit(guard, raw, _edit_ok("ch1", title="第1章", new_length=2190, new_word_count=2140))
+        assert out1["status"] == "success"
+
+        out2 = _run_edit(
+            guard,
+            raw,
+            _partial_with_failed_edit("ch1", error_type=error_type, new_length=2180, new_word_count=2130),
+        )
+        assert out2["status"] == "partial"
+        assert guard._files["ch1"].last_length == 2180
+
+        # The repair call for the failed item is executed, not blocked by post_write_limit.
+        plan3 = guard.plan("edit_file", raw)
+        assert plan3.blocked_output is None
+        out3 = json.loads(
+            guard.observe("edit_file", plan3, _edit_ok("ch1", title="第1章", new_length=2170, new_word_count=2120))
+        )
+        assert out3["status"] == "success"
+        assert "edit_hint" in out3
+
+        # The cap still holds afterwards.
+        plan4 = guard.plan("edit_file", raw)
+        assert plan4.blocked_output is not None
+        assert json.loads(plan4.blocked_output)["reason"] == "post_write_limit"
+    finally:
+        req_ctx.clear()
+
+
+@pytest.mark.unit
+def test_post_write_partial_failed_edits_exemption_is_granted_once_per_file():
+    """Repeated partial results cannot loop past the post-write cap: only one is exempt."""
+    req_ctx = AgentRequestContext(
+        session=None, user_id="u", project_id="p", session_id="s", read_snapshots=_ReadSnapshots()
+    )
+    try:
+        req_ctx.mark_chapter_body_saved("ch1", "第1章", "draft")
+        req_ctx.record_written_snapshot("ch1", "甲" * 2200, full=True)
+        guard = RepeatEditGuard(request_context=req_ctx)
+        raw = _edit_args("ch1", [{"op": "replace", "old": "甲" * 20, "new": "乙" * 10}], continue_on_error=True)
+
+        _run_edit(guard, raw, _edit_ok("ch1", title="第1章", new_length=2190, new_word_count=2140))
+        for length in (2180, 2170):
+            out = _run_edit(
+                guard,
+                raw,
+                _partial_with_failed_edit(
+                    "ch1", error_type="anchor_not_found", new_length=length, new_word_count=length - 50
+                ),
+            )
+            assert out["status"] == "partial"
+
+        plan = guard.plan("edit_file", raw)
+        assert plan.blocked_output is not None
+        assert json.loads(plan.blocked_output)["reason"] == "post_write_limit"
     finally:
         req_ctx.clear()

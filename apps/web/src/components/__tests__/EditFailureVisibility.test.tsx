@@ -56,7 +56,7 @@ const mockT = vi.fn((key: string, options?: Record<string, unknown>) => {
         'chat:tool.failureHint.fileMissing': 'This file no longer exists; nothing was changed.',
         'chat:tool.failureHint.permissionDenied': "You don't have permission to modify this file; nothing was changed.",
         'chat:tool.failureHint.generic': 'This step did not complete; the file was not changed.',
-        'chat:tool.partialFailureHint.notFound': 'Could not find the target passage for the remaining edit; it did not apply.',
+        'chat:tool.partialFailureHint.notFound': 'Some target passages were not found in the original text, so those spots were not changed; the other edits were saved.',
         'chat:tool.partialFailureHint.ambiguous': 'The target passage for the remaining edit appeared more than once; it did not apply.',
         'chat:tool.partialFailureHint.noChange': 'The skipped edit matched the existing text, so no change was needed.',
         'chat:tool.partialFailureHint.invalidEdit': 'Part of the edit instructions was incomplete; the remaining edit did not apply.',
@@ -83,7 +83,7 @@ const mockT = vi.fn((key: string, options?: Record<string, unknown>) => {
         'chat:tool.failureHint.fileMissing': '目标文件已不存在或已被删除，文件未改动。',
         'chat:tool.failureHint.permissionDenied': '无权修改该文件，文件未改动。',
         'chat:tool.failureHint.generic': '这一步未能完成，文件未改动。',
-        'chat:tool.partialFailureHint.notFound': '部分目标片段未在原文中找到，其余修改未生效。',
+        'chat:tool.partialFailureHint.notFound': '部分目标片段未在原文中找到，这几处没有修改；其余修改已保存。',
         'chat:tool.partialFailureHint.ambiguous': '部分目标片段在原文中出现多处，其余修改未生效。',
         'chat:tool.partialFailureHint.noChange': '未生效的修改与原文一致，无需改动。',
         'chat:tool.partialFailureHint.invalidEdit': '部分修改参数不完整，其余修改未生效。',
@@ -159,7 +159,7 @@ describe('Lightweight AI edit failure cards', () => {
       expect(container.querySelector('.text-\\[hsl\\(var\\(--warning-text\\)\\)\\]')).not.toBeNull();
 
       // Single-line partial-scoped reason without claiming "文件未改动" or leaking raw model prompt
-      expect(screen.getByText('部分目标片段未在原文中找到，其余修改未生效。')).toBeInTheDocument();
+      expect(screen.getByText('部分目标片段未在原文中找到，这几处没有修改；其余修改已保存。')).toBeInTheDocument();
       expect(screen.queryByText(/文件未改动/)).not.toBeInTheDocument();
       expect(screen.queryByText(/RAW_MODEL_PROMPT_DO_NOT_SHOW/)).not.toBeInTheDocument();
 
@@ -198,7 +198,7 @@ describe('Lightweight AI edit failure cards', () => {
       );
 
       expect(
-        screen.getByText('Could not find the target passage for the remaining edit; it did not apply.'),
+        screen.getByText('Some target passages were not found in the original text, so those spots were not changed; the other edits were saved.'),
       ).toBeInTheDocument();
       expect(screen.queryByText(/the file was not changed/i)).not.toBeInTheDocument();
       expect(screen.queryByText(/文件未改动/)).not.toBeInTheDocument();

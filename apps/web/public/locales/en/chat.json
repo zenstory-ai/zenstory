@@ -297,6 +297,7 @@
     "readonlyGroupSummary": "Checked {{count}} references",
     "readonlyGroupSummary_one": "Checked {{count}} reference",
     "readonlyGroupSummary_other": "Checked {{count}} references",
+    "editRecovered": "AI relocated the passage and completed this edit",
     "update_status_description": "Record project information",
     "edit_success": "Edit done",
     "edit_no_changes": "No changes needed; file unchanged",
@@ -350,7 +351,7 @@
       "generic": "This step did not complete; the file was not changed."
     },
     "partialFailureHint": {
-      "notFound": "Could not find the target passage for the remaining edit; it did not apply.",
+      "notFound": "Some target passages were not found in the original text, so those spots were not changed; the other edits were saved.",
       "ambiguous": "The target passage for the remaining edit appeared more than once; it did not apply.",
       "noChange": "The skipped edit matched the existing text, so no change was needed.",
       "invalidEdit": "Part of the edit instructions was incomplete; the remaining edit did not apply.",
