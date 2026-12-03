@@ -13,9 +13,10 @@ export const LONG_THINKING_DRAFTING_AFTER_S = 45;
  * reassurance once it gets long (authors used to stop rounds that looked stuck).
  * What the agent is doing is already shown by the step chips above, except while a file gets
  * its text (`bodyWrite`, read on each tick from the round's own events, which also covers an
- * empty-file correction rerun), while live tool-argument preparation status (`statusText`) is
- * active, or when thinking runs 20s+ with 0 visible prose (`isThinking`). Ticks on its own so
- * the chat panel does not re-render every second.
+ * empty-file correction rerun) or when thinking runs 20s+ with 0 visible prose (`isThinking`).
+ * A live status (`statusText`, e.g. tool-argument preparation) is already the active pill right
+ * above, so this line does not repeat it; it only keeps the thinking phase label from competing
+ * with that pill. Ticks on its own so the chat panel does not re-render every second.
  */
 export const StreamActivityLine: React.FC<{
   startedAt: number | null;
@@ -52,7 +53,8 @@ export const StreamActivityLine: React.FC<{
       ? t("chat:activity.writingBodyWords", { title: writing.title, count: writing.words, words: numberFormat.format(writing.words) })
       : t("chat:activity.preparingBody", { title: writing.title });
   } else if (liveStatus) {
-    stage = liveStatus;
+    // The same text is the active status pill above; repeating it here read as a duplicate.
+    stage = null;
   } else if (thinkingWithoutProse && seconds >= LONG_WAIT_HINT_AFTER_S) {
     stage = seconds >= LONG_THINKING_DRAFTING_AFTER_S
       ? t("chat:activity.thinkingDrafting")
