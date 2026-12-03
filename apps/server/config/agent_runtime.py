@@ -92,6 +92,17 @@ AGENT_DRAIN_STOP_AFTER_S = get_int_env("AGENT_DRAIN_STOP_AFTER_S", 240)
 # Seconds after SIGTERM by which shutdown cleanup must be done (Railway kills at 300).
 AGENT_DRAIN_SHUTDOWN_BUDGET_S = get_int_env("AGENT_DRAIN_SHUTDOWN_BUDGET_S", 290)
 
+# Detach on disconnect (agent/core/detachable_stream.py): a round whose client sent
+# X-Client-Detach-Contract keeps running to its own end after the connection is lost.
+# Every per-round limit above still applies; set to "false" to restore cancel-on-disconnect
+# for all clients (read at process start, so changing it redeploys).
+AGENT_DETACH_ON_DISCONNECT = (os.getenv("AGENT_DETACH_ON_DISCONNECT") or "true").strip().lower() not in {
+    "0",
+    "false",
+    "off",
+    "no",
+}
+
 # Interval between SSE keep-alive comment frames (": ping") while streaming.
 AGENT_SSE_HEARTBEAT_INTERVAL_S = get_int_env("AGENT_SSE_HEARTBEAT_INTERVAL_S", 15)
 

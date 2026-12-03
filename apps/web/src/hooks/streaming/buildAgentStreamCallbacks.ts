@@ -10,6 +10,7 @@
 
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import type { streamAgentRequest } from "../../lib/agentApi";
+import { isUnexpectedStreamDisconnect } from "../../lib/streamDisconnect";
 import type { AgentStreamState } from "../../types";
 import { buildCompletionMeta } from "./completionMeta";
 import type { UseAgentStreamOptions } from "./types";
@@ -20,27 +21,85 @@ export interface StreamClosedHandle {
   settle: () => void;
 }
 
+type StreamSegmentsHandle = Pick<
+  UseAgentStreamSegmentsReturn,
+  | "segmentsRef"
+  | "flushPendingContent"
+  | "startContentSegment"
+  | "appendContentText"
+  | "markCurrentContentSegmentDone"
+  | "finishCurrentContentSegment"
+  | "recordToolCall"
+  | "recordToolResult"
+>;
+
+export interface StreamErrorSurface {
+  segments: Pick<StreamSegmentsHandle, "flushPendingContent" | "finishCurrentContentSegment">;
+  setState: Dispatch<SetStateAction<AgentStreamState>>;
+  runInFlightRef: MutableRefObject<boolean>;
+  onError: UseAgentStreamOptions["onError"];
+  finalizeStream: () => void;
+}
+
+/**
+ * The round ended in an error (server error frame, refusal, dropped connection): show it,
+ * tell the caller, and commit what was already rendered through the single finalize.
+ */
+export function surfaceStreamError(
+  { segments, setState, runInFlightRef, onError, finalizeStream }: StreamErrorSurface,
+  message: string,
+  code?: string,
+  retryable?: boolean,
+): void {
+  segments.flushPendingContent();
+  segments.finishCurrentContentSegment();
+  runInFlightRef.current = false;
+
+  // 注意：这里**不再**把 onCompleteCalledRef 重置为 false。
+  // 该标志由 startStream 在每轮开始时重置即可；在出错时清零会让
+  // 下面的 finalizeStream 与已发生过的 done 提交重复叠加。
+  setState((prev) => ({
+    ...prev,
+    isStreaming: false,
+    isThinking: false,
+    error: message,
+    errorCode: code ?? null,
+    retryable: retryable === true,
+  }));
+
+  if (code !== undefined || retryable !== undefined) {
+    onError?.(message, code, retryable);
+  } else {
+    onError?.(message);
+  }
+
+  // SSE error / 代理掐断（STREAM_CLOSED）同样拿不到 done：
+  // 补发终止回调，把已渲染的正文落进 messages 并释放文件流式只读态。
+  finalizeStream();
+}
+
 export interface BuildAgentStreamCallbacksParams {
   isStaleEvent: () => boolean;
   closed: StreamClosedHandle;
   streamClosedRef: MutableRefObject<StreamClosedHandle | null>;
   runIdRef: MutableRefObject<string | null>;
+  /** Whether the server announced that this run survives a dropped connection. */
+  detachAnnouncedRef: MutableRefObject<boolean>;
+  responseStartedRef: MutableRefObject<boolean>;
+  /** True from start until the round's terminal outcome (see useAgentStream). */
+  runInFlightRef: MutableRefObject<boolean>;
+  /**
+   * The connection dropped unexpectedly. Return true to take the round over (follow the
+   * server run in the background and call `surface` once it is over); false surfaces the
+   * error right away.
+   */
+  deferUnexpectedDisconnect: (surface: () => void) => boolean;
   sessionIdRef: MutableRefObject<string | null>;
   activeStreamSessionIdRef: MutableRefObject<string | null>;
   onCompleteCalledRef: MutableRefObject<boolean>;
   setSessionId: Dispatch<SetStateAction<string | null>>;
   setState: Dispatch<SetStateAction<AgentStreamState>>;
-  segments: Pick<
-    UseAgentStreamSegmentsReturn,
-    | "segmentsRef"
-    | "flushPendingContent"
-    | "startContentSegment"
-    | "appendContentText"
-    | "markCurrentContentSegmentDone"
-    | "finishCurrentContentSegment"
-    | "recordToolCall"
-    | "recordToolResult"
-  >;
+  segments: StreamSegmentsHandle;
   finalizeStream: () => void;
   callbacks: Pick<
     UseAgentStreamOptions,
@@ -72,6 +131,10 @@ export function buildAgentStreamCallbacks({
   closed,
   streamClosedRef,
   runIdRef,
+  detachAnnouncedRef,
+  responseStartedRef,
+  runInFlightRef,
+  deferUnexpectedDisconnect,
   sessionIdRef,
   activeStreamSessionIdRef,
   onCompleteCalledRef,
@@ -82,9 +145,17 @@ export function buildAgentStreamCallbacks({
   callbacks,
 }: BuildAgentStreamCallbacksParams): Parameters<typeof streamAgentRequest>[1] {
   return {
-    onRunStarted: (agentRunId) => {
+    onResponseStarted: (detach) => {
+      if (isStaleEvent()) return;
+      responseStartedRef.current = true;
+      detachAnnouncedRef.current = detach === true;
+    },
+
+    onRunStarted: (agentRunId, detach) => {
       if (isStaleEvent()) return;
       runIdRef.current = agentRunId;
+      responseStartedRef.current = true;
+      detachAnnouncedRef.current = detach === true;
     },
 
     // Not epoch-gated: a dropped earlier stream only settles its own connection.
@@ -264,6 +335,7 @@ export function buildAgentStreamCallbacks({
 
     onDone: (data) => {
       if (isStaleEvent()) return;
+      runInFlightRef.current = false;
       try {
         segments.flushPendingContent();
         segments.finishCurrentContentSegment();
@@ -293,30 +365,20 @@ export function buildAgentStreamCallbacks({
 
     onError: (message, code, retryable) => {
       if (isStaleEvent()) return;
-      segments.flushPendingContent();
-      segments.finishCurrentContentSegment();
-
-      // 注意：这里**不再**把 onCompleteCalledRef 重置为 false。
-      // 该标志由 startStream 在每轮开始时重置即可；在出错时清零会让
-      // 下面的 finalizeStream 与已发生过的 done 提交重复叠加。
-      setState((prev) => ({
-        ...prev,
-        isStreaming: false,
-        isThinking: false,
-        error: message,
-        errorCode: code ?? null,
-        retryable: retryable === true,
-      }));
-
-      if (code !== undefined || retryable !== undefined) {
-        callbacks.onError?.(message, code, retryable);
-      } else {
-        callbacks.onError?.(message);
+      const surface = () =>
+        surfaceStreamError(
+          { segments, setState, runInFlightRef, onError: callbacks.onError, finalizeStream },
+          message,
+          code,
+          retryable,
+        );
+      if (isUnexpectedStreamDisconnect(code, retryable)) {
+        // 连接断了不等于这一轮结束了：服务端可能还在跑。先把已收到的正文显示出来，
+        // 由 useAgentStream 查询运行状态，确认这一轮结束后再走原来的出错收尾。
+        segments.flushPendingContent();
+        if (deferUnexpectedDisconnect(surface)) return;
       }
-
-      // SSE error / 代理掐断（STREAM_CLOSED）同样拿不到 done：
-      // 补发终止回调，把已渲染的正文落进 messages 并释放文件流式只读态。
-      finalizeStream();
+      surface();
     },
   };
 }

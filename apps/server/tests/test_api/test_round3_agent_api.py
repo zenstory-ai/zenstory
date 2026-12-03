@@ -16,6 +16,7 @@ from httpx import AsyncClient
 from sqlmodel import Session, select
 
 from api.agent import (
+    RUN_STATUS_RATE_LIMIT_MAX_REQUESTS,
     STEER_RATE_LIMIT_MAX_REQUESTS,
     STOP_RATE_LIMIT_MAX_REQUESTS,
     STREAM_RATE_LIMIT_MAX_REQUESTS,
@@ -331,12 +332,14 @@ def test_all_llm_endpoints_have_user_scoped_rate_limit():
     """守卫用例：agent router 下所有端点都必须挂按用户限流依赖。
 
     /stop 不触发 LLM，但同样是登录后的写操作，一并按用户限流。
+    /runs/status 只读、不触发 LLM，断线后的前端会轮询它，同样按用户限流。
     """
     llm_endpoints = {
         "/api/v1/agent/stream": STREAM_RATE_LIMIT_MAX_REQUESTS,
         "/api/v1/agent/suggest": SUGGEST_RATE_LIMIT_MAX_REQUESTS,
         "/api/v1/agent/steer": STEER_RATE_LIMIT_MAX_REQUESTS,
         "/api/v1/agent/stop": STOP_RATE_LIMIT_MAX_REQUESTS,
+        "/api/v1/agent/runs/status": RUN_STATUS_RATE_LIMIT_MAX_REQUESTS,
     }
 
     routes_by_path = {route.path: route for route in agent_router.routes}

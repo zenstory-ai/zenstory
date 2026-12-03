@@ -5,7 +5,7 @@ import i18next from 'i18next';
 import { authApi } from '../lib/api';
 import type { UserSubscription, UsageQuota } from '../types/subscription';
 import { logger } from '../lib/logger';
-import { clearAuthStorage, getApiBase, resolveOwnedAuthSession, tryRefreshToken as tryRefreshTokenSingleFlight } from '../lib/apiClient';
+import { AUTH_BEFORE_LOGOUT_EVENT, clearAuthStorage, getApiBase, resolveOwnedAuthSession, tryRefreshToken as tryRefreshTokenSingleFlight } from '../lib/apiClient';
 import { identifyUser, resetAnalytics, trackEvent } from '../lib/analytics';
 import { getEntrySource } from '../lib/entrySource';
 import { getAcquisition } from '../lib/acquisition';
@@ -14,6 +14,7 @@ import { saveOAuthPlanIntent, type PlanIntent } from '../lib/authFlow';
 import { clearPendingUpgradeFunnelEvents } from '../lib/upgradeAnalytics';
 import { claimPreferredProjectType } from '../lib/preferredProjectType';
 import { supportedAccountLanguage, syncAccountLanguage } from '../lib/accountLanguage';
+import { clearPendingAgentRun } from '../lib/pendingAgentRun';
 import {
   clearAuthSessionUserSnapshot,
   clearWorkbenchSwrCache,
@@ -506,6 +507,11 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     authGenerationRef.current += 1;
     trackEvent('logout');
     resetAnalytics();
+    // Listeners send what still needs this session (a running round's stop) before it is gone.
+    window.dispatchEvent(new Event(AUTH_BEFORE_LOGOUT_EVENT));
+    // The message of a round still running belongs to the account that is signing out.
+    // (An expired session keeps it: the same account signs back in and sees its round.)
+    clearPendingAgentRun();
     clearAuthState(setUser, 'user_initiated');
     if (accessToken) {
       void Promise.resolve(fetch(`${getApiBase()}/api/auth/logout`, {

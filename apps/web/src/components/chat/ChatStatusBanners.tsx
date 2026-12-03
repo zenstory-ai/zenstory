@@ -7,6 +7,7 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, ArrowDown, Edit3, Loader2 } from "lucide-react";
+import type { BackgroundRunState } from "../../hooks/useAgentStream";
 import type { EditProgress } from "../../hooks/useChatStreaming";
 import type { Message } from "../MessageList";
 import { Button } from "../ui/Button";
@@ -109,6 +110,41 @@ export const EditProgressCard: React.FC<{
           </div>
         )}
       </div>
+    </div>
+  );
+};
+
+/**
+ * The round has no connection but may still be running on the server. Takes the place of
+ * the live activity line (same quiet style), which would otherwise pretend text is arriving.
+ */
+export type BackgroundRunNoticeState = BackgroundRunState | "stopping" | "finishing";
+
+const BACKGROUND_RUN_NOTICE_KEYS: Record<BackgroundRunNoticeState, string> = {
+  checking: "chat:backgroundRun.checking",
+  running: "chat:backgroundRun.running",
+  stopping: "chat:backgroundRun.stopping",
+  finishing: "chat:backgroundRun.finishing",
+};
+
+export const BackgroundRunNotice: React.FC<{ state: BackgroundRunNoticeState }> = ({ state }) => {
+  const { t } = useTranslation(["chat"]);
+  return (
+    <div
+      data-testid="background-run-notice"
+      data-state={state}
+      role="status"
+      aria-live="polite"
+      className="mt-2 flex items-start gap-x-1.5 text-xs leading-5 text-[hsl(var(--text-secondary))]"
+    >
+      <Loader2
+        size={12}
+        aria-hidden="true"
+        className="mt-1 animate-spin motion-reduce:animate-none shrink-0"
+      />
+      <span className="min-w-0 break-words">
+        {t(BACKGROUND_RUN_NOTICE_KEYS[state])}
+      </span>
     </div>
   );
 };

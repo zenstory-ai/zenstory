@@ -3,9 +3,10 @@ import { QueryClientContext } from "@tanstack/react-query";
 import { subscriptionQueryKeys } from "../lib/subscriptionApi";
 
 /**
- * When the author leaves mid-round, the server settles the interrupted round in the
- * background (and refunds it only if the round never entered model execution or failed on an
- * upstream provider error) after the chat is gone, usually within a few hundred milliseconds.
+ * When the author leaves mid-round, the chat asks the server to stop the round, and the
+ * server settles it in the background (and refunds it only if the round never entered model
+ * execution or failed on an upstream provider error) after the chat is gone, usually within
+ * a few hundred milliseconds.
  * Re-read the quota shortly after so the dashboard / project badges show the settled count
  * without a full reload (most of the app's queries do not refetch on mount). A late re-read
  * covers a slow refund or a proxy that notices the dropped connection late; the home page
@@ -24,7 +25,7 @@ export function useQuotaRefreshAfterLeave(isStreaming: boolean, projectId: strin
 
   useEffect(() => {
     return () => {
-      // Unmount or project switch while a round is still generating: the stream is dropped.
+      // Unmount or project switch while a round is still generating: the round is stopped.
       if (!streamingRef.current || !queryClient) return;
       for (const delay of QUOTA_REFRESH_AFTER_LEAVE_DELAYS_MS) {
         setTimeout(() => {

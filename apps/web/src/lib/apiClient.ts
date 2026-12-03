@@ -52,6 +52,12 @@ export function getCurrentRequestLanguage(): 'zh' | 'en' {
   return 'en';
 }
 
+/**
+ * Dispatched on `window` just before a user-initiated sign-out clears the tokens, while
+ * requests can still authenticate (a round in flight is stopped on this event).
+ */
+export const AUTH_BEFORE_LOGOUT_EVENT = 'auth:before-logout';
+
 const API_BASE_RAW = import.meta.env.VITE_API_BASE_URL ||
   (import.meta.env.PROD
     ? window.location.origin

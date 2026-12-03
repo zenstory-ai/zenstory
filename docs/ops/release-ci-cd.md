@@ -360,7 +360,15 @@ old API asks every running generation to wrap up and ends any still running afte
 240 seconds with an `ERR_AGENT_SERVER_RESTARTING` terminal frame, saving partial
 output and settling billing before the process exits
 (`.agents/notes/implemented/architecture/2026-10-21-deploy-drain-ends-running-generations.md`);
-never automatically retry a generation POST. Actual build/switch timing must be measured after the exact
+never automatically retry a generation POST. A generation whose client connection is
+already gone keeps running to its own end
+(`.agents/notes/implemented/architecture/2026-12-03-agent-detach-on-disconnect.md`): it
+holds no HTTP connection, so Uvicorn does not wait for it; the application shutdown
+waits for it instead, inside the same budget, and the same 240-second cutoff applies.
+A connection lost during the handover still ends its generation. Such generations do
+not survive the old process. `AGENT_DETACH_ON_DISCONNECT=false` restores
+cancel-on-disconnect for every client; it is read at process start, so changing it is
+itself a deployment. Actual build/switch timing must be measured after the exact
 revision is deployed; dependency deletion alone does not prove an elapsed-time
 improvement. Main continues to be the staging source and `release-production`
 the explicitly authorized production source, with provider Git integrations as

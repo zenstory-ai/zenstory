@@ -231,8 +231,16 @@ describe('SSE mid-stream disconnect releases isAiEditing / autosave lock', () =>
             ok: true,
             status: 200,
             body: controlled.stream,
-            headers: { get: () => null },
+            headers: { get: (name: string) => (name === 'X-Agent-Run-ID' ? 'run-lock-1' : null) },
           };
+        }
+        // After a dropped connection the client asks whether the run is still alive before
+        // it ends the round. This server cancels on disconnect: nothing is running.
+        if (url.includes('/api/v1/agent/runs/status')) {
+          return new Response(JSON.stringify({ state: 'idle', run: null }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
         }
         return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
       }),

@@ -122,7 +122,10 @@ vi.mock('../../lib/agentApi', () => ({
   fetchSuggestions: vi.fn(async () => []),
   streamAgentRequest: vi.fn(() => new AbortController()),
   sendSteeringRequest: vi.fn(),
-  stopAgentRun: vi.fn(),
+  stopAgentRunReliably: vi.fn(async () => 'not_running'),
+  // The panel asks after loading history whether a round is still running: nothing is.
+  fetchAgentRunStatus: vi.fn(async () => ({ state: 'idle', run: null })),
+  generateClientRunToken: vi.fn(() => '0f8fad5b-d9cb-469f-a165-70867728950e'),
 }));
 
 vi.mock('../../lib/api', () => ({

@@ -39,6 +39,7 @@ agent/
 │   ├── writing_state.py    # WritingState：一轮请求交给单循环 agent 与 runner 的状态
 │   ├── empty_files.py      # 空文件的落库核验、恢复写入目标与回滚
 │   ├── sse_pump.py         # SSEStreamPump：心跳、请求墙钟时限、作者停止
+│   ├── detachable_stream.py# DetachableStream：属主任务迭代响应生成器，连接断了这一轮照常跑完（断线续跑）
 │   ├── account_run_limit.py# 账号任务名额（每账号最多 1 个）：原子获取、续租、失效回收
 │   ├── stream_billing.py   # StreamBillingTracker：按结构化执行事实判定计费 / 退还与产出回执标记
 │   ├── stream_errors.py    # 错误码、固定文案、retryable / refundable
@@ -200,7 +201,7 @@ agent/
 1. `apps/server/api/agent.py` 的 `POST /api/v1/agent/stream`：鉴权、项目权限（`verify_project_access`）、按用户限流、
    会话忙预检、额度预检、原子获取账号任务名额（`core/account_run_limit.py`，每账号最多 1 个，见下）、
    预扣一次 AI 对话额度（免费账号同时占用客户端网络的共享额度，同一事务，运行 id 即预约 id，单轮至多退还一次；网络额度用完时 402 `ERR_QUOTA_FREE_NETWORK_DAILY_EXCEEDED`）；用 `SSEStreamPump` 包住 `AgentService.process_stream`，`StreamBillingTracker` 记账每一帧。
-   同文件还有 `/stop`（作者停止）、`/steer`（运行中插话）、`/suggest`。新增会触发 LLM 的端点必须同时有
+   同文件还有 `/stop`（作者停止）、`/runs/status`（这一轮还在不在跑，只读）、`/steer`（运行中插话）、`/suggest`。新增会触发 LLM 的端点必须同时有
    鉴权 + 项目权限 + 成本上限 + 按用户限流（见该文件模块 docstring）。
 2. `AgentService.process_stream`（`service.py`）：按本轮已解析的会话 id（`chat_session_id`，不是重新挑最新活跃会话）准备单循环 agent 的输入
    （见上一节），构造单份强类型 `AgentRequestContext`（`tools/tool_context.py`；生产路径下工具每次调用经 `req_ctx.session_scope()` 独立开关短生命周期 DB Session，不再使用全局 `ContextVar` 服务定位器或跨线程复用的懒建 Session），经 `WritingState["request_context"]`、`StreamAdapterConfig.request_context` 直接透传至 `runtime/runner.py`、`runtime/tool_executor.py`、`runtime/usage_metering.py` 与工具执行线程（[agent-run-context-wrapper][n-run-context-wrapper]、[native-agent-core-phase1][n-native-runtime]），然后
@@ -229,7 +230,8 @@ agent/
   唯一计费边界是请求是否真正进入供应商模型调用（`services/usage/model_call_guard.py` 在 `reserve_model_call` 通过后、紧贴 `await transport` 之前通过 `services/usage/cost_budget.py` 回调置 `RunOutcome.provider_attempted=True`，含轮前压缩与主循环调用，零反向依赖）以及是否因未恢复的上游模型服务错误终止整轮（`core/llm_failover.py:is_upstream_provider_error` 统一判据 + `FailoverStreamClient.unrecovered_provider_error` 单一终态出口 → `runner` `error_source="model"` → `StreamAdapter` 致命终止置 `RunOutcome.terminal_model_failure=True`；`/v1/responses` 的 `response.failed` SSE 事件在 `runtime/adapters/responses.py` 与 `/v1/chat/completions` 的 `finish_reason == "insufficient_system_resource"` 在 `runtime/adapters/chat_completions.py` 先转换为流内 `openai.APIError` 再抛出，复用既有未出正文自动 failover、会话固定与 `upstream_model_error` 退费链路；`response.incomplete(reason="max_output_tokens")` 原生非致命产出 `ResponseDone(output_capped=True)`，其他原因抛 `ProviderIncompleteResponseError` 按非模型错处理）。
   正常完成（`done` 且无 error）直接计费（特例：经校验的 `ui_action="natural_polish"` 正常完成且真实文件写入证据 `file_written == False` 时，按 `natural_polish_no_change` 退还本次 AI 消息额度并补发 `quota_refunded(kind="no_change")`，真实 `llm_usage` 成本台账与内部 ¥5 每日成本兜底不变，见 [deai-via-agent][n-deai-agent]）；仅 `provider_attempted == False`（进入模型前停止、断线、超时、预检或首次调用成本预检拦截）或 `terminal_model_failure == True`（即使此前已流出部分正文）时退还本轮 AI 消息额度；一旦 `provider_attempted == True` 且非上述上游模型错误终止，纯读取核对、只思考、主动停止、客户端断线、600s 软着陆、780s 墙钟硬超时、发布交接、工具熔断 / `no_progress` / 重复循环 / 模型调用上限 / 输出截断、第 2 次及以后调用撞成本兜底、运行时/本地异常均计 1 轮 AI 消息额度。`produced_output` / `write_succeeded` 仍保留用于 `stop_outcome.saved_output`、时限暂停卡与前端建议门槛。退还实际落库后才发 `quota_refunded`，单轮至多结算一次。
   历史背景见 [error-and-refund][n-refund]、[stop-output-definition][n-output]。
-- 作者停止走 `POST /agent/stop` → `SSEStreamPump.request_stop()`，连接上先发 `workflow_stopped(user_stopped)`、等保存回执与迟到写工具结果补齐后真实结算计费（若实际退还额度且满足版本/作者保留安全条件则清理本轮空白占位文件，异常记日志不阻塞 `done`），再以实际 `charged=not refund_applied` 与真实移除集过滤后的回执发出 `done`（退还生效时随后发 `quota_refunded`）；未移除的新建空白占位保留在库并在 `done.unwritten_files` 与 `stop_outcome.unwritten_files` 如实列出。停止 / 断线 / 超时的取消路径会把进行中的 `<file>` 捕获补存，并由 `core/round_outcome.py` 写终态。
+- 断线续跑（[detach-on-disconnect][n-detach]）：带 `X-Client-Detach-Contract: 1`（且带停止约定头）的请求由 `core/detachable_stream.DetachableStream` 的属主任务迭代响应生成器，HTTP 响应只是订阅者，响应头带 `X-Agent-Detach: 1`。连接断开后丢弃之后的帧，这一轮照常跑到自己的终态：时限、停止、发布交接和计费结算仍是同一个生成器里的同一批分支，连接在与不在结算结果一致；不缓冲、不重放事件。计费日志记 `client_detached` / `detached_after_ms`，`client_disconnected` 只表示这一轮因断线而结束。不带该头的旧标签页、`AGENT_DETACH_ON_DISCONNECT=false`、以及发布交接期间的断线仍是断线即取消。`GET /agent/runs/status` 回答 `running`（本进程里还在跑）/ `busy`（本进程里没有但账号名额还在续租）/ `idle`，前端断线后据此显示「还在后台继续写」并在结束后按历史对账；任何情况下都不自动重发生成请求。lifespan 关闭前 `wait_for_detachable_streams` 等属主任务收尾，到点未结束的取消并按断线结算。
+- 作者停止走 `POST /agent/stop`（`agent_run_id` 或前端生成的 `client_run_token`，连接在与不在都生效；按标识送来、这一轮还没登记的停止记 60 秒，登记后照办）→ `SSEStreamPump.request_stop()`，连接上先发 `workflow_stopped(user_stopped)`、等保存回执与迟到写工具结果补齐后真实结算计费（若实际退还额度且满足版本/作者保留安全条件则清理本轮空白占位文件，异常记日志不阻塞 `done`），再以实际 `charged=not refund_applied` 与真实移除集过滤后的回执发出 `done`（退还生效时随后发 `quota_refunded`）；未移除的新建空白占位保留在库并在 `done.unwritten_files` 与 `stop_outcome.unwritten_files` 如实列出。停止 / 断线 / 超时的取消路径会把进行中的 `<file>` 捕获补存，并由 `core/round_outcome.py` 写终态。
   [graceful-stop][n-stop]、[abort-flushes-capture][n-flush]、[stop-output-definition][n-output]、[model-error-only-refund][n-model-error-refund]
 - 墙钟时限由 `SSEStreamPump` 执行：到点先发真实超时终态再等生产者收尾。[platform-deadline][n-deadline]、[deadline-terminal][n-deadline2]
 - 发布交接：SIGTERM 后 `core/server_drain.py` 让所有运行立即按时限收尾提醒，`api/agent.py` 把进行中的泵的时限提前到 `AGENT_DRAIN_STOP_AFTER_S`（240 秒），到点以 `ERR_AGENT_SERVER_RESTARTING` 收尾、计费同墙钟超时（`billing_reason=server_restarting`）；lifespan 关闭前等后台退还与终态任务。[deploy-drain][n-drain]
@@ -364,3 +366,4 @@ create_file 录入本轮作者资料时可传 `source_text`：只接受原始作
 [n-cache-trimmer-budget]: ../../../.agents/notes/implemented/bug-fix/2026-11-28-cache-trimmer-encrypted-content-and-compaction-budget.md
 [n-intl-writing]: ../../../.agents/notes/implemented/feature/2026-11-28-intl-writing-experience.md
 [n-native-runtime]: ../../../.agents/notes/implemented/architecture/2026-12-01-native-agent-core-phase1.md
+[n-detach]: ../../../.agents/notes/implemented/architecture/2026-12-03-agent-detach-on-disconnect.md
