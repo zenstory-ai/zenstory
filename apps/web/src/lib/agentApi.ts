@@ -27,7 +27,7 @@ import type {
   SSEIterationExhaustedData,
   SSEWorkflowStoppedData,
 } from "../types";
-import { api, authenticatedFetch } from "./apiClient";
+import { api, ApiError, authenticatedFetch } from "./apiClient";
 import { debugContext } from "./debugContext";
 import { resolveApiErrorMessage, toUserErrorMessage, translateError } from "./errorHandler";
 import { logger } from "./logger";
@@ -40,12 +40,105 @@ const TRACE_ID_HEADER = "X-Trace-ID";
 // 发布前打开的旧标签页不带它，后端对它的断线不移除空白文件、不写空的助手消息。
 const CLIENT_STOP_CONTRACT_HEADER = "X-Client-Stop-Contract";
 
+// 断线续跑约定：带上这两个请求头后，服务端在连接意外断开（关标签页、刷新、锁屏、断网）时
+// 让这一轮跑完；响应头 X-Agent-Detach: 1 表示服务端确实会这样做（旧服务端或开关关闭时没有）。
+// 断开连接不再等于停止，所以应用内的主动离开必须显式调用 /agent/stop。
+const CLIENT_DETACH_CONTRACT_HEADER = "X-Client-Detach-Contract";
+const CLIENT_RUN_TOKEN_HEADER = "X-Client-Run-Token";
+const AGENT_DETACH_HEADER = "X-Agent-Detach";
+
 const generateTraceId = (): string => {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return crypto.randomUUID();
   }
   return `${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}`;
 };
+
+/**
+ * 客户端为一轮生成的运行标记：响应头（X-Agent-Run-ID）到达之前就能用它停止或查询这一轮。
+ * 服务端只接受 `^[0-9a-f-]{16,64}$`。
+ */
+export const generateClientRunToken = (): string => {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  const randomHex = () =>
+    Math.floor(Math.random() * 0x100000000).toString(16).padStart(8, "0");
+  return `${Date.now().toString(16)}-${randomHex()}${randomHex()}`;
+};
+
+/**
+ * 服务端承诺断线续跑时每 15 秒发一个 `: ping` 注释帧；连续这么久一个字节都没收到，
+ * 说明连接已经死了（半开的 socket 不会自己报错）。
+ */
+export const STREAM_SILENCE_TIMEOUT_MS = 45_000;
+/** 看门狗定时器比预定时间晚这么多才触发：页面被冻结过（后台、锁屏），重新计时而不是判定断线。 */
+const STREAM_SILENCE_LATE_TIMER_MS = 5_000;
+
+interface StreamSilenceWatchdog {
+  /** 收到了字节。 */
+  touch: () => void;
+  stop: () => void;
+  /** 静默超时后 reject；与 reader.read() 赛跑。 */
+  expired: Promise<never>;
+}
+
+function createStreamSilenceWatchdog(onSilent: (silentMs: number) => void): StreamSilenceWatchdog {
+  let lastByteAt = Date.now();
+  let dueAt = 0;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let stopped = false;
+  let rejectExpired: (reason: Error) => void = () => {};
+  const expired = new Promise<never>((_resolve, reject) => {
+    rejectExpired = reject;
+  });
+  // 没有在赛跑时（已经停止）也不会留下未处理的 rejection。
+  expired.catch(() => {});
+
+  const schedule = (delayMs: number) => {
+    dueAt = Date.now() + delayMs;
+    timer = setTimeout(check, delayMs);
+  };
+  const check = () => {
+    timer = null;
+    if (stopped) return;
+    const now = Date.now();
+    if (now - dueAt > STREAM_SILENCE_LATE_TIMER_MS) {
+      // 定时器被挂起过：这段时间没在读，不能算静默。
+      lastByteAt = now;
+      schedule(STREAM_SILENCE_TIMEOUT_MS);
+      return;
+    }
+    const silentMs = now - lastByteAt;
+    if (silentMs < STREAM_SILENCE_TIMEOUT_MS) {
+      schedule(STREAM_SILENCE_TIMEOUT_MS - silentMs);
+      return;
+    }
+    stop();
+    onSilent(silentMs);
+    rejectExpired(new Error("Agent stream went silent"));
+  };
+  const onVisibilityChange = () => {
+    // 回到前台：从现在起重新给 45 秒。
+    if (document.visibilityState === "visible") lastByteAt = Date.now();
+  };
+  const stop = () => {
+    stopped = true;
+    if (timer) clearTimeout(timer);
+    timer = null;
+    document.removeEventListener("visibilitychange", onVisibilityChange);
+  };
+
+  document.addEventListener("visibilitychange", onVisibilityChange);
+  schedule(STREAM_SILENCE_TIMEOUT_MS);
+  return {
+    touch: () => {
+      lastByteAt = Date.now();
+    },
+    stop,
+    expired,
+  };
+}
 
 const detectMobileViewport = (): boolean | undefined => {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
@@ -328,8 +421,16 @@ export function streamAgentRequest(
     ) => void;
     onWorkflowStopped?: (data: SSEWorkflowStoppedData) => void;
     onSessionStarted?: (sessionId: string) => void;
-    /** 响应头到达：本次运行的 X-Agent-Run-ID，停止生成时要用。 */
-    onRunStarted?: (agentRunId: string) => void;
+    /**
+     * 响应头到达：本次运行的 X-Agent-Run-ID，停止生成时要用。
+     * `detach`：服务端声明连接意外断开后这一轮会继续跑完（X-Agent-Detach: 1）。
+     */
+    onRunStarted?: (agentRunId: string, detach: boolean) => void;
+    /**
+     * 服务端开始响应这一轮（2xx 响应头到达，不论带不带运行 ID）。之后连接断开时，
+     * `detach` 为 false 说明这个服务端断线即结束这一轮。
+     */
+    onResponseStarted?: (detach: boolean) => void;
     onSteeringReceived?: (messageId: string, preview: string) => void;
     /** Earlier conversation was summarized before this round; `summary` is what the AI now works from. */
     onHistoryCompacted?: (summary: string) => void;
@@ -343,9 +444,14 @@ export function streamAgentRequest(
      */
     onClosed?: () => void;
   },
+  options: {
+    /** 这一轮的客户端运行标记（generateClientRunToken）；不传时内部生成。 */
+    clientRunToken?: string;
+  } = {},
 ): AbortController {
   const abortController = new AbortController();
   const traceId = generateTraceId();
+  const clientRunToken = options.clientRunToken || generateClientRunToken();
   const entry = request.metadata?.entry;
   const telemetry = createAgentStreamTelemetry(
     request.project_id,
@@ -364,6 +470,10 @@ export function streamAgentRequest(
     let responseRequestId: string | undefined;
     let responseTraceId = traceId;
     let responseAgentRunId: string | undefined;
+    let responseDetach = false;
+    let silenceWatchdog: StreamSilenceWatchdog | null = null;
+    // 看门狗判定连接已死并主动断开：按传输中断上报，不是作者取消。
+    let silenceTimedOut = false;
     const rawMetadata = request.metadata || {};
     const detectedMobile =
       typeof rawMetadata.is_mobile === "boolean" ? undefined : detectMobileViewport();
@@ -381,6 +491,8 @@ export function streamAgentRequest(
             Accept: "text/event-stream",
             [TRACE_ID_HEADER]: traceId,
             [CLIENT_STOP_CONTRACT_HEADER]: "1",
+            [CLIENT_DETACH_CONTRACT_HEADER]: "1",
+            [CLIENT_RUN_TOKEN_HEADER]: clientRunToken,
           },
           body: JSON.stringify({
             project_id: request.project_id,
@@ -404,6 +516,7 @@ export function streamAgentRequest(
             responseRequestId = res.headers?.get?.("X-Request-ID") ?? undefined;
             responseTraceId = res.headers?.get?.(TRACE_ID_HEADER) ?? traceId;
             responseAgentRunId = res.headers?.get?.("X-Agent-Run-ID") ?? undefined;
+            responseDetach = res.headers?.get?.(AGENT_DETACH_HEADER) === "1";
             telemetry.noteResponse(res.status, {
               requestId: responseRequestId,
               agentRunId: responseAgentRunId,
@@ -454,7 +567,8 @@ export function streamAgentRequest(
         return;
       }
 
-      if (responseAgentRunId) callbacks.onRunStarted?.(responseAgentRunId);
+      callbacks.onResponseStarted?.(responseDetach);
+      if (responseAgentRunId) callbacks.onRunStarted?.(responseAgentRunId, responseDetach);
 
       failurePhase = "read";
       const reader = response.body?.getReader();
@@ -692,10 +806,24 @@ export function streamAgentRequest(
         }
       };
 
+      // 只有服务端声明了断线续跑才有心跳可依赖；旧服务端上主动断开会取消一轮已经计费的生成。
+      if (responseDetach) {
+        silenceWatchdog = createStreamSilenceWatchdog((silentMs) => {
+          silenceTimedOut = true;
+          telemetry.noteSilenceTimeout(silentMs);
+          void reader.cancel().catch(() => {});
+          abortController.abort();
+        });
+      }
+      const activeWatchdog = silenceWatchdog;
+
       let streamDone = false;
       while (!streamDone) {
         failurePhase = "read";
-        const { done, value } = await reader.read();
+        const { done, value } = activeWatchdog
+          ? await Promise.race([reader.read(), activeWatchdog.expired])
+          : await reader.read();
+        activeWatchdog?.touch();
 
         if (done) {
           // Flush decoder buffer and parse any trailing event when upstream closes without final "\n\n".
@@ -722,7 +850,9 @@ export function streamAgentRequest(
 
       // If the stream ends without a terminal event, treat it as a retryable error.
       // This commonly happens when upstream proxies close idle SSE connections.
-      if (!receivedTerminalEvent && !abortController.signal.aborted) {
+      if (silenceTimedOut && !receivedTerminalEvent) {
+        callbacks.onError?.(i18n.t('chat:stream.connectionInterrupted'), "STREAM_ERROR", true);
+      } else if (!receivedTerminalEvent && !abortController.signal.aborted) {
         const fallbackMessage = i18n.t('chat:stream.connectionInterrupted');
         callbacks.onError?.(fallbackMessage, "STREAM_CLOSED", true);
       } else if (!receivedTerminalEvent) {
@@ -730,7 +860,11 @@ export function streamAgentRequest(
       }
     } catch (error: unknown) {
       const err = error as { name?: string; message?: string };
-      if (abortController.signal.aborted || err.name === "AbortError") {
+      if (silenceTimedOut && !receivedTerminalEvent) {
+        callbacks.onError?.(i18n.t('chat:stream.connectionInterrupted'), "STREAM_ERROR", true);
+        return;
+      }
+      if (!silenceTimedOut && (abortController.signal.aborted || err.name === "AbortError")) {
         // Request was cancelled, don't call onError
         telemetry.cancelled();
         return;
@@ -755,6 +889,8 @@ export function streamAgentRequest(
         "STREAM_ERROR",
         transportFailed,
       );
+    } finally {
+      silenceWatchdog?.stop();
     }
   };
 
@@ -891,27 +1027,217 @@ export async function sendSteeringRequest(
   });
 }
 
+/** 要停止或查询的那一轮：run id（响应头到达后才有）和 / 或客户端运行标记，至少给一个。 */
+export interface AgentRunRef {
+  agentRunId?: string | null;
+  clientRunToken?: string | null;
+}
+
+export interface AgentRunStopRequest extends AgentRunRef {
+  /**
+   * 编辑器里作者还有没存下的字的文件（停止前的保存失败或超时）。
+   * 这一轮被退还时服务端不把它们当作空白占位文件移除。
+   */
+  keepFileIds?: string[];
+  /** 页面跳转、组件卸载时发出：让请求在页面离开后也能送达。 */
+  keepalive?: boolean;
+}
+
 /**
- * 作者点了「停止生成」：请服务端结束这次运行。
- *
- * 服务端会在原 /stream 连接上发 workflow_stopped(user_stopped) + done，没有任何
- * 产出时再发 quota_refunded(kind=stopped)；调用方应继续读流，只有这里失败或
- * 迟迟等不到收尾时才直接断开连接。
- *
- * `keepFileIds`：编辑器里作者还有没存下的字的文件（停止前的保存失败或超时）。
- * 这一轮被退还时服务端不把它们当作空白占位文件移除。
- *
- * @returns 停止请求是否已被服务端记录
+ * - recorded：服务端记下了停止请求；
+ * - not_running：服务端答复了，但没有可停的运行（已经结束、还没注册，或请求被 4xx 拒绝）；
+ * - failed：请求没送到服务端（网络错误、5xx、429），这一轮可能还在跑。
  */
-export async function stopAgentRun(agentRunId: string, keepFileIds: string[] = []): Promise<boolean> {
+export type AgentRunStopResult = "recorded" | "not_running" | "failed";
+
+/** 单次停止 / 状态请求最多等这么久；超时按「没送到」处理。 */
+const AGENT_RUN_CONTROL_TIMEOUT_MS = 10_000;
+
+function withRequestTimeout(): { signal: AbortSignal; clear: () => void } {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), AGENT_RUN_CONTROL_TIMEOUT_MS);
+  return { signal: controller.signal, clear: () => clearTimeout(timer) };
+}
+
+/**
+ * 请服务端结束这次运行（作者点了「停止生成」，或在应用内主动离开）。只发一次，不重试。
+ *
+ * 连接还在时，服务端会在原 /stream 连接上发 workflow_stopped(user_stopped) + done，没有任何
+ * 产出时再发 quota_refunded(kind=stopped)；连接已经不在时同样生效。按运行标记发出的停止
+ * 如果早于服务端注册这一轮，服务端会记住一小段时间，等这一轮注册时再执行（此时答复
+ * stop_requested: false）。
+ */
+export async function stopAgentRun(request: AgentRunStopRequest): Promise<AgentRunStopResult> {
+  const { agentRunId, clientRunToken, keepFileIds = [], keepalive = false } = request;
+  if (!agentRunId && !clientRunToken) return "not_running";
+  const timeout = withRequestTimeout();
   try {
-    const result = await api.post<{ stop_requested: boolean }>("/api/v1/agent/stop", {
-      agent_run_id: agentRunId,
-      ...(keepFileIds.length > 0 ? { keep_file_ids: keepFileIds } : {}),
-    });
-    return result?.stop_requested === true;
+    const result = await api.post<{ stop_requested: boolean }>(
+      "/api/v1/agent/stop",
+      {
+        ...(agentRunId ? { agent_run_id: agentRunId } : {}),
+        ...(clientRunToken ? { client_run_token: clientRunToken } : {}),
+        ...(keepFileIds.length > 0 ? { keep_file_ids: keepFileIds } : {}),
+      },
+      { signal: timeout.signal, ...(keepalive ? { keepalive: true } : {}) },
+    );
+    return result?.stop_requested === true ? "recorded" : "not_running";
   } catch (error) {
+    if (error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 429) {
+      return "not_running";
+    }
     logger.warn("[AgentAPI] stop request failed", error);
-    return false;
+    return "failed";
+  } finally {
+    timeout.clear();
+  }
+}
+
+/** 停止请求没送到时的重试间隔：1、2、4、8 秒，之后每 15 秒一次，约 10 分钟后放弃。 */
+const RELIABLE_STOP_BACKOFF_MS = [1_000, 2_000, 4_000, 8_000];
+const RELIABLE_STOP_STEADY_INTERVAL_MS = 15_000;
+const RELIABLE_STOP_GIVE_UP_MS = 10 * 60 * 1000;
+
+interface ReliableStopEntry {
+  request: AgentRunStopRequest;
+  firstAttempt: Promise<AgentRunStopResult>;
+}
+
+const reliableStops = new Map<string, ReliableStopEntry>();
+
+const reliableStopKey = (run: AgentRunRef): string | null =>
+  run.clientRunToken || run.agentRunId || null;
+
+/**
+ * 可靠停止：断开连接不再等于停止，所以停止请求必须送到服务端。请求没送到（failed）时
+ * 在后台按间隔重发，直到服务端有任何答复或约 10 分钟后放弃。/agent/stop 不调用模型，
+ * 重发是安全的；这里从不重发生成请求。
+ *
+ * 与组件无关：发起它的界面卸载后重试照常进行。同一轮的并发调用合并成一个。
+ *
+ * @returns 第一次请求的结果（failed 表示这一次没送到，后台仍在重试）
+ */
+export function stopAgentRunReliably(request: AgentRunStopRequest): Promise<AgentRunStopResult> {
+  const key = reliableStopKey(request);
+  if (!key) return Promise.resolve("not_running");
+
+  const active = reliableStops.get(key) ?? (request.agentRunId ? reliableStops.get(request.agentRunId) : undefined);
+  if (active) {
+    // 同一轮已经在停止：补上后来才知道的 run id、要保留的文件，下一次重发时带上。
+    active.request = {
+      agentRunId: active.request.agentRunId || request.agentRunId,
+      clientRunToken: active.request.clientRunToken || request.clientRunToken,
+      keepFileIds: [...new Set([...(active.request.keepFileIds ?? []), ...(request.keepFileIds ?? [])])],
+      keepalive: active.request.keepalive || request.keepalive,
+    };
+    return active.firstAttempt;
+  }
+
+  let reportFirstAttempt: (result: AgentRunStopResult) => void = () => {};
+  const entry: ReliableStopEntry = {
+    request: { ...request },
+    firstAttempt: new Promise<AgentRunStopResult>((resolve) => {
+      reportFirstAttempt = resolve;
+    }),
+  };
+  reliableStops.set(key, entry);
+
+  void (async () => {
+    const startedAt = Date.now();
+    try {
+      for (let attempt = 0; ; attempt += 1) {
+        const result = await stopAgentRun(entry.request);
+        if (attempt === 0) reportFirstAttempt(result);
+        if (result !== "failed") return;
+        const delayMs = RELIABLE_STOP_BACKOFF_MS[attempt] ?? RELIABLE_STOP_STEADY_INTERVAL_MS;
+        if (Date.now() - startedAt + delayMs > RELIABLE_STOP_GIVE_UP_MS) {
+          logger.warn("[AgentAPI] giving up on an undelivered stop request");
+          return;
+        }
+        await new Promise<void>((resolve) => setTimeout(resolve, delayMs));
+      }
+    } finally {
+      if (reliableStops.get(key) === entry) reliableStops.delete(key);
+    }
+  })();
+
+  return entry.firstAttempt;
+}
+
+/**
+ * - running：这一轮（不带 id 时：这个账号的那一轮）还在这个 API 进程里跑，`run` 有值；
+ * - busy：这个进程里找不到，但账号的任务名额还被占着（收尾中，或发布期间在另一个进程里）；
+ * - idle：没有任何运行。
+ */
+export type AgentRunState = "running" | "busy" | "idle";
+
+export interface AgentRunStatusRun {
+  agent_run_id: string;
+  project_id: string;
+  session_id: string | null;
+  client_run_token: string | null;
+  detached: boolean;
+  stop_requested: boolean;
+  elapsed_ms: number;
+}
+
+export interface AgentRunStatus {
+  state: AgentRunState;
+  run: AgentRunStatusRun | null;
+}
+
+function parseAgentRunStatus(payload: unknown): AgentRunStatus | null {
+  const data = (payload && typeof payload === "object" ? payload : {}) as {
+    state?: unknown;
+    run?: unknown;
+  };
+  if (data.state !== "running" && data.state !== "busy" && data.state !== "idle") return null;
+  const run = (data.run && typeof data.run === "object" ? data.run : null) as
+    | Record<string, unknown>
+    | null;
+  if (!run || typeof run.agent_run_id !== "string" || typeof run.project_id !== "string") {
+    return { state: data.state, run: null };
+  }
+  return {
+    state: data.state,
+    run: {
+      agent_run_id: run.agent_run_id,
+      project_id: run.project_id,
+      session_id: typeof run.session_id === "string" ? run.session_id : null,
+      client_run_token: typeof run.client_run_token === "string" ? run.client_run_token : null,
+      detached: run.detached === true,
+      stop_requested: run.stop_requested === true,
+      elapsed_ms: typeof run.elapsed_ms === "number" ? run.elapsed_ms : 0,
+    },
+  };
+}
+
+/**
+ * 只读查询：这一轮（不带 id 时：这个账号的那一轮）在服务端是否还在跑。
+ *
+ * 旧服务端没有这个接口（404）：那里断线即取消，按 idle 处理。
+ *
+ * @returns 服务端的答复；网络错误、超时、5xx、429 等无法判断时返回 null（稍后再问）
+ */
+export async function fetchAgentRunStatus(run: AgentRunRef = {}): Promise<AgentRunStatus | null> {
+  const query = new URLSearchParams();
+  if (run.agentRunId) query.set("agent_run_id", run.agentRunId);
+  if (run.clientRunToken) query.set("client_run_token", run.clientRunToken);
+  const suffix = query.toString();
+  const timeout = withRequestTimeout();
+  try {
+    const response = await authenticatedFetch(
+      `/api/v1/agent/runs/status${suffix ? `?${suffix}` : ""}`,
+      { method: "GET", signal: timeout.signal },
+      { includeLanguage: true },
+    );
+    if (response.status === 404) return { state: "idle", run: null };
+    if (!response.ok) return null;
+    return parseAgentRunStatus(await response.json());
+  } catch (error) {
+    logger.warn("[AgentAPI] run status request failed", error);
+    return null;
+  } finally {
+    timeout.clear();
   }
 }

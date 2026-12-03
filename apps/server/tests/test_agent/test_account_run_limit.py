@@ -227,6 +227,36 @@ async def test_outage_during_a_run_keeps_it_running_and_release_does_not_raise(
     await slot.release()
 
 
+async def test_live_run_lookup_follows_the_slot_without_changing_it(backend, monkeypatch):
+    """运行状态查询只读名额：不回收、不续租，查过之后名额该在还在、该失效还失效。"""
+    user_id = _user()
+    assert await limit.account_has_live_run(user_id) is False
+    [slot] = await _acquire_results(user_id, 1)
+    assert await limit.account_has_live_run(user_id) is True
+    assert await limit.account_has_live_run(_user()) is False
+
+    slot._heartbeat_task.cancel()  # 心跳停了
+    real_time = time.time
+    monkeypatch.setattr(limit.time, "time", lambda: real_time() + limit.SLOT_STALE_AFTER_S + 1)
+    assert await limit.account_has_live_run(user_id) is False
+    monkeypatch.setattr(limit.time, "time", real_time)
+    # 刚才那次查询没有把失效成员删掉，也没有替它续租。
+    assert await limit.account_has_live_run(user_id) is True
+
+    await slot.release()
+    assert await limit.account_has_live_run(user_id) is False
+
+
+async def test_live_run_lookup_is_unknown_without_tracking_or_during_an_outage(monkeypatch):
+    monkeypatch.delenv("REDIS_URL", raising=False)
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    assert await limit.account_has_live_run(_user()) is None
+
+    monkeypatch.setenv("REDIS_URL", "redis://account-run-limit-test")
+    monkeypatch.setattr("services.infra.redis_client.get_redis_client", _BrokenRedis)
+    assert await limit.account_has_live_run(_user()) is None
+
+
 async def test_acquire_is_atomic_across_real_processes(real_redis):  # noqa: F811
     """多个独立进程共用一个 Redis：6 个同时抢，只有 1 个进。"""
     kwargs = real_redis.connection_pool.connection_kwargs

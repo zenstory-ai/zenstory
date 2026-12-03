@@ -19,6 +19,9 @@ import * as agentApi from '@/lib/agentApi'
 vi.mock('@/lib/agentApi', () => ({
   streamAgentRequest: vi.fn(),
   sendSteeringRequest: vi.fn(),
+  stopAgentRunReliably: vi.fn(async () => 'not_running'),
+  fetchAgentRunStatus: vi.fn(async () => ({ state: 'idle', run: null })),
+  generateClientRunToken: vi.fn(() => '0f8fad5b-d9cb-469f-a165-70867728950e'),
 }))
 
 function createMockStreamController() {
@@ -174,7 +177,7 @@ describe('round3 前端终止路径', () => {
   })
 
   describe('#18 SSE error / 代理掐断路径必须补发终止回调', () => {
-    it('onError 之后同样以 partial 标记提交正文', () => {
+    it('onError 之后同样以 partial 标记提交正文', async () => {
       const onComplete = vi.fn()
       const onError = vi.fn()
       const { result } = renderHook(() =>
@@ -187,7 +190,9 @@ describe('round3 前端终止路径', () => {
       })
       const callbacks = controller.getCallbacks()
 
-      act(() => {
+      // 连接断开后先查一次运行状态（只读 GET）；服务端答复「没有在跑」才走出错收尾。
+      await act(async () => {
+        callbacks.onRunStarted?.('run-err-1', false)
         callbacks.onSessionStarted?.('session-err-1')
         callbacks.onContentStart?.()
         callbacks.onContent?.('已经写出来的两段。')

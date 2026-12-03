@@ -26,6 +26,57 @@ export const STREAM_UPDATE_THROTTLE_MS = 50;
 export const STOP_GRACE_MS = 5000;
 
 /**
+ * Background mode: the connection dropped but the server run may still be alive, so the
+ * client follows it by polling the read-only run status (never by re-sending the request).
+ */
+/** Poll interval during the first minute after the connection dropped. */
+export const BACKGROUND_POLL_FAST_MS = 3000;
+/** Poll interval after that. */
+export const BACKGROUND_POLL_SLOW_MS = 5000;
+export const BACKGROUND_POLL_FAST_WINDOW_MS = 60_000;
+/**
+ * The connection dropped before any response headers arrived, so the request may or may not
+ * have reached the server: it gets this long to show up as running (asked again this far
+ * apart) before the round ends as a failed send. Kept short: the usual case is a send that
+ * never left, and the author is waiting for Retry.
+ */
+export const BACKGROUND_IDLE_CONFIRM_INTERVAL_MS = 1500;
+export const BACKGROUND_IDLE_CONFIRM_WINDOW_MS = 1500;
+/** Stop following a run after this long whatever the status says (the server caps a round at 13 minutes). */
+export const BACKGROUND_RUN_MAX_MS = 16 * 60 * 1000;
+
+/**
+ * `checking`: the connection dropped and the server has not confirmed the run alive yet.
+ * `running`: the server run is alive (or its task slot is still held) without a connection.
+ */
+export type BackgroundRunState = "checking" | "running";
+
+/** A server run this tab did not start (found after a reload or a busy refusal). */
+export interface BackgroundRunAttachment {
+  agentRunId: string;
+  clientRunToken?: string | null;
+  sessionId?: string | null;
+  /** The server already holds a stop for this run (it is wrapping up). */
+  stopRequested?: boolean;
+}
+
+/** How following a run in the background ended; delivered just before the round's terminal callbacks. */
+export interface BackgroundRunConclusion {
+  /**
+   * `idle`: the server reported the run over. `timeout`: the client stopped waiting.
+   * Both are followed by `onError` (the dropped connection's error) and the final `onComplete`.
+   * `local`: the author pressed stop a second time; only the final `onComplete` follows.
+   */
+  outcome: "idle" | "timeout" | "local";
+  durationMs: number;
+  /** The server confirmed the run alive (running / busy) at least once. */
+  wasRunning: boolean;
+  stopRequested: boolean;
+  /** The run was attached (`attachBackgroundRun`), not started by this tab. */
+  attached: boolean;
+}
+
+/**
  * Flush streaming content to React state at most once per interval.
  * Avoids re-rendering on every token/chunk during rapid SSE bursts.
  */
@@ -466,25 +517,49 @@ export interface UseAgentStreamOptions {
   onHistoryCompacted?: (summary: string) => void;
   /** Called after the terminal frame when the backend actually refunded this round */
   onQuotaRefunded?: (kind: QuotaRefundKind, removedFiles: RemovedPlaceholderFile[]) => void;
+  /**
+   * The round was being followed in the background (see `backgroundRun`) and that has ended.
+   * Fired synchronously just before the round's terminal callbacks, so `onError` can tell a
+   * concluded background run from a plain error.
+   */
+  onBackgroundRunConcluded?: (conclusion: BackgroundRunConclusion) => void;
 }
 
 export interface UseAgentStreamReturn {
   /** Current stream state */
   state: AgentStreamState;
-  /** Start streaming request */
-  startStream: (request: Omit<AgentRequest, "project_id">) => void;
+  /** Start streaming request. Returns this round's client run token. */
+  startStream: (request: Omit<AgentRequest, "project_id">) => string;
   /**
-   * Author pressed stop: ask the server to end the run on this stream so it can
-   * settle billing as an author stop; falls back to cancel() if that fails.
+   * Author pressed stop: ask the server to end the run so it can settle billing as an
+   * author stop. The request is re-sent in the background until it reaches the server.
+   * With the connection open the stream is read until the server wraps up (the connection
+   * is dropped if the stop did not reach the server or the wrap-up takes too long); in
+   * background mode the round concludes once the server reports it over.
    * `keepFileIds`: files with author text the editor could not save first; the
-   * server does not remove them as blank placeholders. Resolves once the stop
-   * request has settled.
+   * server does not remove them as blank placeholders. `keepalive`: the page is about to
+   * be left (a confirmed leave may unload the document instead of unmounting the chat), so
+   * the request must outlive it. Resolves once the first stop request has settled.
    */
-  stop: (options?: { keepFileIds?: string[] }) => Promise<void>;
+  stop: (options?: { keepFileIds?: string[]; keepalive?: boolean }) => Promise<void>;
   /** Stop requested, waiting for the server to close the round */
   isStopping: boolean;
-  /** Reset state to initial (drops the connection without the server stop) */
+  /**
+   * Reset state to initial. A round still in flight is stopped on the server first
+   * (dropping the connection alone no longer ends it).
+   */
   reset: () => void;
+  /**
+   * Non-null while the round has no connection and is followed through the run status:
+   * `isStreaming` stays true, nothing streams, and stop still works.
+   */
+  backgroundRun: BackgroundRunState | null;
+  /**
+   * Follow a server run this tab did not start. Behaves like a stream start for consumers
+   * (`onStart`, `isStreaming`, fresh segments, steering) without any request, then polls
+   * the run status until the server reports it over.
+   */
+  attachBackgroundRun: (run: BackgroundRunAttachment) => void;
   /**
    * Resolves once this round's connection is over: the server sent its last frame (after
    * done a quota_refunded may still follow) and closed the stream, or the connection was

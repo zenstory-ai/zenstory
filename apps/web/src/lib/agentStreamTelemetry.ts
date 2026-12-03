@@ -10,6 +10,12 @@ export type AgentStreamFailurePhase = "fetch" | "response" | "read" | "parse" | 
 export interface AgentStreamTelemetry {
   noteFailure(phase: AgentStreamFailurePhase, error: unknown): void;
   /**
+   * The server promised keepalive pings (detach contract) and nothing arrived for this
+   * long: the connection is dead and the client dropped it. Reported with the failure
+   * that follows, never as an author cancel.
+   */
+  noteSilenceTimeout(silentMs: number): void;
+  /**
    * A read, parse or callback failure after the terminal frame. The round's
    * outcome is already settled; this is a separate diagnostic, never a failure.
    */
@@ -82,6 +88,7 @@ export function createAgentStreamTelemetry(
   let settled = false;
   let failurePhase: AgentStreamFailurePhase | undefined;
   let exceptionType: string | undefined;
+  let silenceTimeoutMs: number | undefined;
 
   const elapsedMs = () => Math.round(Math.max(0, now() - startedAt));
 
@@ -114,6 +121,7 @@ export function createAgentStreamTelemetry(
     failure_phase: failurePhase,
     exception_type: exceptionType,
     hidden_ms: hiddenTotalMs(),
+    ...(silenceTimeoutMs !== undefined ? { silence_timeout_ms: silenceTimeoutMs } : {}),
   });
 
   const settle = (): boolean => {
@@ -133,6 +141,11 @@ export function createAgentStreamTelemetry(
     noteFailure(phase, error) {
       failurePhase = phase;
       exceptionType = safeExceptionType(error);
+    },
+    noteSilenceTimeout(silentMs) {
+      failurePhase = "read";
+      exceptionType = "TimeoutError";
+      silenceTimeoutMs = Math.round(Math.max(0, silentMs));
     },
     noteFailureAfterTerminal(phase, error) {
       const properties = {
@@ -201,4 +214,51 @@ export function createAgentStreamTelemetry(
       trackEvent("ai_chat_cancelled", baseProperties());
     },
   };
+}
+
+/**
+ * The connection of a round dropped (or this tab found a round it did not start) and the
+ * client now follows the server run by polling its status. Codes, booleans and timing only.
+ */
+export function trackBackgroundRunEntered(properties: {
+  projectId: string;
+  /** This tab did not start the run (found after a reload or a busy refusal). */
+  attached: boolean;
+  /** The response headers had arrived, so the run id was known when the connection dropped. */
+  hadRunId: boolean;
+  /** The server said it keeps this run alive after a disconnect (X-Agent-Detach). */
+  detachAnnounced: boolean;
+}): void {
+  trackEvent("ai_chat_background_entered", {
+    project_id: properties.projectId,
+    attached: properties.attached,
+    had_run_id: properties.hadRunId,
+    detach_announced: properties.detachAnnounced,
+    online: navigator.onLine,
+    hidden: document.visibilityState === "hidden",
+  });
+}
+
+/** How following a server run in the background ended. Codes, booleans and timing only. */
+export function trackBackgroundRunConcluded(properties: {
+  projectId: string;
+  durationMs: number;
+  /** idle: the server reported the run over; timeout: the client stopped waiting; local: the author pressed stop twice. */
+  outcome: "idle" | "timeout" | "local";
+  /** The server confirmed the run alive at least once while the client was following it. */
+  wasRunning: boolean;
+  stopRequested: boolean;
+  attached: boolean;
+  /** The read-only history check found this round's persisted result. */
+  reconciled: boolean;
+}): void {
+  trackEvent("ai_chat_background_concluded", {
+    project_id: properties.projectId,
+    duration_ms: Math.round(Math.max(0, properties.durationMs)),
+    outcome: properties.outcome,
+    was_running: properties.wasRunning,
+    stop_requested: properties.stopRequested,
+    attached: properties.attached,
+    reconciled: properties.reconciled,
+  });
 }

@@ -5,12 +5,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import {
   streamAgentRequest,
+  fetchAgentRunStatus,
   fetchSuggestions,
+  generateClientRunToken,
   sendSteeringRequest,
   selectStreamErrorMessage,
   stopAgentRun,
+  stopAgentRunReliably,
+  STREAM_SILENCE_TIMEOUT_MS,
 } from '../agentApi'
-import { api } from '../apiClient'
+import { api, ApiError } from '../apiClient'
 import type { SSEEvent } from '../../types'
 import { debugContext } from '../debugContext'
 import enErrors from '../../../public/locales/en/errors.json'
@@ -529,7 +533,84 @@ describe('agentApi', () => {
 
       await runStream({ project_id: 'test-project', message: 'test' }, { onRunStarted })
 
-      expect(onRunStarted).toHaveBeenCalledWith('run-42')
+      // No X-Agent-Detach (older server, or the switch is off): the run ends with its connection.
+      expect(onRunStarted).toHaveBeenCalledWith('run-42', false)
+    })
+
+    it('reports that the server keeps the run alive after a disconnect (X-Agent-Detach: 1)', async () => {
+      const onRunStarted = vi.fn()
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        body: createMockStream(['event: done\ndata: {}\n\n']),
+        headers: {
+          get: (name: string) => ({ 'X-Agent-Run-ID': 'run-42', 'X-Agent-Detach': '1' })[name] ?? null,
+        },
+      }))
+
+      await runStream({ project_id: 'test-project', message: 'test' }, { onRunStarted })
+
+      expect(onRunStarted).toHaveBeenCalledWith('run-42', true)
+    })
+
+    it('reports that the server began answering even when the response names no run, and not for a refusal', async () => {
+      const onResponseStarted = vi.fn()
+      const onRunStarted = vi.fn()
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        body: createMockStream(['event: done\ndata: {}\n\n']),
+        headers: { get: () => null },
+      }))
+      await runStream({ project_id: 'test-project', message: 'test' }, { onResponseStarted, onRunStarted })
+      // The caller can tell "the server answered and ends rounds on disconnect" from "no answer".
+      expect(onResponseStarted).toHaveBeenCalledTimes(1)
+      expect(onResponseStarted).toHaveBeenCalledWith(false)
+      expect(onRunStarted).not.toHaveBeenCalled()
+
+      onResponseStarted.mockClear()
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+        ok: false,
+        status: 409,
+        json: async () => ({ error_code: 'ERR_ACCOUNT_RUNS_BUSY', detail: 'busy' }),
+        headers: { get: () => null },
+      }))
+      await runStream({ project_id: 'test-project', message: 'test' }, { onResponseStarted, onError: vi.fn() })
+      expect(onResponseStarted).not.toHaveBeenCalled()
+    })
+
+    it('declares the detach contract and sends the caller\'s run token on every stream request', async () => {
+      const mockFetch = vi.fn().mockImplementation(async () => ({
+        ok: true,
+        status: 200,
+        body: createMockStream(['event: done\ndata: {}\n\n']),
+      }))
+      vi.stubGlobal('fetch', mockFetch)
+      const token = generateClientRunToken()
+
+      await new Promise<void>((resolve) => {
+        streamAgentRequest({ project_id: 'test-project', message: 'test' }, { onClosed: resolve }, { clientRunToken: token })
+      })
+      // A caller that does not bring a token still gets one the server accepts.
+      await runStream({ project_id: 'test-project', message: 'test' }, {})
+
+      const firstHeaders = mockFetch.mock.calls[0][1].headers
+      expect(firstHeaders['X-Client-Detach-Contract']).toBe('1')
+      expect(firstHeaders['X-Client-Run-Token']).toBe(token)
+      const secondHeaders = mockFetch.mock.calls[1][1].headers
+      expect(secondHeaders['X-Client-Detach-Contract']).toBe('1')
+      expect(secondHeaders['X-Client-Run-Token']).toMatch(/^[0-9a-f-]{16,64}$/)
+      expect(secondHeaders['X-Client-Run-Token']).not.toBe(token)
+    })
+
+    it('generates run tokens the server accepts even without crypto.randomUUID', () => {
+      expect(generateClientRunToken()).toMatch(/^[0-9a-f-]{16,64}$/)
+      // Insecure contexts and older browsers have crypto without randomUUID.
+      vi.stubGlobal('crypto', {})
+      const fallback = [generateClientRunToken(), generateClientRunToken()]
+      vi.unstubAllGlobals()
+      for (const token of fallback) expect(token).toMatch(/^[0-9a-f-]{16,64}$/)
+      expect(fallback[0]).not.toBe(fallback[1])
     })
 
     it('declares the stop contract on every stream request', async () => {
@@ -1311,23 +1392,358 @@ describe('agentApi', () => {
     })
   })
 
-  describe('stopAgentRun', () => {
-    it('asks the server to stop the run and reports whether it was recorded', async () => {
-      vi.mocked(api.post).mockResolvedValueOnce({ stop_requested: true })
-      await expect(stopAgentRun('run-42')).resolves.toBe(true)
-      expect(api.post).toHaveBeenCalledWith('/api/v1/agent/stop', { agent_run_id: 'run-42' })
+  describe('silence watchdog (the server promised keepalive pings)', () => {
+    const encoder = new TextEncoder()
 
-      vi.mocked(api.post).mockRejectedValueOnce(new Error('offline'))
-      await expect(stopAgentRun('run-42')).resolves.toBe(false)
+    function openStream(headers: Record<string, string>) {
+      let streamController!: ReadableStreamDefaultController<Uint8Array>
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) { streamController = controller },
+      })
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        body,
+        headers: { get: (name: string) => headers[name] ?? null },
+      }))
+      const onError = vi.fn()
+      const onClosed = vi.fn()
+      const onContent = vi.fn()
+      const controller = streamAgentRequest(
+        { project_id: 'test-project', message: 'test' },
+        { onError, onClosed, onContent },
+      )
+      return {
+        controller,
+        onError,
+        onClosed,
+        onContent,
+        send: (frame: string) => streamController.enqueue(encoder.encode(frame)),
+      }
+    }
+    const DETACHED = { 'X-Agent-Run-ID': 'run-1', 'X-Agent-Detach': '1' }
+
+    beforeEach(() => {
+      vi.useFakeTimers()
     })
 
-    it('sends the files the editor could not save so a refunded round keeps them', async () => {
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('ends the request as a retryable transport drop after 45 s without a single byte', async () => {
+      const stream = openStream(DETACHED)
+      await vi.advanceTimersByTimeAsync(0)
+      stream.send('event: content\ndata: {"text":"first words"}\n\n')
+
+      await vi.advanceTimersByTimeAsync(STREAM_SILENCE_TIMEOUT_MS - 1000)
+      expect(stream.onError).not.toHaveBeenCalled()
+      expect(stream.controller.signal.aborted).toBe(false)
+
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(stream.onContent).toHaveBeenCalledWith('first words', undefined)
+      expect(stream.onError).toHaveBeenCalledTimes(1)
+      expect(stream.onError).toHaveBeenCalledWith(expect.any(String), 'STREAM_ERROR', true)
+      // The dead connection is dropped, and the request reports itself closed exactly once.
+      expect(stream.controller.signal.aborted).toBe(true)
+      expect(stream.onClosed).toHaveBeenCalledTimes(1)
+      // One generation request: the watchdog never re-sends it.
+      expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1)
+    })
+
+    it('stays quiet as long as pings keep arriving', async () => {
+      const stream = openStream(DETACHED)
+      await vi.advanceTimersByTimeAsync(0)
+
+      for (let elapsed = 0; elapsed < 5 * 60_000; elapsed += 15_000) {
+        await vi.advanceTimersByTimeAsync(15_000)
+        stream.send(': ping\n\n')
+      }
+      await vi.advanceTimersByTimeAsync(STREAM_SILENCE_TIMEOUT_MS - 1000)
+
+      expect(stream.onError).not.toHaveBeenCalled()
+      expect(stream.controller.signal.aborted).toBe(false)
+    })
+
+    it('never drops a silent connection when the server did not announce detach', async () => {
+      // An older server cancels a round whose connection drops: aborting would end a paid round.
+      const stream = openStream({ 'X-Agent-Run-ID': 'run-1' })
+      await vi.advanceTimersByTimeAsync(0)
+
+      await vi.advanceTimersByTimeAsync(10 * 60_000)
+
+      expect(stream.onError).not.toHaveBeenCalled()
+      expect(stream.controller.signal.aborted).toBe(false)
+      expect(stream.onClosed).not.toHaveBeenCalled()
+    })
+
+    it('restarts the window when its timer fires late (the page was frozen)', async () => {
+      const stream = openStream(DETACHED)
+      await vi.advanceTimersByTimeAsync(0)
+      await vi.advanceTimersByTimeAsync(30_000)
+
+      // Timers were suspended for ten minutes; the wall clock moved on without them.
+      vi.setSystemTime(Date.now() + 10 * 60_000)
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(stream.onError).not.toHaveBeenCalled()
+
+      // Back in the foreground the connection gets a full window to prove it is alive.
+      await vi.advanceTimersByTimeAsync(STREAM_SILENCE_TIMEOUT_MS - 1000)
+      expect(stream.onError).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(stream.onError).toHaveBeenCalledWith(expect.any(String), 'STREAM_ERROR', true)
+    })
+
+    it('restarts the window when the page becomes visible again', async () => {
+      const stream = openStream(DETACHED)
+      await vi.advanceTimersByTimeAsync(0)
+      await vi.advanceTimersByTimeAsync(40_000)
+
+      document.dispatchEvent(new Event('visibilitychange'))
+      await vi.advanceTimersByTimeAsync(STREAM_SILENCE_TIMEOUT_MS - 1000)
+      expect(stream.onError).not.toHaveBeenCalled()
+
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(stream.onError).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not turn a finished round into a failure when the server never closes the stream', async () => {
+      const stream = openStream(DETACHED)
+      await vi.advanceTimersByTimeAsync(0)
+      // The terminal frame arrives, then nothing, not even a close.
+      stream.send('event: done\ndata: {}\n\n')
+
+      await vi.advanceTimersByTimeAsync(STREAM_SILENCE_TIMEOUT_MS + 1000)
+
+      // The round's outcome stands; the idle connection is just closed.
+      expect(stream.onError).not.toHaveBeenCalled()
+      expect(stream.controller.signal.aborted).toBe(true)
+      expect(stream.onClosed).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('stopAgentRun', () => {
+    it('sends the run id and / or the run token, and the files the editor could not save', async () => {
+      vi.mocked(api.post).mockResolvedValue({ stop_requested: true })
+
+      await stopAgentRun({ agentRunId: 'run-42' })
+      await stopAgentRun({ clientRunToken: 'token-42' })
+      await stopAgentRun({ agentRunId: 'run-42', clientRunToken: 'token-42', keepFileIds: ['ch-typed'] })
+
+      const bodies = vi.mocked(api.post).mock.calls.map(([endpoint, body]) => [endpoint, body])
+      expect(bodies).toEqual([
+        ['/api/v1/agent/stop', { agent_run_id: 'run-42' }],
+        ['/api/v1/agent/stop', { client_run_token: 'token-42' }],
+        ['/api/v1/agent/stop', {
+          agent_run_id: 'run-42',
+          client_run_token: 'token-42',
+          keep_file_ids: ['ch-typed'],
+        }],
+      ])
+    })
+
+    it('asks for keepalive only when the page is going away', async () => {
+      vi.mocked(api.post).mockResolvedValue({ stop_requested: true })
+
+      await stopAgentRun({ agentRunId: 'run-42' })
+      await stopAgentRun({ agentRunId: 'run-42', keepalive: true })
+
+      expect(vi.mocked(api.post).mock.calls[0][2]).not.toHaveProperty('keepalive')
+      expect(vi.mocked(api.post).mock.calls[1][2]).toMatchObject({ keepalive: true })
+    })
+
+    it('tells a recorded stop from a run that is not there and from a request that never arrived', async () => {
       vi.mocked(api.post).mockResolvedValueOnce({ stop_requested: true })
-      await expect(stopAgentRun('run-42', ['ch-typed'])).resolves.toBe(true)
-      expect(api.post).toHaveBeenCalledWith('/api/v1/agent/stop', {
-        agent_run_id: 'run-42',
+      await expect(stopAgentRun({ agentRunId: 'run-42' })).resolves.toBe('recorded')
+
+      // The server answered: nothing to stop (already over, or not registered yet).
+      vi.mocked(api.post).mockResolvedValueOnce({ stop_requested: false })
+      await expect(stopAgentRun({ agentRunId: 'run-42' })).resolves.toBe('not_running')
+      // An older server rejects a stop without agent_run_id.
+      vi.mocked(api.post).mockRejectedValueOnce(new ApiError(422, 'Unprocessable'))
+      await expect(stopAgentRun({ clientRunToken: 'token-42' })).resolves.toBe('not_running')
+      vi.mocked(api.post).mockRejectedValueOnce(new ApiError(404, 'Not found'))
+      await expect(stopAgentRun({ agentRunId: 'run-42' })).resolves.toBe('not_running')
+
+      // The stop did not reach the server: the run may still be going.
+      vi.mocked(api.post).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      await expect(stopAgentRun({ agentRunId: 'run-42' })).resolves.toBe('failed')
+      vi.mocked(api.post).mockRejectedValueOnce(new ApiError(503, 'Unavailable'))
+      await expect(stopAgentRun({ agentRunId: 'run-42' })).resolves.toBe('failed')
+      vi.mocked(api.post).mockRejectedValueOnce(new ApiError(429, 'Slow down'))
+      await expect(stopAgentRun({ agentRunId: 'run-42' })).resolves.toBe('failed')
+    })
+
+    it('sends nothing when it has no way to name the run', async () => {
+      await expect(stopAgentRun({})).resolves.toBe('not_running')
+      expect(api.post).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('stopAgentRunReliably', () => {
+    beforeEach(() => {
+      vi.useFakeTimers()
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('keeps re-sending a stop that did not arrive, and stops as soon as the server answers', async () => {
+      vi.mocked(api.post)
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        .mockRejectedValueOnce(new ApiError(502, 'Bad gateway'))
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        .mockResolvedValueOnce({ stop_requested: true })
+
+      const first = stopAgentRunReliably({ agentRunId: 'run-retry', clientRunToken: 'token-retry' })
+
+      // The caller hears about the first attempt; the rest happens in the background.
+      await expect(first).resolves.toBe('failed')
+      expect(api.post).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(api.post).toHaveBeenCalledTimes(2)
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(api.post).toHaveBeenCalledTimes(3)
+      await vi.advanceTimersByTimeAsync(3999)
+      expect(api.post).toHaveBeenCalledTimes(3)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(api.post).toHaveBeenCalledTimes(4)
+
+      // Recorded: nothing more is sent, however long we wait.
+      await vi.advanceTimersByTimeAsync(10 * 60_000)
+      expect(api.post).toHaveBeenCalledTimes(4)
+      for (const [endpoint, body] of vi.mocked(api.post).mock.calls) {
+        expect(endpoint).toBe('/api/v1/agent/stop')
+        expect(body).toEqual({ agent_run_id: 'run-retry', client_run_token: 'token-retry' })
+      }
+    })
+
+    it('does not retry when the server says the run is not there', async () => {
+      vi.mocked(api.post).mockResolvedValue({ stop_requested: false })
+
+      await expect(stopAgentRunReliably({ agentRunId: 'run-gone' })).resolves.toBe('not_running')
+      await vi.advanceTimersByTimeAsync(60_000)
+
+      expect(api.post).toHaveBeenCalledTimes(1)
+    })
+
+    it('gives up after about ten minutes of failures', async () => {
+      vi.mocked(api.post).mockRejectedValue(new TypeError('Failed to fetch'))
+
+      await expect(stopAgentRunReliably({ agentRunId: 'run-offline' })).resolves.toBe('failed')
+      await vi.advanceTimersByTimeAsync(10 * 60_000)
+      const attempts = vi.mocked(api.post).mock.calls.length
+      // 1 + backoff (1, 2, 4, 8 s) + one every 15 s for the rest of the ten minutes.
+      expect(attempts).toBeGreaterThan(40)
+      expect(attempts).toBeLessThan(46)
+
+      await vi.advanceTimersByTimeAsync(10 * 60_000)
+      expect(api.post).toHaveBeenCalledTimes(attempts)
+    })
+
+    it('merges concurrent stops for the same run into one request stream', async () => {
+      let answer!: (value: { stop_requested: boolean }) => void
+      vi.mocked(api.post).mockImplementationOnce(() => new Promise((resolve) => { answer = resolve }))
+
+      // Headers had not arrived for the first call; the second knows the run id and a file to keep.
+      const byToken = stopAgentRunReliably({ clientRunToken: 'token-merge' })
+      const byIdAndToken = stopAgentRunReliably({
+        agentRunId: 'run-merge',
+        clientRunToken: 'token-merge',
+        keepFileIds: ['ch-typed'],
+        keepalive: true,
+      })
+      expect(api.post).toHaveBeenCalledTimes(1)
+      answer({ stop_requested: false })
+      await expect(byToken).resolves.toBe('not_running')
+      await expect(byIdAndToken).resolves.toBe('not_running')
+
+      // A different run is not swallowed by the merge, and a finished stop can be asked again.
+      vi.mocked(api.post).mockResolvedValue({ stop_requested: true })
+      await expect(stopAgentRunReliably({ clientRunToken: 'token-other' })).resolves.toBe('recorded')
+      await expect(stopAgentRunReliably({ clientRunToken: 'token-merge' })).resolves.toBe('recorded')
+      expect(api.post).toHaveBeenCalledTimes(3)
+    })
+
+    it('carries what a later call knows into the next re-send', async () => {
+      vi.mocked(api.post)
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        .mockResolvedValueOnce({ stop_requested: true })
+
+      await expect(stopAgentRunReliably({ clientRunToken: 'token-late' })).resolves.toBe('failed')
+      await expect(
+        stopAgentRunReliably({ agentRunId: 'run-late', clientRunToken: 'token-late', keepFileIds: ['ch-typed'] }),
+      ).resolves.toBe('failed')
+      await vi.advanceTimersByTimeAsync(1000)
+
+      expect(api.post).toHaveBeenCalledTimes(2)
+      expect(vi.mocked(api.post).mock.calls[1][1]).toEqual({
+        agent_run_id: 'run-late',
+        client_run_token: 'token-late',
         keep_file_ids: ['ch-typed'],
       })
+    })
+  })
+
+  describe('fetchAgentRunStatus', () => {
+    const run = {
+      agent_run_id: 'run-1',
+      project_id: 'proj-1',
+      session_id: 'sess-1',
+      client_run_token: 'token-1',
+      detached: true,
+      stop_requested: false,
+      elapsed_ms: 1234,
+    }
+    const respond = (status: number, body?: unknown) =>
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+        ok: status >= 200 && status < 300,
+        status,
+        json: async () => body,
+      }))
+
+    it('asks about one run by id and token, or about the account when given neither', async () => {
+      respond(200, { state: 'idle', run: null })
+
+      await fetchAgentRunStatus({ agentRunId: 'run-1', clientRunToken: 'token-1' })
+      await fetchAgentRunStatus()
+
+      const [first, second] = vi.mocked(fetch).mock.calls
+      expect(String(first[0])).toMatch(/\/api\/v1\/agent\/runs\/status\?agent_run_id=run-1&client_run_token=token-1$/)
+      expect(first[1]).toMatchObject({ method: 'GET' })
+      expect(String(second[0])).toMatch(/\/api\/v1\/agent\/runs\/status$/)
+    })
+
+    it('passes running, busy and idle through', async () => {
+      respond(200, { state: 'running', run })
+      await expect(fetchAgentRunStatus({ agentRunId: 'run-1' })).resolves.toEqual({ state: 'running', run })
+
+      respond(200, { state: 'busy', run: null })
+      await expect(fetchAgentRunStatus({ agentRunId: 'run-1' })).resolves.toEqual({ state: 'busy', run: null })
+
+      respond(200, { state: 'idle', run: null })
+      await expect(fetchAgentRunStatus({ agentRunId: 'run-1' })).resolves.toEqual({ state: 'idle', run: null })
+    })
+
+    it('treats a server without the endpoint (404) as nothing running', async () => {
+      respond(404, { detail: 'Not Found' })
+      await expect(fetchAgentRunStatus({ agentRunId: 'run-1' })).resolves.toEqual({ state: 'idle', run: null })
+    })
+
+    it.each([500, 502, 503, 429])('cannot tell on HTTP %i', async (status) => {
+      respond(status, { error_code: 'ERR_INTERNAL_SERVER_ERROR' })
+      await expect(fetchAgentRunStatus({ agentRunId: 'run-1' })).resolves.toBeNull()
+    })
+
+    it('cannot tell on a network error or an answer it does not understand', async () => {
+      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
+      await expect(fetchAgentRunStatus({ agentRunId: 'run-1' })).resolves.toBeNull()
+
+      respond(200, { state: 'paused' })
+      await expect(fetchAgentRunStatus({ agentRunId: 'run-1' })).resolves.toBeNull()
+      respond(200, {})
+      await expect(fetchAgentRunStatus({ agentRunId: 'run-1' })).resolves.toBeNull()
     })
   })
 

@@ -1,14 +1,20 @@
 import { renderHook, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { STOP_GRACE_MS, useAgentStream } from '../useAgentStream'
+import { BACKGROUND_IDLE_CONFIRM_INTERVAL_MS, BACKGROUND_IDLE_CONFIRM_WINDOW_MS } from '../streaming/types'
 import * as agentApi from '@/lib/agentApi'
+import { AUTH_BEFORE_LOGOUT_EVENT } from '@/lib/apiClient'
 
 // Mock agentApi
 vi.mock('@/lib/agentApi', () => ({
   streamAgentRequest: vi.fn(),
   sendSteeringRequest: vi.fn(),
-  stopAgentRun: vi.fn(),
+  stopAgentRunReliably: vi.fn(),
+  fetchAgentRunStatus: vi.fn(),
+  generateClientRunToken: vi.fn(),
 }))
+
+const RUN_TOKEN = '0f8fad5b-d9cb-469f-a165-70867728950e'
 
 // Helper to simulate SSE events
 function createMockStreamController() {
@@ -38,6 +44,10 @@ describe('useAgentStream', () => {
       message_id: 'steer-1',
       queued: true,
     })
+    vi.mocked(agentApi.generateClientRunToken).mockReturnValue(RUN_TOKEN)
+    vi.mocked(agentApi.stopAgentRunReliably).mockResolvedValue('recorded')
+    // Default: nothing is running on the server (what an older server's 404 maps to).
+    vi.mocked(agentApi.fetchAgentRunStatus).mockResolvedValue({ state: 'idle', run: null })
   })
 
   afterEach(() => {
@@ -157,7 +167,8 @@ describe('useAgentStream', () => {
           session_id: 'session-123',
           selected_text: 'selected',
         }),
-        expect.any(Object)
+        expect.any(Object),
+        { clientRunToken: RUN_TOKEN },
       )
     })
 
@@ -185,7 +196,8 @@ describe('useAgentStream', () => {
           message: 'second turn',
           session_id: 'session-active-1',
         }),
-        expect.any(Object)
+        expect.any(Object),
+        { clientRunToken: RUN_TOKEN },
       )
     })
 
@@ -223,7 +235,8 @@ describe('useAgentStream', () => {
           message: 'new project turn',
           session_id: undefined,
         }),
-        expect.any(Object)
+        expect.any(Object),
+        { clientRunToken: RUN_TOKEN },
       )
     })
 
@@ -262,7 +275,8 @@ describe('useAgentStream', () => {
           message: 'new project turn',
           session_id: undefined,
         }),
-        expect.any(Object)
+        expect.any(Object),
+        { clientRunToken: RUN_TOKEN },
       )
     })
 
@@ -301,7 +315,8 @@ describe('useAgentStream', () => {
           message: 'third turn',
           session_id: 'session-new',
         }),
-        expect.any(Object)
+        expect.any(Object),
+        { clientRunToken: RUN_TOKEN },
       )
     })
 
@@ -781,7 +796,7 @@ describe('useAgentStream', () => {
   })
 
   describe('stop before run_started', () => {
-    it('cancels stream immediately when stop() is called before runId arrives', async () => {
+    it('stops the run by its token, then drops the connection, when stop() is called before runId arrives', async () => {
       const { result } = renderHook(() => useAgentStream('test-project-id'))
       const controller = createMockStreamController()
 
@@ -792,9 +807,17 @@ describe('useAgentStream', () => {
       expect(result.current.isStreaming).toBe(true)
 
       await act(async () => {
-        await result.current.stop()
+        await result.current.stop({ keepFileIds: ['ch-typed'] })
       })
 
+      // Dropping the connection no longer ends the run: the server applies the token stop
+      // when the run registers.
+      expect(agentApi.stopAgentRunReliably).toHaveBeenCalledTimes(1)
+      expect(agentApi.stopAgentRunReliably).toHaveBeenCalledWith({
+        agentRunId: null,
+        clientRunToken: RUN_TOKEN,
+        keepFileIds: ['ch-typed'],
+      })
       expect(controller.mockAbortController.abort).toHaveBeenCalled()
       expect(result.current.isStreaming).toBe(false)
       expect(result.current.isThinking).toBe(false)
@@ -817,14 +840,18 @@ describe('useAgentStream', () => {
     }
 
     it('asks the server to stop and keeps reading the stream until it wraps up', async () => {
-      vi.mocked(agentApi.stopAgentRun).mockResolvedValue(true)
+      vi.mocked(agentApi.stopAgentRunReliably).mockResolvedValue('recorded')
       const { result, controller } = startWithRun()
 
       await act(async () => {
         result.current.stop()
       })
 
-      expect(agentApi.stopAgentRun).toHaveBeenCalledWith('run-1', [])
+      expect(agentApi.stopAgentRunReliably).toHaveBeenCalledWith({
+        agentRunId: 'run-1',
+        clientRunToken: RUN_TOKEN,
+        keepFileIds: [],
+      })
       expect(controller.mockAbortController.abort).not.toHaveBeenCalled()
       expect(result.current.isStopping).toBe(true)
 
@@ -846,18 +873,20 @@ describe('useAgentStream', () => {
     })
 
     it('passes the files the editor could not save to the stop request', async () => {
-      vi.mocked(agentApi.stopAgentRun).mockResolvedValue(true)
+      vi.mocked(agentApi.stopAgentRunReliably).mockResolvedValue('recorded')
       const { result } = startWithRun()
 
       await act(async () => {
         await result.current.stop({ keepFileIds: ['ch-typed'] })
       })
 
-      expect(agentApi.stopAgentRun).toHaveBeenCalledWith('run-1', ['ch-typed'])
+      expect(agentApi.stopAgentRunReliably).toHaveBeenCalledWith(
+        expect.objectContaining({ agentRunId: 'run-1', keepFileIds: ['ch-typed'] }),
+      )
     })
 
     it('stays in 正在停止… until done arrives with this round\'s message id', async () => {
-      vi.mocked(agentApi.stopAgentRun).mockResolvedValue(true)
+      vi.mocked(agentApi.stopAgentRunReliably).mockResolvedValue('recorded')
       const onComplete = vi.fn()
       const hook = renderHook(() => useAgentStream('test-project-id', { onComplete }))
       const controller = createMockStreamController()
@@ -899,7 +928,7 @@ describe('useAgentStream', () => {
     })
 
     it('hands the stopped round\'s written files from done to onComplete', async () => {
-      vi.mocked(agentApi.stopAgentRun).mockResolvedValue(true)
+      vi.mocked(agentApi.stopAgentRunReliably).mockResolvedValue('recorded')
       const onComplete = vi.fn()
       const hook = renderHook(() => useAgentStream('test-project-id', { onComplete }))
       const controller = createMockStreamController()
@@ -983,7 +1012,7 @@ describe('useAgentStream', () => {
     })
 
     it('leaves writtenFiles out when an older server sends a stopped done without them', async () => {
-      vi.mocked(agentApi.stopAgentRun).mockResolvedValue(true)
+      vi.mocked(agentApi.stopAgentRunReliably).mockResolvedValue('recorded')
       const onComplete = vi.fn()
       const hook = renderHook(() => useAgentStream('test-project-id', { onComplete }))
       const controller = createMockStreamController()
@@ -1004,20 +1033,107 @@ describe('useAgentStream', () => {
       expect(meta).not.toHaveProperty('writtenFiles')
     })
 
-    it('drops the connection when the stop request fails', async () => {
-      vi.mocked(agentApi.stopAgentRun).mockResolvedValue(false)
-      const { result, controller } = startWithRun()
+    it.each([
+      // An older server ends a round whose connection drops: dropping it is the fallback
+      // whenever the stop was not recorded.
+      ['failed', false],
+      ['not_running', false],
+      // not_running: the server has no such run, so nothing will arrive on the stream.
+      ['not_running', true],
+    ] as const)(
+      'drops the connection and ends the round locally when the stop comes back %s (server keeps rounds running: %s)',
+      async (stopResult, detach) => {
+        vi.mocked(agentApi.stopAgentRunReliably).mockResolvedValue(stopResult)
+        const onComplete = vi.fn()
+        const hook = renderHook(() => useAgentStream('test-project-id', { onComplete }))
+        const controller = createMockStreamController()
+        act(() => {
+          hook.result.current.startStream({ message: 'test' })
+        })
+        act(() => {
+          controller.getCallbacks()?.onRunStarted?.('run-1', detach)
+        })
 
-      await act(async () => {
-        result.current.stop()
+        await act(async () => {
+          hook.result.current.stop()
+        })
+
+        expect(controller.mockAbortController.abort).toHaveBeenCalled()
+        expect(hook.result.current.isStreaming).toBe(false)
+        expect(onComplete).toHaveBeenCalledTimes(1)
+        // The stop already went through the reliable helper: leaving must not send another.
+        hook.unmount()
+        expect(agentApi.stopAgentRunReliably).toHaveBeenCalledTimes(1)
+      },
+    )
+
+    it('keeps the round open when the stop did not reach a server that keeps rounds running', async () => {
+      // Dropping the connection would stop nothing there: the round would run on unseen.
+      vi.mocked(agentApi.stopAgentRunReliably).mockResolvedValue('failed')
+      const onComplete = vi.fn()
+      const hook = renderHook(() => useAgentStream('test-project-id', { onComplete }))
+      const controller = createMockStreamController()
+      act(() => {
+        hook.result.current.startStream({ message: 'test' })
+      })
+      act(() => {
+        controller.getCallbacks()?.onRunStarted?.('run-1', true)
       })
 
+      await act(async () => {
+        hook.result.current.stop()
+      })
+      act(() => {
+        vi.advanceTimersByTime(STOP_GRACE_MS * 3)
+      })
+
+      expect(controller.mockAbortController.abort).not.toHaveBeenCalled()
+      expect(hook.result.current.isStreaming).toBe(true)
+      expect(hook.result.current.isStopping).toBe(true)
+      expect(onComplete).not.toHaveBeenCalled()
+
+      // The re-sent stop lands: the server wraps the round up on the stream as usual.
+      act(() => {
+        controller.getCallbacks()?.onDone?.({ stop_reason: 'user_stopped', produced_output: false })
+      })
+      expect(hook.result.current.isStreaming).toBe(false)
+      expect(onComplete).toHaveBeenCalledTimes(1)
+    })
+
+    it('waits for the stop to be recorded before timing the wrap-up on a server that keeps rounds running', async () => {
+      let recordStop: (result: 'recorded') => void = () => {}
+      vi.mocked(agentApi.stopAgentRunReliably).mockReturnValue(
+        new Promise((resolve) => { recordStop = resolve }),
+      )
+      const hook = renderHook(() => useAgentStream('test-project-id'))
+      const controller = createMockStreamController()
+      act(() => {
+        hook.result.current.startStream({ message: 'test' })
+      })
+      act(() => {
+        controller.getCallbacks()?.onRunStarted?.('run-1', true)
+      })
+      act(() => {
+        void hook.result.current.stop()
+      })
+      // The stop request is slow: the connection is not given up on meanwhile.
+      act(() => {
+        vi.advanceTimersByTime(STOP_GRACE_MS * 2)
+      })
+      expect(controller.mockAbortController.abort).not.toHaveBeenCalled()
+
+      await act(async () => {
+        recordStop('recorded')
+      })
+      act(() => {
+        vi.advanceTimersByTime(STOP_GRACE_MS)
+      })
       expect(controller.mockAbortController.abort).toHaveBeenCalled()
-      expect(result.current.isStreaming).toBe(false)
+      expect(hook.result.current.isStreaming).toBe(false)
     })
 
     it('drops the connection when the server does not wrap up in time', async () => {
-      vi.mocked(agentApi.stopAgentRun).mockResolvedValue(true)
+      vi.mocked(agentApi.stopAgentRunReliably).mockResolvedValue('recorded')
       const { result, controller } = startWithRun()
 
       await act(async () => {
@@ -1032,7 +1148,7 @@ describe('useAgentStream', () => {
     })
 
     it('does nothing once the round already ended (done arrived while the editor was saving)', async () => {
-      vi.mocked(agentApi.stopAgentRun).mockResolvedValue(true)
+      vi.mocked(agentApi.stopAgentRunReliably).mockResolvedValue('recorded')
       const { result, controller } = startWithRun()
 
       act(() => {
@@ -1046,20 +1162,25 @@ describe('useAgentStream', () => {
       })
 
       // No /stop for a finished run, and no fallback cancel that would drop the frames after done.
-      expect(agentApi.stopAgentRun).not.toHaveBeenCalled()
+      expect(agentApi.stopAgentRunReliably).not.toHaveBeenCalled()
       expect(controller.mockAbortController.abort).not.toHaveBeenCalled()
       expect(result.current.isStopping).toBe(false)
     })
 
-    it('drops the connection right away before the run id is known', () => {
-      const { result, controller } = startWithRun(null)
+    it('ends the round locally on a second press while stopping', async () => {
+      const { result, controller } = startWithRun()
 
-      act(() => {
+      await act(async () => {
+        result.current.stop()
+      })
+      expect(result.current.isStopping).toBe(true)
+      await act(async () => {
         result.current.stop()
       })
 
-      expect(agentApi.stopAgentRun).not.toHaveBeenCalled()
       expect(controller.mockAbortController.abort).toHaveBeenCalled()
+      expect(result.current.isStreaming).toBe(false)
+      expect(agentApi.stopAgentRunReliably).toHaveBeenCalledTimes(1)
     })
   })
 
@@ -1086,7 +1207,7 @@ describe('useAgentStream', () => {
     })
 
     it('waits past done for the frames that follow it, until the server closes the stream', async () => {
-      vi.mocked(agentApi.stopAgentRun).mockResolvedValue(true)
+      vi.mocked(agentApi.stopAgentRunReliably).mockResolvedValue('recorded')
       const { result, controller } = startStreaming()
       const settled = vi.fn()
       await act(async () => {
@@ -1109,7 +1230,7 @@ describe('useAgentStream', () => {
     })
 
     it('resolves when the connection is dropped instead (stop failed or timed out)', async () => {
-      vi.mocked(agentApi.stopAgentRun).mockResolvedValue(false)
+      vi.mocked(agentApi.stopAgentRunReliably).mockResolvedValue('failed')
       const { result } = startStreaming()
       const settled = vi.fn()
       await act(async () => {
@@ -1372,12 +1493,16 @@ describe('useAgentStream', () => {
       expect(result.current.isThinking).toBe(false)
     })
 
-    it('clearError clears error, errorCode, state.error, state.errorCode, and retryable', () => {
+    it('clearError clears error, errorCode, state.error, state.errorCode, and retryable', async () => {
       const { result } = renderHook(() => useAgentStream('test-project-id'))
       const controller = createMockStreamController()
 
       act(() => result.current.startStream({ message: 'first' }))
-      act(() => controller.getCallbacks()!.onError?.('网络错误', 'STREAM_CLOSED', true))
+      act(() => controller.getCallbacks()!.onRunStarted?.('run-1', false))
+      // A transport drop surfaces once the run status says nothing is running any more.
+      await act(async () => {
+        controller.getCallbacks()!.onError?.('网络错误', 'STREAM_CLOSED', true)
+      })
 
       expect(result.current.error).toBe('网络错误')
       expect(result.current.errorCode).toBe('STREAM_CLOSED')
@@ -1791,6 +1916,7 @@ describe('useAgentStream', () => {
           metadata: { current_file_id: 'ch-1' },
         }),
         expect.any(Object),
+        { clientRunToken: RUN_TOKEN },
       )
 
       act(() => {
@@ -1808,4 +1934,739 @@ describe('useAgentStream', () => {
       expect(secondRequest?.ui_action).toBeUndefined()
     })
   })
+
+  describe('background mode (the connection dropped, the server run may still be alive)', () => {
+    const runningStatus = (run: Partial<agentApi.AgentRunStatusRun> = {}): agentApi.AgentRunStatus => ({
+      state: 'running',
+      run: {
+        agent_run_id: 'run-1',
+        project_id: 'test-project-id',
+        session_id: 'sess-1',
+        client_run_token: RUN_TOKEN,
+        detached: true,
+        stop_requested: false,
+        elapsed_ms: 1000,
+        ...run,
+      },
+    })
+    const idleStatus: agentApi.AgentRunStatus = { state: 'idle', run: null }
+    const busyStatus: agentApi.AgentRunStatus = { state: 'busy', run: null }
+
+    const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+
+    function startRound({ runId = 'run-1' as string | null, projectId = 'test-project-id' } = {}) {
+      const events: string[] = []
+      const onError = vi.fn(() => { events.push('error') })
+      const onComplete = vi.fn(() => { events.push('complete') })
+      const onBackgroundRunConcluded = vi.fn(() => { events.push('concluded') })
+      const hook = renderHook(
+        (props: { projectId: string }) =>
+          useAgentStream(props.projectId, { onError, onComplete, onBackgroundRunConcluded, contentFlushIntervalMs: 0 }),
+        { initialProps: { projectId } },
+      )
+      const controller = createMockStreamController()
+      act(() => {
+        hook.result.current.startStream({ message: 'write chapter 3' })
+      })
+      if (runId) {
+        act(() => {
+          controller.getCallbacks()?.onRunStarted?.(runId, true)
+        })
+      }
+      const drop = () => act(async () => {
+        controller.getCallbacks()?.onError?.('Connection lost', 'STREAM_ERROR', true)
+      })
+      return { ...hook, controller, drop, events, onError, onComplete, onBackgroundRunConcluded }
+    }
+
+    it('keeps the round open while the server run is alive, then ends it once when the server reports it over', async () => {
+      vi.mocked(agentApi.fetchAgentRunStatus).mockResolvedValue(runningStatus())
+      const { result, controller, drop, events, onError, onComplete, onBackgroundRunConcluded } = startRound()
+      act(() => {
+        controller.getCallbacks()?.onContentStart?.()
+        controller.getCallbacks()?.onContent?.('Text received before the drop.')
+      })
+
+      await drop()
+
+      // No error, no retry prompt: the round is still running without this connection.
+      expect(result.current.isStreaming).toBe(true)
+      expect(result.current.backgroundRun).toBe('running')
+      expect(result.current.error).toBeNull()
+      expect(result.current.state.content).toBe('Text received before the drop.')
+      expect(onError).not.toHaveBeenCalled()
+      expect(onComplete).not.toHaveBeenCalled()
+      expect(agentApi.fetchAgentRunStatus).toHaveBeenCalledWith({ agentRunId: 'run-1', clientRunToken: RUN_TOKEN })
+      // Followed by read-only status checks only: the generation request is never re-sent.
+      await advance(3000)
+      await advance(3000)
+      expect(agentApi.fetchAgentRunStatus).toHaveBeenCalledTimes(3)
+      expect(agentApi.streamAgentRequest).toHaveBeenCalledTimes(1)
+      expect(result.current.isStreaming).toBe(true)
+
+      vi.mocked(agentApi.fetchAgentRunStatus).mockResolvedValue(idleStatus)
+      await advance(3000)
+
+      expect(result.current.isStreaming).toBe(false)
+      expect(result.current.backgroundRun).toBeNull()
+      expect(result.current.error).toBe('Connection lost')
+      expect(result.current.errorCode).toBe('STREAM_ERROR')
+      expect(result.current.retryable).toBe(true)
+      expect(onError).toHaveBeenCalledTimes(1)
+      expect(onError).toHaveBeenCalledWith('Connection lost', 'STREAM_ERROR', true)
+      expect(onComplete).toHaveBeenCalledTimes(1)
+      expect(onComplete).toHaveBeenCalledWith(expect.any(Array), expect.objectContaining({ partial: true }))
+      // The caller hears that this error ends a background run before the error itself.
+      expect(events).toEqual(['concluded', 'error', 'complete'])
+      expect(onBackgroundRunConcluded).toHaveBeenCalledWith(
+        expect.objectContaining({ outcome: 'idle', wasRunning: true, stopRequested: false, attached: false }),
+      )
+
+      // Over: no further status checks.
+      await advance(30000)
+      expect(agentApi.fetchAgentRunStatus).toHaveBeenCalledTimes(4)
+    })
+
+    it('ends the round right after the first status check when nothing is running (an older server)', async () => {
+      const { result, drop, onError, onComplete, onBackgroundRunConcluded } = startRound()
+
+      await drop()
+
+      expect(agentApi.fetchAgentRunStatus).toHaveBeenCalledTimes(1)
+      expect(result.current.isStreaming).toBe(false)
+      expect(result.current.backgroundRun).toBeNull()
+      expect(result.current.errorCode).toBe('STREAM_ERROR')
+      expect(onError).toHaveBeenCalledWith('Connection lost', 'STREAM_ERROR', true)
+      expect(onComplete).toHaveBeenCalledTimes(1)
+      expect(onBackgroundRunConcluded).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'idle', wasRunning: false }))
+    })
+
+    it('shows "checking" until the server answers, and keeps waiting while the account slot is still busy', async () => {
+      // Unknown (network error, 5xx): neither running nor over.
+      vi.mocked(agentApi.fetchAgentRunStatus).mockResolvedValue(null)
+      const { result, drop, onError } = startRound()
+
+      await drop()
+      expect(result.current.backgroundRun).toBe('checking')
+      expect(result.current.isStreaming).toBe(true)
+      await advance(3000)
+      expect(result.current.backgroundRun).toBe('checking')
+
+      vi.mocked(agentApi.fetchAgentRunStatus).mockResolvedValue(busyStatus)
+      await advance(3000)
+      expect(result.current.backgroundRun).toBe('running')
+
+      // A failed check later does not take the confirmed state back.
+      vi.mocked(agentApi.fetchAgentRunStatus).mockResolvedValue(null)
+      await advance(3000)
+      expect(result.current.backgroundRun).toBe('running')
+      expect(result.current.isStreaming).toBe(true)
+      expect(onError).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['the server says nothing is running', idleStatus],
+      ['the server cannot be reached', null],
+    ])('gives a request that never got response headers a short while to show up, then ends it as a failed send when %s', async (_label, status) => {
+      vi.mocked(agentApi.fetchAgentRunStatus).mockResolvedValue(status)
+      const { result, drop, onError, onBackgroundRunConcluded } = startRound({ runId: null })
+
+      await drop()
+      // The request may still be on its way to the server: one answer proves nothing.
+      expect(agentApi.fetchAgentRunStatus).toHaveBeenCalledWith({ agentRunId: null, clientRunToken: RUN_TOKEN })
+      expect(result.current.isStreaming).toBe(true)
+      expect(result.current.backgroundRun).toBe('checking')
+      await advance(BACKGROUND_IDLE_CONFIRM_WINDOW_MS - 100)
+      expect(result.current.isStreaming).toBe(true)
+      expect(onError).not.toHaveBeenCalled()
+
+      await advance(100)
+      expect(result.current.isStreaming).toBe(false)
+      expect(onError).toHaveBeenCalledTimes(1)
+      expect(onBackgroundRunConcluded).toHaveBeenCalledWith(
+        expect.objectContaining({ outcome: 'idle', wasRunning: false }),
+      )
+      expect(agentApi.fetchAgentRunStatus).toHaveBeenCalledTimes(2)
+      // Retrying stays the author's decision.
+      expect(agentApi.streamAgentRequest).toHaveBeenCalledTimes(1)
+    })
+
+    it('keeps asking about a run known to exist while the server cannot be reached', async () => {
+      vi.mocked(agentApi.fetchAgentRunStatus).mockResolvedValue(null)
+      const { result, drop, onError } = startRound()
+
+      await drop()
+      await advance(60_000)
+
+      expect(result.current.isStreaming).toBe(true)
+      expect(onError).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['with a run id', 'run-1'],
+      ['without a run id', null],
+    ])('ends the round at once, without asking, when the server answered %s and did not say it keeps rounds running', async (_label, runId) => {
+      // That server ends a round when its connection drops: the old behaviour stays.
+      const onError = vi.fn()
+      const hook = renderHook(() => useAgentStream('test-project-id', { onError }))
+      const controller = createMockStreamController()
+      act(() => {
+        hook.result.current.startStream({ message: 'test' })
+      })
+      act(() => {
+        controller.getCallbacks()?.onResponseStarted?.(false)
+        if (runId) controller.getCallbacks()?.onRunStarted?.(runId, false)
+      })
+
+      await act(async () => {
+        controller.getCallbacks()?.onError?.('Connection lost', 'STREAM_ERROR', true)
+      })
+
+      expect(agentApi.fetchAgentRunStatus).not.toHaveBeenCalled()
+      expect(hook.result.current.backgroundRun).toBeNull()
+      expect(hook.result.current.isStreaming).toBe(false)
+      expect(onError).toHaveBeenCalledWith('Connection lost', 'STREAM_ERROR', true)
+    })
+
+    it('follows a run that registered after all, even though no response headers arrived', async () => {
+      const { result, drop, onError } = startRound({ runId: null })
+      await drop()
+
+      vi.mocked(agentApi.fetchAgentRunStatus).mockResolvedValue(runningStatus({ agent_run_id: 'run-late' }))
+      await advance(BACKGROUND_IDLE_CONFIRM_INTERVAL_MS)
+      expect(result.current.backgroundRun).toBe('running')
+      await advance(3000)
+      // The id the status revealed is used from then on, and one idle answer now settles it.
+      expect(agentApi.fetchAgentRunStatus).toHaveBeenLastCalledWith({ agentRunId: 'run-late', clientRunToken: RUN_TOKEN })
+      vi.mocked(agentApi.fetchAgentRunStatus).mockResolvedValue(idleStatus)
+      await advance(3000)
+      expect(result.current.isStreaming).toBe(false)
+      expect(onError).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not check the run status for a server error frame or a refusal', async () => {
+      const { result, controller, onError, onBackgroundRunConcluded } = startRound()
+
+      await act(async () => {
+        controller.getCallbacks()?.onError?.('Upstream timed out', 'ERR_AGENT_UPSTREAM_TIMEOUT', true)
+      })
+
+      expect(agentApi.fetchAgentRunStatus).not.toHaveBeenCalled()
+      expect(result.current.isStreaming).toBe(false)
+      expect(onError).toHaveBeenCalledWith('Upstream timed out', 'ERR_AGENT_UPSTREAM_TIMEOUT', true)
+      expect(onBackgroundRunConcluded).not.toHaveBeenCalled()
+    })
+
+    it('keeps following a stopping round when the connection drops before the stop arrived', async () => {
+      // The server keeps rounds running, and the stop has not reached it: the round is
+      // still alive, so no error and no Retry until the server reports it over.
+      vi.mocked(agentApi.stopAgentRunReliably).mockResolvedValue('failed')
+      vi.mocked(agentApi.fetchAgentRunStatus).mockResolvedValue(runningStatus())
+      const { result, drop, onError } = startRound()
+      await act(async () => {
+        result.current.stop()
+      })
+
+      await drop()
+
+      expect(result.current.backgroundRun).toBe('running')
+      expect(result.current.isStreaming).toBe(true)
+      expect(result.current.isStopping).toBe(true)
+      expect(onError).not.toHaveBeenCalled()
+
+      vi.mocked(agentApi.fetchAgentRunStatus).mockResolvedValue(idleStatus)
+      await advance(3000)
+      expect(result.current.isStreaming).toBe(false)
+      expect(onError).toHaveBeenCalledTimes(1)
+    })
+
+    it.each(['recorded', 'failed'] as const)(
+      'keeps following a stopping round whose connection dropped until the server reports it over (stop %s)',
+      async (stopResult) => {
+        // The wrap-up timer of the stop belongs to the dropped connection: ending the
+        // round locally would skip looking for what the round left behind.
+        vi.mocked(agentApi.stopAgentRunReliably).mockResolvedValue(stopResult)
+        vi.mocked(agentApi.fetchAgentRunStatus).mockResolvedValue(runningStatus())
+        const { result, drop, onError, onBackgroundRunConcluded } = startRound()
+        await act(async () => {
+          result.current.stop()
+        })
+        await drop()
+
+        await advance(STOP_GRACE_MS * 2)
+
+        expect(result.current.isStreaming).toBe(true)
+        expect(result.current.backgroundRun).toBe('running')
+        expect(onBackgroundRunConcluded).not.toHaveBeenCalled()
+
+        vi.mocked(agentApi.fetchAgentRunStatus).mockResolvedValue(idleStatus)
+        await advance(5000)
+        expect(result.current.isStreaming).toBe(false)
+        expect(onBackgroundRunConcluded).toHaveBeenCalledWith(
+          expect.objectContaining({ outcome: 'idle', stopRequested: true }),
+        )
+        expect(onError).toHaveBeenCalledTimes(1)
+      },
+    )
+
+    it('asks for the status instead of ending locally when the stop is answered after the connection dropped', async () => {
+      let answerStop: (result: 'recorded') => void = () => {}
+      vi.mocked(agentApi.stopAgentRunReliably).mockReturnValue(
+        new Promise((resolve) => { answerStop = resolve }),
+      )
+      vi.mocked(agentApi.fetchAgentRunStatus).mockResolvedValue(runningStatus())
+      const { result, drop, onBackgroundRunConcluded } = startRound()
+      act(() => {
+        void result.current.stop()
+      })
+      await drop()
+      const checksBefore = vi.mocked(agentApi.fetchAgentRunStatus).mock.calls.length
+
+      await act(async () => {
+        answerStop('recorded')
+      })
+      await advance(STOP_GRACE_MS * 2)
+
+      expect(vi.mocked(agentApi.fetchAgentRunStatus).mock.calls.length).toBeGreaterThan(checksBefore)
+      expect(result.current.backgroundRun).toBe('running')
+      expect(onBackgroundRunConcluded).not.toHaveBeenCalled()
+    })
+
+    it('ends the round at once when the connection drops after a stop on a server that cancels on disconnect', async () => {
+      vi.mocked(agentApi.stopAgentRunReliably).mockResolvedValue('recorded')
+      vi.mocked(agentApi.fetchAgentRunStatus).mockResolvedValue(runningStatus())
+      const onError = vi.fn()
+      const hook = renderHook(() => useAgentStream('test-project-id', { onError }))
+      const controller = createMockStreamController()
+      act(() => {
+        hook.result.current.startStream({ message: 'test' })
+      })
+      act(() => {
+        controller.getCallbacks()?.onRunStarted?.('run-1', false)
+      })
+      await act(async () => {
+        hook.result.current.stop()
+      })
+
+      await act(async () => {
+        controller.getCallbacks()?.onError?.('Connection lost', 'STREAM_ERROR', true)
+      })
+
+      expect(agentApi.fetchAgentRunStatus).not.toHaveBeenCalled()
+      expect(hook.result.current.backgroundRun).toBeNull()
+      expect(hook.result.current.isStreaming).toBe(false)
+      expect(onError).toHaveBeenCalledTimes(1)
+    })
+
+    it('asks again at once when the page becomes visible or the network returns', async () => {
+      vi.mocked(agentApi.fetchAgentRunStatus).mockResolvedValue(runningStatus())
+      const { drop } = startRound()
+      await drop()
+      expect(agentApi.fetchAgentRunStatus).toHaveBeenCalledTimes(1)
+
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+      expect(agentApi.fetchAgentRunStatus).toHaveBeenCalledTimes(2)
+      await act(async () => {
+        window.dispatchEvent(new Event('online'))
+      })
+      expect(agentApi.fetchAgentRunStatus).toHaveBeenCalledTimes(3)
+    })
+
+    it('slows the status checks down after the first minute and gives up after 16 minutes', async () => {
+      vi.mocked(agentApi.fetchAgentRunStatus).mockResolvedValue(runningStatus())
+      const { result, drop, onError, onBackgroundRunConcluded } = startRound()
+      await drop()
+
+      await advance(60_000)
+      const callsAfterFirstMinute = vi.mocked(agentApi.fetchAgentRunStatus).mock.calls.length
+      expect(callsAfterFirstMinute).toBe(21)
+      await advance(15_000)
+      expect(vi.mocked(agentApi.fetchAgentRunStatus).mock.calls.length - callsAfterFirstMinute).toBe(3)
+
+      // A round is capped well below this on the server: stop waiting whatever the status says.
+      await advance(16 * 60_000)
+      expect(result.current.isStreaming).toBe(false)
+      expect(result.current.backgroundRun).toBeNull()
+      expect(onError).toHaveBeenCalledTimes(1)
+      expect(onBackgroundRunConcluded).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'timeout' }))
+    })
+
+    it('stops following silently when a new round starts, after stopping the old run on the server', async () => {
+      vi.mocked(agentApi.fetchAgentRunStatus).mockResolvedValue(runningStatus())
+      const { result, drop, onError, onComplete } = startRound()
+      await drop()
+      expect(result.current.backgroundRun).toBe('running')
+      vi.mocked(agentApi.generateClientRunToken).mockReturnValue('11111111-2222-3333-4444-555555555555')
+
+      act(() => {
+        result.current.startStream({ message: 'next round' })
+      })
+
+      expect(agentApi.stopAgentRunReliably).toHaveBeenCalledWith({
+        agentRunId: 'run-1',
+        clientRunToken: RUN_TOKEN,
+        keepalive: true,
+      })
+      expect(result.current.backgroundRun).toBeNull()
+      const callsAtRestart = vi.mocked(agentApi.fetchAgentRunStatus).mock.calls.length
+      await advance(30_000)
+      expect(agentApi.fetchAgentRunStatus).toHaveBeenCalledTimes(callsAtRestart)
+      expect(onError).not.toHaveBeenCalled()
+      expect(onComplete).not.toHaveBeenCalled()
+      expect(result.current.isStreaming).toBe(true)
+    })
+
+    it('lets whenStreamClosed wait for the background run instead of the dead connection', async () => {
+      vi.mocked(agentApi.fetchAgentRunStatus).mockResolvedValue(runningStatus())
+      const { result, controller, drop } = startRound()
+      await drop()
+      // The dropped connection itself is closed.
+      act(() => {
+        controller.getCallbacks()?.onClosed?.()
+      })
+      const settled = vi.fn()
+      await act(async () => {
+        void result.current.whenStreamClosed(60_000).then(settled)
+      })
+      expect(settled).not.toHaveBeenCalled()
+
+      vi.mocked(agentApi.fetchAgentRunStatus).mockResolvedValue(idleStatus)
+      await advance(3000)
+      expect(settled).toHaveBeenCalled()
+    })
+
+    describe('stop', () => {
+      it('sends the stop by run id and token, stays in stopping, and ends when the server reports the run over', async () => {
+        vi.mocked(agentApi.fetchAgentRunStatus).mockResolvedValue(runningStatus())
+        const { result, drop, onError, onComplete, onBackgroundRunConcluded } = startRound()
+        await drop()
+
+        // The server recorded the stop but is still wrapping the round up.
+        await act(async () => {
+          await result.current.stop({ keepFileIds: ['ch-typed'] })
+        })
+
+        expect(agentApi.stopAgentRunReliably).toHaveBeenCalledWith({
+          agentRunId: 'run-1',
+          clientRunToken: RUN_TOKEN,
+          keepFileIds: ['ch-typed'],
+        })
+        expect(result.current.isStopping).toBe(true)
+        expect(result.current.isStreaming).toBe(true)
+        expect(onComplete).not.toHaveBeenCalled()
+
+        vi.mocked(agentApi.fetchAgentRunStatus).mockResolvedValue(idleStatus)
+        await advance(3000)
+
+        expect(result.current.isStreaming).toBe(false)
+        expect(result.current.isStopping).toBe(false)
+        expect(onError).toHaveBeenCalledTimes(1)
+        expect(onComplete).toHaveBeenCalledTimes(1)
+        expect(onBackgroundRunConcluded).toHaveBeenCalledWith(
+          expect.objectContaining({ outcome: 'idle', stopRequested: true }),
+        )
+      })
+
+      it('asks the status right after the server answered the stop, without waiting for the next poll', async () => {
+        vi.mocked(agentApi.fetchAgentRunStatus).mockResolvedValue(runningStatus())
+        const { result, drop } = startRound()
+        await drop()
+        vi.mocked(agentApi.fetchAgentRunStatus).mockResolvedValue(idleStatus)
+
+        await act(async () => {
+          await result.current.stop()
+        })
+
+        expect(result.current.isStreaming).toBe(false)
+      })
+
+      it('keeps waiting when the stop has not reached the server yet', async () => {
+        vi.mocked(agentApi.fetchAgentRunStatus).mockResolvedValue(runningStatus())
+        vi.mocked(agentApi.stopAgentRunReliably).mockResolvedValue('failed')
+        const { result, drop, onComplete } = startRound()
+        await drop()
+        const callsBeforeStop = vi.mocked(agentApi.fetchAgentRunStatus).mock.calls.length
+
+        await act(async () => {
+          await result.current.stop()
+        })
+
+        expect(agentApi.fetchAgentRunStatus).toHaveBeenCalledTimes(callsBeforeStop)
+        expect(result.current.isStopping).toBe(true)
+        expect(onComplete).not.toHaveBeenCalled()
+      })
+
+      it('ends the round locally on a second press, without an error', async () => {
+        vi.mocked(agentApi.fetchAgentRunStatus).mockResolvedValue(runningStatus())
+        const { result, drop, onError, onComplete, onBackgroundRunConcluded } = startRound()
+        await drop()
+        await act(async () => {
+          await result.current.stop()
+        })
+
+        await act(async () => {
+          await result.current.stop()
+        })
+
+        expect(result.current.isStreaming).toBe(false)
+        expect(result.current.backgroundRun).toBeNull()
+        expect(result.current.error).toBeNull()
+        expect(onError).not.toHaveBeenCalled()
+        expect(onComplete).toHaveBeenCalledTimes(1)
+        expect(onBackgroundRunConcluded).toHaveBeenCalledWith(
+          expect.objectContaining({ outcome: 'local', stopRequested: true }),
+        )
+        expect(agentApi.stopAgentRunReliably).toHaveBeenCalledTimes(1)
+        const callsAtEnd = vi.mocked(agentApi.fetchAgentRunStatus).mock.calls.length
+        await advance(30_000)
+        expect(agentApi.fetchAgentRunStatus).toHaveBeenCalledTimes(callsAtEnd)
+      })
+    })
+  })
+
+  describe('leaving a round behind on purpose stops it on the server', () => {
+    function startRound(runId: string | null = 'run-1') {
+      const hook = renderHook(
+        (props: { projectId: string }) => useAgentStream(props.projectId),
+        { initialProps: { projectId: 'test-project-id' } },
+      )
+      const controller = createMockStreamController()
+      act(() => {
+        hook.result.current.startStream({ message: 'test' })
+      })
+      if (runId) {
+        act(() => {
+          controller.getCallbacks()?.onRunStarted?.(runId, true)
+        })
+      }
+      return { ...hook, controller }
+    }
+    const departures: Array<[string, (round: ReturnType<typeof startRound>) => void]> = [
+      ['unmount', (round) => round.unmount()],
+      ['project switch', (round) => round.rerender({ projectId: 'other-project' })],
+      ['reset', (round) => act(() => round.result.current.reset())],
+      ['a new stream', (round) => act(() => { round.result.current.startStream({ message: 'next' }) })],
+    ]
+
+    it.each(departures)('%s with a round in flight sends a keepalive stop before dropping the connection', (_label, leave) => {
+      const round = startRound()
+
+      leave(round)
+
+      expect(agentApi.stopAgentRunReliably).toHaveBeenCalledTimes(1)
+      expect(agentApi.stopAgentRunReliably).toHaveBeenCalledWith({
+        agentRunId: 'run-1',
+        clientRunToken: RUN_TOKEN,
+        keepalive: true,
+      })
+      expect(round.controller.mockAbortController.abort).toHaveBeenCalled()
+    })
+
+    it('stops by token alone when the response headers have not arrived yet', () => {
+      const round = startRound(null)
+
+      round.unmount()
+
+      expect(agentApi.stopAgentRunReliably).toHaveBeenCalledWith({
+        agentRunId: null,
+        clientRunToken: RUN_TOKEN,
+        keepalive: true,
+      })
+    })
+
+    it.each(departures)('%s sends nothing once the round ended with done', (_label, leave) => {
+      const round = startRound()
+      act(() => {
+        round.controller.getCallbacks()?.onDone?.({ assistant_message_id: 'assistant-1' })
+      })
+
+      leave(round)
+
+      expect(agentApi.stopAgentRunReliably).not.toHaveBeenCalled()
+    })
+
+    it('sends nothing after a server error frame or a refused send ended the round', () => {
+      const failed = startRound()
+      act(() => {
+        failed.controller.getCallbacks()?.onError?.('Upstream timed out', 'ERR_AGENT_UPSTREAM_TIMEOUT', true)
+      })
+      failed.unmount()
+
+      const refused = startRound(null)
+      act(() => {
+        refused.controller.getCallbacks()?.onError?.('Busy', 'ERR_ACCOUNT_RUNS_BUSY', true)
+      })
+      refused.unmount()
+
+      expect(agentApi.stopAgentRunReliably).not.toHaveBeenCalled()
+    })
+
+    it('sends nothing once a dropped round was confirmed over', async () => {
+      const round = startRound()
+      await act(async () => {
+        round.controller.getCallbacks()?.onError?.('Connection lost', 'STREAM_CLOSED', true)
+      })
+      expect(round.result.current.isStreaming).toBe(false)
+
+      round.unmount()
+
+      expect(agentApi.stopAgentRunReliably).not.toHaveBeenCalled()
+    })
+
+    it('stops a round that is being followed in the background', async () => {
+      vi.mocked(agentApi.fetchAgentRunStatus).mockResolvedValue({ state: 'busy', run: null })
+      const round = startRound()
+      await act(async () => {
+        round.controller.getCallbacks()?.onError?.('Connection lost', 'STREAM_CLOSED', true)
+      })
+      expect(round.result.current.backgroundRun).toBe('running')
+
+      round.unmount()
+
+      expect(agentApi.stopAgentRunReliably).toHaveBeenCalledWith({
+        agentRunId: 'run-1',
+        clientRunToken: RUN_TOKEN,
+        keepalive: true,
+      })
+      const callsAtUnmount = vi.mocked(agentApi.fetchAgentRunStatus).mock.calls.length
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000) })
+      expect(agentApi.fetchAgentRunStatus).toHaveBeenCalledTimes(callsAtUnmount)
+    })
+  })
+
+  describe('attachBackgroundRun (a run this tab did not start)', () => {
+    const attachedRun = { agentRunId: 'run-9', clientRunToken: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', sessionId: 'sess-9' }
+    const runningStatus: agentApi.AgentRunStatus = {
+      state: 'running',
+      run: {
+        agent_run_id: 'run-9',
+        project_id: 'test-project-id',
+        session_id: 'sess-9',
+        client_run_token: attachedRun.clientRunToken,
+        detached: true,
+        stop_requested: false,
+        elapsed_ms: 42_000,
+      },
+    }
+
+    function attach() {
+      vi.mocked(agentApi.fetchAgentRunStatus).mockResolvedValue(runningStatus)
+      const onStart = vi.fn()
+      const onError = vi.fn()
+      const onComplete = vi.fn()
+      const onBackgroundRunConcluded = vi.fn()
+      const hook = renderHook(() =>
+        useAgentStream('test-project-id', { onStart, onError, onComplete, onBackgroundRunConcluded }),
+      )
+      return { ...hook, onStart, onError, onComplete, onBackgroundRunConcluded }
+    }
+
+    it('looks like a started round to consumers without making any generation request', async () => {
+      const { result, onStart } = attach()
+
+      await act(async () => {
+        result.current.attachBackgroundRun(attachedRun)
+      })
+
+      expect(agentApi.streamAgentRequest).not.toHaveBeenCalled()
+      expect(onStart).toHaveBeenCalledTimes(1)
+      expect(result.current.isStreaming).toBe(true)
+      expect(result.current.isThinking).toBe(false)
+      expect(result.current.backgroundRun).toBe('running')
+      expect(result.current.sessionId).toBe('sess-9')
+      expect(agentApi.fetchAgentRunStatus).toHaveBeenCalledWith({
+        agentRunId: 'run-9',
+        clientRunToken: attachedRun.clientRunToken,
+      })
+
+      // Steering reaches the run through its session even without a connection.
+      await act(async () => {
+        await result.current.sendSteeringMessage('make it darker')
+      })
+      expect(agentApi.sendSteeringRequest).toHaveBeenCalledWith('sess-9', 'make it darker')
+    })
+
+    it('ends like a dropped connection once the server reports the run over', async () => {
+      const { result, onError, onComplete, onBackgroundRunConcluded } = attach()
+      await act(async () => {
+        result.current.attachBackgroundRun(attachedRun)
+      })
+
+      vi.mocked(agentApi.fetchAgentRunStatus).mockResolvedValue({ state: 'idle', run: null })
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000) })
+
+      expect(result.current.isStreaming).toBe(false)
+      expect(result.current.backgroundRun).toBeNull()
+      expect(onError).toHaveBeenCalledTimes(1)
+      expect(onError).toHaveBeenCalledWith(expect.any(String), 'STREAM_CLOSED', true)
+      expect(onComplete).toHaveBeenCalledTimes(1)
+      expect(onComplete).toHaveBeenCalledWith([], expect.objectContaining({ partial: true, sessionId: 'sess-9' }))
+      expect(onBackgroundRunConcluded).toHaveBeenCalledWith(
+        expect.objectContaining({ outcome: 'idle', attached: true }),
+      )
+    })
+
+    it('can be stopped, and is stopped when the panel goes away', async () => {
+      const stopped = attach()
+      await act(async () => {
+        stopped.result.current.attachBackgroundRun(attachedRun)
+      })
+      await act(async () => {
+        await stopped.result.current.stop()
+      })
+      expect(agentApi.stopAgentRunReliably).toHaveBeenLastCalledWith({
+        agentRunId: 'run-9',
+        clientRunToken: attachedRun.clientRunToken,
+        keepFileIds: [],
+      })
+      expect(stopped.result.current.isStopping).toBe(true)
+      stopped.unmount()
+      // stop() is already delivering the stop: leaving does not send a second one.
+      expect(agentApi.stopAgentRunReliably).toHaveBeenCalledTimes(1)
+
+      const left = attach()
+      await act(async () => {
+        left.result.current.attachBackgroundRun(attachedRun)
+      })
+      left.unmount()
+      expect(agentApi.stopAgentRunReliably).toHaveBeenLastCalledWith({
+        agentRunId: 'run-9',
+        clientRunToken: attachedRun.clientRunToken,
+        keepalive: true,
+      })
+    })
+
+    it('shows a run the server is already stopping as stopping, and leaving sends no second stop', async () => {
+      const hook = attach()
+      await act(async () => {
+        hook.result.current.attachBackgroundRun({ ...attachedRun, stopRequested: true })
+      })
+      expect(hook.result.current.isStreaming).toBe(true)
+      expect(hook.result.current.isStopping).toBe(true)
+      hook.unmount()
+      expect(agentApi.stopAgentRunReliably).not.toHaveBeenCalled()
+    })
+
+    it('stops a round in flight when the author signs out, while the request can still authenticate', async () => {
+      const hook = attach()
+      await act(async () => {
+        hook.result.current.attachBackgroundRun(attachedRun)
+      })
+      act(() => {
+        window.dispatchEvent(new Event(AUTH_BEFORE_LOGOUT_EVENT))
+      })
+      expect(agentApi.stopAgentRunReliably).toHaveBeenCalledTimes(1)
+      expect(agentApi.stopAgentRunReliably).toHaveBeenLastCalledWith({
+        agentRunId: 'run-9',
+        clientRunToken: attachedRun.clientRunToken,
+        keepalive: true,
+      })
+      // The chat unmounts right after: no second stop.
+      hook.unmount()
+      expect(agentApi.stopAgentRunReliably).toHaveBeenCalledTimes(1)
+    })
+  })
+
 })

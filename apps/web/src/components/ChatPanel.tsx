@@ -35,6 +35,7 @@ import { useMaterialAttachment } from "../contexts/MaterialAttachmentContext";
 import { useTextQuote } from "../contexts/TextQuoteContext";
 import {
   useAgentStream,
+  type BackgroundRunConclusion,
   type MessageSegment,
   type StreamCompletionMeta,
 } from "../hooks/useAgentStream";
@@ -58,6 +59,15 @@ import { appendDraftForProject, useDraftPersistence } from "../hooks/useDraftPer
 import { UpgradePromptModal } from "./subscription/UpgradePromptModal";
 import { ChatQuotaCard } from "./subscription/ChatQuotaCard";
 import { trackEvent } from "../lib/analytics";
+import { fetchAgentRunStatus } from "../lib/agentApi";
+import { trackBackgroundRunConcluded } from "../lib/agentStreamTelemetry";
+import {
+  clearPendingAgentRun,
+  isPendingAgentRunExpired,
+  readPendingAgentRun,
+  writePendingAgentRun,
+  type PendingAgentRun,
+} from "../lib/pendingAgentRun";
 import { useLeaveWhileGenerating } from "../hooks/useLeaveWhileGenerating";
 import { useAnimatedPresence } from "../hooks/useAnimatedPresence";
 import { StreamActivityLine } from "./StreamActivityLine";
@@ -104,6 +114,7 @@ import {
 import { useChatHistory } from "./chat/useChatHistory";
 import { ChatPanelHeader } from "./chat/ChatPanelHeader";
 import {
+  BackgroundRunNotice,
   ChatStreamErrorCard,
   EditProgressCard,
   JumpToLatestOverlay,
@@ -123,6 +134,17 @@ const LeaveWhileGeneratingDialog = lazy(() =>
     default: m.LeaveWhileGeneratingDialog,
   })),
 );
+
+/**
+ * A background run just ended: how many more times to look for its persisted result,
+ * SSE_DISCONNECT_RECONCILE_DELAY_MS apart, when the first look finds nothing (the server
+ * may still be writing it).
+ */
+const BACKGROUND_RECONCILE_RETRIES = 3;
+
+/** The server refused a send because another round of this account or session is still live. */
+const isLiveRunRefusal = (code: string | null | undefined): boolean =>
+  isAccountRunRefusal(code) || code === "ERR_SESSION_BUSY";
 
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 interface ChatPanelProps {}
@@ -192,19 +214,52 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
   const isStreamingRef = useRef(false);
   const isThinkingRef = useRef(false);
   const clearErrorRef = useRef<() => void>(() => {});
+  // A background run concluded and its terminal error is about to arrive (set by
+  // onBackgroundRunConcluded, consumed by onError in the same synchronous step).
+  const backgroundConclusionRef = useRef<BackgroundRunConclusion | null>(null);
+  // The concluded background run whose history check has not reported its verdict yet.
+  const unreportedConclusionRef = useRef<{
+    projectId: string;
+    conclusion: BackgroundRunConclusion;
+  } | null>(null);
+  // Looking for a concluded background run's persisted result: no error card meanwhile.
+  const [backgroundReconciling, setBackgroundReconciling] = useState(false);
+  const reportBackgroundConclusion = useCallback((reconciled: boolean) => {
+    const unreported = unreportedConclusionRef.current;
+    if (!unreported) return;
+    unreportedConclusionRef.current = null;
+    trackBackgroundRunConcluded({
+      projectId: unreported.projectId,
+      ...unreported.conclusion,
+      reconciled,
+    });
+  }, []);
   const cancelPendingDisconnectReconcile = useCallback(() => {
     disconnectReconcileSeqRef.current += 1;
     if (disconnectReconcileTimerRef.current) {
       clearTimeout(disconnectReconcileTimerRef.current);
       disconnectReconcileTimerRef.current = null;
     }
-  }, []);
+    setBackgroundReconciling(false);
+    reportBackgroundConclusion(false);
+  }, [reportBackgroundConclusion]);
+  // This tab's current round in the pending-run record (see lib/pendingAgentRun), and the
+  // record that round's send replaced (put back when the send is refused as busy).
+  const pendingRunTokenRef = useRef<string | null>(null);
+  const displacedPendingRunRef = useRef<PendingAgentRun | null>(null);
+  const resumeCheckSeqRef = useRef(0);
+  const resumeRunningRoundRef = useRef<
+    (projectId: string, loadedMessages?: Message[]) => Promise<void>
+  >(async () => {});
   const sendLockRef = useRef(false);
   const newChatAfterStopRef = useRef(false);
   const [newChatPending, setNewChatPending] = useState(false);
   const pendingMaterialClearRef = useRef(false);
   const pendingQuoteClearRef = useRef(false);
   const currentAgentSessionIdRef = useRef<string | null>(null);
+  // The round ended while it was followed without a connection: no frame said how it was
+  // settled, so this tab makes no claim about whether it counted.
+  const settlementUnseenRef = useRef(false);
   const terminalStatusCardsRef = useRef<MessageStatusCard[]>([]);
   const lastRetryRequestRef = useRef<{
     projectId: string;
@@ -471,6 +526,11 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
 
   const onCompleteHandler = useCallback(
     async (completedSegments: MessageSegment[], completionMeta?: StreamCompletionMeta) => {
+      // Every terminal outcome ends here once: this round no longer needs its pending record.
+      if (pendingRunTokenRef.current) {
+        clearPendingAgentRun(pendingRunTokenRef.current);
+        pendingRunTokenRef.current = null;
+      }
       void queryClient.invalidateQueries({ queryKey: firstWorkQueryKey(userId) });
 
       const accumulatedContent = completedSegments
@@ -530,6 +590,8 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
         }
       }
 
+      const settlementUnseen = settlementUnseenRef.current;
+      settlementUnseenRef.current = false;
       const stoppedThisRound =
         completionMeta?.stoppedByAuthor === true ||
         (completionMeta?.partial === true && stopRequestedProjectRef.current === currentProjectId);
@@ -542,7 +604,7 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
         setUserStop({
           projectId: currentProjectId,
           wroteFiles: wroteFiles || writtenFiles.length > 0,
-          counted: completionMeta?.charged ?? (charged && producedOutput),
+          counted: completionMeta?.charged ?? (!settlementUnseen && charged && producedOutput),
           writtenFiles,
           unwrittenFiles: completionMeta?.unwrittenFiles,
         });
@@ -587,12 +649,75 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
     ],
   );
 
+  /**
+   * A round followed in the background is over on the server. Look for its persisted
+   * result right away (strictly read-only GETs; the generation POST is never re-sent) and
+   * a few more times if it is not there yet. Until the verdict the error card stays hidden.
+   */
+  const reconcileConcludedBackgroundRun = (
+    targetProjectId: string,
+    conclusion: BackgroundRunConclusion,
+  ) => {
+    const reconcileSeq = ++disconnectReconcileSeqRef.current;
+    const baselineIds = new Set(roundBaselineBackendIdsRef.current);
+    const targetSessionId = currentAgentSessionIdRef.current;
+    const ownsReconcile = () =>
+      disconnectReconcileSeqRef.current === reconcileSeq &&
+      currentProjectIdRef.current === targetProjectId;
+    const shouldApply = () => ownsReconcile() && creatingSessionRef.current === null;
+    const finish = (reconciled: boolean) => {
+      setBackgroundReconciling(false);
+      reportBackgroundConclusion(reconciled);
+      // No frame told this tab how the round was settled or what it wrote after the
+      // connection dropped: re-read the count, the file tree and the open file either way.
+      // The editor's own refresh keeps unsaved text and version-conflict handling as they are.
+      quotaState.invalidateQuota();
+      triggerFileTreeRefresh();
+      const openFile = selectedItemRef.current;
+      if (openFile && openFile.type !== "folder") triggerEditorRefresh(openFile.id);
+      if (reconciled) {
+        clearErrorRef.current();
+        void refreshNextStep(targetProjectId);
+      } else if (conclusion.attached || conclusion.stopRequested) {
+        // Nothing of this tab's was cut off (the author stopped it, or this tab only
+        // watched it): no error to show. An unanswered message keeps its resend link.
+        clearErrorRef.current();
+      }
+    };
+    const attempt = (retriesLeft: number) => {
+      void reconcileAfterDisconnect(
+        targetProjectId,
+        baselineIds,
+        targetSessionId,
+        shouldApply,
+      ).then((reconciled) => {
+        if (!ownsReconcile()) return;
+        if (reconciled) {
+          finish(true);
+          return;
+        }
+        if (retriesLeft <= 0) {
+          finish(false);
+          return;
+        }
+        disconnectReconcileTimerRef.current = setTimeout(() => {
+          disconnectReconcileTimerRef.current = null;
+          if (ownsReconcile()) attempt(retriesLeft - 1);
+        }, SSE_DISCONNECT_RECONCILE_DELAY_MS);
+      });
+    };
+    setBackgroundReconciling(true);
+    attempt(BACKGROUND_RECONCILE_RETRIES);
+  };
+
   const {
     state,
     startStream,
     stop,
     isStopping,
     reset,
+    backgroundRun,
+    attachBackgroundRun,
     whenStreamClosed,
     isStreaming,
     isThinking,
@@ -607,6 +732,7 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
       streamCallbacks.onStart();
       setStreamStartedAt(Date.now());
       terminalStatusCardsRef.current = [];
+      settlementUnseenRef.current = false;
       quotaState.setQuotaRefund(null);
       quotaState.setUserStop(null);
       roundProgressRef.current = {
@@ -636,7 +762,20 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
     },
     onSegmentUpdateToolCalls: streamCallbacks.onSegmentUpdateToolCalls,
     onComplete: onCompleteHandler,
+    onBackgroundRunConcluded: (conclusion) => {
+      settlementUnseenRef.current = true;
+      if (conclusion.outcome === "local") {
+        // The author pressed stop a second time: no error follows and nothing is reconciled.
+        if (currentProjectId) {
+          trackBackgroundRunConcluded({ projectId: currentProjectId, ...conclusion, reconciled: false });
+        }
+        return;
+      }
+      backgroundConclusionRef.current = conclusion;
+    },
     onError: (message, code, retryableFlag) => {
+      const concludedBackgroundRun = backgroundConclusionRef.current;
+      backgroundConclusionRef.current = null;
       roundProgressRef.current.endedInError = true;
       suggestions.invalidateInFlightSuggestions();
       streamCallbacks.onError(message, code, retryableFlag);
@@ -656,45 +795,75 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
           setLastRetryMeta(null);
         }
       }
+      if (currentProjectId && isLiveRunRefusal(code)) {
+        // The refused send replaced the pending record of the round that is still running.
+        if (displacedPendingRunRef.current) writePendingAgentRun(displacedPendingRunRef.current);
+        // If that round belongs to this project, show it (status line + stop button)
+        // instead of leaving the author with a task they cannot see or stop.
+        void resumeRunningRoundRef.current(currentProjectId);
+      }
+      if (!currentProjectId || !isUnexpectedStreamDisconnect(code, retryableFlag)) return;
+      cancelPendingDisconnectReconcile();
+      if (concludedBackgroundRun) {
+        unreportedConclusionRef.current = {
+          projectId: currentProjectId,
+          conclusion: concludedBackgroundRun,
+        };
+      }
       if (
-        currentProjectId &&
-        isUnexpectedStreamDisconnect(code, retryableFlag) &&
-        stopRequestedProjectRef.current !== currentProjectId
+        concludedBackgroundRun &&
+        (concludedBackgroundRun.wasRunning || concludedBackgroundRun.attached)
       ) {
-        cancelPendingDisconnectReconcile();
-        const reconcileSeq = ++disconnectReconcileSeqRef.current;
-        const targetProjectId = currentProjectId;
-        const baselineIds = new Set(roundBaselineBackendIdsRef.current);
-        const targetSessionId = currentAgentSessionIdRef.current;
-        disconnectReconcileTimerRef.current = setTimeout(() => {
-          disconnectReconcileTimerRef.current = null;
-          const shouldApply = () =>
-            disconnectReconcileSeqRef.current === reconcileSeq &&
-            currentProjectIdRef.current === targetProjectId &&
-            !isStreamingRef.current &&
-            stopRequestedProjectRef.current !== targetProjectId &&
-            creatingSessionRef.current === null;
-          if (!shouldApply()) {
+        // The server kept this round running after the connection dropped.
+        reconcileConcludedBackgroundRun(currentProjectId, concludedBackgroundRun);
+        return;
+      }
+      // The run was never seen alive without its connection (an older server cancels on
+      // disconnect; the request may never have arrived): the plain disconnect path.
+      if (stopRequestedProjectRef.current === currentProjectId) {
+        reportBackgroundConclusion(false);
+        return;
+      }
+      const reconcileSeq = ++disconnectReconcileSeqRef.current;
+      const targetProjectId = currentProjectId;
+      const baselineIds = new Set(roundBaselineBackendIdsRef.current);
+      const targetSessionId = currentAgentSessionIdRef.current;
+      disconnectReconcileTimerRef.current = setTimeout(() => {
+        disconnectReconcileTimerRef.current = null;
+        const shouldApply = () =>
+          disconnectReconcileSeqRef.current === reconcileSeq &&
+          currentProjectIdRef.current === targetProjectId &&
+          !isStreamingRef.current &&
+          stopRequestedProjectRef.current !== targetProjectId &&
+          creatingSessionRef.current === null;
+        const reportVerdict = (reconciled: boolean) => {
+          if (disconnectReconcileSeqRef.current === reconcileSeq) {
+            reportBackgroundConclusion(reconciled);
+          }
+        };
+        if (!shouldApply()) {
+          reportVerdict(false);
+          return;
+        }
+        // Strictly read-only GET reconcile: surface server-persisted draft/final reply,
+        // NEVER automatically retry a generation POST.
+        void reconcileAfterDisconnect(
+          targetProjectId,
+          baselineIds,
+          targetSessionId,
+          shouldApply,
+        ).then((reconciled) => {
+          if (!reconciled || !shouldApply()) {
+            reportVerdict(false);
             return;
           }
-          // Strictly read-only GET reconcile: surface server-persisted draft/final reply,
-          // NEVER automatically retry a generation POST.
-          void reconcileAfterDisconnect(
-            targetProjectId,
-            baselineIds,
-            targetSessionId,
-            shouldApply,
-          ).then((reconciled) => {
-            if (!reconciled || !shouldApply()) {
-              return;
-            }
-            clearErrorRef.current();
-            quotaState.invalidateQuota();
-            triggerFileTreeRefresh();
-            void refreshNextStep(targetProjectId);
-          });
-        }, SSE_DISCONNECT_RECONCILE_DELAY_MS);
-      }
+          reportVerdict(true);
+          clearErrorRef.current();
+          quotaState.invalidateQuota();
+          triggerFileTreeRefresh();
+          void refreshNextStep(targetProjectId);
+        });
+      }, SSE_DISCONNECT_RECONCILE_DELAY_MS);
     },
     onToolCall: (toolName, args) => {
       proseCounterRef.current.boundary();
@@ -809,6 +978,8 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
   isStreamingRef.current = isStreaming;
   isThinkingRef.current = isThinking;
   clearErrorRef.current = clearError;
+  const attachBackgroundRunRef = useRef(attachBackgroundRun);
+  attachBackgroundRunRef.current = attachBackgroundRun;
 
   const readStreamStatusText = useCallback(
     () => getActiveStreamStatusText(getStreamItemsSnapshot?.()),
@@ -886,15 +1057,20 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
       return;
     }
     if (leaveAfterSavePendingRef.current) return;
+    // Leaving ends the round, and a dropped connection no longer does that by itself.
+    // Leaving can also unload the whole document (Back to a page outside the app), where
+    // the chat never unmounts: send the stop here, in a request that outlives the page.
     const editorSaved = flushOpenEditor();
     if (!editorSaved) {
+      void stop({ keepalive: true });
       confirmLeave();
       return;
     }
     leaveAfterSavePendingRef.current = true;
     void editorSaved.then(async (result) => {
       const keep = keepUnsavedFile(result);
-      if (keep) await stop(keep);
+      if (keep) await stop({ ...keep, keepalive: true });
+      else void stop({ keepalive: true });
       leaveAfterSavePendingRef.current = false;
       confirmLeave();
     });
@@ -952,6 +1128,8 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
     void (async () => {
       const loadedMessages = await loadChatHistory(currentProjectId);
       if (loadedMessages === null) return;
+      // A round may still be running on the server (this tab was reloaded mid-round).
+      void resumeRunningRoundRef.current(currentProjectId, loadedMessages);
       if (loadedMessages.length === 0) {
         setStarterProjectId(currentProjectId);
         setAiSuggestions([]);
@@ -1038,7 +1216,20 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
         lastRetryRequestRef.current = { projectId: currentProjectId, request };
         setLastRetryMeta({ projectId: currentProjectId, entry: request.metadata?.entry });
       }
-      startStream(request);
+      const runToken = startStream(request);
+      if (typeof runToken === "string" && userId && currentProjectId) {
+        // The author's message reaches the chat history only when the round ends; keep it
+        // here so a reload mid-round can still show what started the running round.
+        displacedPendingRunRef.current = readPendingAgentRun();
+        pendingRunTokenRef.current = runToken;
+        writePendingAgentRun({
+          userId,
+          projectId: currentProjectId,
+          token: runToken,
+          message: request.message,
+          startedAt: Date.now(),
+        });
+      }
       return true;
     },
     [
@@ -1055,8 +1246,98 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
       sessionRecoveryBlockedRef,
       setIsLoadingMoreHistory,
       startStream,
+      userId,
     ],
   );
+
+  /**
+   * Ask the server whether a round of this account is still running (read-only). If it
+   * belongs to this project, follow it in the background: the author gets the status line
+   * and a working stop button, plus their own message when this browser sent it. Runs after
+   * the history load (a reload mid-round) and after a send was refused as busy.
+   */
+  const resumeRunningRound = async (projectId: string, loadedMessages?: Message[]) => {
+    const checkSeq = ++resumeCheckSeqRef.current;
+    const afterRefusal = loadedMessages === undefined;
+    const sessionAtRefusal = currentAgentSessionIdRef.current;
+    const status = await fetchAgentRunStatus();
+    if (checkSeq !== resumeCheckSeqRef.current || currentProjectIdRef.current !== projectId) return;
+    // Unknown (network error, 5xx): nothing to show, and the record may still be needed.
+    if (!status) return;
+
+    const run = status.state === "running" ? status.run : null;
+    const record = readPendingAgentRun();
+    const recordIsStale =
+      record !== null &&
+      (status.state === "idle" ||
+        (run !== null && run.client_run_token !== record.token) ||
+        isPendingAgentRunExpired(record));
+    if (record && recordIsStale) clearPendingAgentRun(record.token);
+
+    if (!run || run.project_id !== projectId) return;
+    // A send from a newer conversation was refused because an earlier one is still wrapping
+    // up: following that round here would pull this panel back into the earlier conversation.
+    if (afterRefusal && sessionAtRefusal && run.session_id && run.session_id !== sessionAtRefusal) {
+      return;
+    }
+    if (
+      isStreamingRef.current ||
+      sendLockRef.current ||
+      newChatAfterStopRef.current ||
+      creatingSessionRef.current !== null ||
+      sessionRecoveryBlockedRef.current
+    ) {
+      return;
+    }
+
+    historyRequestSeqRef.current += 1;
+    cancelPendingDisconnectReconcile();
+    // Whatever history holds now predates this round's result.
+    roundBaselineBackendIdsRef.current = new Set(
+      (loadedMessages ?? messagesRef.current)
+        .map((item) => item.backendMessageId)
+        .filter((id): id is string => Boolean(id)),
+    );
+    setIsLoadingMoreHistory(false);
+    resetSuggestionsForNewRound();
+    if (run.session_id) currentAgentSessionIdRef.current = run.session_id;
+
+    const ownMessage =
+      record &&
+      !recordIsStale &&
+      record.token === run.client_run_token &&
+      record.userId === userId &&
+      record.projectId === projectId
+        ? record
+        : null;
+    if (ownMessage) {
+      const bubbleId = `user-pending-${ownMessage.token}`;
+      setMessages((prev) =>
+        prev.some((item) => item.id === bubbleId)
+          ? prev
+          : [
+              ...prev,
+              {
+                id: bubbleId,
+                role: "user",
+                content: ownMessage.message,
+                timestamp: new Date(ownMessage.startedAt),
+              },
+            ],
+      );
+    }
+    pendingRunTokenRef.current = run.client_run_token;
+    followLatestMessage();
+    attachBackgroundRunRef.current({
+      agentRunId: run.agent_run_id,
+      clientRunToken: run.client_run_token,
+      sessionId: run.session_id,
+      ...(run.stop_requested ? { stopRequested: true } : {}),
+    });
+  };
+  useEffect(() => {
+    resumeRunningRoundRef.current = resumeRunningRound;
+  });
 
   const handleSendMessage = useCallback(
     async (
@@ -1631,7 +1912,9 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
                   <EditProgressCard editProgress={editProgress} isMobile={isMobile} />
                 )}
 
-                {error && !(quotaNotes.isAiQuotaLimit && quotaNotes.aiSendBlocked) && (
+                {error &&
+                  !backgroundReconciling &&
+                  !(quotaNotes.isAiQuotaLimit && quotaNotes.aiSendBlocked) && (
                   <ChatStreamErrorCard
                     error={error}
                     errorCode={errorCode}
@@ -1646,7 +1929,13 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
                   />
                 )}
 
-                {isStreaming && (
+                {(backgroundRun || backgroundReconciling) && (
+                  <BackgroundRunNotice
+                    state={!backgroundRun ? "finishing" : isStopping ? "stopping" : backgroundRun}
+                  />
+                )}
+
+                {isStreaming && !backgroundRun && (
                   <StreamActivityLine
                     startedAt={streamStartedAt}
                     isMobile={isMobile}
@@ -1660,7 +1949,9 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
                   userStopNote={quotaNotes.userStopNote}
                   quotaRefundNote={quotaNotes.quotaRefundNote}
                   resendAfterStop={quotaNotes.resendAfterStop}
-                  unansweredUserMessage={quotaNotes.unansweredUserMessage}
+                  unansweredUserMessage={
+                    backgroundReconciling ? null : quotaNotes.unansweredUserMessage
+                  }
                   aiSendBlocked={quotaNotes.aiSendBlocked}
                   onResendLastRound={resendLastRound}
                   onRetryUnanswered={retryUnanswered}

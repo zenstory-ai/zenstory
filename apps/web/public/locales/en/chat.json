@@ -473,6 +473,12 @@
     "writingBodyWords_other": "Writing the text of “{{title}}” · {{words}} words so far",
     "seconds": "{{seconds}}s"
   },
+  "backgroundRun": {
+    "checking": "Connection lost. Checking on this round…",
+    "running": "The AI is still working on this round in the background. This view updates when it finishes.",
+    "stopping": "Stopping this round…",
+    "finishing": "This round has ended. Fetching the result…"
+  },
   "leaveWhileGenerating": {
     "title": "The AI is still writing",
     "message": "Leaving this page ends this round. Once the AI has started working, this round still counts toward today's AI messages.",

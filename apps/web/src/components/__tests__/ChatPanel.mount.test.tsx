@@ -253,6 +253,8 @@ vi.mock('../../lib/chatApi', () => ({
 
 vi.mock('../../lib/agentApi', () => ({
   fetchSuggestions: vi.fn(async () => []),
+  // The panel asks after loading history whether a round is still running: nothing is.
+  fetchAgentRunStatus: vi.fn(async () => ({ state: 'idle', run: null })),
 }))
 
 vi.mock('../../lib/api', () => ({
@@ -1744,7 +1746,8 @@ describe('ChatPanel mount smoke', () => {
         fireEvent.click(await screen.findByTestId('leave-dialog-leave'))
         await waitFor(() => expect(order).toEqual(['stop', 'leave']))
         expect(flush).toHaveBeenCalledTimes(1)
-        expect(mockStop).toHaveBeenCalledWith({ keepFileIds: ['ch-typed'] })
+        // keepalive: leaving may unload the document, and the stop has to outlive it.
+        expect(mockStop).toHaveBeenCalledWith({ keepFileIds: ['ch-typed'], keepalive: true })
       } finally {
         setOpenEditorFlush(null)
         back.mockRestore()
@@ -1753,7 +1756,7 @@ describe('ChatPanel mount smoke', () => {
       }
     })
 
-    it('leaving mid-round after the editor saved does not stop the round', async () => {
+    it('leaving mid-round after the editor saved stops the round in a request that outlives the page', async () => {
       const flush = vi.fn(async () => 'saved')
       setOpenEditorFlush(flush, null, () => 'ch-typed')
       const back = vi.spyOn(window.history, 'back').mockImplementation(() => {})
@@ -1765,10 +1768,33 @@ describe('ChatPanel mount smoke', () => {
         fireEvent.click(await screen.findByTestId('leave-dialog-leave'))
         await waitFor(() => expect(back).toHaveBeenCalled())
         expect(flush).toHaveBeenCalledTimes(1)
-        expect(mockStop).not.toHaveBeenCalled()
+        // A dropped connection no longer ends the round, and Back to a page outside the
+        // app unloads the document without unmounting the chat: the stop is sent here.
+        expect(mockStop).toHaveBeenCalledTimes(1)
+        expect(mockStop).toHaveBeenCalledWith({ keepalive: true })
       } finally {
         setOpenEditorFlush(null)
         back.mockRestore()
+        mockStop.mockReset()
+        mockAgentStreamState.isStreaming = false
+      }
+    })
+
+    it('leaving mid-round with no editor to save stops the round before leaving', async () => {
+      setOpenEditorFlush(null)
+      const back = vi.spyOn(window.history, 'back').mockImplementation(() => {})
+      try {
+        mockAgentStreamState.isStreaming = true
+        render(<ChatPanel />)
+        await waitFor(() => expect(screen.getByTestId('mock-message-list')).toBeInTheDocument())
+        act(() => { window.dispatchEvent(new PopStateEvent('popstate', { state: null })) })
+        fireEvent.click(await screen.findByTestId('leave-dialog-leave'))
+        await waitFor(() => expect(back).toHaveBeenCalled())
+        expect(mockStop).toHaveBeenCalledTimes(1)
+        expect(mockStop).toHaveBeenCalledWith({ keepalive: true })
+      } finally {
+        back.mockRestore()
+        mockStop.mockReset()
         mockAgentStreamState.isStreaming = false
       }
     })

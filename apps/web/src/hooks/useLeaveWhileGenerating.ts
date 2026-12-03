@@ -27,11 +27,13 @@ function pushSentinel() {
 }
 
 /**
- * While a round is generating, leaving the workbench unmounts the chat and drops
- * the stream, which ends the round. Ask first:
+ * While a round is generating, leaving the workbench unmounts the chat, which stops
+ * the round on the server (useAgentStream sends the stop; a dropped connection alone
+ * no longer ends it). Ask first:
  * - in-app navigation to another page opens an in-app confirmation;
  * - the browser Back button / mobile system back opens the same confirmation;
- * - closing or reloading the tab gets the browser's own prompt.
+ * - closing or reloading the tab gets the browser's own prompt (the live view is lost;
+ *   the round itself keeps running on a server that supports it).
  * Navigation within the same page (query/hash only) is never blocked.
  *
  * The app uses <BrowserRouter> (no data-router blockers), so in-app navigation is

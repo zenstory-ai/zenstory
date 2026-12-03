@@ -6,6 +6,7 @@ Provides FastAPI router for agent endpoints:
 - POST /api/v1/agent/suggest - Generate intelligent next-step suggestions
 - POST /api/v1/agent/steer - Inject steering message into a running session
 - POST /api/v1/agent/stop - Author stops a running /stream (graceful stop + billing)
+- GET /api/v1/agent/runs/status - Whether a round is still running (read-only; no LLM)
 
 计费/限流约定：所有会触发 LLM 的端点都必须同时具备「鉴权 + 项目权限 + 成本上限 + 按用户限流」，
 新增端点时请照此对齐，不要只做鉴权。/stream 的成本上限是 AI 对话额度；/suggest 由前端
@@ -22,17 +23,19 @@ from datetime import datetime
 from typing import Any
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Header, Request
+from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 from sqlmodel import Session
 
 from agent.constants import should_offload_session_work
 from agent.core.account_run_limit import (
     AccountRunLimitExceeded,
+    account_has_live_run,
     acquire_account_run_slot,
 )
+from agent.core.detachable_stream import DetachableStream
 from agent.core.events import (
     WALL_CLOCK_LIMIT,
     EventType,
@@ -66,6 +69,7 @@ from agent.loop.ui_actions import UI_ACTION_NATURAL_POLISH, UIAction
 from agent.service import get_agent_service
 from config.agent_runtime import (
     AGENT_COLLABORATION_MAX_ITERATIONS,
+    AGENT_DETACH_ON_DISCONNECT,
     AGENT_DRAIN_STOP_AFTER_S,
     AGENT_RUN_WALL_CLOCK_TIMEOUT_S,
     AGENT_SSE_HEARTBEAT_INTERVAL_S,
@@ -124,6 +128,9 @@ STEER_RATE_LIMIT_MAX_REQUESTS = 120
 STEER_RATE_LIMIT_WINDOW_SECONDS = 3600
 STOP_RATE_LIMIT_MAX_REQUESTS = 240
 STOP_RATE_LIMIT_WINDOW_SECONDS = 3600
+# 断线后前端按几秒一次查询这一轮还在不在跑（一轮最长 13 分钟），不触发 LLM。
+RUN_STATUS_RATE_LIMIT_MAX_REQUESTS = 1500
+RUN_STATUS_RATE_LIMIT_WINDOW_SECONDS = 3600
 
 # 作者主动停止后，服务端在仍然打开的连接上发出的停止卡片（workflow_stopped）。
 USER_STOPPED_REASON = "user_stopped"
@@ -158,12 +165,57 @@ class _RunningStream:
     pump: SSEStreamPump
     outcome: RunOutcome
     tracker: StreamBillingTracker | None = None
+    project_id: str = ""
+    # 前端为这次请求生成的标识：响应头还没到（拿不到 run id）时也能据此停止 / 查询。
+    client_run_token: str | None = None
+    # 断线续跑的属主任务；不支持续跑的请求（旧标签页、开关关闭）为 None。
+    relay: DetachableStream | None = None
+    started_at: float = field(default_factory=time.monotonic)
 
 
 # 进行中的 /stream：(user_id, agent_run_id) → 该请求的 SSE 泵与收尾信息，供 /stop 找到并停止。
 # 按用户命名，拿到别人的 run id 也停不了。生产只有一个 API 进程（WEB_CONCURRENCY=1）；
-# 停止请求落到别的进程（如发布交接期间）时找不到运行，前端随即断开，按断线结算。
+# 停止请求落到别的进程（如发布交接期间）时找不到运行，前端随即断开，按断线结算
+# （发布交接期间断线不续跑，见 stream_request 里的 _keep_running_after_detach）。
 _running_streams: dict[tuple[str, str], _RunningStream] = {}
+# 断线续跑的属主任务（连接还在的和已经脱离的都在）：关机前要等它们收尾。
+_stream_owners: set[DetachableStream] = set()
+
+# 按前端标识送来、当时还找不到运行的停止（请求刚发出、这一轮还没登记）：记一小段时间，
+# 这一轮登记时照办。否则「刚发出就点停止」会变成断线，而断线现在会继续跑完。
+PENDING_STOP_TTL_S = 60.0
+_pending_stops: dict[tuple[str, str], tuple[float, list[str]]] = {}
+
+
+def _remember_pending_stop(user_id: str, client_run_token: str, keep_file_ids: list[str]) -> None:
+    now = time.monotonic()
+    for key in [key for key, (expires_at, _keep) in _pending_stops.items() if expires_at <= now]:
+        del _pending_stops[key]
+    _pending_stops[(user_id, client_run_token)] = (now + PENDING_STOP_TTL_S, list(keep_file_ids))
+
+
+def _take_pending_stop(user_id: str, client_run_token: str | None) -> list[str] | None:
+    """这一轮登记时取走等着它的停止；返回随停止送来的 keep_file_ids，没有则 None。"""
+    if not client_run_token:
+        return None
+    pending = _pending_stops.pop((user_id, client_run_token), None)
+    if pending is None or pending[0] <= time.monotonic():
+        return None
+    return pending[1]
+
+
+def _find_running_stream(
+    user_id: str, agent_run_id: str | None, client_run_token: str | None
+) -> tuple[str, _RunningStream] | None:
+    if agent_run_id:
+        running = _running_streams.get((user_id, agent_run_id))
+        if running is not None:
+            return agent_run_id, running
+    if client_run_token:
+        for (owner_id, run_id), running in _running_streams.items():
+            if owner_id == user_id and running.client_run_token == client_run_token:
+                return run_id, running
+    return None
 
 
 def _end_running_streams_for_drain() -> None:
@@ -177,6 +229,29 @@ def _end_running_streams_for_drain() -> None:
 
 
 add_drain_listener(_end_running_streams_for_drain)
+
+
+async def wait_for_detachable_streams(timeout_s: float) -> None:
+    """关机前等属主任务自己收尾（发布交接已把它们的时限提前），到点还没结束的取消。
+
+    脱离了连接的运行不占 HTTP 连接，Uvicorn 的优雅关机不会等它们；不在这里等，它们会在
+    事件循环关闭时被直接丢弃：没有终态、没有结算。被取消的按既有的断线分支收尾。
+    """
+    tasks = {relay.task for relay in _stream_owners if relay.task is not None and not relay.task.done()}
+    if not tasks:
+        return
+    if timeout_s > 0:
+        await asyncio.wait(tasks, timeout=timeout_s)
+    leftover = {task for task in tasks if not task.done()}
+    if not leftover:
+        return
+    log_with_context(
+        logger, 30, "Shutdown: cancelling agent runs still going without a connection",
+        runs=len(leftover),
+    )
+    for relay in list(_stream_owners):
+        relay.cancel()
+    await asyncio.wait(leftover, timeout=10.0)
 
 
 async def wait_for_stream_cleanup(timeout_s: float) -> None:
@@ -204,6 +279,29 @@ async def wait_for_stream_cleanup(timeout_s: float) -> None:
 # 这个头。发布前打开的旧标签页不带：它断线时照旧只补存部分历史，不移除空白文件、
 # 不写空的助手消息——它收不到 removed_files，文件树里会留着已删除的章节。
 CLIENT_STOP_CONTRACT_HEADER = "X-Client-Stop-Contract"
+# 认识断线续跑的前端（所有主动离开的路径都改发 /stop，断线后按运行状态与历史对账）带这个头。
+# 不带的旧标签页断线即取消：它的离开只会断开连接，续跑会让「离开」变成停不下来。
+CLIENT_DETACH_CONTRACT_HEADER = "X-Client-Detach-Contract"
+CLIENT_RUN_TOKEN_HEADER = "X-Client-Run-Token"
+# 响应头：这一轮断线后会继续跑完（前端据此才敢在长时间收不到心跳时主动放弃连接）。
+AGENT_DETACH_RESPONSE_HEADER = "X-Agent-Detach"
+_AGENT_RUN_ID_PATTERN = r"^[0-9a-f]{32}$"
+_CLIENT_RUN_TOKEN_PATTERN = r"^[0-9a-f-]{16,64}$"
+_CLIENT_RUN_TOKEN_RE = re.compile(_CLIENT_RUN_TOKEN_PATTERN)
+
+
+class _DetachableStreamingResponse(StreamingResponse):
+    """订阅属主任务的响应：响应以任何方式结束（含还没开始读就被取消）都通知它订阅者已离开。"""
+
+    def __init__(self, relay: DetachableStream, **kwargs: Any) -> None:
+        super().__init__(relay.frames(), **kwargs)
+        self._relay = relay
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self._relay.detach()
 
 
 # 「按登录用户限流」的依赖构造器位于 middleware.rate_limit，供本 router 共用。
@@ -572,6 +670,10 @@ class _AgentStreamSettlement:
     deadline_pause_card: dict[str, Any] | None = None
     # 随暂停卡一起发出的 done：它由时限本身产生，不交给计费记账（计费仍按墙钟超时判定）。
     deadline_pause_done: str | None = None
+    # 订阅者在终止帧产生之前离开、这一轮此后在没有连接的情况下跑完（断线续跑）。
+    # client_disconnected 的含义不变：这一轮因为断线而结束。
+    client_detached: bool = False
+    detached_after_ms: int | None = None
     _stop_wait_timed_out: bool = False
     _committed_seen: int = 0
     _observed_tool_call_ids: set[str] = field(default_factory=set)
@@ -1122,6 +1224,8 @@ class _AgentStreamSettlement:
             write_succeeded=self.tracker.write_succeeded,
             user_stopped=self.user_stopped,
             client_disconnected=self.client_disconnected,
+            client_detached=self.client_detached,
+            detached_after_ms=self.detached_after_ms,
             client_stop_contract=self.knows_stop_contract,
             first_output_ms=self.tracker.first_output_ms,
             unexpected_exception=self.unexpected_exception,
@@ -1297,10 +1401,18 @@ class SteeringResponse(BaseModel):
 class StopRequest(BaseModel):
     """Request body for stopping a running /stream."""
 
-    agent_run_id: str = Field(
-        ...,
-        pattern=r"^[0-9a-f]{32}$",
+    agent_run_id: str | None = Field(
+        default=None,
+        pattern=_AGENT_RUN_ID_PATTERN,
         description="X-Agent-Run-ID of the /stream response to stop",
+    )
+    client_run_token: str | None = Field(
+        default=None,
+        pattern=_CLIENT_RUN_TOKEN_PATTERN,
+        description=(
+            "X-Client-Run-Token the client sent with the /stream request; identifies the run "
+            "when the response headers (and the run id) never arrived"
+        ),
     )
     keep_file_ids: list[str] = Field(
         default_factory=list,
@@ -1317,11 +1429,38 @@ class StopRequest(BaseModel):
     def _bounded_ids(cls, value: list[str]) -> list[str]:
         return [item for item in value if isinstance(item, str) and 0 < len(item) <= 128]
 
+    @model_validator(mode="after")
+    def _names_a_run(self) -> "StopRequest":
+        if not self.agent_run_id and not self.client_run_token:
+            raise PydanticCustomError(
+                "missing_run_reference", "agent_run_id or client_run_token is required"
+            )
+        return self
+
 
 class StopResponse(BaseModel):
-    """Whether the run was found and asked to stop (it then ends on its own stream)."""
+    """Whether the run was found and asked to stop (it then ends on its own, connected or not)."""
 
     stop_requested: bool
+
+
+class RunStatusRun(BaseModel):
+    agent_run_id: str
+    project_id: str
+    session_id: str | None = None
+    client_run_token: str | None = None
+    # 这一轮的连接已经不在了，正在没有订阅者的情况下继续跑。
+    detached: bool = False
+    stop_requested: bool = False
+    elapsed_ms: int = 0
+
+
+class RunStatusResponse(BaseModel):
+    """running：这一轮在本进程里还在跑；busy：本进程里没有，但账号的任务名额还占着
+    （正在收尾，或发布交接期间在另一个进程里）；idle：没有在跑的任务。"""
+
+    state: str
+    run: RunStatusRun | None = None
 
 
 # ==================== Endpoints ====================
@@ -1335,6 +1474,8 @@ async def stream_request(
     current_user: User = Depends(get_current_active_user),
     accept_language: str | None = Header(None, alias="Accept-Language"),
     client_stop_contract: str | None = Header(None, alias=CLIENT_STOP_CONTRACT_HEADER),
+    client_detach_contract: str | None = Header(None, alias=CLIENT_DETACH_CONTRACT_HEADER),
+    client_run_token_header: str | None = Header(None, alias=CLIENT_RUN_TOKEN_HEADER),
     _rate_limit: int = Depends(
         require_user_rate_limit(
             "agent_stream",
@@ -1357,6 +1498,19 @@ async def stream_request(
     service = get_agent_service()
     user_id = current_user.id
     knows_stop_contract = isinstance(client_stop_contract, str) and client_stop_contract.strip() == "1"
+    # 断线续跑只给声明了续跑约定的前端：它的主动离开都发显式 /stop，断线才是真的断线。
+    detach_on_disconnect = (
+        AGENT_DETACH_ON_DISCONNECT
+        and knows_stop_contract
+        and isinstance(client_detach_contract, str)
+        and client_detach_contract.strip() == "1"
+    )
+    client_run_token = (
+        client_run_token_header.strip()
+        if isinstance(client_run_token_header, str)
+        and _CLIENT_RUN_TOKEN_RE.fullmatch(client_run_token_header.strip())
+        else None
+    )
     message_preview = body.message[:100] + "..." if len(body.message) > 100 else body.message
 
     # Verify project access first to avoid charging quota for unauthorized/invalid projects
@@ -1643,6 +1797,9 @@ async def stream_request(
             await account_slot.release()
         raise
 
+    # 路由与 event_generator 之间共享的本轮运行期对象（属主任务、泵、结算状态、脱离记录）。
+    live: dict[str, Any] = {}
+
     async def _primed_stream():
         try:
             if prestart_error is not None:
@@ -1686,16 +1843,32 @@ async def stream_request(
         )
         stream_state.attach_pump(pump)
         run_key = (user_id, agent_run_id)
+        live["state"] = stream_state
+        live["pump"] = pump
 
         _running_streams[run_key] = _RunningStream(
-            pump=pump, outcome=run_outcome, tracker=stream_state.tracker
+            pump=pump,
+            outcome=run_outcome,
+            tracker=stream_state.tracker,
+            project_id=body.project_id,
+            client_run_token=client_run_token,
+            relay=live.get("relay"),
         )
+        # 这一轮登记之前就按前端标识送到的停止：等生成端真正开始后照办（见下方循环）。
+        early_stop_keep_ids = _take_pending_stop(user_id, client_run_token)
         if is_draining():
             pump.end_within(AGENT_DRAIN_STOP_AFTER_S)
         try:
             async for event in pump:
                 event = stream_state.with_delivery(event)
                 stream_state.tracker.observe_delivery(event)
+                if early_stop_keep_ids is not None:
+                    # 与 /stop 相同的条件：已经出了终态的这一轮不再接受停止。
+                    if not stream_state.tracker.saw_terminal_event:
+                        run_outcome.stop_kind = STOP_KIND_USER_STOPPED
+                        run_outcome.keep_file_ids.update(early_stop_keep_ids)
+                        pump.request_stop()
+                    early_stop_keep_ids = None
                 yield event
             # 正常收尾：先结算，退还真正落库后才告诉前端「不计入」。
             billing_reason, _, refund_applied = await stream_state.settle_billing()
@@ -1793,19 +1966,73 @@ async def stream_request(
                     yield quota_refunded_frame(billing_reason)
             raise
         finally:
+            stream_state.client_detached = bool(live.get("detached_before_terminal"))
+            if stream_state.client_detached:
+                stream_state.detached_after_ms = live.get("detached_after_ms")
             await stream_state.finish(run_key, run_report)
             reset_model_transport_start(transport_hook_token)
             reset_request_context(agent_ctx_tokens)
 
-    return StreamingResponse(
+    response_headers = {
+        "Cache-Control": "no-cache",
+        "Connection": "keep-alive",
+        "X-Accel-Buffering": "no",
+        "X-Agent-Run-ID": agent_run_id,
+    }
+    if not detach_on_disconnect:
+        # 旧标签页 / 开关关闭：响应任务直接迭代生成器，断线即取消（原行为）。
+        return StreamingResponse(
+            event_generator(),
+            media_type="text/event-stream",
+            headers=response_headers,
+        )
+
+    def _keep_running_after_detach() -> bool:
+        if not is_draining():
+            return True
+        # 发布交接期间，停止请求可能落到新进程上找不到这次运行，前端随后只能断开连接：
+        # 这时断线必须照旧结束这一轮。已经出了终态或已收到停止的让它自己收完尾。
+        state = live.get("state")
+        pump = live.get("pump")
+        return bool(
+            state is not None
+            and (state.tracker.saw_terminal_event or (pump is not None and pump.stop_requested))
+        )
+
+    def _note_detached() -> None:
+        state = live.get("state")
+        before_terminal = not (state is not None and state.tracker.saw_terminal_event)
+        live["detached_before_terminal"] = before_terminal
+        live["detached_after_ms"] = relay.detached_after_ms
+        if before_terminal:
+            log_with_context(
+                logger,
+                20,  # INFO
+                "Agent stream detached: connection lost, the round keeps running",
+                user_id=user_id,
+                project_id=body.project_id,
+                agent_run_id=agent_run_id,
+                detached_after_ms=relay.detached_after_ms,
+            )
+
+    # 属主任务迭代 event_generator（时限、停止、发布交接、结算都还在它里面）；
+    # 响应只是订阅者，连接断了这一轮照常跑到自己的终态。
+    # 请求级的数据库 session 在响应结束（也就是断线）时由依赖关闭，而这一轮还在跑：
+    # PostgreSQL 上之后的读写都经 should_offload_session_work 走各自独立的 session，
+    # 托管环境靠的是这一点；SQLite（本地、测试）继续用这个可重新开始事务的 session。
+    relay = DetachableStream(
         event_generator(),
+        keep_running_on_detach=_keep_running_after_detach,
+        on_detach=_note_detached,
+    )
+    live["relay"] = relay
+    _stream_owners.add(relay)
+    relay.start().add_done_callback(lambda _task: _stream_owners.discard(relay))
+    response_headers[AGENT_DETACH_RESPONSE_HEADER] = "1"
+    return _DetachableStreamingResponse(
+        relay,
         media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",
-            "X-Agent-Run-ID": agent_run_id,
-        },
+        headers=response_headers,
     )
 
 
@@ -1981,7 +2208,8 @@ async def stop_stream(
     （本轮没有任何产出时）quota_refunded(kind=stopped)；找不到（已结束、别的进程、
     别人的运行）返回 stop_requested=false，前端直接断开连接。
     """
-    running = _running_streams.get((current_user.id, body.agent_run_id))
+    found = _find_running_stream(current_user.id, body.agent_run_id, body.client_run_token)
+    running = found[1] if found is not None else None
     stop_accepted = running is not None and not (
         running.tracker is not None and running.tracker.saw_terminal_event
     )
@@ -1990,12 +2218,65 @@ async def stop_stream(
         running.outcome.stop_kind = STOP_KIND_USER_STOPPED
         running.outcome.keep_file_ids.update(body.keep_file_ids)
         running.pump.request_stop()
+    elif running is None and body.client_run_token:
+        # 这一轮可能还没登记（请求刚发出）：记下，登记时照办。已经结束的运行不会再用到它。
+        _remember_pending_stop(current_user.id, body.client_run_token, body.keep_file_ids)
     log_with_context(
         logger,
         20,  # INFO
         "Agent stop requested",
         user_id=current_user.id,
-        agent_run_id=body.agent_run_id,
+        agent_run_id=found[0] if found is not None else body.agent_run_id,
         found=stop_accepted,
+        by_client_token=bool(body.client_run_token and not body.agent_run_id),
+        detached=bool(running is not None and running.relay is not None and running.relay.detached),
     )
     return StopResponse(stop_requested=stop_accepted)
+
+
+@router.get("/runs/status", response_model=RunStatusResponse)
+async def run_status(
+    agent_run_id: str | None = Query(None, pattern=_AGENT_RUN_ID_PATTERN),
+    client_run_token: str | None = Query(None, pattern=_CLIENT_RUN_TOKEN_PATTERN),
+    current_user: User = Depends(get_current_active_user),
+    _rate_limit: int = Depends(
+        require_user_rate_limit(
+            "agent_run_status",
+            RUN_STATUS_RATE_LIMIT_MAX_REQUESTS,
+            RUN_STATUS_RATE_LIMIT_WINDOW_SECONDS,
+        )
+    ),
+):
+    """
+    这一轮还在不在跑：断线后的前端据此显示「还在后台继续写」，结束后再按历史对账。只读。
+
+    给了 run id / 前端标识就找那一轮，都没给就找这个账号正在跑的任务（刷新后的页面
+    两个都不知道）。本进程里找不到时再看账号的任务名额是否还占着。
+    """
+    user_id = current_user.id
+    found = _find_running_stream(user_id, agent_run_id, client_run_token)
+    own_runs = [
+        (run_id, running)
+        for (owner_id, run_id), running in _running_streams.items()
+        if owner_id == user_id
+    ]
+    if found is None and not (agent_run_id or client_run_token) and own_runs:
+        found = own_runs[0]
+    if found is not None:
+        run_id, running = found
+        return RunStatusResponse(
+            state="running",
+            run=RunStatusRun(
+                agent_run_id=run_id,
+                project_id=running.project_id,
+                session_id=running.tracker.session_id if running.tracker is not None else None,
+                client_run_token=running.client_run_token,
+                detached=bool(running.relay is not None and running.relay.detached),
+                stop_requested=running.pump.stop_requested,
+                elapsed_ms=int((time.monotonic() - running.started_at) * 1000),
+            ),
+        )
+    if own_runs:
+        # 问的那一轮不在了，这个账号在跑的是另一轮：问的那一轮已经结束。
+        return RunStatusResponse(state="idle")
+    return RunStatusResponse(state="busy" if await account_has_live_run(user_id) else "idle")

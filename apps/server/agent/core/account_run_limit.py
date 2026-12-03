@@ -160,6 +160,38 @@ def _remove_slot_sync(user_id: str, slot_id: str, backend: str) -> None:
         )
 
 
+def _has_live_slot_sync(user_id: str) -> bool | None:
+    now = time.time()
+    cutoff = now - SLOT_STALE_AFTER_S
+    backend = _backend()
+    if backend == "redis":
+        from services.infra.redis_client import get_redis_client
+
+        return int(get_redis_client().zcount(account_runs_key(user_id), f"({cutoff}", "+inf")) > 0
+    if backend == "memory":
+        with _memory_lock:
+            return any(beat > cutoff for beat in _memory_runs.get(user_id, {}).values())
+    return None
+
+
+async def account_has_live_run(user_id: str) -> bool | None:
+    """这个账号是否还有任务名额在续租（跨进程）；只读，不回收也不续租。
+
+    拿不到答案（没有跟踪后端、Redis 故障）时返回 None，调用方按「不知道」处理。
+    """
+    try:
+        return await asyncio.to_thread(_has_live_slot_sync, user_id)
+    except Exception as exc:  # noqa: BLE001 — 只是状态查询，故障不能变成错误响应
+        log_with_context(
+            logger,
+            30,  # WARNING
+            "Account run slot lookup unavailable",
+            user_id=user_id,
+            error_type=type(exc).__name__,
+        )
+        return None
+
+
 class AccountRunSlot:
     """一个已获取的名额。心跳在获取时开始，release 幂等。"""
 

@@ -107,6 +107,8 @@ async function fixture(page: Page, content = '你好 world\n\n第二段 story', 
     }
     if (method === 'POST' && url.pathname.endsWith('/agent/suggest')) return fulfill({ suggestions: [] });
     if (method === 'POST' && url.pathname === '/api/v1/activation/events') return fulfill({ recorded: true });
+    // The chat panel asks on mount whether a round of this account is still running.
+    if (method === 'GET' && url.pathname === '/api/v1/agent/runs/status') return fulfill({ state: 'idle', run: null });
     if (method === 'GET' && url.pathname === '/api/v1/projects') return fulfill(responsiveProjects);
     if (method === 'GET' && url.pathname === '/api/v1/project-templates') return fulfill({});
     if (method === 'GET' && /^\/api\/v1\/projects\/[^/]+$/.test(url.pathname)) return fulfill(responsiveProjects.find(p => p.id === url.pathname.split('/').at(-1)));

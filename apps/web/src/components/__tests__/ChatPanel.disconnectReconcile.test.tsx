@@ -165,6 +165,8 @@ vi.mock('../../lib/agentApi', async () => {
   return {
     ...actual,
     fetchSuggestions: vi.fn().mockResolvedValue([]),
+    // The panel asks after loading history whether a round is still running: nothing is.
+    fetchAgentRunStatus: vi.fn(async () => ({ state: 'idle', run: null })),
   };
 });
 

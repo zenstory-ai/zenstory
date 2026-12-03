@@ -98,9 +98,15 @@ async def lifespan(_app: FastAPI):
 
     install_sigterm_drain(asyncio.get_running_loop().call_soon_threadsafe)
     yield
-    from agent.core.server_drain import shutdown_budget_remaining_s
-    from api.agent import wait_for_stream_cleanup
+    from agent.core.server_drain import is_draining, shutdown_budget_remaining_s
+    from api.agent import wait_for_detachable_streams, wait_for_stream_cleanup
 
+    # Runs that outlived their connection hold no HTTP connection, so Uvicorn's graceful
+    # shutdown does not wait for them. On a deploy handover their deadline was already
+    # moved up; give them until shortly before the kill. Any other shutdown ends them now.
+    await wait_for_detachable_streams(
+        max(0.0, shutdown_budget_remaining_s() - 25) if is_draining() else 0.0
+    )
     # Refunds, round outcomes and partial-history saves of ended streams run in background tasks.
     await wait_for_stream_cleanup(min(30.0, max(0.0, shutdown_budget_remaining_s() - 5)))
     # Usage-ledger rows and cancelled-stream cost settlements run in background tasks;
@@ -301,7 +307,13 @@ app.add_middleware(
     # Let the browser read correlation ids so feedback reports can be matched
     # to server logs, and the download filename the export endpoints send
     # (cross-origin JS cannot read Content-Disposition unless it is exposed).
-    expose_headers=["X-Request-ID", "X-Trace-ID", "X-Agent-Run-ID", "Content-Disposition"],
+    expose_headers=[
+        "X-Request-ID",
+        "X-Trace-ID",
+        "X-Agent-Run-ID",
+        "X-Agent-Detach",
+        "Content-Disposition",
+    ],
     max_age=7200,
 )
 

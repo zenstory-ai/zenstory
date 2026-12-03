@@ -77,7 +77,8 @@ export const StreamActivityLine: React.FC<{
         {stage ? t("chat:activity.seconds", { seconds }) : t("chat:activity.elapsed", { seconds })}
       </span>
       {seconds >= LONG_WAIT_HINT_AFTER_S && (
-        // Phones: switching apps can drop the stream, and a dropped round does not resume.
+        // Phones: switching apps can drop the stream. The live view does not resume, and the
+        // round itself only keeps running on a server that supports it.
         <span role="status" aria-live="polite">{t(isMobile ? "chat:activity.longWaitHintMobile" : "chat:activity.longWaitHint")}</span>
       )}
     </div>

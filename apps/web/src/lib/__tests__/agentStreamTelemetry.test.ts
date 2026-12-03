@@ -19,7 +19,13 @@ vi.mock("../apiClient", async (importOriginal) => ({
 }));
 
 import { streamAgentRequest } from "../agentApi";
-import { AgentStreamCallbackError, AgentStreamError, createAgentStreamTelemetry } from "../agentStreamTelemetry";
+import {
+  AgentStreamCallbackError,
+  AgentStreamError,
+  createAgentStreamTelemetry,
+  trackBackgroundRunConcluded,
+  trackBackgroundRunEntered,
+} from "../agentStreamTelemetry";
 
 const PROMPT = "第三章写主角在雨夜发现秘密";
 
@@ -319,6 +325,81 @@ describe("agent stream telemetry", () => {
         expect.objectContaining({ hidden_ms: 0, online: true }),
       );
     });
+  });
+
+  it("reports a connection dropped for silence as a transport failure, never as an author cancel", async () => {
+    vi.useFakeTimers();
+    try {
+      // The server announced detach (so pings are due), sent one frame and then went silent.
+      let enqueue!: (frame: string) => void;
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          enqueue = (frame) => controller.enqueue(new TextEncoder().encode(frame));
+        },
+      });
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        body,
+        headers: new Headers({ "X-Agent-Run-ID": "run-1", "X-Agent-Detach": "1" }),
+      }));
+      const onError = vi.fn();
+      streamAgentRequest({ project_id: "project-1", message: PROMPT }, { onError });
+      await vi.advanceTimersByTimeAsync(0);
+      enqueue('event: content\ndata: {"text":"开头"}\n\n');
+
+      await vi.advanceTimersByTimeAsync(46_000);
+
+      expect(onError).toHaveBeenCalledTimes(1);
+      expect(trackEventMock).toHaveBeenCalledTimes(1);
+      const [name, properties] = trackEventMock.mock.calls[0];
+      expect(name).toBe("ai_chat_failed");
+      expect(properties).toMatchObject({
+        error_code: "STREAM_ERROR",
+        retryable: true,
+        failure_phase: "read",
+        exception_type: "TimeoutError",
+        agent_run_id: "run-1",
+      });
+      expect(properties.silence_timeout_ms).toBeGreaterThanOrEqual(45_000);
+      expect(JSON.stringify(properties)).not.toContain("开头");
+      expect(JSON.stringify(properties)).not.toContain(PROMPT);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reports entering and leaving background mode with codes, booleans and timing only", () => {
+    trackBackgroundRunEntered({ projectId: "project-1", attached: false, hadRunId: true, detachAnnounced: true });
+    trackBackgroundRunConcluded({
+      projectId: "project-1",
+      durationMs: 90_500.4,
+      outcome: "idle",
+      wasRunning: true,
+      stopRequested: false,
+      attached: false,
+      reconciled: true,
+    });
+
+    expect(trackEventMock.mock.calls).toEqual([
+      ["ai_chat_background_entered", {
+        project_id: "project-1",
+        attached: false,
+        had_run_id: true,
+        detach_announced: true,
+        online: navigator.onLine,
+        hidden: document.visibilityState === "hidden",
+      }],
+      ["ai_chat_background_concluded", {
+        project_id: "project-1",
+        duration_ms: 90_500,
+        outcome: "idle",
+        was_running: true,
+        stop_requested: false,
+        attached: false,
+        reconciled: true,
+      }],
+    ]);
   });
 
   it("settles only once per stream", () => {
