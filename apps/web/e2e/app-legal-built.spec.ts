@@ -34,7 +34,7 @@ const test = base.extend<object, { appBuild: string }>({
         symlinkSync(join(webRoot, dir), join(workspace, dir), 'dir');
       }
       execFileSync(process.execPath, [join(webRoot, 'node_modules/vite/bin/vite.js'), 'build'], {
-        cwd: workspace, env: { ...process.env, NODE_ENV: 'production' }, stdio: 'pipe', timeout: 120_000,
+        cwd: workspace, env: { ...process.env, NODE_ENV: 'production', ANALYZE: 'true' }, stdio: 'pipe', timeout: 120_000,
       });
       assert.ok(existsSync(join(workspace, 'dist', 'sitemap.xml')), 'the production sitemap plugin must run in the isolated workspace');
       assert.ok(existsSync(join(workspace, 'stats.html')), 'the production bundle visualizer must run in the isolated workspace');
