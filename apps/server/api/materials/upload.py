@@ -315,7 +315,7 @@ def _mark_job_dispatch_failed(
 # ==================== Internal Endpoints ====================
 
 @router.get("/internal/system/files/{filename}")
-async def download_upload_file_for_worker(
+def download_upload_file_for_worker(
     filename: str,
     user_id: str = Query(..., description="Owner user id"),
     internal_token: str | None = Header(default=None, alias="X-Internal-Token"),

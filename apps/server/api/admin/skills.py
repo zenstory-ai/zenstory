@@ -207,6 +207,10 @@ def _transition_skill_status(
         session.rollback()
         raise
 
+    from services.skill_package_service import invalidate_official_skills_cache
+
+    invalidate_official_skills_cache(session)
+
     log_extra: dict[str, str | None] = {
         "user_id": current_user.id,
         "skill_id": skill_id,

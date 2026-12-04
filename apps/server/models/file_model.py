@@ -147,9 +147,13 @@ CONTENT_FILE_TYPES: tuple[str, ...] = (
 WORD_COUNT_REV = 2
 
 
-def stamp_word_count(file: "File") -> int:
+def stamp_word_count(file: "File", *, precomputed_word_count: int | None = None) -> int:
     """按编辑器口径重算并写入 file_metadata.word_count，返回字数。"""
-    word_count = count_words(file.content)
+    word_count = (
+        precomputed_word_count
+        if precomputed_word_count is not None
+        else count_words(file.content)
+    )
     metadata = file.get_metadata()
     metadata["word_count"] = word_count
     metadata["word_count_rev"] = WORD_COUNT_REV
@@ -180,4 +184,8 @@ _WORD_COUNTED_FILE_TYPES = frozenset(CONTENT_FILE_TYPES)
 @event.listens_for(File, "before_update")
 def _stamp_word_count_on_update(_mapper, _connection, target: "File") -> None:
     if target.file_type in _WORD_COUNTED_FILE_TYPES and inspect(target).attrs.content.history.has_changes():
-        stamp_word_count(target)
+        precomputed = getattr(target, "_precomputed_word_count", None)
+        if precomputed is not None and precomputed[0] is target.content:
+            stamp_word_count(target, precomputed_word_count=precomputed[1])
+        else:
+            stamp_word_count(target)

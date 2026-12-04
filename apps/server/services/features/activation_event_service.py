@@ -5,6 +5,8 @@ Provides milestone recording and funnel aggregation for first-day activation ana
 """
 
 import logging
+import threading
+from collections import OrderedDict
 from datetime import timedelta
 from typing import TypedDict
 
@@ -27,6 +29,10 @@ from models import (
     FileVersion,
     Project,
     User,
+)
+from services.infra.process_table_cache import (
+    engine_cache_key,
+    register_table_cache_invalidator,
 )
 from utils.logger import get_logger, log_with_context
 
@@ -89,6 +95,46 @@ def furthest_funnel_steps(rows, *, observation: timedelta) -> dict[str, int]:
     return furthest
 
 
+_RECORDED_EVENTS_MAX_SIZE = 10_000
+_recorded_events_lock = threading.Lock()
+_recorded_events_cache: OrderedDict[tuple[int, str, str], None] = OrderedDict()
+
+
+def _invalidate_recorded_events_for_engine(engine_id: int) -> None:
+    with _recorded_events_lock:
+        for key in [k for k in _recorded_events_cache if k[0] == engine_id]:
+            _recorded_events_cache.pop(key, None)
+
+
+def clear_recorded_events_cache() -> None:
+    """Clear the process-local monotonic activation-event cache."""
+    with _recorded_events_lock:
+        _recorded_events_cache.clear()
+
+
+register_table_cache_invalidator("activation_event", _invalidate_recorded_events_for_engine)
+
+
+def _cache_key(session: Session, user_id: str, event_name: str) -> tuple[int, str, str]:
+    return (engine_cache_key(session), user_id, event_name)
+
+
+def _is_recorded_cached(key: tuple[int, str, str]) -> bool:
+    with _recorded_events_lock:
+        if key in _recorded_events_cache:
+            _recorded_events_cache.move_to_end(key)
+            return True
+    return False
+
+
+def _mark_recorded_cached(key: tuple[int, str, str]) -> None:
+    with _recorded_events_lock:
+        _recorded_events_cache[key] = None
+        _recorded_events_cache.move_to_end(key)
+        while len(_recorded_events_cache) > _RECORDED_EVENTS_MAX_SIZE:
+            _recorded_events_cache.popitem(last=False)
+
+
 class ActivationEventService:
     """Service for recording and querying activation milestone events."""
 
@@ -109,6 +155,7 @@ class ActivationEventService:
         if event_name not in ACTIVATION_EVENT_NAMES:
             raise ValueError(f"Unsupported activation event: {event_name}")
 
+        key = _cache_key(session, user_id, event_name)
         existing = session.exec(
             select(ActivationEvent).where(
                 ActivationEvent.user_id == user_id,
@@ -116,6 +163,7 @@ class ActivationEventService:
             )
         ).first()
         if existing:
+            _mark_recorded_cached(key)
             return existing
 
         event = ActivationEvent(
@@ -129,6 +177,7 @@ class ActivationEventService:
         try:
             session.commit()
             session.refresh(event)
+            _mark_recorded_cached(key)
             return event
         except IntegrityError:
             # Another concurrent request already created the same milestone.
@@ -140,6 +189,7 @@ class ActivationEventService:
                 )
             ).first()
             if existing:
+                _mark_recorded_cached(key)
                 return existing
             raise
 
@@ -153,6 +203,10 @@ class ActivationEventService:
         event_metadata: dict | None = None,
     ) -> None:
         """``record_once`` for observation points that must never fail the user's request."""
+        if event_name in ACTIVATION_EVENT_NAMES and _is_recorded_cached(
+            _cache_key(session, user_id, event_name)
+        ):
+            return
         try:
             self.record_once(
                 session,

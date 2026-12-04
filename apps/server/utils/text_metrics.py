@@ -30,6 +30,7 @@ _COMBINING_MARK_RANGES = (
 )
 
 _CJK_CHAR_PATTERN = re.compile(f"[{_CJK_IDEOGRAPH_AND_KANA_RANGES}]")
+_CJK_RUN_PATTERN = re.compile(f"[{_CJK_IDEOGRAPH_AND_KANA_RANGES}]+")
 # Any Unicode letter outside CJK/Kana, followed by zero or more letters or combining marks.
 # Digits (\d), underscores (_), whitespace, and punctuation (\W) act as word boundaries.
 _NON_CJK_LETTER = rf"[^\W\d_{_CJK_IDEOGRAPH_AND_KANA_RANGES}]"
@@ -85,7 +86,7 @@ def count_words(content: str | None) -> int:
     if not content:
         return 0
 
-    cjk_chars = sum(1 for _ in _CJK_CHAR_PATTERN.finditer(content))
+    cjk_chars = sum(m.end() - m.start() for m in _CJK_RUN_PATTERN.finditer(content))
     word_tokens = sum(
         _count_letter_words_in_token(m.group(0)) for m in _WORD_TOKEN_PATTERN.finditer(content)
     )

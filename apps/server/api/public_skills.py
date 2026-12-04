@@ -9,11 +9,12 @@ Provides FastAPI router for public skill discovery:
 - DELETE /public-skills/{id}/remove - Remove from user's collection
 """
 
+import asyncio
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
-from sqlalchemy import case, delete, update
+from sqlalchemy import case, delete, literal, update
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, and_, col, func, select
 
@@ -146,7 +147,7 @@ def _get_author_name_map(session: Session, skills: list[PublicSkill]) -> dict[st
 
 
 @router.get("/categories", response_model=CategoryListResponse)
-async def get_categories(
+def get_categories(
     session: Session = Depends(get_session),
     _current_user: User = Depends(get_current_active_user),
 ) -> CategoryListResponse:
@@ -168,7 +169,7 @@ async def get_categories(
 
 
 @router.get("", response_model=PublicSkillListResponse)
-async def list_public_skills(
+def list_public_skills(
     category: str | None = Query(None, description="Filter by category"),
     source: str | None = Query(None, description="Filter by source (official/community)"),
     search: str | None = Query(None, description="Search in name and description"),
@@ -201,20 +202,46 @@ async def list_public_skills(
     count_stmt = select(func.count(PublicSkill.id)).where(and_(*conditions))
     total = session.exec(count_stmt).one()
 
-    # Get paginated results
+    # Get paginated results without transferring full TOAST instructions/skill_metadata blobs:
+    # official instructions are always hidden and community previews only need 500 chars (+1 for truncation check).
     offset = (page - 1) * page_size
+    preview_expr = case(
+        (PublicSkill.source == "official", literal("")),
+        else_=func.substr(
+            func.coalesce(PublicSkill.instructions, literal("")),
+            1,
+            LIST_INSTRUCTIONS_PREVIEW_CHARS + 1,
+        ),
+    ).label("instructions_preview")
     stmt = (
-        select(PublicSkill)
+        select(
+            PublicSkill.id,
+            PublicSkill.name,
+            PublicSkill.description,
+            preview_expr,
+            PublicSkill.category,
+            PublicSkill.tags,
+            PublicSkill.source,
+            PublicSkill.author_id,
+            PublicSkill.status,
+            PublicSkill.add_count,
+            PublicSkill.created_at,
+        )
         .where(and_(*conditions))
         .order_by(PublicSkill.add_count.desc(), PublicSkill.created_at.desc())
         .offset(offset)
         .limit(page_size)
     )
-    skills = session.exec(stmt).all()
-    author_name_map = _get_author_name_map(session, skills)
+    rows = session.exec(stmt).all()
+    author_ids = {row.author_id for row in rows if row.author_id}
+    author_name_map = (
+        dict(session.exec(select(User.id, User.username).where(User.id.in_(author_ids))).all())
+        if author_ids
+        else {}
+    )
 
     # Get user's collection / official opt-out overrides
-    skill_ids = [skill.id for skill in skills]
+    skill_ids = [row.id for row in rows]
     link_by_public_id: dict[str, UserAddedSkill] = {}
     if skill_ids:
         link_stmt = select(UserAddedSkill).where(
@@ -225,24 +252,48 @@ async def list_public_skills(
             row.public_skill_id: row for row in session.exec(link_stmt).all()
         }
 
-    def _is_skill_active_for_user(skill: PublicSkill) -> bool:
-        link = link_by_public_id.get(skill.id)
-        if skill.source == "official":
+    def _is_skill_active_for_user(skill_id: str, skill_source: str) -> bool:
+        link = link_by_public_id.get(skill_id)
+        if skill_source == "official":
             # Approved official skills are built-in/active by default unless opted out.
             return link is None or link.is_active
         return link is not None and link.is_active
 
-    # Convert to response
-    skill_responses = [
-        _skill_to_response(
-            skill,
-            is_added=_is_skill_active_for_user(skill),
-            author_name=author_name_map.get(skill.author_id),
-            preview_chars=LIST_INSTRUCTIONS_PREVIEW_CHARS,
-            language=language,
+    # Convert projected rows to response (identical contract to _skill_to_response)
+    skill_responses: list[PublicSkillResponse] = []
+    for row in rows:
+        tags = parse_skill_json_array(
+            row.tags,
+            field_name="public_skill.tags",
+            record_id=row.id,
         )
-        for skill in skills
-    ]
+        hidden = row.source == "official"
+        preview_text = "" if hidden else (row.instructions_preview or "")
+        truncated = len(preview_text) > LIST_INSTRUCTIONS_PREVIEW_CHARS
+        name, description = localized_skill_text(
+            source=row.source, name=row.name, description=row.description, language=language
+        )
+        skill_responses.append(
+            PublicSkillResponse(
+                id=row.id,
+                name=name,
+                description=description,
+                instructions=(
+                    preview_text[:LIST_INSTRUCTIONS_PREVIEW_CHARS] if truncated else preview_text
+                ),
+                instructions_truncated=truncated,
+                instructions_hidden=hidden,
+                category=row.category,
+                tags=tags,
+                source=row.source,
+                author_id=row.author_id,
+                author_name=author_name_map.get(row.author_id),
+                status=row.status,
+                add_count=row.add_count,
+                created_at=row.created_at,
+                is_added=_is_skill_active_for_user(row.id, row.source),
+            )
+        )
 
     log_with_context(
         logger, 20, "Public skills listed",
@@ -261,7 +312,7 @@ async def list_public_skills(
 
 
 @router.get("/{skill_id}", response_model=PublicSkillResponse)
-async def get_public_skill(
+def get_public_skill(
     skill_id: str,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_active_user),
@@ -296,11 +347,10 @@ async def get_public_skill(
     return _skill_to_response(skill, is_added=is_added, author_name=author_name, language=language)
 
 
-@router.post("/{skill_id}/add", response_model=AddSkillResponse)
-async def add_skill_to_collection(
+def _add_skill_to_collection_sync(
     skill_id: str,
-    session: Session = Depends(get_session),
-    current_user: User = Depends(get_current_active_user),
+    session: Session,
+    current_user: User,
 ) -> AddSkillResponse:
     """Add a public skill to user's collection."""
     # Check skill exists and is approved
@@ -421,11 +471,20 @@ async def add_skill_to_collection(
     )
 
 
-@router.delete("/{skill_id}/remove", response_model=AddSkillResponse)
-async def remove_skill_from_collection(
+@router.post("/{skill_id}/add", response_model=AddSkillResponse)
+async def add_skill_to_collection(
     skill_id: str,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_active_user),
+) -> AddSkillResponse:
+    """Add a public skill to user's collection (offloads sync DB work off the event loop)."""
+    return await asyncio.to_thread(_add_skill_to_collection_sync, skill_id, session, current_user)
+
+
+def _remove_skill_from_collection_sync(
+    skill_id: str,
+    session: Session,
+    current_user: User,
 ) -> AddSkillResponse:
     """Remove a public skill from user's collection (or persist opt-out for official skills)."""
     skill = session.get(PublicSkill, skill_id)
@@ -498,3 +557,13 @@ async def remove_skill_from_collection(
         success=True,
         message="Skill removed successfully",
     )
+
+
+@router.delete("/{skill_id}/remove", response_model=AddSkillResponse)
+async def remove_skill_from_collection(
+    skill_id: str,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_active_user),
+) -> AddSkillResponse:
+    """Remove a public skill from user's collection (offloads sync DB work off the event loop)."""
+    return await asyncio.to_thread(_remove_skill_from_collection_sync, skill_id, session, current_user)

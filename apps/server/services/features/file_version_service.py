@@ -116,6 +116,7 @@ class FileVersionService:
         skip_quota: bool = False,
         quota_source: str | None = None,
         commit: bool = True,
+        precomputed_word_count: int | None = None,
     ) -> FileVersion:
         """
         Create a new version of a file.
@@ -226,21 +227,25 @@ class FileVersionService:
                     latest.version_number,
                 )
 
-            # Calculate diff statistics
-            lines_added, lines_removed = self._calculate_diff_stats(
-                previous_content,
-                new_content,
-            )
-
-            # Store content or diff
-            content = (
-                new_content
-                if is_base
-                else self._create_diff(previous_content, new_content)
-            )
+            # Calculate diff and line statistics in a single SequenceMatcher pass for deltas
+            if is_base:
+                lines_added, lines_removed = self._calculate_diff_stats(
+                    previous_content,
+                    new_content,
+                )
+                content = new_content
+            else:
+                content, lines_added, lines_removed = self._create_diff_and_stats(
+                    previous_content,
+                    new_content,
+                )
 
             # Calculate word/char counts
-            word_count = count_words(new_content)
+            word_count = (
+                precomputed_word_count
+                if precomputed_word_count is not None
+                else count_words(new_content)
+            )
             char_count = len(new_content)
 
             # Create version
@@ -368,47 +373,35 @@ class FileVersionService:
         )
         return session.exec(query).first()
 
-    def find_coalescible_user_version(
+    def find_coalescible_user_version_with_prev(
         self,
         session: Session,
         file: File,
         *,
         pre_save_content: str | None,
         now: datetime | None = None,
-    ) -> FileVersion | None:
-        """返回可以吸收本次手动保存的最新版本；不可合并时返回 None。
+    ) -> tuple[FileVersion | None, str | None]:
+        """返回 ``(可合并的最新版本, 上一个版本正文)``；不可合并时返回 ``(None, None)``。
 
-        只有同时满足以下条件时才合并（改写最新版本而不是新建）：
-        - 最新版本是用户的手动编辑（change_source=user 且 change_type=edit）；
-        - 它的 created_at 距现在不足合并时间窗；
-        - 项目里没有在它之后（含同一时刻）拍下的快照。快照按 version_id 引用
-          版本，改写被引用的版本会悄悄改变快照内容；
-        - 最新版本的内容仍等于本次保存要替换掉的正文（``pre_save_content``，
-          即保存前的 File.content），或者已经等于本次要保存的新正文（调用时
-          ``file.content`` 已赋成新正文，改写是空操作）。正文在这个版本之后被别的
-          路径改过、又没有留下版本时（例如额度已满时的恢复没生成 restore 版本、
-          AI 版本写入失败），改写这个版本会把它记录的那份正文从历史里抹掉，所以
-          改为新建版本。
-
-        调用方必须持有该文件的写锁（PG 行锁 / SQLite 条带锁），并且只在本次
-        保存的 change_type 为 edit 时调用。
+        对于 delta 版本，在校验最新内容的过程中只回放一次基准+增量链，同时捕获
+        ``version_number - 1`` 的正文，避免 ``amend_latest_user_version`` 重复查库与回放。
         """
         window = user_version_coalesce_window_seconds()
         if window <= 0:
-            return None
+            return None, None
 
         latest = self.get_latest_version(session, file.id)
         if latest is None:
-            return None
+            return None, None
         if latest.change_source != CHANGE_SOURCE_USER or latest.change_type != CHANGE_TYPE_EDIT:
-            return None
+            return None, None
         if latest.snapshot_id is not None:
-            return None
+            return None, None
 
         current_time = normalize_datetime_to_utc(now or utcnow())
         started_at = normalize_datetime_to_utc(latest.created_at)
         if current_time - started_at >= timedelta(seconds=window):
-            return None
+            return None, None
 
         # Snapshot rows are legacy; this keeps versions they reference from being amended.
         later_snapshot = session.exec(
@@ -420,21 +413,42 @@ class FileVersionService:
             .limit(1)
         ).first()
         if later_snapshot is not None:
-            return None
+            return None, None
 
-        latest_content = self._get_contents_for_versions(session, {file.id: latest})[file.id]
+        latest_content, prev_content = self._reconstruct_version_and_prev(session, latest)
         # file.content 此时已是本次要保存的新正文；L 已经等于它时改写是空操作，
         # 也不会抹掉任何历史（避免再建一条内容相同的版本）。
         if latest_content not in (pre_save_content or "", file.content or ""):
-            return None
+            return None, None
 
-        return latest
+        return latest, prev_content
+
+    def find_coalescible_user_version(
+        self,
+        session: Session,
+        file: File,
+        *,
+        pre_save_content: str | None,
+        now: datetime | None = None,
+    ) -> FileVersion | None:
+        """返回可以吸收本次手动保存的最新版本；不可合并时返回 None。"""
+        version, _ = self.find_coalescible_user_version_with_prev(
+            session,
+            file,
+            pre_save_content=pre_save_content,
+            now=now,
+        )
+        return version
 
     def amend_latest_user_version(
         self,
         session: Session,
         version: FileVersion,
         new_content: str,
+        *,
+        previous_content: str | None = None,
+        word_count: int | None = None,
+        verified_latest: bool = False,
     ) -> FileVersion:
         """把新正文改写进最新的用户版本（不新建版本、不占额度）。
 
@@ -443,29 +457,72 @@ class FileVersionService:
         created_at 保持窗口起点，所以连续保存不会无限续期同一个版本。
         只负责 flush，事务由调用方（持锁的 update_file）提交。
         """
-        latest = self.get_latest_version(session, version.file_id)
-        if latest is None or latest.id != version.id:
-            raise ValueError("Only the latest file version can be amended")
+        if not verified_latest:
+            latest = self.get_latest_version(session, version.file_id)
+            if latest is None or latest.id != version.id:
+                raise ValueError("Only the latest file version can be amended")
 
-        previous_content = (
-            self.get_content_at_version(session, version.file_id, version.version_number - 1)
-            if version.version_number > 1
-            else ""
-        )
-        version.content = (
-            new_content
-            if version.is_base_version
-            else self._create_diff(previous_content, new_content)
-        )
-        version.lines_added, version.lines_removed = self._calculate_diff_stats(
-            previous_content,
-            new_content,
-        )
-        version.word_count = count_words(new_content)
+        if previous_content is None:
+            previous_content = (
+                self.get_content_at_version(session, version.file_id, version.version_number - 1)
+                if version.version_number > 1
+                else ""
+            )
+
+        if version.is_base_version:
+            version.content = new_content
+            version.lines_added, version.lines_removed = self._calculate_diff_stats(
+                previous_content,
+                new_content,
+            )
+        else:
+            version.content, version.lines_added, version.lines_removed = (
+                self._create_diff_and_stats(previous_content, new_content)
+            )
+        version.word_count = word_count if word_count is not None else count_words(new_content)
         version.char_count = len(new_content)
         session.add(version)
         session.flush()
         return version
+
+    def _reconstruct_version_and_prev(
+        self, session: Session, target: FileVersion
+    ) -> tuple[str, str | None]:
+        """Reconstruct ``target`` content and (when cheap) ``target.version_number - 1`` in 1 pass."""
+        if target.is_base_version:
+            prev = "" if target.version_number <= 1 else None
+            return target.content, prev
+
+        base = session.exec(
+            select(FileVersion)
+            .where(
+                col(FileVersion.file_id) == target.file_id,
+                col(FileVersion.is_base_version).is_(True),
+                col(FileVersion.version_number) <= target.version_number,
+            )
+            .order_by(col(FileVersion.version_number).desc())
+            .limit(1)
+        ).first()
+        content = base.content if base else ""
+        start_ver = (base.version_number + 1) if base else 1
+
+        if start_ver < target.version_number:
+            prior_deltas = session.exec(
+                select(FileVersion.content)
+                .where(
+                    col(FileVersion.file_id) == target.file_id,
+                    col(FileVersion.is_base_version).is_(False),
+                    col(FileVersion.version_number) >= start_ver,
+                    col(FileVersion.version_number) < target.version_number,
+                )
+                .order_by(col(FileVersion.version_number))
+            ).all()
+            for delta_content in prior_deltas:
+                content = self._apply_diff(content, delta_content)
+
+        prev_content = content
+        latest_content = self._apply_diff(prev_content, target.content)
+        return latest_content, prev_content
 
     def get_content_at_version(
         self, session: Session, file_id: str, version_number: int
@@ -941,6 +998,72 @@ class FileVersionService:
         return existing_count < max_versions, existing_count, max_versions
 
     # Private helper methods
+
+    def _create_diff_and_stats(
+        self, old_content: str, new_content: str
+    ) -> tuple[str, int, int]:
+        """Create unified diff JSON and (lines_added, lines_removed) in a single SequenceMatcher pass."""
+        old_lines = old_content.splitlines(keepends=True)
+        new_lines = new_content.splitlines(keepends=True)
+        matcher = difflib.SequenceMatcher(None, old_lines, new_lines)
+
+        diff: list[str] = []
+        started = False
+        added = 0
+        removed = 0
+        for group in matcher.get_grouped_opcodes(3):
+            if not started:
+                started = True
+                diff.append("--- \n")
+                diff.append("+++ \n")
+            first, last = group[0], group[-1]
+            file1_range = difflib._format_range_unified(first[1], last[2])
+            file2_range = difflib._format_range_unified(first[3], last[4])
+            diff.append(f"@@ -{file1_range} +{file2_range} @@\n")
+            for tag, i1, i2, j1, j2 in group:
+                if tag == "equal":
+                    for line in old_lines[i1:i2]:
+                        diff.append(" " + line)
+                    continue
+                if tag in {"replace", "delete"}:
+                    removed += i2 - i1
+                    for line in old_lines[i1:i2]:
+                        diff.append("-" + line)
+                if tag in {"replace", "insert"}:
+                    added += j2 - j1
+                    for line in new_lines[j1:j2]:
+                        diff.append("+" + line)
+
+        if "\r" in old_content or "\r" in new_content:
+            added, removed = self._calculate_diff_stats(old_content, new_content)
+        else:
+            old_no_eof_nl = bool(old_content) and not old_content.endswith("\n")
+            new_no_eof_nl = bool(new_content) and not new_content.endswith("\n")
+            if old_no_eof_nl or new_no_eof_nl:
+                # Re-count only opcodes where EOF newline absence could split an equal line;
+                # keeps 100% parity with splitlines() without running a 2nd full-file matcher.
+                added = 0
+                removed = 0
+                for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+                    if tag == "equal":
+                        continue
+                    if tag == "delete":
+                        removed += i2 - i1
+                    elif tag == "insert":
+                        added += j2 - j1
+                    elif tag == "replace":
+                        if i2 == len(old_lines) or j2 == len(new_lines):
+                            hunk_added, hunk_removed = self._calculate_diff_stats(
+                                "".join(old_lines[i1:i2]),
+                                "".join(new_lines[j1:j2]),
+                            )
+                            added += hunk_added
+                            removed += hunk_removed
+                        else:
+                            removed += i2 - i1
+                            added += j2 - j1
+
+        return json.dumps(diff), added, removed
 
     def _create_diff(self, old_content: str, new_content: str) -> str:
         """Create a diff between two contents (stored as JSON)."""

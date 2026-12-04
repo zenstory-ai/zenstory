@@ -3,6 +3,8 @@ Quota Service - Manages usage quotas and limits.
 
 All quota operations use atomic database updates to prevent race conditions.
 """
+import threading
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -14,6 +16,10 @@ from config.datetime_utils import BEIJING_TIMEZONE, beijing_date, beijing_day_bo
 from models.entities import Project, User
 from models.skill import UserSkill
 from models.subscription import SubscriptionPlan, UsageQuota, UserSubscription
+from services.infra.process_table_cache import (
+    engine_cache_key,
+    register_table_cache_invalidator,
+)
 from services.subscription.defaults import (
     DEFAULT_FREE_PLAN_DISPLAY_NAME,
     DEFAULT_FREE_PLAN_DISPLAY_NAME_EN,
@@ -61,6 +67,75 @@ class AiConversationQuotaCheck:
     lifetime_limit: int
 
 
+_PLAN_CATALOG_TTL_SECONDS = 60.0
+_plan_catalog_lock = threading.Lock()
+_plan_catalog_cache: dict[int, tuple[float, dict[str, SubscriptionPlan], dict[str, SubscriptionPlan]]] = {}
+
+
+def _invalidate_plan_catalog_for_engine(engine_id: int) -> None:
+    with _plan_catalog_lock:
+        _plan_catalog_cache.pop(engine_id, None)
+
+
+def invalidate_plan_catalog_cache(session: Session | None = None) -> None:
+    """Invalidate the process-local SubscriptionPlan catalog cache (never caches quotas/subscriptions)."""
+    with _plan_catalog_lock:
+        if session is None:
+            _plan_catalog_cache.clear()
+        else:
+            _plan_catalog_cache.pop(engine_cache_key(session), None)
+
+
+register_table_cache_invalidator("subscription_plan", _invalidate_plan_catalog_for_engine)
+
+
+def _clone_plan(plan: SubscriptionPlan) -> SubscriptionPlan:
+    return SubscriptionPlan(
+        id=plan.id,
+        name=plan.name,
+        display_name=plan.display_name,
+        display_name_en=plan.display_name_en,
+        price_monthly_cents=plan.price_monthly_cents,
+        price_yearly_cents=plan.price_yearly_cents,
+        price_monthly_usd_cents=plan.price_monthly_usd_cents,
+        price_yearly_usd_cents=plan.price_yearly_usd_cents,
+        stripe_price_id_monthly=plan.stripe_price_id_monthly,
+        stripe_price_id_yearly=plan.stripe_price_id_yearly,
+        features=dict(plan.features) if isinstance(plan.features, dict) else {},
+        is_active=plan.is_active,
+        created_at=plan.created_at,
+        updated_at=plan.updated_at,
+    )
+
+
+def _get_plan_catalog(
+    session: Session,
+) -> tuple[dict[str, SubscriptionPlan], dict[str, SubscriptionPlan]]:
+    """Return ({plan_id: plan}, {plan_name: plan}) with a 60s engine-keyed TTL cache."""
+    bind_key = engine_cache_key(session)
+    now_mono = time.monotonic()
+    with _plan_catalog_lock:
+        cached = _plan_catalog_cache.get(bind_key)
+        if cached is not None and cached[0] > now_mono:
+            return cached[1], cached[2]
+
+    rows = session.exec(select(SubscriptionPlan)).all()
+    by_id: dict[str, SubscriptionPlan] = {}
+    by_name: dict[str, SubscriptionPlan] = {}
+    for row in rows:
+        detached = _clone_plan(row)
+        by_id[detached.id] = detached
+        by_name[detached.name] = detached
+
+    with _plan_catalog_lock:
+        _plan_catalog_cache[bind_key] = (
+            time.monotonic() + _PLAN_CATALOG_TTL_SECONDS,
+            by_id,
+            by_name,
+        )
+    return by_id, by_name
+
+
 class QuotaService:
     """Service for checking and enforcing usage quotas."""
 
@@ -70,52 +145,66 @@ class QuotaService:
             select(UsageQuota).where(UsageQuota.user_id == user_id)
         ).first()
 
-    def get_user_plan(self, session: Session, user_id: str, *, commit: bool = True) -> SubscriptionPlan:
-        """
-        Get user's current subscription plan. Defaults to free plan.
-        """
+    def get_plan_by_id_cached(self, session: Session, plan_id: str) -> SubscriptionPlan | None:
+        by_id, _ = _get_plan_catalog(session)
+        plan = by_id.get(plan_id)
+        return _clone_plan(plan) if plan is not None else None
+
+    def get_user_plan_and_subscription(
+        self,
+        session: Session,
+        user_id: str,
+        *,
+        commit: bool = True,
+    ) -> tuple[SubscriptionPlan, UserSubscription | None]:
+        """Resolve effective plan and current UserSubscription in a single subscription query."""
         subscription = session.exec(
             select(UserSubscription).where(UserSubscription.user_id == user_id)
         ).first()
+
+        by_id, by_name = _get_plan_catalog(session)
 
         if subscription and subscription.status == "active":
             now = utcnow()
             period_end = subscription.current_period_end
             if period_end.tzinfo is None and now.tzinfo is not None:
-                from datetime import UTC
                 period_end = period_end.replace(tzinfo=UTC)
 
             # Active-but-expired subscriptions should not keep paid plan quotas.
             if period_end <= now:
-                self._expire_if_still_lapsed(session, subscription.id, now, commit=commit)
+                expired_now = self._expire_if_still_lapsed(
+                    session, subscription.id, now, commit=commit
+                )
+                if expired_now:
+                    session.refresh(subscription)
             else:
-                plan = session.exec(
-                    select(SubscriptionPlan).where(SubscriptionPlan.id == subscription.plan_id)
-                ).first()
-                if plan:
-                    return plan
+                plan = by_id.get(subscription.plan_id)
+                if plan is not None:
+                    return _clone_plan(plan), subscription
 
         if subscription and subscription.status != "active":
-            plan = session.exec(
-                select(SubscriptionPlan).where(SubscriptionPlan.id == subscription.plan_id)
-            ).first()
-            if plan and plan.name == "free":
-                return plan
+            plan = by_id.get(subscription.plan_id)
+            if plan is not None and plan.name == "free":
+                return _clone_plan(plan), subscription
 
         # Default to free plan with hardcoded fallback
-        free_plan = session.exec(
-            select(SubscriptionPlan).where(SubscriptionPlan.name == "free")
-        ).first()
-
-        if free_plan:
-            return free_plan
+        free_plan = by_name.get("free")
+        if free_plan is not None:
+            return _clone_plan(free_plan), subscription
 
         # Fallback: create in-memory default free plan (not persisted)
-        return self._create_default_free_plan()
+        return self._create_default_free_plan(), subscription
+
+    def get_user_plan(self, session: Session, user_id: str, *, commit: bool = True) -> SubscriptionPlan:
+        """
+        Get user's current subscription plan. Defaults to free plan.
+        """
+        plan, _ = self.get_user_plan_and_subscription(session, user_id, commit=commit)
+        return plan
 
     def _expire_if_still_lapsed(
         self, session: Session, subscription_id: str, now: datetime, *, commit: bool = True
-    ) -> None:
+    ) -> bool:
         """
         Mark a lapsed subscription expired without clobbering a concurrent renewal.
 
@@ -132,12 +221,14 @@ class QuotaService:
             )
             .values(status="expired", updated_at=now)
         )
+        expired = bool(result.rowcount)
         if not commit:
             session.flush()
-        elif result.rowcount:
+        elif expired:
             session.commit()
         else:
             session.rollback()
+        return expired
 
     def get_plan_feature(
         self, plan: SubscriptionPlan | None, key: str, fallback: object = 0
@@ -366,27 +457,24 @@ class QuotaService:
             return (False, detail.lifetime_used, detail.lifetime_limit)
         return (detail.allowed, detail.used, detail.limit)
 
-    def get_quota_snapshot(
+    def get_quota_snapshot_with_row(
         self,
         session: Session,
         user_id: str,
         plan: SubscriptionPlan | None = None,
-    ) -> dict:
-        """
-        Get all quota metrics in one pass.
-
-        This method is intended for read APIs so we only perform reset checks once
-        per request, instead of calling multiple quota-check methods that each do
-        their own reset logic.
-        """
+        *,
+        custom_skill_count: int | None = None,
+    ) -> tuple[dict, UsageQuota]:
+        """Get all quota metrics in one pass and return ``(snapshot, quota_row)``."""
         plan = plan or self.get_user_plan(session, user_id)
 
         quota = self._get_or_create_quota(session, user_id)
-        self._reset_quota_if_needed(session, quota)
-        self._reset_monthly_quota_if_needed(session, quota)
+        daily_reset = self._reset_quota_if_needed(session, quota)
+        monthly_reset = self._reset_monthly_quota_if_needed(session, quota)
 
-        # Refresh to ensure latest values after possible reset commits.
-        session.refresh(quota)
+        # Only refresh when a reset actually mutated the row.
+        if daily_reset or monthly_reset:
+            session.refresh(quota)
 
         ai_limit = self.get_ai_conversation_limit(plan)
         ai_lifetime_limit = self.get_ai_conversation_lifetime_limit(plan)
@@ -408,12 +496,33 @@ class QuotaService:
                 "reset_at": normalize_datetime_to_utc(quota.monthly_period_end) if quota.monthly_period_end else None,
             }
         # Custom skills cap what the user owns now, not monthly creations.
+        resolved_skill_count = (
+            custom_skill_count
+            if custom_skill_count is not None
+            else self.count_custom_skills(session, user_id)
+        )
         snapshot["skill_creates"] = {
             **snapshot["skill_creates"],
-            "used": self.count_custom_skills(session, user_id),
+            "used": resolved_skill_count,
             "reset_at": None,
         }
 
+        return snapshot, quota
+
+    def get_quota_snapshot(
+        self,
+        session: Session,
+        user_id: str,
+        plan: SubscriptionPlan | None = None,
+    ) -> dict:
+        """
+        Get all quota metrics in one pass.
+
+        This method is intended for read APIs so we only perform reset checks once
+        per request, instead of calling multiple quota-check methods that each do
+        their own reset logic.
+        """
+        snapshot, _ = self.get_quota_snapshot_with_row(session, user_id, plan=plan)
         return snapshot
 
     def get_admin_quota_view(self, session: Session, user_id: str) -> dict:
@@ -871,15 +980,25 @@ class QuotaService:
     # ------------------------------------------------------------------
     # 素材拆书免费试用（一个账号永久一次，占用后不退还，见 material_settings.TRIAL_*）
     # ------------------------------------------------------------------
-    def material_trial_status(self, session: Session, user_id: str) -> dict[str, Any]:
+    def material_trial_status(
+        self,
+        session: Session,
+        user_id: str,
+        *,
+        plan: SubscriptionPlan | None = None,
+        quota: UsageQuota | None = None,
+    ) -> dict[str, Any]:
         """{"enabled", "available", "used", "max_chapters", "max_characters"}；有素材库权益的账号不需要试用。"""
         from config.material_settings import material_settings, trial_limits
 
-        quota = self.get_user_quota(session, user_id)
-        used = bool(quota and quota.material_trial_used_at is not None)
+        resolved_quota = quota if quota is not None else self.get_user_quota(session, user_id)
+        used = bool(resolved_quota and resolved_quota.material_trial_used_at is not None)
         limits = trial_limits()
         enabled = bool(material_settings.TRIAL_ENABLED) and limits is not None
-        has_access = self.has_feature_access(session, user_id, "materials_library_access")
+        if plan is not None:
+            has_access = bool(self.get_plan_feature(plan, "materials_library_access", False))
+        else:
+            has_access = self.has_feature_access(session, user_id, "materials_library_access")
         return {
             "enabled": enabled,
             "available": enabled and not used and not has_access,

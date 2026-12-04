@@ -22,6 +22,7 @@ from models import (
     UPGRADE_FUNNEL_ACTION_EXPOSE,
 )
 from models.entities import Project, User
+from models.skill import UserSkill
 from models.subscription import SubscriptionHistory, SubscriptionPlan
 from services.core.auth_service import get_current_active_user
 from services.features.upgrade_funnel_event_service import upgrade_funnel_event_service
@@ -38,7 +39,6 @@ from services.subscription.renewal_reminder_service import (
     RENEWAL_REMINDER_ACTION,
     send_due_renewal_reminders,
 )
-from services.subscription.subscription_service import subscription_service
 
 router = APIRouter(prefix="/api/v1/subscription", tags=["subscription"])
 
@@ -347,10 +347,8 @@ def get_subscription_status(
     session: Session = Depends(get_session), current_user: User = Depends(get_current_active_user)
 ):
     """Get current user's subscription status."""
-    # Resolve the effective plan first so any lapsed active subscription is
-    # transitioned to "expired" before we inspect the stored row.
-    plan = quota_service.get_user_plan(session, current_user.id)
-    subscription = subscription_service.get_user_subscription(session, current_user.id)
+    # Resolve effective plan and subscription row in a single subscription lookup.
+    plan, subscription = quota_service.get_user_plan_and_subscription(session, current_user.id)
     features = _normalize_plan_features_for_response(plan.features, plan.name)
     now = utcnow()
 
@@ -361,7 +359,7 @@ def get_subscription_status(
     # surfacing recently-expired paid plan info for post-expiry renewal prompts.
     if subscription and plan.id != subscription.plan_id:
         if subscription.status == "expired" and subscription.current_period_end:
-            expired_plan = subscription_service.get_plan_by_id(session, subscription.plan_id)
+            expired_plan = quota_service.get_plan_by_id_cached(session, subscription.plan_id)
             period_end = subscription.current_period_end
             if period_end.tzinfo is None:
                 period_end = period_end.replace(tzinfo=UTC)
@@ -403,23 +401,43 @@ def get_subscription_status(
 def get_quota(session: Session = Depends(get_session), current_user: User = Depends(get_current_active_user)):
     """Get current usage quota."""
     plan = quota_service.get_user_plan(session, current_user.id)
-    quota_snapshot = quota_service.get_quota_snapshot(session, current_user.id, plan=plan)
 
-    # Get project count
-    project_count = int(
-        session.exec(
+    # Fetch active project count and custom skill count in ONE SQL round trip.
+    counts_row = session.exec(
+        select(
             select(func.count())
             .select_from(Project)
             .where(
                 Project.owner_id == current_user.id,
                 Project.is_deleted.is_(False),
             )
-        ).one()
+            .scalar_subquery()
+            .label("project_count"),
+            select(func.count())
+            .select_from(UserSkill)
+            .where(UserSkill.user_id == current_user.id)
+            .scalar_subquery()
+            .label("skill_count"),
+        )
+    ).one()
+    project_count = int(counts_row.project_count or 0)
+    custom_skill_count = int(counts_row.skill_count or 0)
+
+    quota_snapshot, quota_row = quota_service.get_quota_snapshot_with_row(
+        session,
+        current_user.id,
+        plan=plan,
+        custom_skill_count=custom_skill_count,
     )
 
     # Graceful degradation: Use default free tier limit if plan is not found
     project_limit = quota_service.get_plan_feature(plan, "max_projects")
-    trial = quota_service.material_trial_status(session, current_user.id)
+    trial = quota_service.material_trial_status(
+        session,
+        current_user.id,
+        plan=plan,
+        quota=quota_row,
+    )
 
     return QuotaResponse(
         ai_conversations=AiQuotaMetricResponse(

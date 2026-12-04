@@ -3,7 +3,9 @@ Helper functions for materials API.
 
 Contains shared utility functions used across material library endpoints.
 """
-from sqlmodel import Session
+from sqlalchemy import and_, func, or_
+from sqlalchemy.orm import defer
+from sqlmodel import Session, col, select
 
 from config.datetime_utils import utcnow
 from core.error_codes import ErrorCode
@@ -11,7 +13,10 @@ from core.error_handler import APIException
 from core.i18n import resolve_accept_language
 from database import create_session
 from models.material_models import IngestionJob, Novel
-from services.material.ingestion_jobs_service import IngestionJobsService
+from services.material.ingestion_jobs_service import (
+    REFUNDABLE_JOB_ERROR_CODES,
+    IngestionJobsService,
+)
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -41,6 +46,69 @@ def _get_novel_or_404(session: Session, novel_id: int, user_id: str) -> Novel:
     if not novel or novel.user_id != user_id or novel.deleted_at is not None:
         raise APIException(error_code=ErrorCode.NOT_AUTHORIZED, status_code=403)
     return novel
+
+
+def _query_novels_with_latest_jobs(
+    session: Session,
+    user_id: str,
+    *,
+    include_unsettled_failed: bool = False,
+    defer_stage_progress: bool = False,
+) -> list[tuple[Novel, IngestionJob | None]]:
+    """Fetch user's non-deleted novels joined ONLY to each novel's latest IngestionJob.
+
+    Avoids historical IngestionJob fanout and large error_details JSON loads. When
+    ``include_unsettled_failed=True``, also retains older failed refundable jobs
+    that still carry ``quota_charged`` so read-path refund reconciliation stays intact.
+    """
+    ranked_jobs = (
+        select(
+            IngestionJob.id.label("job_id"),
+            IngestionJob.novel_id.label("novel_id"),
+            func.row_number()
+            .over(
+                partition_by=IngestionJob.novel_id,
+                order_by=(IngestionJob.created_at.desc(), IngestionJob.id.desc()),
+            )
+            .label("rn"),
+        )
+        .join(Novel, Novel.id == IngestionJob.novel_id)
+        .where(Novel.user_id == user_id, Novel.deleted_at.is_(None))
+        .subquery()
+    )
+    if include_unsettled_failed:
+        join_filter = or_(
+            ranked_jobs.c.rn == 1,
+            and_(
+                IngestionJob.status == "failed",
+                col(IngestionJob.error_message).in_(REFUNDABLE_JOB_ERROR_CODES),
+                col(IngestionJob.stage_progress).contains('"quota_charged"'),
+            ),
+        )
+        selected_job_ids = (
+            select(IngestionJob.id)
+            .join(ranked_jobs, ranked_jobs.c.job_id == IngestionJob.id)
+            .where(join_filter)
+        )
+    else:
+        selected_job_ids = select(ranked_jobs.c.job_id).where(ranked_jobs.c.rn == 1)
+
+    stmt = (
+        select(Novel, IngestionJob)
+        .options(defer(IngestionJob.error_details))
+        .outerjoin(
+            IngestionJob,
+            and_(
+                IngestionJob.novel_id == Novel.id,
+                col(IngestionJob.id).in_(selected_job_ids),
+            ),
+        )
+        .where(Novel.user_id == user_id, Novel.deleted_at.is_(None))
+        .order_by(Novel.created_at.desc(), IngestionJob.created_at.desc(), IngestionJob.id.desc())
+    )
+    if defer_stage_progress:
+        stmt = stmt.options(defer(IngestionJob.stage_progress))
+    return list(session.exec(stmt).all())
 
 
 async def _start_flow_deployment(

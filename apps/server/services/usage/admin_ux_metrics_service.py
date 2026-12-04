@@ -31,7 +31,7 @@ from collections import Counter
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, case, exists, literal, literal_column, or_, text, union
+from sqlalchemy import and_, case, exists, literal, literal_column, or_, text, union, union_all
 from sqlalchemy.exc import DataError
 from sqlmodel import Session, col, func, select
 
@@ -729,23 +729,29 @@ def _query_round_and_tool_metrics(
             if feedback_vote == "down" and feedback_preset:
                 target["dislike_presets"][feedback_preset] += count_int
 
-    # Query 2c: Lightweight anti-join check for any un-backfilled legacy assistant rows
-    # (touches zero TOAST columns; returns 0 rows once backfilled).
+    # Query 2c: Lightweight anti-join check for any un-backfilled legacy assistant rows.
+    # Filter ChatMessage + NOT EXISTS(chat_message_ux_summary) first in a CTE so when
+    # all rows are backfilled (0 rows), ChatSession/User are never joined and PG can
+    # satisfy the scan directly from ix_chat_message_role_created_cov (zero heap hits).
+    unbackfilled_msgs = (
+        select(ChatMessage.id.label("id"), ChatMessage.session_id.label("session_id"))
+        .where(
+            ChatMessage.role == "assistant",
+            _two_period_condition(
+                ChatMessage.created_at, curr_start, curr_end, prev_start, prev_end
+            ),
+            ~exists(
+                select(literal(1)).where(ChatMessageUxSummary.message_id == ChatMessage.id)
+            ),
+        )
+        .cte("unbackfilled_ux_messages")
+    )
     missing_ids = list(
         session.exec(
-            select(ChatMessage.id)
-            .join(ChatSession, ChatSession.id == ChatMessage.session_id)
+            select(unbackfilled_msgs.c.id)
+            .join(ChatSession, ChatSession.id == unbackfilled_msgs.c.session_id)
             .join(User, User.id == ChatSession.user_id)
-            .where(
-                User.is_superuser.is_(False),
-                ChatMessage.role == "assistant",
-                _two_period_condition(
-                    ChatMessage.created_at, curr_start, curr_end, prev_start, prev_end
-                ),
-                ~exists(
-                    select(literal(1)).where(ChatMessageUxSummary.message_id == ChatMessage.id)
-                ),
-            )
+            .where(User.is_superuser.is_(False))
         ).all()
     )
     if missing_ids:
@@ -856,6 +862,93 @@ def _query_w1_retention(session: Session, period: UxPeriod) -> tuple[int, int]:
     return int(row.eligible_count or 0), int(row.returning_count or 0)
 
 
+def _query_w1_retention_pair(
+    session: Session,
+    current: UxPeriod,
+    previous: UxPeriod,
+) -> tuple[tuple[int, int], tuple[int, int]]:
+    """Compute current & previous W1 retention in ONE pass (1 scan each of llm_usage_event & file_version)."""
+    _, curr_end = current.naive_bounds
+    curr_recent_start = beijing_day_bounds(current.end - timedelta(days=6))[0].replace(tzinfo=None)
+    curr_prior_start = curr_recent_start - timedelta(days=7)
+
+    _, prev_end = previous.naive_bounds
+    prev_recent_start = beijing_day_bounds(previous.end - timedelta(days=6))[0].replace(tzinfo=None)
+    prev_prior_start = prev_recent_start - timedelta(days=7)
+
+    def _time_scope(ts_col: Any) -> Any:
+        if prev_end >= curr_prior_start:
+            return and_(ts_col >= prev_prior_start, ts_col < curr_end)
+        return or_(
+            and_(ts_col >= prev_prior_start, ts_col < prev_end),
+            and_(ts_col >= curr_prior_start, ts_col < curr_end),
+        )
+
+    def _window_flags(ts_col: Any) -> tuple[Any, Any, Any, Any]:
+        return (
+            func.max(case((and_(ts_col >= curr_prior_start, ts_col < curr_recent_start), 1), else_=0)).label("cp"),
+            func.max(case((and_(ts_col >= curr_recent_start, ts_col < curr_end), 1), else_=0)).label("cr"),
+            func.max(case((and_(ts_col >= prev_prior_start, ts_col < prev_recent_start), 1), else_=0)).label("pp"),
+            func.max(case((and_(ts_col >= prev_recent_start, ts_col < prev_end), 1), else_=0)).label("pr"),
+        )
+
+    ai_q = (
+        select(LLMUsageEvent.user_id.label("uid"), *_window_flags(LLMUsageEvent.occurred_at))
+        .join(User, User.id == LLMUsageEvent.user_id)
+        .where(
+            User.is_superuser.is_(False),
+            LLMUsageEvent.source != LLM_USAGE_SOURCE_SUGGEST,
+            LLMUsageEvent.is_backfilled.is_(False),
+            has_usage_tokens(LLMUsageEvent),
+            _time_scope(LLMUsageEvent.occurred_at),
+        )
+        .group_by(LLMUsageEvent.user_id)
+    )
+    file_q = (
+        select(Project.owner_id.label("uid"), *_window_flags(FileVersion.created_at))
+        .join(File, File.project_id == Project.id)
+        .join(FileVersion, FileVersion.file_id == File.id)
+        .join(User, User.id == Project.owner_id)
+        .where(
+            User.is_superuser.is_(False),
+            Project.owner_id.is_not(None),
+            Project.is_deleted.is_(False),
+            File.is_deleted.is_(False),
+            col(File.file_type).in_(CONTENT_FILE_TYPES),
+            _time_scope(FileVersion.created_at),
+        )
+        .group_by(Project.owner_id)
+    )
+    combined = union_all(ai_q, file_q).cte("w1_combined_writers")
+    per_user = (
+        select(
+            combined.c.uid.label("uid"),
+            func.max(combined.c.cp).label("cp"),
+            func.max(combined.c.cr).label("cr"),
+            func.max(combined.c.pp).label("pp"),
+            func.max(combined.c.pr).label("pr"),
+        )
+        .group_by(combined.c.uid)
+        .cte("w1_per_user")
+    )
+    row = session.exec(
+        select(
+            func.coalesce(func.sum(per_user.c.cp), 0).label("curr_eligible"),
+            func.coalesce(
+                func.sum(case((and_(per_user.c.cp == 1, per_user.c.cr == 1), 1), else_=0)), 0
+            ).label("curr_returning"),
+            func.coalesce(func.sum(per_user.c.pp), 0).label("prev_eligible"),
+            func.coalesce(
+                func.sum(case((and_(per_user.c.pp == 1, per_user.c.pr == 1), 1), else_=0)), 0
+            ).label("prev_returning"),
+        )
+    ).one()
+    return (
+        (int(row.curr_eligible or 0), int(row.curr_returning or 0)),
+        (int(row.prev_eligible or 0), int(row.prev_returning or 0)),
+    )
+
+
 def _query_output_metrics(session: Session, period: UxPeriod) -> tuple[int, int]:
     """Compute (chapters_written, net_words_written) in one SQL CTE query."""
     start, end = period.naive_bounds
@@ -922,6 +1015,103 @@ def _query_output_metrics(session: Session, period: UxPeriod) -> tuple[int, int]
         )
     ).one()
     return int(row.chapters or 0), int(row.net_words or 0)
+
+
+def _query_output_metrics_pair(
+    session: Session,
+    current: UxPeriod,
+    previous: UxPeriod,
+) -> tuple[tuple[int, int], tuple[int, int]]:
+    """Compute current & previous (chapters_written, net_words_written) in ONE SQL CTE query."""
+    curr_start, curr_end = current.naive_bounds
+    prev_start, prev_end = previous.naive_bounds
+
+    period_expr = case(
+        (and_(FileVersion.created_at >= curr_start, FileVersion.created_at < curr_end), literal("current")),
+        else_=literal("previous"),
+    )
+    in_window = (
+        select(
+            period_expr.label("period_key"),
+            FileVersion.file_id.label("file_id"),
+            func.max(FileVersion.version_number).label("latest_ver"),
+            func.max(func.coalesce(FileVersion.word_count, 0)).label("max_words"),
+        )
+        .join(File, File.id == FileVersion.file_id)
+        .join(Project, Project.id == File.project_id)
+        .join(User, User.id == Project.owner_id)
+        .where(
+            User.is_superuser.is_(False),
+            Project.owner_id.is_not(None),
+            Project.is_deleted.is_(False),
+            File.is_deleted.is_(False),
+            col(File.file_type).in_(CONTENT_FILE_TYPES),
+            _two_period_condition(FileVersion.created_at, curr_start, curr_end, prev_start, prev_end),
+        )
+        .group_by(period_expr, FileVersion.file_id)
+        .cte("in_window_files_pair")
+    )
+
+    window_start_expr = case(
+        (in_window.c.period_key == "current", literal(curr_start)),
+        else_=literal(prev_start),
+    )
+    prior_ver = (
+        select(
+            in_window.c.period_key.label("period_key"),
+            FileVersion.file_id.label("file_id"),
+            func.max(FileVersion.version_number).label("baseline_ver"),
+        )
+        .join(in_window, in_window.c.file_id == FileVersion.file_id)
+        .where(FileVersion.created_at < window_start_expr)
+        .group_by(in_window.c.period_key, FileVersion.file_id)
+        .cte("prior_file_versions_pair")
+    )
+
+    latest_fv = FileVersion.__table__.alias("latest_fv")
+    base_fv = FileVersion.__table__.alias("base_fv")
+
+    rows = session.exec(
+        select(
+            in_window.c.period_key.label("period_key"),
+            func.coalesce(func.sum(case((in_window.c.max_words > 0, 1), else_=0)), 0).label("chapters"),
+            func.coalesce(
+                func.sum(
+                    func.coalesce(latest_fv.c.word_count, 0) - func.coalesce(base_fv.c.word_count, 0)
+                ),
+                0,
+            ).label("net_words"),
+        )
+        .select_from(in_window)
+        .join(
+            latest_fv,
+            and_(
+                latest_fv.c.file_id == in_window.c.file_id,
+                latest_fv.c.version_number == in_window.c.latest_ver,
+            ),
+        )
+        .outerjoin(
+            prior_ver,
+            and_(
+                prior_ver.c.period_key == in_window.c.period_key,
+                prior_ver.c.file_id == in_window.c.file_id,
+            ),
+        )
+        .outerjoin(
+            base_fv,
+            and_(
+                base_fv.c.file_id == prior_ver.c.file_id,
+                base_fv.c.version_number == prior_ver.c.baseline_ver,
+            ),
+        )
+        .group_by(in_window.c.period_key)
+    ).all()
+
+    out = {"current": (0, 0), "previous": (0, 0)}
+    for row in rows:
+        if row.period_key in out:
+            out[row.period_key] = (int(row.chapters or 0), int(row.net_words or 0))
+    return out["current"], out["previous"]
 
 
 def _query_device_split(
@@ -1156,10 +1346,12 @@ def get_ux_health_dashboard(
             session, current, previous, day_list, daily_buckets
         )
         ttfv_by_period = _query_ttfv_minutes(session, current, previous)
-        curr_w1_eligible, curr_w1_returning = _query_w1_retention(session, current)
-        prev_w1_eligible, prev_w1_returning = _query_w1_retention(session, previous)
-        curr_chapters, curr_net_words = _query_output_metrics(session, current)
-        prev_chapters, prev_net_words = _query_output_metrics(session, previous)
+        (curr_w1_eligible, curr_w1_returning), (prev_w1_eligible, prev_w1_returning) = (
+            _query_w1_retention_pair(session, current, previous)
+        )
+        (curr_chapters, curr_net_words), (prev_chapters, prev_net_words) = (
+            _query_output_metrics_pair(session, current, previous)
+        )
         device_by_period = _query_device_split(session, current, previous)
 
     current_metrics = _assemble_period_metrics(
@@ -1302,65 +1494,201 @@ def list_chat_feedback_votes(
     if has_chat_message_archive_table(session.connection()):
         models_to_scan.append(ChatMessageArchive)
 
+    def _hydrate_ids(
+        model: type[ChatMessage] | type[ChatMessageArchive],
+        target_ids: list[str],
+    ) -> tuple[int, int, Counter[str], list[dict[str, Any]], set[str]]:
+        if not target_ids:
+            return 0, 0, Counter(), [], set()
+        id_filters = (col(model.id).in_(target_ids),)
+        scanned: tuple[int, int, Counter[str], list[dict[str, Any]], set[str]] | None = None
+        if _is_postgres_session(session):
+            pg_stmt = (
+                select(
+                    model.id,
+                    model.created_at,
+                    literal_column(_pg_projected_feedback_sql(model.__tablename__)).label(
+                        "projected_feedback"
+                    ),
+                    User.id,
+                    User.username,
+                )
+                .join(ChatSession, ChatSession.id == model.session_id)
+                .join(User, User.id == ChatSession.user_id)
+                .where(*id_filters)
+            )
+            try:
+                with session.begin_nested():
+                    scanned = _scan_votes(pg_stmt, yield_per=_STREAM_PG_PROJECTED_BATCH_SIZE)
+            except DataError:
+                scanned = None
+        if scanned is None:
+            portable_stmt = (
+                select(
+                    model.id,
+                    model.created_at,
+                    model.message_metadata,
+                    User.id,
+                    User.username,
+                )
+                .join(ChatSession, ChatSession.id == model.session_id)
+                .join(User, User.id == ChatSession.user_id)
+                .where(*id_filters)
+            )
+            scanned = _scan_votes(portable_stmt, yield_per=_STREAM_CHAT_BATCH_SIZE)
+        return scanned
+
     with admin_read_statement_timeout(session):
-        for model in models_to_scan:
-            feedback_match = (
-                func.strpos(model.message_metadata, '"feedback"') > 0
-                if _is_postgres(session)
-                else col(model.message_metadata).contains('"feedback"')
-            )
-            base_filters = (
-                User.is_superuser.is_(False),
-                model.role == "assistant",
-                model.created_at >= start,
-                model.created_at < end,
-                model.message_metadata.is_not(None),
-                feedback_match,
-            )
-
-            scanned: tuple[int, int, Counter[str], list[dict[str, Any]], set[str]] | None = None
-            if _is_postgres_session(session):
-                pg_stmt = (
-                    select(
-                        model.id,
-                        model.created_at,
-                        literal_column(_pg_projected_feedback_sql(model.__tablename__)).label(
-                            "projected_feedback"
-                        ),
-                        User.id,
-                        User.username,
-                    )
-                    .join(ChatSession, ChatSession.id == model.session_id)
-                    .join(User, User.id == ChatSession.user_id)
-                    .where(*base_filters)
+        # Fast path: drive counts and voted message_ids from narrow chat_message_ux_summary
+        # (zero TOAST scans of unvoted assistant messages), then hydrate ONLY the voted IDs
+        # matching the filter plus any un-backfilled legacy rows.
+        summary_vote_rows = list(
+            session.exec(
+                select(
+                    ChatMessageUxSummary.message_id,
+                    ChatMessageUxSummary.feedback_vote,
+                    ChatMessageUxSummary.feedback_preset,
                 )
-                try:
-                    with session.begin_nested():
-                        scanned = _scan_votes(pg_stmt, yield_per=_STREAM_PG_PROJECTED_BATCH_SIZE)
-                except DataError:
-                    scanned = None
-
-            if scanned is None:
-                portable_stmt = (
-                    select(
-                        model.id,
-                        model.created_at,
-                        model.message_metadata,
-                        User.id,
-                        User.username,
-                    )
-                    .join(ChatSession, ChatSession.id == model.session_id)
-                    .join(User, User.id == ChatSession.user_id)
-                    .where(*base_filters)
+                .join(ChatSession, ChatSession.id == ChatMessageUxSummary.session_id)
+                .join(User, User.id == ChatSession.user_id)
+                .where(
+                    User.is_superuser.is_(False),
+                    ChatMessageUxSummary.created_at >= start,
+                    ChatMessageUxSummary.created_at < end,
+                    ChatMessageUxSummary.feedback_vote.is_not(None),
                 )
-                scanned = _scan_votes(portable_stmt, yield_per=_STREAM_CHAT_BATCH_SIZE)
+            ).all()
+        )
 
-            up_part, down_part, presets_part, entries_part, batch_seen = scanned
-            up_count += up_part
-            down_count += down_part
-            preset_counter.update(presets_part)
-            entries.extend(entries_part)
-            seen_message_ids.update(batch_seen)
+        if summary_vote_rows:
+            filtered_summary_ids: list[str] = []
+            for msg_id, fb_vote, fb_preset in summary_vote_rows:
+                if fb_vote == "up":
+                    up_count += 1
+                elif fb_vote == "down":
+                    down_count += 1
+                    if fb_preset:
+                        preset_counter[fb_preset] += 1
+                else:
+                    continue
+                if vote == "all" or fb_vote == vote:
+                    filtered_summary_ids.append(msg_id)
+
+            # Hydrate only the filtered voted IDs via PK lookup (hot first, cold only for remainder).
+            remaining_ids = list(filtered_summary_ids)
+            for model in models_to_scan:
+                if not remaining_ids:
+                    break
+                _, _, _, entries_part, batch_seen = _hydrate_ids(model, remaining_ids)
+                entries.extend(entries_part)
+                seen_message_ids.update(batch_seen)
+                remaining_ids = [mid for mid in remaining_ids if mid not in seen_message_ids]
+
+            # Record all summary IDs as seen so un-backfilled check below never double-counts.
+            for msg_id, _, _ in summary_vote_rows:
+                seen_message_ids.add(msg_id)
+
+            # Lightweight anti-join for any un-backfilled rows in the window.
+            for model in models_to_scan:
+                feedback_match = (
+                    func.strpos(model.message_metadata, '"feedback"') > 0
+                    if _is_postgres(session)
+                    else col(model.message_metadata).contains('"feedback"')
+                )
+                unbackfilled_vote_ids = list(
+                    session.exec(
+                        select(model.id)
+                        .join(ChatSession, ChatSession.id == model.session_id)
+                        .join(User, User.id == ChatSession.user_id)
+                        .where(
+                            User.is_superuser.is_(False),
+                            model.role == "assistant",
+                            model.created_at >= start,
+                            model.created_at < end,
+                            model.message_metadata.is_not(None),
+                            feedback_match,
+                            ~exists(
+                                select(literal(1)).where(
+                                    ChatMessageUxSummary.message_id == model.id
+                                )
+                            ),
+                        )
+                    ).all()
+                )
+                unbackfilled_vote_ids = [
+                    mid for mid in unbackfilled_vote_ids if mid not in seen_message_ids
+                ]
+                if not unbackfilled_vote_ids:
+                    continue
+                up_part, down_part, presets_part, entries_part, batch_seen = _hydrate_ids(
+                    model, unbackfilled_vote_ids
+                )
+                up_count += up_part
+                down_count += down_part
+                preset_counter.update(presets_part)
+                entries.extend(entries_part)
+                seen_message_ids.update(batch_seen)
+        else:
+            # Fallback when chat_message_ux_summary has no votes in this window
+            # (e.g. un-backfilled legacy rows or empty window).
+            for model in models_to_scan:
+                feedback_match = (
+                    func.strpos(model.message_metadata, '"feedback"') > 0
+                    if _is_postgres(session)
+                    else col(model.message_metadata).contains('"feedback"')
+                )
+                base_filters = (
+                    User.is_superuser.is_(False),
+                    model.role == "assistant",
+                    model.created_at >= start,
+                    model.created_at < end,
+                    model.message_metadata.is_not(None),
+                    feedback_match,
+                )
+
+                scanned: tuple[int, int, Counter[str], list[dict[str, Any]], set[str]] | None = None
+                if _is_postgres_session(session):
+                    pg_stmt = (
+                        select(
+                            model.id,
+                            model.created_at,
+                            literal_column(_pg_projected_feedback_sql(model.__tablename__)).label(
+                                "projected_feedback"
+                            ),
+                            User.id,
+                            User.username,
+                        )
+                        .join(ChatSession, ChatSession.id == model.session_id)
+                        .join(User, User.id == ChatSession.user_id)
+                        .where(*base_filters)
+                    )
+                    try:
+                        with session.begin_nested():
+                            scanned = _scan_votes(pg_stmt, yield_per=_STREAM_PG_PROJECTED_BATCH_SIZE)
+                    except DataError:
+                        scanned = None
+
+                if scanned is None:
+                    portable_stmt = (
+                        select(
+                            model.id,
+                            model.created_at,
+                            model.message_metadata,
+                            User.id,
+                            User.username,
+                        )
+                        .join(ChatSession, ChatSession.id == model.session_id)
+                        .join(User, User.id == ChatSession.user_id)
+                        .where(*base_filters)
+                    )
+                    scanned = _scan_votes(portable_stmt, yield_per=_STREAM_CHAT_BATCH_SIZE)
+
+                up_part, down_part, presets_part, entries_part, batch_seen = scanned
+                up_count += up_part
+                down_count += down_part
+                preset_counter.update(presets_part)
+                entries.extend(entries_part)
+                seen_message_ids.update(batch_seen)
 
     entries.sort(
         key=lambda item: (item["created_at"], item["message_id"]),

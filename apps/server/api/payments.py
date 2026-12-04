@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlmodel import Session
@@ -287,7 +288,8 @@ async def creem_webhook(request: Request, session: Session = Depends(get_session
     raw_body = await request.body()
     signature = request.headers.get("creem-signature")
     try:
-        return creem_service.handle_webhook(
+        return await run_in_threadpool(
+            creem_service.handle_webhook,
             session,
             raw_body=raw_body,
             signature=signature,

@@ -6,7 +6,7 @@ Handles search and summary operations across material libraries:
 - Cross-library search for entities (characters, golden fingers, etc.)
 """
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import and_, func, or_
+from sqlalchemy import and_, func, literal, or_, union_all
 from sqlalchemy.orm import aliased
 from sqlmodel import Session, select
 
@@ -26,6 +26,7 @@ from services.core.auth_service import get_current_active_user
 from services.material.ingestion_jobs_service import IngestionJobsService
 from utils.logger import get_logger
 
+from .helpers import _query_novels_with_latest_jobs
 from .schemas import (
     LibrarySummaryItem,
     MaterialSearchResult,
@@ -70,14 +71,10 @@ def get_library_summary(
 ):
     """Get all user's completed material libraries with entity counts for reference panel."""
 
-    # Single query to get all novels with their latest job status
-    novels_with_jobs = session.exec(
-        select(Novel, IngestionJob)
-        .outerjoin(IngestionJob, IngestionJob.novel_id == Novel.id)
-        .where(Novel.user_id == current_user.id)
-        .where(Novel.deleted_at.is_(None))
-        .order_by(Novel.created_at.desc(), IngestionJob.created_at.desc())
-    ).all()
+    # Single query to get all novels with only their latest job (plus any unsettled failed refunds)
+    novels_with_jobs = _query_novels_with_latest_jobs(
+        session, current_user.id, include_unsettled_failed=True
+    )
 
     # Group by novel and get latest job per novel
     novel_map: dict[int, tuple[Novel, IngestionJob | None]] = {}
@@ -96,57 +93,70 @@ def get_library_summary(
         if status in SEARCHABLE_MATERIAL_STATUSES:
             novel_ids.append(novel_id)
 
-    # Batch query for all entity counts
+    # Single UNION ALL query for all 6 entity counts across completed novels
     if novel_ids:
-        # Characters count
-        char_counts = session.exec(
-            select(Character.novel_id, func.count(Character.id))
-            .where(Character.novel_id.in_(novel_ids))
-            .group_by(Character.novel_id)
-        ).all()
-        char_counts_dict = dict(char_counts)
-
-        # WorldView existence
-        worldview_novels = session.exec(
-            select(WorldView.novel_id)
-            .where(WorldView.novel_id.in_(novel_ids))
-        ).all()
-        worldview_set = set(worldview_novels)
-
-        # Golden fingers count
-        gf_counts = session.exec(
-            select(GoldenFinger.novel_id, func.count(GoldenFinger.id))
-            .where(GoldenFinger.novel_id.in_(novel_ids))
-            .group_by(GoldenFinger.novel_id)
-        ).all()
-        gf_counts_dict = dict(gf_counts)
-
-        # Storylines count
-        story_counts = session.exec(
-            select(StoryLine.novel_id, func.count(StoryLine.id))
-            .where(StoryLine.novel_id.in_(novel_ids))
-            .group_by(StoryLine.novel_id)
-        ).all()
-        story_counts_dict = dict(story_counts)
-
-        # Stories count
-        # 剧情按 novel_id 归属；历史行（novel_id 为空）经故事线归属
         story_novel_id = func.coalesce(Story.novel_id, StoryLine.novel_id)
-        stories_counts = session.exec(
-            select(story_novel_id, func.count(Story.id))
+        combined_counts_stmt = union_all(
+            select(
+                literal("characters").label("kind"),
+                Character.novel_id.label("novel_id"),
+                func.count(Character.id).label("cnt"),
+            )
+            .where(Character.novel_id.in_(novel_ids))
+            .group_by(Character.novel_id),
+            select(
+                literal("worldview").label("kind"),
+                WorldView.novel_id.label("novel_id"),
+                func.count(WorldView.id).label("cnt"),
+            )
+            .where(WorldView.novel_id.in_(novel_ids))
+            .group_by(WorldView.novel_id),
+            select(
+                literal("golden_fingers").label("kind"),
+                GoldenFinger.novel_id.label("novel_id"),
+                func.count(GoldenFinger.id).label("cnt"),
+            )
+            .where(GoldenFinger.novel_id.in_(novel_ids))
+            .group_by(GoldenFinger.novel_id),
+            select(
+                literal("storylines").label("kind"),
+                StoryLine.novel_id.label("novel_id"),
+                func.count(StoryLine.id).label("cnt"),
+            )
+            .where(StoryLine.novel_id.in_(novel_ids))
+            .group_by(StoryLine.novel_id),
+            select(
+                literal("stories").label("kind"),
+                story_novel_id.label("novel_id"),
+                func.count(Story.id).label("cnt"),
+            )
             .outerjoin(StoryLine, Story.story_line_id == StoryLine.id)
             .where(_stories_in_novels(novel_ids))
-            .group_by(story_novel_id)
-        ).all()
-        stories_counts_dict = dict(stories_counts)
-
-        # Relationships count
-        rel_counts = session.exec(
-            select(CharacterRelationship.novel_id, func.count(CharacterRelationship.id))
+            .group_by(story_novel_id),
+            select(
+                literal("relationships").label("kind"),
+                CharacterRelationship.novel_id.label("novel_id"),
+                func.count(CharacterRelationship.id).label("cnt"),
+            )
             .where(CharacterRelationship.novel_id.in_(novel_ids))
-            .group_by(CharacterRelationship.novel_id)
-        ).all()
-        rel_counts_dict = dict(rel_counts)
+            .group_by(CharacterRelationship.novel_id),
+        )
+        counts_by_novel: dict[int, dict[str, int]] = {
+            nid: {
+                "characters": 0,
+                "worldview": 0,
+                "golden_fingers": 0,
+                "storylines": 0,
+                "stories": 0,
+                "relationships": 0,
+            }
+            for nid in novel_ids
+        }
+        for kind, nid, cnt in session.exec(combined_counts_stmt).all():
+            bucket = counts_by_novel.get(nid)
+            if bucket is None:
+                continue
+            bucket[kind] = 1 if (kind == "worldview" and int(cnt or 0) > 0) else int(cnt or 0)
 
         # Build result
         for novel_id in novel_ids:
@@ -155,14 +165,7 @@ def get_library_summary(
                 id=novel.id,
                 title=novel.title,
                 status=job.status if job else None,
-                counts={
-                    "characters": char_counts_dict.get(novel_id, 0),
-                    "worldview": 1 if novel_id in worldview_set else 0,
-                    "golden_fingers": gf_counts_dict.get(novel_id, 0),
-                    "storylines": story_counts_dict.get(novel_id, 0),
-                    "stories": stories_counts_dict.get(novel_id, 0),
-                    "relationships": rel_counts_dict.get(novel_id, 0),
-                },
+                counts=counts_by_novel[novel_id],
             ))
 
     return result
@@ -181,15 +184,13 @@ def search_materials(
     results: list[MaterialSearchResult] = []
     query = q.strip().lower()
 
-    # Get all completed novels for this user in a single query
-
-    novels_with_jobs = session.exec(
-        select(Novel, IngestionJob)
-        .outerjoin(IngestionJob, IngestionJob.novel_id == Novel.id)
-        .where(Novel.user_id == current_user.id)
-        .where(Novel.deleted_at.is_(None))
-        .order_by(Novel.created_at.desc(), IngestionJob.created_at.desc())
-    ).all()
+    # Get all completed novels for this user scoped to each novel's latest job (deferring JSON blobs)
+    novels_with_jobs = _query_novels_with_latest_jobs(
+        session,
+        current_user.id,
+        include_unsettled_failed=False,
+        defer_stage_progress=True,
+    )
 
     # Group by novel and filter completed
     novel_map: dict[int, tuple[Novel, IngestionJob | None]] = {}

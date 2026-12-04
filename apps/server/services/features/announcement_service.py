@@ -1,5 +1,8 @@
 """Persistence and concurrency rules for the singleton announcement config."""
 
+import threading
+import time
+
 from fastapi import Request, status
 from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
@@ -12,6 +15,45 @@ from core.error_handler import APIException
 from models import AnnouncementConfig, User
 from models.announcement import ANNOUNCEMENT_CONFIG_ID
 from services.admin_audit_service import admin_audit_service
+from services.infra.process_table_cache import (
+    engine_cache_key,
+    register_table_cache_invalidator,
+)
+
+_ANNOUNCEMENT_CACHE_TTL_SECONDS = 30.0
+_announcement_cache_lock = threading.Lock()
+_announcement_cache: dict[int, tuple[float, AnnouncementConfig | None]] = {}
+
+
+def _invalidate_announcement_for_engine(engine_id: int) -> None:
+    with _announcement_cache_lock:
+        _announcement_cache.pop(engine_id, None)
+
+
+def invalidate_announcement_cache(session: Session | None = None) -> None:
+    """Invalidate the process-local enabled-announcement TTL cache."""
+    with _announcement_cache_lock:
+        if session is None:
+            _announcement_cache.clear()
+        else:
+            _announcement_cache.pop(engine_cache_key(session), None)
+
+
+register_table_cache_invalidator("announcement_config", _invalidate_announcement_for_engine)
+
+
+def _clone_announcement(config: AnnouncementConfig) -> AnnouncementConfig:
+    return AnnouncementConfig(
+        id=config.id,
+        title=config.title,
+        description=config.description,
+        action_label=config.action_label,
+        action_url=config.action_url,
+        enabled=config.enabled,
+        version=config.version,
+        updated_at=config.updated_at,
+        updated_by=config.updated_by,
+    )
 
 
 def get_announcement_config(session: Session) -> AnnouncementConfig | None:
@@ -19,12 +61,26 @@ def get_announcement_config(session: Session) -> AnnouncementConfig | None:
 
 
 def get_enabled_announcement(session: Session) -> AnnouncementConfig | None:
-    return session.exec(
+    bind_key = engine_cache_key(session)
+    now_mono = time.monotonic()
+    with _announcement_cache_lock:
+        cached = _announcement_cache.get(bind_key)
+        if cached is not None and cached[0] > now_mono:
+            return _clone_announcement(cached[1]) if cached[1] is not None else None
+
+    row = session.exec(
         select(AnnouncementConfig).where(
             AnnouncementConfig.id == ANNOUNCEMENT_CONFIG_ID,
             AnnouncementConfig.enabled.is_(True),
         )
     ).first()
+    detached = _clone_announcement(row) if row is not None else None
+    with _announcement_cache_lock:
+        _announcement_cache[bind_key] = (
+            time.monotonic() + _ANNOUNCEMENT_CACHE_TTL_SECONDS,
+            detached,
+        )
+    return _clone_announcement(detached) if detached is not None else None
 
 
 def _audit_value(config: AnnouncementConfig) -> dict[str, object]:
@@ -92,6 +148,7 @@ def update_announcement_config(
             )
             session.commit()
             session.refresh(config)
+            invalidate_announcement_cache(session)
             return config
         except IntegrityError as exc:
             session.rollback()
@@ -171,6 +228,7 @@ def update_announcement_config(
         )
         session.commit()
         session.refresh(updated)
+        invalidate_announcement_cache(session)
         return updated
     except APIException:
         session.rollback()
