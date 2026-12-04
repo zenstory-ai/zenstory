@@ -64,11 +64,10 @@ This wrapper runs lint and tests in Docker mode by default. `--skip-db-tests` ch
 
 `.github/workflows/ci.yml` detects changed backend, frontend, CLI and CI paths, then requires the relevant jobs through `ci-summary`. Backend pytest has three shards and a combined 80% coverage gate. `.github/workflows/e2e.yml` owns browser runs and `e2e-summary`; exact-source main CI and E2E are required for production promotion.
 
-The historical 7/14-day suite-promotion criteria are recorded in the [April lane design](../../docs/archive/design/e2e-lane-governance-2026-04.md). They are not implemented as automatic gates. Change execution scope explicitly in the current scripts/workflow and review its fixtures, runtime and failure evidence.
+Change execution scope explicitly in the current scripts/workflow and review its fixtures, runtime and failure evidence.
 
 ## Other helpers
 
-- `diagnose-gha-failfast.sh <run-id>` or `--sha <commit>` reads check annotations when Actions fail before test execution.
 - `check-workflow-results.mjs` validates CI/E2E result states. Deployment promotion, read-only receipts and staging cutover each have dedicated controls in this directory.
 
 For browser authoring, reports and fixtures, see [the Playwright guide](../../apps/web/e2e/README.md). For production authorization, source receipts, migrations and Worker draining, use [the release contract](../../docs/ops/release-ci-cd.md).

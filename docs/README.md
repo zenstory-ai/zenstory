@@ -27,8 +27,6 @@
 - [发布流程](ops/release-ci-cd.md)：CI、预发布、生产 tag、迁移与 worker 排空
 - [域名与静态页面路由](ops/domain-migration.md)：组织站、工作台和 API 的边界
 
-## 历史记录
-
-[历史目录](archive/README.md)汇总日期化设计、实施计划、QA 和内容批次。记录只证明当时的方案或验证，不代表当前线上状态，也不作为待执行任务。
+## 决策与规范
 
 新行为决策遵循根目录 [AGENTS.md](../AGENTS.md)，记录在 `.agents/notes/`。当前 UI 规范见 [DESIGN.md](../DESIGN.md)。
