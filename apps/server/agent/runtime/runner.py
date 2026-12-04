@@ -1505,6 +1505,9 @@ async def run_native_streaming_agent(
             if defer_wall_clock:
                 assert run_policy is not None
                 run_policy.deferred_wall_clock_exhausted = exhausted_data
+                run_policy.wall_clock_interrupted = bool(
+                    reasoning_deadline_cut or run_meter.wall_clock_landing_exhausted
+                )
             else:
                 yield StreamEvent(type=StreamEventType.ITERATION_EXHAUSTED, data=exhausted_data)
 

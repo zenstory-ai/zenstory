@@ -106,15 +106,16 @@ def test_base_prompt_preserves_character_rules_and_missing_folder_behavior(folde
 
     if character_detection is not None:
         assert prompt.count(character_detection) == 1
-        assert "## 角色资料与范围" not in prompt
+        assert "## 角色资料与维护" not in prompt
         assert "不得猜测角色目录 ID" not in prompt
     elif "character" in folder_ids:
-        assert "只在作者要求建立资料" in prompt
+        assert "## 角色资料与维护" in prompt
+        assert "主动在角色目录为其建卡" in prompt
         assert "新文件仍遵守 create_file → <file> → 内容 → </file>，不得留空。" in prompt
         assert "parent_id='actual-character-id'" in prompt
     else:
-        assert "新角色资料仅在作者要求时创建；不得猜测角色目录 ID。" in prompt
-        assert "## 角色资料与范围" not in prompt
+        assert "当前项目缺少角色目录映射，不得猜测角色目录 ID。" in prompt
+        assert "## 角色资料与维护" not in prompt
     assert DIALOGUE_GUIDELINES not in prompt
     for field in ("role_definition", "capabilities", "content_structure", "file_types", "writing_guidelines"):
         assert config[field] in prompt

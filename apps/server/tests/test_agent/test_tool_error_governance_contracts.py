@@ -696,6 +696,107 @@ async def test_create_file_source_text_long_paste_98_percent_snap_saves_exact_au
     assert executor.create_file.call_args.kwargs["content"] == u2028_paste
 
 
+@pytest.mark.unit
+async def test_create_file_source_text_long_paste_snap_handles_repeated_boundary_lines_and_under_50_line_single_typo():
+    """长粘贴（>=500 字）在以下严格无歧义场景下回切作者原始字节：
+    1) 首/尾行在消息其他位置重复出现，但精确行数窗口唯一命中；
+    2) <50 行的长段落粘贴仅 1 个内部行出现 1-2 字模型复制笔误（编辑距离 <=4）；
+    同时拒绝多处歧义窗口、多行笔误或单行大幅改写。"""
+    # 1) Repeated section delimiter '---' on the last line, unique exact-length window, 1 interior typo
+    body_lines = [
+        "【角色档案：沈清河】",
+        *[
+            f"第{i:02d}段人物背景：沈清河生于青州盐商之家，少年时因家族蒙冤流落北境，练就一手辨毒与机关术，行事克制谨慎。"
+            for i in range(1, 20)
+        ],
+        "---",
+    ]
+    target_paste = "\n".join(body_lines)
+    assert len(target_paste) >= 500
+    assert len(body_lines) == 21  # <50 lines (previously failed 98% line ratio on a single 1-char typo)
+
+    author_message = (
+        "先看第一部分简介。\n---\n\n"
+        f"{target_paste}\n\n"
+        "下面是另一段补充说明。\n---\n请先把沈清河档案原样存下来。"
+    )
+    single_typo_lines = list(body_lines)
+    single_typo_lines[10] = single_typo_lines[10].replace("行事克制谨慎", "行事克制谨严")  # 1 char sub, diff=2
+    req_ctx = AgentRequestContext(
+        session=MagicMock(),
+        user_id="u-1",
+        project_id="p-1",
+        session_id="s-1",
+        author_message=author_message,
+    )
+    executor = MagicMock()
+    executor.create_file.side_effect = lambda **kw: {
+        "id": "char-snap",
+        "title": kw["title"],
+        "file_type": kw["file_type"],
+        "content": kw["content"],
+        "mutation_applied": True,
+    }
+    with patch.object(req_ctx, "executor", return_value=executor):
+        ok = _payload(
+            await mcp_tools.create_file(
+                {"title": "沈清河", "file_type": "character", "source_text": "\n".join(single_typo_lines)},
+                request_context=req_ctx,
+            )
+        )
+    assert ok["status"] == "success"
+    # MUST save 100% original author bytes ("行事克制谨慎"), NOT the model's typo ("谨严")!
+    saved = executor.create_file.call_args.kwargs["content"]
+    assert saved == target_paste
+    assert "行事克制谨慎" in saved
+    assert "谨严" not in saved
+
+    # 2) Same <50-line paste with a paraphrased phrase (>4 char diff) on 1 interior line MUST be rejected!
+    paraphrased_lines = list(body_lines)
+    paraphrased_lines[10] = paraphrased_lines[10].replace("练就一手辨毒与机关术", "精通医术与暗器机关")
+    with patch.object(req_ctx, "executor", return_value=executor):
+        bad_para = _payload(
+            await mcp_tools.create_file(
+                {"title": "沈清河2", "file_type": "character", "source_text": "\n".join(paraphrased_lines)},
+                request_context=req_ctx,
+            )
+        )
+    assert bad_para["status"] == "error"
+    assert bad_para["error_type"] == "source_text_not_in_author_message"
+
+    # 3) Same <50-line paste with 2 interior lines altered (19/21 = 90.5% < 98%) MUST be rejected!
+    two_typos_lines = list(body_lines)
+    two_typos_lines[5] = two_typos_lines[5].replace("谨慎", "谨严")
+    two_typos_lines[10] = two_typos_lines[10].replace("谨慎", "谨严")
+    with patch.object(req_ctx, "executor", return_value=executor):
+        bad_two = _payload(
+            await mcp_tools.create_file(
+                {"title": "沈清河3", "file_type": "character", "source_text": "\n".join(two_typos_lines)},
+                request_context=req_ctx,
+            )
+        )
+    assert bad_two["status"] == "error"
+    assert bad_two["error_type"] == "source_text_not_in_author_message"
+
+    # 4) Ambiguous: two identical-length windows matching both first and last lines MUST be rejected!
+    ambiguous_ctx = AgentRequestContext(
+        session=MagicMock(),
+        user_id="u-1",
+        project_id="p-1",
+        session_id="s-1",
+        author_message=f"{target_paste}\n\n{target_paste}",
+    )
+    with patch.object(ambiguous_ctx, "executor", return_value=executor):
+        bad_ambiguous = _payload(
+            await mcp_tools.create_file(
+                {"title": "沈清河4", "file_type": "character", "source_text": "\n".join(single_typo_lines)},
+                request_context=ambiguous_ctx,
+            )
+        )
+    assert bad_ambiguous["status"] == "error"
+    assert bad_ambiguous["error_type"] == "source_text_not_in_author_message"
+
+
 # ===========================================================================
 # Item 4: read_skill_resource during ui_action="natural_polish"
 # ===========================================================================

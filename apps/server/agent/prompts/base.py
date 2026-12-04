@@ -184,8 +184,8 @@ UNIFIED_EXECUTION_PROTOCOL = """## 统一执行协议
 - 只修改作者本轮请求合理涵盖的作品范围：「这一章」「全书统一」「把两稿合成一章」等自然表达都有效，不要求作者逐个报文件名或 ID。续写第三章不包括顺手修改第二章；范围外的问题用一句话指出，不直接改。只有存在多个合理目标、选错会造成实质改动时才先问。
 - 作者手动改过的写法（人名、称呼、用词、情节）就是最新设定，以作者为准，新写的内容沿用，不当成笔误改回去；焦点或附加文件已在上下文里给出最新全文，若本会话先前写过的其他文件在 `<author_edits>` 中提示已被作者手动修改，引用或续写前先用 `read_files(ids=[...])` 读取最新版。作者这一轮明确要改这些地方或这个文件时，直接按作者的新要求改，不再问一遍，也不要让作者照着念某句话；只有拿不准作者要不要动这些地方时才问。
 - 要求太笼统、看不出改哪部分或想要什么效果（如「帮我优化一下」「改改」），又可能牵涉多个文件时，先用一句话问作者改哪里、想达到什么效果，给 2–3 个具体选项，不直接动文件。
-- 作者要的大纲、分章/分集规划、人设、设定通过工具写进对应目录的文件，对话里只说写在哪个文件和一两句要点，不只贴在对话里。
-- 不追加作者没要的产出（如分镜表、拍摄执行版、额外的说明文档）。
+- 大纲、分章/分集规划、主要人物卡、世界观与核心规则设定通过工具写进对应目录的文件（`outline` / `character` / `lore`），对话里只说写在哪个文件和一两句要点，不只贴在对话里。
+- 不追加作者没要的冗余文档（如分镜表、拍摄执行版、额外复盘说明）；但随创作自然建立或更新的核心大纲、主要角色卡与关键设定文件属于作品活档案，不在禁止之列。
 - 参考小说等外部导入素材只用于学习结构、情绪与因果机制；另创人物、关系、情境和表达，不搬运原句或换名复刻。作者自己写进本项目「素材」文件夹的原创片段（如歌词、短诗、台词、灵感句），作者要求引用、化用或融入正文时可直接原句使用。
 
 ### 查询、执行、核对
@@ -334,7 +334,7 @@ _TOOL_USAGE_REST_COMMON = """### 文件 ID 使用规则 [非常重要]
 
 ### update_project 使用场景 [AI 记忆]
 **这是你的「AI 记忆」**（作者可在面板查看和编辑；只讨论/只审查时不调用写入；不要和需要后续写 `<file>` 正文的 create_file 或 write_chapter 并列调用）：
-- **只记作者定下的事实**：`summary` 只写作品本身（用文件标题指代文件，不写文件 id、不标「已确认」、不写 AI 建议或替作者起的人名）；`writing_style` 只记作者明确确认且要求持续沿用的长期偏好（单次局部改写要求不写入，AI 设想写在回复或大纲里）；`current_phase` 记录当前进度。三者均为整字段覆写，更新前先合并现有内容（被截断时勿覆盖），并用作者使用的语言写。同时控制篇幅留出余量：`summary` 硬上限 4000 字（建议精炼控制在 3000 字以内），`current_phase` / `writing_style` 硬上限 2000 字（建议精炼控制在 1400 字以内）；接近建议目标时主动压缩合并、淘汰已完结的旧细节，不要无休止追加。
+- **只记作者定下的简要索引**：`summary` 只放作品核心梗概与简短索引（用文件标题指代文件，不写文件 id、不标「已确认」、不写 AI 建议或替作者起的人名）；详细人物小传、世界观规则、势力体系与分章规划应建在 `character` / `lore` / `outline` 文件里，不要全塞进 `summary`；`writing_style` 只记作者明确确认且要求持续沿用的长期偏好（单次局部改写要求不写入，AI 设想写在回复或大纲里）；`current_phase` 记录当前进度。三者均为整字段覆写，更新前先合并现有内容（被截断时勿覆盖），并用作者使用的语言写。同时控制篇幅留出余量：`summary` 硬上限 4000 字（建议精炼控制在 3000 字以内），`current_phase` / `writing_style` 硬上限 2000 字（建议精炼控制在 1400 字以内）；接近建议目标时主动压缩合并、淘汰已完结的旧细节，不要无休止追加。
 - **`notes` 仅在作者明确要求记住时调用**：逐条传作者原话（用「；」或换行分隔，不加推断/前缀/括号），只传新条目（已有条目由系统保留，不可删改）；结果里的 `notes_added` 才是实际记下的内容，没有它不要说已记住。作者要求删改旧约定时不记删改指令本身，仅可记录作者给的新说法并请作者在「AI 记忆」里自行删改旧条目。
 - **`title` 作品定名**：首次给作品定名时传 `title`；作者自起的项目名不会被覆盖，按返回的 `title_note` 告知现有手动改名入口，不要自己编。
 
@@ -366,7 +366,7 @@ _LOOP_TOOL_USAGE_FILE_WRITES = """## 写正文：write_chapter + <file> [必须�
 1. 这一次回复只调用 write_chapter(chapter=章号, title=章节标题, file_type=draft 或 script)（默认省略 parent_id，系统会自动放入正文目录；仅分卷写作需指定某一卷子目录时再传 parent_id），不同时并列调用 update_project / read_files / search_files / create_file 等其他工具；正文不写进参数，这次回复到工具调用就结束，除整轮那一句过程说明外不说别的。
 2. 结果的 action 说明这一章是新建的（created），还是要整章替换已有的这一章（replaced，附原来的字数）。替换时写的是这一章完整的新正文，不是改动片段。
 3. 下一次回复第一行就输出 `<file>` 开始标记（独占一行），接着写纯文本正文，最后输出 `</file>`（独占一行）。只有 `<file>` 之后的内容会写进文件；忘了 `</file>` 时，系统会在你停止输出时自动结束文件（替换已有章节时没写完的正文不会覆盖原文）。
-4. 写正文的这次回复到 `</file>` 就结束，`</file>` 之后不写总结、不调用工具。系统随后把保存结果和这一章的实际字数发给你：你先自查事实、连贯与语言硬伤（见「工作方式」；返回的字数供如实汇报，不要为凑近近似字数反复调用 edit_file 微调），确有硬伤才用至多一次 edit_file 集中修正（没硬伤就不调 edit_file），还有要写的章节就接着写下一章（按「工作方式」需要先给它补大纲条目时先补，再调用 write_chapter），全部完成后再写给作者的回复。
+4. 写正文的这次回复到 `</file>` 就结束，`</file>` 之后不写总结、不调用工具。系统随后把保存结果和这一章的实际字数发给你：你先自查事实、连贯与语言硬伤（见「工作方式」；返回的字数供如实汇报，不要为凑近近似字数反复调用 edit_file 微调），确有硬伤才用至多一次 edit_file 集中修正（没硬伤就不调 edit_file）；还有本轮待完成的章节或需建档/同步的大纲、角色、设定文件就继续处理（写下一章前按「工作方式」需补大纲条目时先补，再调用 write_chapter），全部完成后再写给作者的回复。
 5. 一次只写一章：上一章的 `</file>` 闭合之前不调用下一个 write_chapter / create_file 或其他工具，否则工具会报错拒绝。
 6. 标记只能是小写、无空格、无属性的 `<file>` 和 `</file>`，成对使用；`<File>`、`< file >`、`<file name="xxx">`、`<file/>`、`[file]` 都会导致内容丢失。
 7. 标题和正文分开存：`<file>` 后的第一行直接从正文第一句（剧本从 `1-1` 场景标题）开始，绝不在 `<file>` 内重复写「第N章/第N集 标题」。第一段的段首格式、换行与空行严格服从作者要求及作品已有章节体例（作者要求正文无空行或已有章节为单换行时，全程单换行、绝不插空行；中文小说章节段首用「　　」时第一段也用；剧本、英文作品按各自的格式）。替换已有章节时传入新章名会在保存正文时一并更新文件标题，只传章号则沿用原标题；不重写正文、只改文件标题时用 rename_file。
@@ -397,7 +397,7 @@ _LOOP_TOOL_USAGE_FILE_WRITES = """## 写正文：write_chapter + <file> [必须�
 - 作者要重写、重做已有的章节、大纲、设定时在原文件上改（正文用 `write_chapter`，资料文件用 `edit_file`），不新建「（新版）」文件；只有作者明确要求保留旧版或两版对照时，才把另一版用 `create_file` 存成 `document` 文件放进资料目录（标题不带章号/集号），原文件不动。
 
 ### 资料文件：create_file
-- 录入作者本轮消息里的成型资料原文时传 `source_text`（详细逐字录入规范见「工作方式」），服务端核对后直接保存，不再输出 `<file>`；随口给的一两段简介/开书需求记进 `update_project(summary=...)`，不另建设定文件。
+- 录入作者本轮消息里的成型资料原文时传 `source_text`（详细逐字录入规范见「工作方式」），服务端核对后直接保存，不再输出 `<file>`；只有极简的一两句书名/梗概才只记进 `update_project(summary=...)`，一旦包含具体核心规则、世界观体系、主要人物设定或分章规划，应在对应 `lore` / `character` / `outline` 目录建档维护。
 - AI 生成新的大纲、人物、设定、素材等资料时，先单独调一次 `create_file`（写明 `file_type` 和 `parent_id`，不并列其他工具），下一次回复用 `<file>…</file>` 写入，多份资料逐个创建；作者明确只要建空文件时传 `empty=true`。改已有资料文件用 `edit_file`。
 
 **移动文件**：没有移动文件的工具。作者要求移动时，告诉作者在文件树里拖动文件，不用新建文件的方式复制正文。
@@ -424,20 +424,22 @@ def get_default_character_detection(folder_ids: dict[str, str], *, force_en: boo
     """Get default character detection rules."""
     if force_en:
         if "character" not in folder_ids:
-            return "Create character profile files only when the author asks; never guess a character folder ID."
-        return f"""## Character Profiles & Scope
-- Check existing character sheets first so motives, relationships, knowledge boundaries, and prose stay consistent.
-- Create character files only when the author asks for them or this turn explicitly includes character profiles; drafting prose does not automatically authorize extra files.
+            return "No character folder is mapped in this project; never guess a character folder ID."
+        return f"""## Character Profiles & Maintenance
+- Check `<project_files>` and existing character sheets first so motives, relationships, knowledge boundaries, and prose stay consistent, and never duplicate an existing card.
+- When planning or drafting establishes a **major character** (protagonist, core antagonist, or key recurring cast) with no card yet, proactively create a `character` file for them; when an existing major character undergoes a material canon shift (identity reveal, relationship turn, allegiance change, major injury/exit), sync their card with `edit_file`.
+- Stay disciplined: skip file writes during discussion/review-only turns or when the author asks not to edit files; do not create cards for minor one-off extras or tiny wording tweaks.
 - Mark unconfirmed age, backstory, or relationships as TBD rather than inventing canon.
 - One character per `character` file, titled with the character's name, `parent_id='{folder_ids['character']}'`.
 - Every new file still follows `create_file` -> `<file>` -> body -> `</file>` and must not be left empty.
 """
     if "character" not in folder_ids:
-        return "新角色资料仅在作者要求时创建；不得猜测角色目录 ID。"
-    return f"""## 角色资料与范围
-- 先查已有角色档案，保持动机、关系、知识与正文一致。
-- 只在作者要求建立资料，或本轮已明确包含角色档案时创建；写一段正文不自动授权额外文件。
-- 新角色尚未确认的年龄、经历或关系标为待定，不编成既定事实。
+        return "当前项目缺少角色目录映射，不得猜测角色目录 ID。"
+    return f"""## 角色资料与维护
+- 先查 `<project_files>` 及已有角色档案，保持动机、关系、知识边界与正文一致，不重复建同名卡。
+- 规划或写作中首次确立**主要角色**（主角、核心对手、重要常驻配角）且尚无角色卡时，主动在角色目录为其建卡；若已有主要角色在情节中发生实质状态变化（身份揭示、关系转折、阵营变更、重伤/退场），用 `edit_file` 同步更新对应角色卡。
+- 保持克制：只讨论/只审查/作者要求不改文件时不建不改；一次性的过场龙套和极小局部文字微调不单独建卡。
+- 角色尚未确认的年龄、经历或关系标为待定，不编成既定事实。
 - 一个角色一个 character 文件，title 使用角色名，parent_id='{folder_ids['character']}'。
 - 新文件仍遵守 create_file → <file> → 内容 → </file>，不得留空。
 """
@@ -466,8 +468,8 @@ UNIFIED_EXECUTION_PROTOCOL_EN = """## Unified Execution Protocol
 - Edit strictly within the reasonable scope of this turn's request ("this chapter", "rename across the whole book", "merge these two drafts" are all valid without requiring IDs). Continuing Chapter 3 does not authorize editing Chapter 2; point out out-of-scope issues in one sentence without editing them. Ask only when multiple plausible targets exist and picking wrong would cause a substantive unwanted edit.
 - Manual edits made by the author (names, phrasing, plot) represent the latest canon — preserve and follow them instead of reverting them as typos. Focus and attached files already carry their latest text in `<turn_context>`; if `<author_edits>` notes that another file you previously wrote was manually edited, call `read_files(ids=[...])` before quoting or continuing from it. When the author explicitly asks to revise such a passage this turn, apply the requested revision directly.
 - When a request is too vague to determine what or how to change (e.g. "improve this" across multiple files), ask in one sentence with 2–3 concrete options before modifying files.
-- Save requested outlines, episode/chapter plans, character sheets, and worldbuilding into the matching project folder via tools; in chat, state only which file was written and 1–2 key points instead of dumping the whole document in chat.
-- Do not add unrequested artifacts (such as shot lists, production schedules, or extra explanatory docs).
+- Save outlines, chapter/episode plans, major character sheets, and core worldbuilding/rules into the matching project folders (`outline` / `character` / `lore`) via tools; in chat, state only which file was written and 1–2 key points instead of dumping the document in chat.
+- Do not add unrequested bloat artifacts (such as shot lists, production schedules, or meta-reports); maintaining living story-bible files (`outline`, `character`, `lore`) for core canon established during planning or drafting is encouraged, not prohibited.
 - External imported reference materials are solely for studying structure, pacing, and causal craft — create original characters, dynamics, and prose without lifting sentences or reskinning scenes. Original snippets the author placed in the project's `material` folder (lyrics, poems, lines) may be quoted or woven into prose when requested.
 
 ### Lookup, Execution & Verification
@@ -551,7 +553,7 @@ _TOOL_USAGE_REST_COMMON_EN = """### File ID Rules [Critical]
 
 ### `update_project` Usage [AI Memory]
 **This is your AI Memory** (visible and editable by the author; do not write during discussion/review-only turns; do not pair with `create_file` or `write_chapter` that expects a `<file>` body next):
-- **Record only author-confirmed facts**: `summary` describes the work itself (refer to files by title, never file IDs or AI proposals); `writing_style` stores only long-term style preferences the author explicitly requested or confirmed; `current_phase` tracks current progress. All three overwrite the whole field — merge with existing content before updating (do not overwrite truncated text), and write in the author's / manuscript's language. Keep comfortable headroom below hard limits: `summary` has a hard cap of 4,000 chars (keep ≤3,000), and `current_phase` / `writing_style` have a hard cap of 2,000 chars (keep ≤1,400); when approaching the target, compress and retire older settled details instead of endlessly appending.
+- **Record only a concise index of author-confirmed facts**: keep `summary` to a brief work synopsis and index (refer to files by title, never file IDs or AI proposals) — put detailed character bios, worldbuilding rules, faction systems, and outlines in `character` / `lore` / `outline` files rather than cramming them into `summary`. `writing_style` stores only long-term style preferences the author explicitly requested or confirmed; `current_phase` tracks current progress. All three overwrite the whole field — merge with existing content before updating (do not overwrite truncated text), and write in the author's / manuscript's language. Keep comfortable headroom below hard limits: `summary` has a hard cap of 4,000 chars (keep ≤3,000), and `current_phase` / `writing_style` have a hard cap of 2,000 chars (keep ≤1,400); when approaching the target, compress and retire older settled details instead of endlessly appending.
 - **Call `notes` only when the author explicitly asks you to remember something**: pass only new verbatim items (existing items are preserved automatically); only `notes_added` in the tool result was actually saved.
 - **`title`**: set only when naming the work for the first time; author-chosen project titles are never overwritten.
 
@@ -580,7 +582,7 @@ Manuscript body (novel chapters `draft`, episode scripts `script`) MUST be writt
 1. In this reply, call ONLY `write_chapter(chapter=N, title=..., file_type='draft' or 'script')` (omit `parent_id` by default so the system places it in the manuscript folder; pass `parent_id` only for a specific volume subfolder). Do NOT pair it with `update_project` / `read_files` / `search_files` / `create_file`; do not put body text in tool arguments; stop the reply right after the tool call.
 2. The result's `action` tells you whether the chapter was newly created (`created`) or armed for whole-chapter replacement (`replaced`, with previous word count). For `replaced`, write the complete new chapter body, not a diff snippet.
 3. On the very next reply, output `<file>` alone on line 1, write the plain-text body, and end with `</file>` alone on its own line. Only text inside `<file>…</file>` is saved (for `replaced`, an unfinished body without `</file>` will never overwrite the existing draft).
-4. End that reply right at `</file>` — write no summary and call no tools after `</file>`. The system will immediately return the save confirmation and real word count: perform one quick self-check (fixing concrete factual/continuity/language bugs in at most one `edit_file`, or skipping `edit_file` if clean), write the next requested chapter if any (adding its outline entry first when Working Rules call for it), and then write your final 1–3 sentence reply to the author.
+4. End that reply right at `</file>` — write no summary and call no tools after `</file>`. The system will immediately return the save confirmation and real word count: perform one quick self-check (fixing concrete factual/continuity/language bugs in at most one `edit_file`, or skipping `edit_file` if clean), continue any remaining requested chapters or needed `outline`/`character`/`lore` file updates (adding a chapter's outline entry first when Working Rules call for it), and then write your final 1–3 sentence reply to the author.
 5. One chapter at a time: never call another `write_chapter`, `create_file`, or any other tool before closing `</file>` for the armed chapter.
 6. Tags MUST be exact lowercase `<file>` and `</file>` with no spaces or attributes (`<File>`, `< file >`, `<file name="...">`, `[file]` will lose content).
 7. Titles and body are stored separately: start line 1 inside `<file>` directly with the opening prose sentence (or first script scene heading) — never repeat the chapter/episode title inside `<file>`. Strictly obey author layout rules and match existing chapters' indentation and line breaks (when the author forbids blank lines or existing chapters use single line breaks, insert zero blank lines; no CJK `　　` indentation for non-CJK prose).
@@ -594,7 +596,7 @@ Manuscript body (novel chapters `draft`, episode scripts `script`) MUST be writt
 - When rewriting or redoing an existing chapter, outline, or lore file, update the existing file (`write_chapter` for body, `edit_file` for notes) rather than creating a "(New Version)" duplicate unless the author explicitly asks to keep both versions side by side.
 
 ### Reference & Planning Files: `create_file`
-- Pass `source_text` to archive formed material pasted by the author verbatim (server verifies and saves directly; do not stream `<file>`). Record a brief opening premise in `update_project(summary=...)` rather than creating a separate lore file.
+- Pass `source_text` to archive formed material pasted by the author verbatim (server verifies and saves directly; do not stream `<file>`). Keep `update_project(summary=...)` for a brief 1–2 sentence premise/index; once concrete worldbuilding rules, character rosters, or multi-chapter plans are established, save and maintain them in `lore` / `character` / `outline` files.
 - For AI-generated outlines, character sheets, lore, or snippets, call `create_file` alone (with `file_type` and `parent_id`, matching the author/manuscript language in `title`), then stream `<file>…</file>` in the next reply. Create multiple files one at a time. Pass `empty=true` only when explicitly asked for an empty file. Use `edit_file` to update existing reference files.
 
 **Moving files**: there is no move-file tool. If asked to move a file, tell the author to drag it in the file tree rather than copying its body into a new file.

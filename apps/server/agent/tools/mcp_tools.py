@@ -700,6 +700,7 @@ _AUTHOR_LINE_ITER_RE = re.compile(r"[^\r\n]*(?:\r\n|\r|\n|$)")
 _CANONICAL_LINE_SEP = r"[ \t]*(?:\r\n|\r|\n)(?:[ \t]*(?:\r\n|\r|\n))*"
 _SOURCE_SNAP_MIN_CHARS = 500
 _SOURCE_SNAP_MIN_LINE_MATCH_RATIO = 0.98
+_SOURCE_SNAP_SINGLE_LINE_MAX_CHAR_DIFF = 4
 _SOURCE_QUOTE_FOLD_TABLE = str.maketrans(
     {
         **dict.fromkeys('"“”„＂「」«»', '"'),
@@ -831,11 +832,13 @@ def _match_verbatim_author_span(author_message: str, source_text: str) -> str | 
 
 
 def _match_long_paste_verbatim_snap(author_message: str, source_text: str) -> str | None:
-    """长原文粘贴（>=500 字符）的 98% 逐行对齐回切：返回作者消息原始字节切片。
+    """长原文粘贴（>=500 字符）的逐行对齐回切：返回作者消息原始字节切片。
 
-    仅在首尾非空行各自在作者消息中按顺序唯一命中、行数完全一致（禁止跳段/漏行/插行）、
-    且至少 98% 的非空行在 NFC + 弯直引号归一化后一致、差异字符极少（容忍模型 JSON 复制偶发的 1–3 个乱码/错字，如 U+FFFD）时生效，
-    落库始终取作者原始切片 author_message[start:end]，保证 100% 作者原文保真。
+    仅在作者消息中存在唯一一个行数完全一致（禁止跳段/漏行/插行）且首尾非空行匹配的连续窗口、
+    且满足以下任一严格条件时生效：
+    - 至少 98% 的非空行在 NFC + 弯直引号归一化后完全一致；或
+    - 至少 3 行且仅 1 个内部行存在极小字符差异（编辑距离 <= 4，容忍长段落粘贴 <50 行时模型 JSON 复制偶发的 1–2 个错字/乱码/漏字）；
+    且总差异字符不超过 max(10, 2%)。落库始终取作者原始切片 author_message[start:end]，保证 100% 作者原文保真。
     """
     from difflib import SequenceMatcher
 
@@ -860,16 +863,19 @@ def _match_long_paste_verbatim_snap(author_message: str, source_text: str) -> st
         first_l = first_cand.lstrip(" \t")
         first_hits = [idx for idx, text in enumerate(norm_author_lines) if text.lstrip(" \t") == first_l]
     last_hits = [idx for idx, text in enumerate(norm_author_lines) if text == last_cand]
-    if len(first_hits) != 1 or len(last_hits) != 1:
+    window = len(cand_lines)
+    last_hit_set = set(last_hits)
+    candidate_windows = [
+        (first_idx, first_idx + window - 1)
+        for first_idx in first_hits
+        if (first_idx + window - 1) in last_hit_set
+    ]
+    if len(candidate_windows) != 1:
         return None
-    first_idx, last_idx = first_hits[0], last_hits[0]
-    if first_idx >= last_idx:
-        return None
+    first_idx, last_idx = candidate_windows[0]
 
     slice_lines = author_lines[first_idx : last_idx + 1]
     norm_slice_lines = norm_author_lines[first_idx : last_idx + 1]
-    if len(slice_lines) != len(cand_lines):
-        return None
 
     exact_count = 0
     mismatched_pairs: list[tuple[str, str]] = []
@@ -881,9 +887,6 @@ def _match_long_paste_verbatim_snap(author_message: str, source_text: str) -> st
         else:
             mismatched_pairs.append((author_text, cand_text))
 
-    if exact_count / len(cand_lines) < _SOURCE_SNAP_MIN_LINE_MATCH_RATIO:
-        return None
-
     raw_slice = author_message[slice_lines[0][0] : slice_lines[-1][1]].replace("\r\n", "\n").replace("\r", "\n")
     char_diff = 0
     for author_text, cand_text in mismatched_pairs:
@@ -891,6 +894,15 @@ def _match_long_paste_verbatim_snap(author_message: str, source_text: str) -> st
             block.size for block in SequenceMatcher(None, author_text, cand_text, autojunk=False).get_matching_blocks()
         )
         char_diff += (len(author_text) + len(cand_text)) - 2 * matched_chars
+
+    line_ratio_ok = exact_count / len(cand_lines) >= _SOURCE_SNAP_MIN_LINE_MATCH_RATIO
+    single_line_typo_ok = (
+        len(cand_lines) >= 3
+        and len(mismatched_pairs) == 1
+        and char_diff <= _SOURCE_SNAP_SINGLE_LINE_MAX_CHAR_DIFF
+    )
+    if not (line_ratio_ok or single_line_typo_ok):
+        return None
     if char_diff > max(10, int(len(raw_slice) * 0.02)):
         return None
     return raw_slice

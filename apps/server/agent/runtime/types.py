@@ -40,13 +40,16 @@ def usage_output_tokens(usage: Any) -> int:
 class RunExecutionPolicy:
     """外层单循环交给 runner 的单次 run 收尾策略。
 
-    ``defer_wall_clock_soft_landing=True``（例如保存后自查 run）：触发墙钟软着陆时不直接发
+    ``defer_wall_clock_soft_landing=True``：触发墙钟软着陆时不直接发
     ``ITERATION_EXHAUSTED``，改为记到 ``deferred_wall_clock_exhausted`` 并正常 ``end_turn``，
-    由外层循环核验结构化完成事实后决定收尾或补发暂停卡。
+    由外层循环核验结构化完成事实后决定正常收尾（含补发确定性已保存说明）或补发暂停卡。
+    ``wall_clock_interrupted`` 标记本次墙钟软着陆是否由思考截停（``reasoning_deadline_cut``）
+    或收尾拦截耗尽（``wall_clock_landing_exhausted``）强制中断，而非模型自然收束。
     """
 
     defer_wall_clock_soft_landing: bool = False
     deferred_wall_clock_exhausted: dict[str, Any] | None = None
+    wall_clock_interrupted: bool = False
     soft_stopped_by_breaker: bool = False
 
 

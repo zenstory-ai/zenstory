@@ -137,62 +137,67 @@ _BODY_SAVED_SELF_CHECK = (
     "现在直接对照上方刚写完的正文做一次快速自查（只写资料文件时跳过；不要调 read_files 重读刚写完的章节）：\n"
     "- 事实与连贯：核对关键人名字形、称谓设定、时间线与大纲要点是否一致，有无提前剧透后续情节；\n"
     "- 完整性与字面硬伤：检查是否完整收束无截断、有无明显错别字或误混外文词；\n"
-    "- 仅在确凿硬伤时改一次：合并进单次 edit_file 修正后即停，"
-    "切勿为凑近似字数、润色措辞或顺手改大纲调用 edit_file，也不能再调 write_chapter 重写本章。"
+    "- 仅在确凿硬伤时改一次：合并进单次 edit_file 修正正文即停，切勿为凑字数或润色措辞反复改正文/大纲，也勿重调 write_chapter；"
+    "若本章新确立或改写了核心剧情、主要角色或设定，按需同步对应大纲/角色/设定文件。"
 )
 _BODY_SAVED_SELF_CHECK_EN = (
     "Do one quick self-check directly against the newly written text above "
     "(skip if only notes files were written; do not call read_files to re-read it):\n"
     "- Facts & continuity: verify key names, timeline, outline beats, and no premature spoilers;\n"
     "- Completeness & clear errors: check for a clean ending (no truncation), typos, or stray foreign words;\n"
-    "- Fix hard errors at most once: batch concrete fixes into one edit_file then stop; "
-    "never call edit_file for approximate word-count churn, micro-polishing, or outline tweaks, and do not re-call write_chapter on this chapter."
+    "- Fix hard errors in the chapter at most once: batch concrete fixes into one edit_file then stop; "
+    "never churn edit_file for approximate word-count padding or polishing on drafts/outlines, and do not re-call write_chapter on this chapter. "
+    "If this chapter established or materially changed key plot, major characters, or lore, sync the matching outline/character/lore file as needed."
 )
 # 正文写完、回复停在 </file> 上时的续跑说明（相当于工具结果）：保存的文件与真实字数由调用方附在后面。
 _BODY_SAVED_CONTEXT = (
     "[系统提醒] 上一次回复写完的正文已保存：{titles}。这是系统的续跑说明，不是作者的新消息。\n"
     f"{_BODY_SAVED_SELF_CHECK}\n"
-    "作者这一轮要求的章节还没写完就接着写下一章（按「工作方式」需要先补大纲条目时先补，再调用 write_chapter）；"
+    "作者这一轮要求的章节或待建/待同步的大纲、角色、设定文件还没完成就继续处理"
+    "（写下一章前按「工作方式」需补大纲条目时先补，再调用 write_chapter）；"
     "全部完成后用一到三句话回复作者，字数只报下面的真实字数。"
 )
 _BODY_SAVED_CONTEXT_EN = (
     "[System note] The body written in the previous response is saved: {titles}. "
     "This is a system continuation, not a new author message.\n"
     f"{_BODY_SAVED_SELF_CHECK_EN}\n"
-    "If chapters the author asked for this turn are still unwritten, continue with the next one "
-    "(add its outline entry first if needed, then call write_chapter); when everything is done, reply to the author "
-    "in one to three sentences, reporting only the real word counts below. Keep the author's language."
+    "If requested chapters or remaining outline/character/lore files for this turn are still unfinished, "
+    "continue with the next one (add a chapter's outline entry first if needed, then call write_chapter); "
+    "when everything is done, reply to the author in one to three sentences, reporting only the real word counts below. "
+    "Keep the author's language."
 )
 # 正文之后已经给作者写过总结时的续跑说明（这次运行没有停在 </file> 上）：照样自查，但不重复那段总结。
 _BODY_SAVED_REPLIED_CONTEXT = (
     "[系统提醒] 上一次回复写完的正文已保存：{titles}，你也已经回复过作者。这是系统的续跑说明，不是作者的新消息。\n"
     f"{_BODY_SAVED_SELF_CHECK}\n"
-    "作者这一轮要求的章节还没写完就接着写下一章（按「工作方式」需要先补大纲条目时先补，再调用 write_chapter）。"
-    "不要重复刚才给作者的总结：改了正文或又写了新章节时，用一两句话只说改了哪里、新写了哪一章，字数只报下面的真实字数；"
+    "作者这一轮要求的章节或待建/待同步的大纲、角色、设定文件还没完成就继续处理"
+    "（写下一章前按「工作方式」需补大纲条目时先补，再调用 write_chapter）。"
+    "不要重复刚才给作者的总结：改了正文、同步了资料或又写了新章节时，用一两句话只说改了哪里、新写了什么，字数只报下面的真实字数；"
     "什么都没改、也没有要接着写的，只回复一句「自查过了，没有需要改的地方。」"
 )
 _BODY_SAVED_REPLIED_CONTEXT_EN = (
     "[System note] The body written in the previous response is saved: {titles}, and you have already replied to the "
     "author. This is a system continuation, not a new author message.\n"
     f"{_BODY_SAVED_SELF_CHECK_EN}\n"
-    "If chapters the author asked for this turn are still unwritten, continue with the next one "
-    "(add its outline entry first if needed, then call write_chapter). Do not repeat your earlier summary: if you "
-    "changed text or wrote another chapter, end with one or two sentences saying only what changed or which chapter "
-    "is new, reporting only the real word counts below; otherwise reply with one sentence saying the self-check found "
-    "nothing to fix. Keep the author's language."
+    "If requested chapters or remaining outline/character/lore files for this turn are still unfinished, "
+    "continue with the next one (add a chapter's outline entry first if needed, then call write_chapter). "
+    "Do not repeat your earlier summary: if you changed text, synced reference files, or wrote another chapter, "
+    "end with one or two sentences saying only what changed or was added, reporting only the real word counts below; "
+    "otherwise reply with one sentence saying the self-check found nothing to fix. Keep the author's language."
 )
 # 自查过的文件又写了一遍之后的续跑说明：不再自查，接着做剩下的事或回复作者。
 _BODY_RESAVED_CONTEXT = (
     "[系统提醒] 上一次回复写完的正文已保存：{titles}。这是系统的续跑说明，不是作者的新消息。"
-    "这一章已经自查过，不要再改它；作者这一轮要求的章节还没写完就接着写下一章（按「工作方式」需要先给它补大纲条目时先补，再调用 write_chapter），"
+    "这一章已经自查过，不要再改它；作者这一轮要求的章节或待建/待同步的大纲、角色、设定文件还没完成就继续处理"
+    "（写下一章前按「工作方式」需补大纲条目时先补，再调用 write_chapter），"
     "全部完成后用一到三句话回复作者，字数只报下面的真实字数。"
 )
 _BODY_RESAVED_CONTEXT_EN = (
     "[System note] The body written in the previous response is saved: {titles}. This is a system continuation, "
-    "not a new author message. This chapter was already self-checked; do not change it again. If chapters the author "
-    "asked for this turn are still unwritten, continue with the next one (if the working rules call for its outline entry "
-    "first, add it, then call write_chapter); otherwise reply to the author in "
-    "one to three sentences, reporting only the real word counts below. Keep the author's language."
+    "not a new author message. This chapter was already self-checked; do not change it again. If requested chapters "
+    "or remaining outline/character/lore files for this turn are still unfinished, continue with the next one "
+    "(if the working rules call for its outline entry first, add it, then call write_chapter); otherwise reply to "
+    "the author in one to three sentences, reporting only the real word counts below. Keep the author's language."
 )
 # 整章替换的新正文没写完（没有 </file>）、也没能在本轮重试时的续跑说明：如实说明原文没动，不说已保存。
 _REPLACE_UNSAVED_CONTEXT = (
@@ -506,6 +511,51 @@ def _can_soft_land_self_check(
     )
 
 
+def _can_soft_land_after_saved_body(
+    req_ctx: AgentRequestContext,
+    *,
+    wall_clock_interrupted: bool,
+    output_capped: bool,
+    ended_on_closed_file: bool,
+    new_saved_content: set[str],
+    cut_bodies: Sequence[Any],
+    textual_calls: Sequence[Any],
+    has_steering: bool,
+) -> bool:
+    """正文写入 run 在 </file> 完整落库后撞上内层墙钟软着陆，仅剩写后自查时可正常收尾。"""
+    return (
+        bool(new_saved_content)
+        and ended_on_closed_file
+        and not (
+            wall_clock_interrupted
+            or output_capped
+            or req_ctx.has_pending_empty_file()
+            or req_ctx.unsaved_chapter_replacement_ids()
+            or cut_bodies
+            or textual_calls
+            or has_steering
+        )
+    )
+
+
+def _saved_content_titles(
+    req_ctx: AgentRequestContext,
+    read_guard: RepeatReadGuard,
+    new_saved_content: set[str],
+) -> list[str]:
+    unsaved_ids = req_ctx.unsaved_chapter_replacement_ids()
+    saved_bodies = req_ctx.saved_bodies_this_request()
+    written = {
+        **read_guard.files_written,
+        **{fid: read_guard.files_written.get(fid) or t for fid, t in saved_bodies.items()},
+    }
+    saved = {fid: t for fid, t in written.items() if fid not in unsaved_ids}
+    content_ids = set(req_ctx.saved_content_body_ids()) - unsaved_ids
+    return [t for fid, t in saved.items() if fid in content_ids and t] or [
+        t for fid, t in saved.items() if fid in new_saved_content and t
+    ]
+
+
 async def run_loop_agent_streaming(
     state: WritingState,
     *,
@@ -617,6 +667,7 @@ async def run_loop_agent_streaming(
             runs += 1
             in_self_check = pending_self_check
             run_saved_titles = list(followup_saved_titles)
+            run_ended_on_file = followup_ended_on_file
             pending_self_check = False
             followup_ended_on_file = False
             followup_saved_titles = []
@@ -633,7 +684,7 @@ async def run_loop_agent_streaming(
             errored = False
             tool_call_exhausted = False
             deferred_exhausted: StreamEvent | None = None
-            run_policy = RunExecutionPolicy(defer_wall_clock_soft_landing=in_self_check)
+            run_policy = RunExecutionPolicy(defer_wall_clock_soft_landing=True)
             create_ids: set[str] = set()
             failed_ids: set[str] = set()
             # 这次 run 最后一次模型响应撞上了输出上限（runner 在 MESSAGE_END 上的结构化标记）。
@@ -695,7 +746,7 @@ async def run_loop_agent_streaming(
                 yield event
 
             if run_policy.deferred_wall_clock_exhausted is not None and not errored:
-                cut_after_self_check = req_ctx.take_cut_bodies()
+                cut_after_landing = req_ctx.take_cut_bodies()
                 boundary_steering = await _drain_boundary_steering(get_steering_messages)
                 if boundary_steering:
                     append_pending_steering(state, [msg["content"] for msg in boundary_steering])
@@ -703,20 +754,23 @@ async def run_loop_agent_streaming(
 
                     for msg in boundary_steering:
                         yield steering_received_event(message_id=msg["id"], preview=msg["content"][:50])
-                textual_calls_after_self_check = (
+                textual_calls_after_landing = (
                     unexecuted_tool_protocol(tail_text, frozenset(LOOP_TOOL_NAMES))
                     if not unexecuted_reported
                     else []
                 )
-                if _can_soft_land_self_check(
+                has_steering_after_landing = bool(mid_run_steering or boundary_steering)
+                ended_on_closed_file = ends_on_file_block(tail_text)
+                new_saved_after_landing = set(req_ctx.saved_content_body_ids()) - self_checked_ids
+                if in_self_check and _can_soft_land_self_check(
                     req_ctx,
                     output_capped=output_capped,
                     created_files=bool(create_ids - failed_ids),
                     run_resumed=run_resumed,
                     self_checked_ids=self_checked_ids,
-                    cut_bodies=cut_after_self_check,
-                    textual_calls=textual_calls_after_self_check,
-                    has_steering=bool(mid_run_steering or boundary_steering),
+                    cut_bodies=cut_after_landing,
+                    textual_calls=textual_calls_after_landing,
+                    has_steering=has_steering_after_landing,
                 ):
                     log_with_context(
                         logger,
@@ -725,8 +779,54 @@ async def run_loop_agent_streaming(
                         runs=runs,
                         saved_count=len(run_saved_titles),
                     )
+                    if run_ended_on_file and not tail_text.strip():
+                        yield StreamEvent(
+                            type=StreamEventType.TEXT,
+                            data={
+                                "text": run_support.wrap_up_self_check_skipped_text(
+                                    english, run_saved_titles
+                                )
+                            },
+                        )
                     terminated = True
                     break
+                if not in_self_check and _can_soft_land_after_saved_body(
+                    req_ctx,
+                    wall_clock_interrupted=run_policy.wall_clock_interrupted,
+                    output_capped=output_capped,
+                    ended_on_closed_file=ended_on_closed_file,
+                    new_saved_content=new_saved_after_landing,
+                    cut_bodies=cut_after_landing,
+                    textual_calls=textual_calls_after_landing,
+                    has_steering=has_steering_after_landing,
+                ):
+                    saved_titles = _saved_content_titles(req_ctx, read_guard, new_saved_after_landing)
+                    log_with_context(
+                        logger,
+                        20,  # INFO
+                        "Loop agent finishing cleanly after saved chapter body soft-landed near wrap-up",
+                        runs=runs,
+                        saved_count=len(saved_titles),
+                    )
+                    yield StreamEvent(
+                        type=StreamEventType.TEXT,
+                        data={"text": run_support.wrap_up_self_check_skipped_text(english, saved_titles)},
+                    )
+                    terminated = True
+                    break
+                if (
+                    ended_on_closed_file
+                    and not run_policy.wall_clock_interrupted
+                    and not req_ctx.has_pending_empty_file()
+                    and not req_ctx.unsaved_chapter_replacement_ids()
+                    and not cut_after_landing
+                ):
+                    # 资料文件等（非正文写后自查）停在 </file> 上撞上内层墙钟软着陆：
+                    # 照旧发 wall_clock 暂停卡，但先补一句确定性收尾说明避免聊天正文空白。
+                    yield StreamEvent(
+                        type=StreamEventType.TEXT,
+                        data={"text": await run_support.wrap_up_text(english, request_context=req_ctx)},
+                    )
                 tool_call_exhausted = True
                 deferred_exhausted = StreamEvent(
                     type=StreamEventType.ITERATION_EXHAUSTED,

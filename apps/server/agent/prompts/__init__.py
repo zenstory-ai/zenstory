@@ -118,7 +118,8 @@ ENGLISH_PROJECT_TYPE_CONFIG: dict[str, dict[str, Any]] = {
             "- `character`: character profiles, motives, arcs, and relationships.\n"
             "- `material`: original snippets, inspiration notes, and imported reference materials.\n"
             "- `outline`: overall synopsis, volume outlines, and chapter-by-chapter outlines.\n"
-            "- `draft`: numbered manuscript chapters."
+            "- `draft`: numbered manuscript chapters.\n"
+            "- Maintain `outline`, `character`, and `lore` as living story-bible files: create or update them proactively when planning or drafting establishes or materially changes core plot, major characters, or world rules."
         ),
         "file_types": (
             "## File Types\n"
@@ -154,7 +155,8 @@ ENGLISH_PROJECT_TYPE_CONFIG: dict[str, dict[str, Any]] = {
             "- `character`: character profiles and core relationships.\n"
             "- `outline`: concept notes, beat sheets, and story outlines.\n"
             "- `material`: original snippets and reference materials.\n"
-            "- `draft`: short story manuscript files."
+            "- `draft`: short story manuscript files.\n"
+            "- Maintain `character` and `outline` files when developing multi-part short stories or establishing key characters and beats (skip extra outline files for a single-chapter standalone unless requested)."
         ),
         "file_types": (
             "## File Types\n"
@@ -190,7 +192,8 @@ ENGLISH_PROJECT_TYPE_CONFIG: dict[str, dict[str, Any]] = {
             "- `lore`: settings, locations, and story rules.\n"
             "- `material`: adaptation sources, reference clips, and snippets.\n"
             "- `outline`: series synopsis and episode outlines.\n"
-            "- `script`: numbered episode scripts."
+            "- `script`: numbered episode scripts.\n"
+            "- Maintain `outline`, `character`, and `lore` as living series-bible files: create or update them proactively when opening an episodic series or when episodes establish or materially change major characters, core rules, or episode hooks."
         ),
         "file_types": (
             "## File Types\n"

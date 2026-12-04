@@ -495,7 +495,7 @@ async def test_self_check_run_soft_landing_on_wall_clock_finishes_cleanly_withou
         events = [event async for event in run_loop_agent_streaming(_state(user_message="写第4章", run_meter=meter))]
 
     assert run_count == 2
-    assert seen_defer_flags == [False, True]
+    assert seen_defer_flags == [True, True]
     assert not [e for e in events if e.type == StreamEventType.ITERATION_EXHAUSTED]
     msg_ends = [e.data for e in events if e.type == StreamEventType.MESSAGE_END]
     assert [m["stop_reason"] for m in msg_ends] == ["end_turn", "end_turn"]
@@ -666,6 +666,222 @@ async def test_runner_and_engine_end_to_end_deferred_wall_clock_policy():
     exhausted = [e for e in sse_events if getattr(e.type, "value", "") == "iteration_exhausted"]
     assert exhausted == []
     assert adapter.get_last_message_metadata()["stop_reason"] == "end_turn"
+
+
+@pytest.mark.parametrize(
+    ("english", "title", "expected_snippet", "forbidden_snippet"),
+    [
+        (False, "第十章 夜雨", "《第十章 夜雨》已保存", "回复「继续」"),
+        (True, "Chapter 10: Night Rain", '"Chapter 10: Night Rain" saved', 'Reply "continue"'),
+    ],
+)
+async def test_chapter_write_run_soft_landing_on_wall_clock_after_file_block_finishes_cleanly_with_saved_summary(
+    english: bool,
+    title: str,
+    expected_snippet: str,
+    forbidden_snippet: str,
+):
+    """OBS-05 回归：真实 runner + engine + StreamAdapter 联调。
+    写章 run 本身在 </file> 写完落库后撞上内层 wall_clock 软着陆（无任何 </file> 后的聊天回复）时，
+    不得留下空白正文 + wall_clock 暂停卡；应补发确定性的已保存说明并按 end_turn 正常收尾。"""
+    from unittest.mock import AsyncMock
+
+    from agent.loop.engine import run_loop_agent_streaming
+    from agent.runtime.types import ResponseDone, TextDelta
+    from agent.stream_adapter import StreamAdapter, StreamAdapterConfig
+
+    meter = AgentRunMeter(wrap_up_after_s=600)
+
+    class _ChapterSoftLandClient:
+        served_model = "mock-model"
+
+        def __init__(self) -> None:
+            self._turn = 0
+
+        async def stream_turn(self, _turn_input):
+            self._turn += 1
+            if self._turn == 1:
+                yield ResponseDone(
+                    output_items=[
+                        {
+                            "type": "function_call",
+                            "call_id": "wc-10",
+                            "name": "write_chapter",
+                            "arguments": "{}",
+                        }
+                    ]
+                )
+                return
+            body = "<file>\n" + ("夜雨敲窗，灯影摇曳。" * 40) + "\n</file>"
+            yield TextDelta(delta=body)
+            yield ResponseDone(
+                output_items=[
+                    {
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [{"type": "output_text", "text": body}],
+                    }
+                ]
+            )
+
+    state = _state(
+        user_message="写第十章正文",
+        run_meter=meter,
+        language="en" if english else "zh",
+    )
+    req_ctx = state["request_context"]
+
+    async def fake_write_chapter(_args):
+        # 模拟写章定位后进入第 2 次模型调用前已跨过 wrap_up_after_s，触发内层 LOOP_TIME_LANDING_PROMPT。
+        meter.wrap_up_after_s = 0
+        req_ctx.set_pending_empty_file("ch10", title)
+        return json.dumps(
+            {
+                "status": "success",
+                "data": {
+                    "id": "ch10",
+                    "title": title,
+                    "file_type": "draft",
+                    "action": "created",
+                    "awaiting_body": True,
+                },
+            },
+            ensure_ascii=False,
+        )
+
+    adapter = StreamAdapter(StreamAdapterConfig(request_context=req_ctx, run_meter=meter))
+    with (
+        patch.object(adapter, "_save_file_content_sync", return_value=(True, True)),
+        patch("agent.runtime.runner.FailoverStreamClient", return_value=_ChapterSoftLandClient()),
+        patch("agent.runtime.runner._preferred_model_name", AsyncMock(return_value="mock-model")),
+        patch("agent.runtime.usage_metering.schedule_llm_usage_record"),
+        patch.dict("agent.runtime.tool_executor.TOOL_FUNCTIONS", {"write_chapter": fake_write_chapter}),
+    ):
+        sse_events = [
+            sse async for sse in adapter.process_workflow_events(run_loop_agent_streaming(state))
+        ]
+
+    exhausted = [e for e in sse_events if getattr(e.type, "value", "") == "iteration_exhausted"]
+    assert exhausted == []
+    assert adapter.get_last_message_metadata()["stop_reason"] == "end_turn"
+    chat_text = "".join(
+        str(e.data.get("text") or "")
+        for e in sse_events
+        if getattr(e.type, "value", "") == "content"
+    )
+    assert expected_snippet in chat_text
+    assert "夜雨敲窗" not in chat_text  # 正文已写入文件而非漏入聊天
+    assert forbidden_snippet not in chat_text
+    assert not req_ctx.has_pending_empty_file()
+    assert state.get("run_items")
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["summary_after_file", "outline_only", "pending_empty_file", "wall_clock_interrupted", "steering_present"],
+)
+async def test_chapter_write_run_soft_landing_keeps_pause_card_when_not_clean_content_file_end(case: str):
+    """非「完整正文刚在 </file> 落库且仅剩自查」场景撞上内层 wall_clock 软着陆时，照旧保留 wall_clock 暂停卡。"""
+    from agent.loop.engine import run_loop_agent_streaming
+
+    meter = AgentRunMeter(wrap_up_after_s=0)
+    steering = iter([[{"id": "st-1", "content": "顺便改一下结局"}]]) if case == "steering_present" else iter([])
+
+    async def get_steering(**_kwargs):
+        return next(steering, [])
+
+    async def fake_runner(*, state, agent_type, system_prompt, get_steering_messages=None, run_policy=None, **_kwargs):
+        assert run_policy is not None and run_policy.defer_wall_clock_soft_landing is True
+        req_ctx = state["request_context"]
+        yield StreamEvent(type=StreamEventType.MESSAGE_START, data={"agent_type": agent_type})
+        for ev in _create_events():
+            yield ev
+        if case == "outline_only":
+            req_ctx.mark_chapter_body_saved("o1", "分章大纲", "outline")
+            yield _BODY
+        elif case == "summary_after_file":
+            req_ctx.mark_chapter_body_saved("ch10", "第十章", "draft")
+            yield _BODY
+            yield StreamEvent(type=StreamEventType.TEXT, data={"text": "第十章已保存，第十一章请回复继续。"})
+        elif case == "pending_empty_file":
+            req_ctx.mark_chapter_body_saved("ch10", "第十章", "draft")
+            req_ctx.set_pending_empty_file("ch11", "第十一章")
+            yield _BODY
+        elif case == "wall_clock_interrupted":
+            req_ctx.mark_chapter_body_saved("ch10", "第十章", "draft")
+            yield _BODY
+            run_policy.wall_clock_interrupted = True
+        else:
+            req_ctx.mark_chapter_body_saved("ch10", "第十章", "draft")
+            yield _BODY
+        run_policy.deferred_wall_clock_exhausted = {
+            "layer": "tool_call",
+            "limit": "wall_clock",
+            "reason": "时间快用完了",
+        }
+        state["run_items"] = [{"role": "user", "content": "x"}]
+        yield StreamEvent(type=StreamEventType.MESSAGE_END, data={"stop_reason": "end_turn"})
+
+    with (
+        patch("agent.loop.engine.run_native_streaming_agent", fake_runner),
+        patch("agent.loop.run_support._ai_messages_left_today", return_value=True),
+        patch("agent.core.empty_files.probe_pending_file_body", return_value="empty"),
+        patch("agent.core.empty_files.rollback_unfinished_empty_files", return_value={"ch11"}),
+    ):
+        events = [
+            e
+            async for e in run_loop_agent_streaming(
+                _state(user_message="写第十章", run_meter=meter),
+                get_steering_messages=get_steering if case == "steering_present" else None,
+            )
+        ]
+
+    [card] = [e.data for e in events if e.type == StreamEventType.ITERATION_EXHAUSTED]
+    assert card["limit"] == "wall_clock"
+    if case == "outline_only":
+        texts = "".join(str(e.data.get("text") or "") for e in events if e.type == StreamEventType.TEXT)
+        assert run_support.WRAP_UP_TEXT in texts
+    if case == "pending_empty_file":
+        assert card["rolled_back_files"] == [{"file_id": "ch11", "title": "第十一章"}]
+
+
+async def test_self_check_run_soft_landing_without_reply_after_file_block_emits_saved_summary():
+    """第 1 次 run 停在 </file> 上，第 2 次自查 run 撞上内层 wall_clock 且未产出任何聊天文字时，补发确定性已保存说明。"""
+    from agent.loop.engine import run_loop_agent_streaming
+
+    meter = AgentRunMeter(wrap_up_after_s=600)
+    run_count = 0
+
+    async def two_runs(*, state, agent_type, system_prompt, get_steering_messages=None, run_policy=None, **_kwargs):
+        nonlocal run_count
+        run_count += 1
+        yield StreamEvent(type=StreamEventType.MESSAGE_START, data={"agent_type": agent_type})
+        if run_count == 1:
+            state["request_context"].mark_chapter_body_saved("ch4", "第4章 死册与名额", "draft")
+            for ev in _create_events():
+                yield ev
+            yield _BODY
+            state["run_items"] = [{"role": "user", "content": "x"}]
+            yield StreamEvent(type=StreamEventType.MESSAGE_END, data={"stop_reason": "end_turn"})
+            return
+        assert run_policy is not None and run_policy.defer_wall_clock_soft_landing is True
+        run_policy.deferred_wall_clock_exhausted = {
+            "layer": "tool_call",
+            "limit": "wall_clock",
+            "reason": "时间快用完了",
+        }
+        run_policy.wall_clock_interrupted = True
+        yield StreamEvent(type=StreamEventType.MESSAGE_END, data={"stop_reason": "end_turn"})
+
+    with patch("agent.loop.engine.run_native_streaming_agent", two_runs):
+        events = [event async for event in run_loop_agent_streaming(_state(user_message="写第4章", run_meter=meter))]
+
+    assert run_count == 2
+    assert not [e for e in events if e.type == StreamEventType.ITERATION_EXHAUSTED]
+    texts = "".join(str(e.data.get("text") or "") for e in events if e.type == StreamEventType.TEXT)
+    assert "《第4章 死册与名额》已保存" in texts
+    assert "回复「继续」" not in texts
+
 
 
 

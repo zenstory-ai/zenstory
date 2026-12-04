@@ -395,21 +395,24 @@ def test_turn_context_injects_compact_deterministic_project_files_manifest(db_se
 
     assert PROJECT_FILES_OPEN in turn.text and PROJECT_FILES_CLOSE in turn.text
     manifest = turn.text.split(PROJECT_FILES_OPEN, 1)[1].split(PROJECT_FILES_CLOSE, 1)[0].strip()
-    lines = [line for line in manifest.splitlines() if line.strip()]
+    item_lines = [line for line in manifest.splitlines() if line.startswith("- [")]
 
     # Folders and soft-deleted files excluded.
     assert folder.id not in manifest
     assert deleted.id not in manifest
 
     # Reference files (outline, character) precede drafts, and drafts sort numerically (1, 2, 10).
-    ids_in_order = [line.split("id=", 1)[1].split(",", 1)[0].rstrip(")") for line in lines]
+    ids_in_order = [line.split("id=", 1)[1].split(",", 1)[0].rstrip(")") for line in item_lines]
     assert ids_in_order == [outline.id, character.id, ch1.id, ch2.id, ch10.id]
+
+    # Empty standard reference folders for a novel (here: lore) are surfaced deterministically.
+    assert "空资料目录：lore" in manifest
 
     # Cached draft (ch1) and loaded focus file (ch2) carry accurate word counts; uncached ch10 omits word count
     # instead of falsely claiming 0 words.
-    ch1_line = next(line for line in lines if ch1.id in line)
-    ch2_line = next(line for line in lines if ch2.id in line)
-    ch10_line = next(line for line in lines if ch10.id in line)
+    ch1_line = next(line for line in item_lines if ch1.id in line)
+    ch2_line = next(line for line in item_lines if ch2.id in line)
+    ch10_line = next(line for line in item_lines if ch10.id in line)
     assert "字)" in ch1_line and "0字" not in ch1_line
     assert "字)" in ch2_line and "0字" not in ch2_line
     assert "0字" not in ch10_line
