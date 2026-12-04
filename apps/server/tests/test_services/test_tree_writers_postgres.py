@@ -28,6 +28,7 @@ from models.agent_api_key import AgentApiKey
 from models.file_version import FileVersion
 from services.features.file_version_service import FileVersionService
 from services.file_tree_rules import lock_project_for_files
+from tests._factories import make_file, make_project
 
 pytestmark = pytest.mark.skipif(
     not os.getenv("ZENSTORY_TEST_POSTGRES_URL"), reason="isolated PostgreSQL URL not configured"
@@ -295,12 +296,7 @@ def test_screenplay_reuse_returns_and_mutates_fresh_candidate(pg_engine, needs_p
     )
     future = STAMP + timedelta(days=365)
     with Session(pg_engine) as setup:
-        episode = File(
-            project_id=project_id, parent_id=a_id, title="第3集：复用", file_type="draft",
-            order=0, content="Old body", updated_at=STAMP,
-        )
-        setup.add(episode)
-        setup.commit()
+        episode = make_file(setup, project_id, title="第3集：复用", file_type="draft", content="Old body", parent_id=a_id, order=0, updated_at=STAMP)
         episode_id = episode.id
     with Session(pg_engine, expire_on_commit=False) as stale, Session(pg_engine) as winner:
         cached = stale.get(File, episode_id)
@@ -546,9 +542,7 @@ def _seed_empty_project(engine, suffix):
         )
         session.add(user)
         session.flush()
-        project = Project(name=f"Tree gate {suffix}", owner_id=user.id)
-        session.add(project)
-        session.commit()
+        project = make_project(session, user.id, name=f"Tree gate {suffix}")
         return user.id, project.id
 
 

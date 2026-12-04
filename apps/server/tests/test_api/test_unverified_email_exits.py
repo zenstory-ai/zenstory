@@ -13,21 +13,12 @@ import pytest
 from httpx import AsyncClient
 
 from core.error_codes import ErrorCode
+from tests._factories import make_user
 
 
 def _password_user(db_session, *, username: str, email: str, verified: bool):
-    from models import User
-    from services.core.auth_service import hash_password
 
-    user = User(
-        username=username,
-        email=email,
-        hashed_password=hash_password("OwnedPassword1!"),
-        email_verified=verified,
-        is_active=True,
-    )
-    db_session.add(user)
-    db_session.commit()
+    user = make_user(db_session, username, email=email, password="OwnedPassword1!", email_verified=verified)
     return user
 
 

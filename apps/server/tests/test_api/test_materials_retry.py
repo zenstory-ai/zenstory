@@ -12,8 +12,8 @@ from core.error_handler import APIException
 from models import User
 from models.material_models import IngestionJob, Novel
 from models.subscription import SubscriptionPlan, UsageQuota, UserSubscription
-from services.core.auth_service import hash_password
 from services.material.ingestion_jobs_service import IngestionJobsService
+from tests._factories import make_user
 from tests.quota_periods import current_month_start
 
 
@@ -34,15 +34,7 @@ async def _create_test_user_and_token(
     db_session,
     username: str,
 ) -> tuple[User, str]:
-    user = User(
-        username=username,
-        email=f"{username}@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
-    )
-    db_session.add(user)
-    db_session.commit()
+    user = make_user(db_session, username, email=f"{username}@example.com")
 
     paid_plan = db_session.exec(
         select(SubscriptionPlan).where(SubscriptionPlan.name == "pro")
@@ -121,16 +113,7 @@ async def test_retry_material_job_rejects_running_job(client: AsyncClient, db_se
 
 @pytest.mark.integration
 async def test_retry_material_job_requires_paid_materials_access(client: AsyncClient, db_session):
-    free_user = User(
-        username="retryfree1",
-        email="retryfree1@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
-    )
-    db_session.add(free_user)
-    db_session.commit()
-    db_session.refresh(free_user)
+    free_user = make_user(db_session, "retryfree1")
 
     novel = Novel(user_id=free_user.id, title="Retry Free Novel", author="Tester")
     db_session.add(novel)

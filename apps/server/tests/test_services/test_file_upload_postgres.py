@@ -11,8 +11,9 @@ from sqlmodel import Session, select
 from api import files as files_api
 from core.error_codes import ErrorCode
 from core.error_handler import APIException
-from models import File, Project, User
+from models import File, User
 from models.file_version import FileVersion
+from tests._factories import make_file, make_project
 from tests.test_services.test_tree_writers_postgres import pg_engine as pg_engine
 
 pytestmark = pytest.mark.skipif(
@@ -30,9 +31,7 @@ def _seed(engine, suffix):
         user = User(username=f"upload-pg-{suffix}", email=f"upload-pg-{suffix}@example.test", hashed_password="unused")
         session.add(user)
         session.flush()
-        project = Project(name="Upload boundaries", owner_id=user.id)
-        session.add(project)
-        session.commit()
+        project = make_project(session, user.id, name="Upload boundaries")
         return user.id, project.id
 
 
@@ -108,9 +107,7 @@ async def test_draft_appended_order_overflow_is_error_but_explicit_boundary_stil
         folder = File(id=f"{project_id}-draft-folder", project_id=project_id, title="Drafts", file_type="folder")
         session.add(folder)
         session.flush()
-        existing = File(project_id=project_id, parent_id=folder.id, title="Existing", file_type="draft", content="existing", order=MAX_ORDER)
-        session.add(existing)
-        session.commit()
+        make_file(session, project_id, title="Existing", file_type="draft", content="existing", parent_id=folder.id, order=MAX_ORDER)
         result = files_api.upload_drafts(
             project_id, [_upload("unnumbered.txt", "rejected"), _upload("Chapter 2147483647.txt", "boundary")],
             parent_id=None, current_user=session.get(User, user_id), session=session,

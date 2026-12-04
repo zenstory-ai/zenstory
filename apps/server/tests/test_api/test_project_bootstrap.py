@@ -22,7 +22,7 @@ from sqlmodel import Session, select
 
 from config.datetime_utils import utcnow
 from models import ChatMessage, ChatSession, File, Project, User
-from services.core.auth_service import hash_password
+from tests._factories import make_chat_session, make_file, make_project, make_user
 
 
 async def _create_and_login(
@@ -32,17 +32,7 @@ async def _create_and_login(
     username: str,
     is_superuser: bool = False,
 ) -> tuple[User, str]:
-    user = User(
-        username=username,
-        email=f"{username}@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
-        is_superuser=is_superuser,
-    )
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
+    user = make_user(db_session, username, email=f"{username}@example.com", is_superuser=is_superuser)
 
     login_response = await client.post(
         "/api/auth/login",
@@ -66,10 +56,7 @@ async def test_bootstrap_rejects_deactivated_user(
     owner, owner_token = await _create_and_login(
         client, db_session, username="boot_deactivated"
     )
-    project = Project(name="Deactivated Owner Novel", owner_id=owner.id, project_type="novel")
-    db_session.add(project)
-    db_session.commit()
-    db_session.refresh(project)
+    project = make_project(db_session, owner.id, name="Deactivated Owner Novel", project_type="novel")
 
     owner.is_active = False
     db_session.add(owner)
@@ -143,24 +130,10 @@ async def test_bootstrap_returns_aggregated_payload_without_file_bodies_in_tree(
     db_session: Session,
 ):
     owner, token = await _create_and_login(client, db_session, username="boot_full")
-    project = Project(name="Aggregate Novel", owner_id=owner.id, project_type="novel")
-    db_session.add(project)
-    db_session.commit()
-    db_session.refresh(project)
+    project = make_project(db_session, owner.id, name="Aggregate Novel", project_type="novel")
 
     now = utcnow()
-    folder = File(
-        project_id=project.id,
-        title="正文",
-        file_type="folder",
-        content="",
-        order=1,
-        created_at=now - timedelta(minutes=10),
-        updated_at=now - timedelta(minutes=10),
-    )
-    db_session.add(folder)
-    db_session.commit()
-    db_session.refresh(folder)
+    folder = make_file(db_session, project.id, title="正文", file_type="folder", content="", order=1, created_at=now - timedelta(minutes=10), updated_at=now - timedelta(minutes=10))
 
     older_draft = File(
         project_id=project.id,
@@ -371,21 +344,9 @@ async def test_bootstrap_chat_limit_has_more_and_client_slimming(
     db_session: Session,
 ):
     owner, token = await _create_and_login(client, db_session, username="boot_chat")
-    project = Project(name="Chat Project", owner_id=owner.id, project_type="novel")
-    db_session.add(project)
-    db_session.commit()
-    db_session.refresh(project)
+    project = make_project(db_session, owner.id, name="Chat Project", project_type="novel")
 
-    chat_session = ChatSession(
-        user_id=owner.id,
-        project_id=project.id,
-        title="AI 助手对话",
-        is_active=True,
-        message_count=18,
-    )
-    db_session.add(chat_session)
-    db_session.commit()
-    db_session.refresh(chat_session)
+    chat_session = make_chat_session(db_session, owner.id, project.id, title="AI 助手对话", is_active=True, message_count=18)
 
     base_time = utcnow() - timedelta(minutes=30)
     heavy_tool_calls = json.dumps(
@@ -489,10 +450,7 @@ async def test_bootstrap_serializes_deeply_nested_file_tree_without_recursion_er
     db_session: Session,
 ):
     owner, token = await _create_and_login(client, db_session, username="boot_deep_tree")
-    project = Project(name="Deep Tree Project", owner_id=owner.id, project_type="novel")
-    db_session.add(project)
-    db_session.commit()
-    db_session.refresh(project)
+    project = make_project(db_session, owner.id, name="Deep Tree Project", project_type="novel")
 
     depth = 1200
     now = utcnow()

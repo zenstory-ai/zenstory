@@ -10,27 +10,18 @@ import pytest
 from httpx import AsyncClient
 from sqlmodel import Session, select
 
-from models import File, FileVersion, Project, User
+from models import File, FileVersion, User
 from models.file_version import CHANGE_SOURCE_SYSTEM
 from models.subscription import SubscriptionPlan, UserSubscription
-from services.core.auth_service import hash_password
 from services.features.file_version_service import FileVersionService
+from tests._factories import make_file, make_project, make_user
 
 ORIGINAL = "　　他在门口等了三秒。\n　　雨停了。\n"
 EDITED = "　　他在门口等了两秒。\n　　雨停了。\n"
 
 
 async def _login(client: AsyncClient, db_session: Session, username: str) -> tuple[User, dict]:
-    user = User(
-        username=username,
-        email=f"{username}@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
-    )
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
+    user = make_user(db_session, username, email=f"{username}@example.com")
     resp = await client.post("/api/auth/login", data={"username": username, "password": "password123"})
     assert resp.status_code == 200, resp.text
     return user, {"Authorization": f"Bearer {resp.json()['access_token']}"}
@@ -195,12 +186,8 @@ def test_service_backup_runs_for_conditional_undo_path(db_session: Session):
     user = User(username="rb_undo", email="rb_undo@example.com", hashed_password="x", is_active=True)
     db_session.add(user)
     db_session.commit()
-    project = Project(name="撤销", owner_id=user.id)
-    db_session.add(project)
-    db_session.commit()
-    file = File(project_id=project.id, title="第一章", file_type="draft", content=ORIGINAL)
-    db_session.add(file)
-    db_session.commit()
+    project = make_project(db_session, user.id, name="撤销")
+    file = make_file(db_session, project.id, title="第一章", file_type="draft", content=ORIGINAL)
     service = FileVersionService()
     service.create_initial_version(db_session, file)
     db_session.commit()

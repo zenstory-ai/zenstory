@@ -27,11 +27,11 @@ from models.llm_usage import (
     CALL_OUTCOME_SUCCESS,
     LLMUsageEvent,
 )
-from services.core.auth_service import hash_password
 from services.usage.admin_ux_metrics_service import (
     get_ux_health_dashboard,
     list_chat_feedback_votes,
 )
+from tests._factories import make_chat_session, make_file, make_user
 
 NOW = datetime(2026, 10, 7, 8, 0, tzinfo=UTC)  # 16:00 Beijing
 
@@ -47,19 +47,7 @@ def _user(
     *,
     admin: bool = False,
 ) -> User:
-    user = User(
-        username=name,
-        email=f"{name}@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_superuser=admin,
-        is_active=True,
-        created_at=_naive(created_at),
-        updated_at=_naive(created_at),
-    )
-    session.add(user)
-    session.commit()
-    session.refresh(user)
+    user = make_user(session, name, email=f"{name}@example.com", is_superuser=admin, created_at=_naive(created_at), updated_at=_naive(created_at))
     return user
 
 
@@ -79,16 +67,7 @@ def _project_and_session(
     session.commit()
     session.refresh(project)
 
-    chat_session = ChatSession(
-        user_id=owner.id,
-        project_id=project.id,
-        title=f"Session {name}",
-        created_at=_naive(created_at),
-        updated_at=_naive(created_at),
-    )
-    session.add(chat_session)
-    session.commit()
-    session.refresh(chat_session)
+    chat_session = make_chat_session(session, owner.id, project.id, title=f"Session {name}", created_at=_naive(created_at), updated_at=_naive(created_at))
     return project, chat_session
 
 
@@ -174,17 +153,7 @@ def _file_with_versions(
     versions: list[tuple[int, int, datetime]],
 ) -> File:
     first_at = versions[0][2]
-    file = File(
-        project_id=project.id,
-        title=title,
-        content="x",
-        file_type=file_type,
-        created_at=_naive(first_at),
-        updated_at=_naive(versions[-1][2]),
-    )
-    session.add(file)
-    session.commit()
-    session.refresh(file)
+    file = make_file(session, project.id, title=title, file_type=file_type, content="x", created_at=_naive(first_at), updated_at=_naive(versions[-1][2]))
     for version_number, word_count, at in versions:
         session.add(
             FileVersion(

@@ -4,22 +4,13 @@ from sqlmodel import Session, select
 
 from models import User
 from models.subscription import SubscriptionHistory, SubscriptionPlan, UserSubscription
-from services.core.auth_service import hash_password
 from services.quota_service import quota_service
 from services.subscription.subscription_service import subscription_service
+from tests._factories import make_user
 
 
 def _create_user(db_session: Session, suffix: str = "wave-a") -> User:
-    user = User(
-        email=f"subscription-{suffix}@example.com",
-        username=f"subscription-{suffix}",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
-    )
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
+    user = make_user(db_session, f"subscription-{suffix}", email=f"subscription-{suffix}@example.com")
     return user
 
 

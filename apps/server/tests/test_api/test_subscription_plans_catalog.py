@@ -11,7 +11,7 @@ from sqlmodel import Session
 from models import User
 from models.entities import Project
 from models.subscription import SubscriptionPlan, UserSubscription
-from services.core.auth_service import hash_password
+from tests._factories import make_user
 
 
 @pytest.fixture(autouse=True)
@@ -29,16 +29,7 @@ async def create_user(
     email: str,
     password: str = "password123",
 ) -> User:
-    user = User(
-        username=username,
-        email=email,
-        hashed_password=hash_password(password),
-        email_verified=True,
-        is_active=True,
-    )
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
+    user = make_user(db_session, username, email=email, password=password)
     return user
 
 

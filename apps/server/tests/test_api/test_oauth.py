@@ -9,6 +9,8 @@ import urllib.parse
 import pytest
 from httpx import AsyncClient
 
+from tests._factories import make_user
+
 
 def _decode_state(state: str) -> dict:
     padded = state + "=" * (-len(state) % 4)
@@ -324,7 +326,6 @@ async def test_google_oauth_callback_matches_existing_user_email_case_insensitiv
 
     from api.oauth import OAUTH_STATE_COOKIE_NAME, _encode_oauth_state
     from models import User
-    from services.core.auth_service import hash_password
 
     class _DummyResponse:
         def __init__(self, status_code: int, payload: dict):
@@ -357,16 +358,7 @@ async def test_google_oauth_callback_matches_existing_user_email_case_insensitiv
                 },
             )
 
-    existing_user = User(
-        username="oauth_existing_user",
-        email="oauthexisting@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
-    )
-    db_session.add(existing_user)
-    db_session.commit()
-    db_session.refresh(existing_user)
+    existing_user = make_user(db_session, "oauth_existing_user", email="oauthexisting@example.com")
 
     monkeypatch.setattr("api.oauth.httpx.AsyncClient", _DummyAsyncClient)
     monkeypatch.setattr("api.oauth.GOOGLE_CLIENT_ID", "test-client-id")
@@ -402,8 +394,7 @@ async def test_google_oauth_callback_rejects_inactive_existing_user_before_updat
     from sqlmodel import select
 
     from api.oauth import OAUTH_STATE_COOKIE_NAME, _encode_oauth_state
-    from models import RefreshTokenRecord, User
-    from services.core.auth_service import hash_password
+    from models import RefreshTokenRecord
 
     class _DummyResponse:
         def __init__(self, status_code: int, payload: dict):
@@ -433,17 +424,7 @@ async def test_google_oauth_callback_rejects_inactive_existing_user_before_updat
                 "picture": "https://example.com/new-avatar.png",
             })
 
-    user = User(
-        username="inactive-oauth",
-        email="inactive-oauth@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=False,
-        avatar_url=None,
-    )
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
+    user = make_user(db_session, "inactive-oauth", is_active=False, avatar_url=None)
 
     monkeypatch.setattr("api.oauth.httpx.AsyncClient", _DummyAsyncClient)
     monkeypatch.setattr("api.oauth.GOOGLE_CLIENT_ID", "test-client-id")
@@ -483,7 +464,6 @@ async def test_google_oauth_callback_preserves_existing_user_email_casing(
 
     from api.oauth import OAUTH_STATE_COOKIE_NAME, _encode_oauth_state
     from models import User
-    from services.core.auth_service import hash_password
 
     class _DummyResponse:
         def __init__(self, status_code: int, payload: dict):
@@ -516,16 +496,7 @@ async def test_google_oauth_callback_preserves_existing_user_email_casing(
                 },
             )
 
-    existing_user = User(
-        username="casing_oauth_user",
-        email="Casing-OAuth@Example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
-    )
-    db_session.add(existing_user)
-    db_session.commit()
-    db_session.refresh(existing_user)
+    existing_user = make_user(db_session, "casing_oauth_user", email="Casing-OAuth@Example.com")
     existing_user_id = existing_user.id
 
     monkeypatch.setattr("api.oauth.httpx.AsyncClient", _DummyAsyncClient)
@@ -720,20 +691,9 @@ async def test_google_oauth_callback_does_not_overwrite_existing_user_ui_languag
 ):
     """Returning OAuth users keep their saved ui_language regardless of OAuth state lang."""
     from api.oauth import OAUTH_STATE_COOKIE_NAME, _encode_oauth_state
-    from models import User
-    from services.core.auth_service import hash_password
     from services.features.user_preference_service import get_ui_language, set_ui_language
 
-    existing = User(
-        username="oauth_existing_lang_user",
-        email="oauth_existing_lang@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
-    )
-    db_session.add(existing)
-    db_session.commit()
-    db_session.refresh(existing)
+    existing = make_user(db_session, "oauth_existing_lang_user", email="oauth_existing_lang@example.com")
     set_ui_language(db_session, existing.id, "zh")
     db_session.commit()
 

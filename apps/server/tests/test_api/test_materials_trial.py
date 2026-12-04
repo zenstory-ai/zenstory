@@ -16,10 +16,10 @@ from core.error_codes import ErrorCode
 from models import User
 from models.material_models import IngestionJob, Novel
 from models.subscription import SubscriptionPlan, UsageQuota, UserSubscription
-from services.core.auth_service import hash_password
 from services.infra.upload_storage import StoredObject
 from services.material.ingestion_jobs_service import IngestionJobsService
 from services.material.novel_text import decode_novel_bytes, split_novel_text
+from tests._factories import make_user
 
 
 def _novel_bytes(chapters: int = 3) -> bytes:
@@ -37,15 +37,7 @@ def stub_flow_dispatch(monkeypatch):
 
 async def _free_author(client: AsyncClient, db_session) -> tuple[User, dict[str, str]]:
     suffix = uuid4().hex[:8]
-    user = User(
-        username=f"trial_{suffix}",
-        email=f"trial_{suffix}@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
-    )
-    db_session.add(user)
-    db_session.commit()
+    user = make_user(db_session, f"trial_{suffix}", email=f"trial_{suffix}@example.com")
     login = await client.post("/api/auth/login", data={"username": user.username, "password": "password123"})
     return user, {"Authorization": f"Bearer {login.json()['access_token']}"}
 

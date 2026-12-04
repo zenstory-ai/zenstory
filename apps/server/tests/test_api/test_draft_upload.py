@@ -22,7 +22,8 @@ from api.files import (
     DRAFT_MAX_FILES,
 )
 from core.error_codes import ErrorCode
-from models import File, Project, User
+from models import File
+from tests._factories import make_file, make_project, make_user
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -30,17 +31,8 @@ from models import File, Project, User
 
 async def _create_user_project(client: AsyncClient, db_session, username: str):
     """Create a user, log in, create a project, and return (token, project)."""
-    from services.core.auth_service import hash_password
 
-    user = User(
-        username=username,
-        email=f"{username}@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
-    )
-    db_session.add(user)
-    db_session.commit()
+    user = make_user(db_session, username, email=f"{username}@example.com")
 
     login_resp = await client.post(
         "/api/auth/login",
@@ -49,9 +41,7 @@ async def _create_user_project(client: AsyncClient, db_session, username: str):
     assert login_resp.status_code == 200
     token = login_resp.json()["access_token"]
 
-    project = Project(name=f"Project-{username}", owner_id=user.id)
-    db_session.add(project)
-    db_session.commit()
+    project = make_project(db_session, user.id, name=f"Project-{username}")
 
     return token, project, user
 
@@ -238,9 +228,7 @@ async def test_upload_with_explicit_parent_id(client: AsyncClient, db_session):
     """Uploading with explicit parent_id places drafts under that folder."""
     token, project, _ = await _create_user_project(client, db_session, "du_user8")
 
-    folder = File(project_id=project.id, title="My Drafts", file_type="folder")
-    db_session.add(folder)
-    db_session.commit()
+    folder = make_file(db_session, project.id, title="My Drafts", file_type="folder")
 
     response = await client.post(
         f"/api/v1/projects/{project.id}/files/upload-drafts",
