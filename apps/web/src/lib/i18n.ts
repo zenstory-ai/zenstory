@@ -86,8 +86,12 @@ export function languageDetectionFor(userAgent: string) {
 export const languageDetection = languageDetectionFor(navigator.userAgent);
 
 export const languageOptions = {
-  /** Default language when browser detection fails */
-  fallbackLng: 'en',
+  /**
+   * Only unsupported languages fall back to English (or Chinese for crawlers).
+   * `zh` and `en` maintain key parity (enforced by `lint:i18n`), so mapping
+   * both to `[]` avoids downloading both `zh-core` and `en-core` on initial boot.
+   */
+  fallbackLng: { zh: [], en: [], default: ['en'] } as Record<string, string[]>,
   /** Languages with available translations */
   supportedLngs: ['zh', 'en'],
 };
@@ -100,7 +104,9 @@ export const languageOptions = {
 export function languageOptionsFor(userAgent: string) {
   return {
     ...languageOptions,
-    fallbackLng: CRAWLER_USER_AGENT.test(userAgent) ? 'zh' : languageOptions.fallbackLng,
+    fallbackLng: CRAWLER_USER_AGENT.test(userAgent)
+      ? ({ zh: [], en: [], default: ['zh'] } as Record<string, string[]>)
+      : languageOptions.fallbackLng,
   };
 }
 

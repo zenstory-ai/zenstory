@@ -93,7 +93,13 @@ export function useEditorPersistence({
   const dirtyRef = useRef(false);
   const pendingSaveCountRef = useRef(0);
   const saveChainRef = useRef<Promise<unknown>>(Promise.resolve());
-  const activeSaveRef = useRef<{ key: string; promise: Promise<SaveOutcome> } | null>(null);
+  const activeSaveRef = useRef<{
+    fileId: string | undefined;
+    title: string;
+    content: string;
+    baseUpdatedAt: string | undefined;
+    promise: Promise<SaveOutcome>;
+  } | null>(null);
   const draftRef = useRef({ fileId, title, content, baseUpdatedAt });
   // Only clean boundaries or this queue's confirmed PUT advance the draft token.
   const persistedBaseRef = useRef({ fileId, updatedAt: baseUpdatedAt });
@@ -383,14 +389,15 @@ export function useEditorPersistence({
       persistedBaseRef.current.fileId === draft.fileId
         ? persistedBaseRef.current.updatedAt
         : draft.baseUpdatedAt;
-    const submissionKey = JSON.stringify([
-      draft.fileId,
-      draft.title,
-      draft.content,
-      draft.baseUpdatedAt,
-    ]);
-    if (activeSaveRef.current?.key === submissionKey) {
-      return activeSaveRef.current.promise;
+    const activeSave = activeSaveRef.current;
+    if (
+      activeSave &&
+      activeSave.fileId === draft.fileId &&
+      activeSave.title === draft.title &&
+      activeSave.content === draft.content &&
+      activeSave.baseUpdatedAt === draft.baseUpdatedAt
+    ) {
+      return activeSave.promise;
     }
 
     pendingSaveCountRef.current += 1;
@@ -455,6 +462,13 @@ export function useEditorPersistence({
 
     const queued = saveChainRef.current.then(execute, execute);
     saveChainRef.current = queued.catch(() => undefined);
+    const activeSaveEntry = {
+      fileId: draft.fileId,
+      title: draft.title,
+      content: draft.content,
+      baseUpdatedAt: draft.baseUpdatedAt,
+      promise: Promise.resolve("failed" as SaveOutcome),
+    };
     const result = (async (): Promise<SaveOutcome> => {
       try {
         return await queued;
@@ -462,12 +476,13 @@ export function useEditorPersistence({
         logger.error("Failed to save:", error);
         return "failed";
       } finally {
-        if (activeSaveRef.current?.key === submissionKey) activeSaveRef.current = null;
+        if (activeSaveRef.current === activeSaveEntry) activeSaveRef.current = null;
         pendingSaveCountRef.current -= 1;
         if (pendingSaveCountRef.current === 0 && isMountedRef.current) setIsSaving(false);
       }
     })();
-    activeSaveRef.current = { key: submissionKey, promise: result };
+    activeSaveEntry.promise = result;
+    activeSaveRef.current = activeSaveEntry;
     // 离开编辑器时的最后一次保存在卸载时才发出；工作台据此先等它落库再拉进度。
     trackEditorSave(result);
     return result;

@@ -37,6 +37,17 @@
     -webkit-touch-callout: none;
 }
 
+/* Defer off-screen layout/paint for long trees, chapter lists, and admin tables */
+.cv-auto-row {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 32px;
+}
+
+.cv-auto-table-row {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 48px;
+}
+
 /* ========================================
    Mobile Navigation Styles
    ======================================== */

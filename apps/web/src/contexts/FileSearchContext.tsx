@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback, useMemo } from 'react';
 import type { ReactNode } from 'react';
 
 interface FileSearchContextType {
@@ -18,8 +18,13 @@ export const FileSearchProvider: React.FC<{ children: ReactNode }> = ({ children
   const closeSearch = useCallback(() => setIsSearchOpen(false), []);
   const toggleSearch = useCallback(() => setIsSearchOpen(prev => !prev), []);
 
+  const value = useMemo(
+    () => ({ isSearchOpen, openSearch, closeSearch, toggleSearch }),
+    [isSearchOpen, openSearch, closeSearch, toggleSearch],
+  );
+
   return (
-    <FileSearchContext.Provider value={{ isSearchOpen, openSearch, closeSearch, toggleSearch }}>
+    <FileSearchContext.Provider value={value}>
       {children}
     </FileSearchContext.Provider>
   );

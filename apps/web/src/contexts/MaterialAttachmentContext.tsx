@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import type { ReactNode } from 'react';
 
 /**
@@ -66,16 +66,22 @@ export const MaterialAttachmentProvider: React.FC<{ children: ReactNode }> = ({ 
   }, [attachedMaterials]);
 
   // Project file IDs only (for backward compatibility)
-  const attachedFileIds = attachedMaterials.filter(m => !m.librarySource).map(m => m.id);
+  const attachedFileIds = useMemo(
+    () => attachedMaterials.filter(m => !m.librarySource).map(m => m.id),
+    [attachedMaterials],
+  );
 
   // Library material references
-  const attachedLibraryMaterials = attachedMaterials
-    .filter(m => m.librarySource)
-    .map(m => ({
-      novel_id: m.librarySource!.novelId,
-      entity_type: m.librarySource!.entityType,
-      entity_id: m.librarySource!.entityId,
-    }));
+  const attachedLibraryMaterials = useMemo(
+    () => attachedMaterials
+      .filter(m => m.librarySource)
+      .map(m => ({
+        novel_id: m.librarySource!.novelId,
+        entity_type: m.librarySource!.entityType,
+        entity_id: m.librarySource!.entityId,
+      })),
+    [attachedMaterials],
+  );
 
   // Check if at limit
   const isAtLimit = attachedMaterials.length >= MAX_ATTACHED_MATERIALS;
@@ -113,7 +119,7 @@ export const MaterialAttachmentProvider: React.FC<{ children: ReactNode }> = ({ 
     setAttachedMaterials([]);
   }, []);
 
-  const value: MaterialAttachmentContextType = {
+  const value = useMemo<MaterialAttachmentContextType>(() => ({
     attachedMaterials,
     attachedFileIds,
     attachedLibraryMaterials,
@@ -123,7 +129,16 @@ export const MaterialAttachmentProvider: React.FC<{ children: ReactNode }> = ({ 
     clearMaterials,
     isAtLimit,
     maxMaterials: MAX_ATTACHED_MATERIALS,
-  };
+  }), [
+    attachedMaterials,
+    attachedFileIds,
+    attachedLibraryMaterials,
+    addMaterial,
+    removeMaterial,
+    isMaterialAttached,
+    clearMaterials,
+    isAtLimit,
+  ]);
 
   return (
     <MaterialAttachmentContext.Provider value={value}>

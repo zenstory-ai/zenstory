@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import type { RefObject } from "react";
 
 export const SIMPLE_EDITOR_MIN_HEIGHT_PX = 200;
@@ -39,26 +39,37 @@ export function useEditorTextareaLayout({
   const shouldAutoScrollRef = useRef(true);
   const lastWidthRef = useRef<number | null>(null);
   const prevZoomRef = useRef(zoom);
+  const lastAdjustedContentRef = useRef<string | null>(null);
+  const isStreamingRef = useRef(isStreaming);
+  useLayoutEffect(() => {
+    isStreamingRef.current = isStreaming;
+  }, [isStreaming]);
 
   // Auto-resize textarea
   // NOTE: Avoid a full `height="auto"` reflow on every keystroke.
   // That reintroduces the "jump back to editor top" bug for hardware keyboard input.
-  // While the textarea is focused we only grow; when focus leaves (or on file switches)
-  // we do a full recalculation so the editor can shrink safely.
+  // While the textarea is focused (or while AI is monotonically streaming text) we only grow;
+  // when focus leaves, streaming ends, or on file switches we do a full recalculation so the
+  // editor can shrink safely.
   const adjustTextareaHeight = useCallback(
-    (force = false) => {
+    (force = false, measuredContent?: string) => {
       const textarea = textareaRef.current;
       if (!textarea) return;
 
-      const container = contentAreaRef.current;
-      const prevScrollTop = container ? container.scrollTop : null;
+      if (measuredContent !== undefined) {
+        lastAdjustedContentRef.current = measuredContent;
+      }
+
       const currentHeightPx =
         Number.parseFloat(textarea.style.height || "0") || SIMPLE_EDITOR_MIN_HEIGHT_PX;
       const isFocused = document.activeElement === textarea;
 
       let nextHeightPx = Math.max(textarea.scrollHeight, SIMPLE_EDITOR_MIN_HEIGHT_PX);
 
-      if (force || !isFocused) {
+      const shouldRecalcShrink = force || (!isFocused && !isStreamingRef.current);
+      if (shouldRecalcShrink) {
+        const container = contentAreaRef.current;
+        const prevScrollTop = container ? container.scrollTop : null;
         const previousHeight = textarea.style.height;
         const previousMinHeight = textarea.style.minHeight;
         textarea.style.height = "0px";
@@ -66,23 +77,36 @@ export function useEditorTextareaLayout({
         nextHeightPx = Math.max(textarea.scrollHeight, SIMPLE_EDITOR_MIN_HEIGHT_PX);
         textarea.style.minHeight = previousMinHeight;
         textarea.style.height = previousHeight;
-      } else if (nextHeightPx < currentHeightPx) {
+        if (force || Math.abs(nextHeightPx - currentHeightPx) > 1) {
+          textarea.style.height = `${nextHeightPx}px`;
+        }
+        restoreContainerScrollTop(container, prevScrollTop);
+        return;
+      }
+
+      if (nextHeightPx < currentHeightPx) {
         nextHeightPx = currentHeightPx;
       }
 
-      if (force || Math.abs(nextHeightPx - currentHeightPx) > 1) {
+      if (Math.abs(nextHeightPx - currentHeightPx) > 1) {
+        const container = contentAreaRef.current;
+        const prevScrollTop = container ? container.scrollTop : null;
         textarea.style.height = `${nextHeightPx}px`;
+        restoreContainerScrollTop(container, prevScrollTop);
       }
-
-      restoreContainerScrollTop(container, prevScrollTop);
     },
     [contentAreaRef, textareaRef]
   );
 
   useEffect(() => {
     const isFocused = document.activeElement === textareaRef.current;
-    adjustTextareaHeight(!isFocused);
-  }, [displayContent, adjustTextareaHeight, textareaRef]);
+    // Skip duplicate reflow when handleContentChange already measured this exact content.
+    if (isFocused && lastAdjustedContentRef.current === displayContent) {
+      return;
+    }
+    lastAdjustedContentRef.current = displayContent;
+    adjustTextareaHeight(!isFocused && !isStreaming);
+  }, [displayContent, isStreaming, adjustTextareaHeight, textareaRef]);
 
   // Re-measure when zoom changes (e.g. pinch zoom out or reset) so stale tall heights shrink.
   useEffect(() => {

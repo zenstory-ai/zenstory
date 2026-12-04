@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import i18next from 'i18next';
@@ -86,6 +86,26 @@ export const AuthIdentityQueryBoundary: React.FC<{ children: ReactNode }> = ({ c
 // Cache TTL: 5 minutes (conservative to balance performance and security)
 const AUTH_CACHE_TTL_MS = 5 * 60 * 1000;
 const INACTIVE_USER_ERROR_CODE = 'ERR_AUTH_INACTIVE_USER';
+
+function areUsersEqual(a: User | null, b: User | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.id === b.id &&
+    a.username === b.username &&
+    a.email === b.email &&
+    a.email_verified === b.email_verified &&
+    a.avatar_url === b.avatar_url &&
+    a.nickname === b.nickname &&
+    a.is_active === b.is_active &&
+    a.is_superuser === b.is_superuser &&
+    a.created_at === b.created_at &&
+    a.updated_at === b.updated_at &&
+    a.ui_language === b.ui_language &&
+    JSON.stringify(a.subscription ?? null) === JSON.stringify(b.subscription ?? null) &&
+    JSON.stringify(a.quota ?? null) === JSON.stringify(b.quota ?? null)
+  );
+}
 
 async function isInactiveUserAuthFailure(response: Response): Promise<boolean> {
   if (response.status !== 400 || typeof response.json !== 'function') return false;
@@ -240,7 +260,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
     activeUserIdRef.current = nextId;
     if (next) claimPreferredProjectType(next.id, { currentTabOnly: true });
-    setUserState(next);
+    setUserState((current) => (areUsersEqual(current, next) ? current : next));
   }, []);
   const [loading, setLoading] = useState<boolean>(initialOptimisticUserRef.current === null);
   const previousUserIdRef = React.useRef<string | null>(null);
@@ -464,7 +484,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
   }, [loading, user]);
 
-  const login = async (username: string, password: string) => {
+  const login = useCallback(async (username: string, password: string) => {
     const generation = ++authGenerationRef.current;
     const data = await authApi.login(username, password);
     if (authGenerationRef.current !== generation) {
@@ -482,9 +502,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       login_method: 'password',
       is_superuser: data.user.is_superuser,
     });
-  };
+  }, [setUser]);
 
-  const register = async (email: string, password: string) => {
+  const register = useCallback(async (email: string, password: string) => {
     // The verification email goes out in the language the visitor is using; the
     // server names the account after the email prefix.
     const data = await authApi.register({ email, password, language: getLocale(), acquisition: getAcquisition() });
@@ -500,9 +520,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       email_verified: data.email_verified,
       verification_sent: data.verification_sent,
     };
-  };
+  }, []);
 
-  const logout = () => {
+  const logout = useCallback(() => {
     const accessToken = localStorage.getItem(CACHE_KEYS.ACCESS_TOKEN);
     authGenerationRef.current += 1;
     trackEvent('logout');
@@ -519,9 +539,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         headers: { 'Authorization': `Bearer ${accessToken}` },
       })).catch((error) => logger.warn('[Auth] Server logout failed:', error));
     }
-  };
+  }, [setUser]);
 
-  const verifyEmail = async (email: string, code: string) => {
+  const verifyEmail = useCallback(async (email: string, code: string) => {
     const generation = ++authGenerationRef.current;
     const data = await authApi.verifyEmail(email, code);
     if (authGenerationRef.current !== generation) {
@@ -538,13 +558,13 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     trackEvent('verify_email_success', {
       email_verified: data.user.email_verified,
     });
-  };
+  }, [setUser]);
 
-  const resendVerification = async (email: string) => {
+  const resendVerification = useCallback(async (email: string) => {
     return await authApi.resendVerification(email);
-  };
+  }, []);
 
-  const handleOAuthCallback = async (
+  const handleOAuthCallback = useCallback(async (
     accessToken: string,
     refreshToken: string,
     options: { isNewUser?: boolean } = {},
@@ -565,7 +585,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       throw new Error('Failed to fetch user info');
     }
 
-    const user = await response.json();
+    const fetchedUser = await response.json();
     if (authGenerationRef.current !== generation) {
       throw new DOMException('Auth establishment superseded', 'AbortError');
     }
@@ -573,10 +593,10 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     // Store tokens and user data with cache timestamp
     localStorage.setItem(CACHE_KEYS.ACCESS_TOKEN, accessToken);
     localStorage.setItem(CACHE_KEYS.REFRESH_TOKEN, refreshToken);
-    saveUserCache(user);
+    saveUserCache(fetchedUser);
 
-    claimPreferredProjectType(user.id);
-    setUser(user);
+    claimPreferredProjectType(fetchedUser.id);
+    setUser(fetchedUser);
     const isNewUser = options.isNewUser === true;
     if (isNewUser) {
       // Google sign-ups never pass through register(); count them here.
@@ -587,9 +607,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       });
     }
     trackEvent('oauth_callback_success', { is_new_user: isNewUser });
-  };
+  }, [setUser]);
 
-  const googleLogin = (options?: { redirectUrl?: string; planIntent?: PlanIntent | null }) => {
+  const googleLogin = useCallback((options?: { redirectUrl?: string; planIntent?: PlanIntent | null }) => {
     // Check for redirect parameter from external apps
     const params = new URLSearchParams(window.location.search);
     const redirectUrl = options?.redirectUrl ?? params.get('redirect');
@@ -615,10 +635,22 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
 
     window.location.href = url.toString();
-  };
+  }, []);
+
+  const contextValue = useMemo<AuthContextType>(() => ({
+    user,
+    loading,
+    login,
+    register,
+    logout,
+    handleOAuthCallback,
+    verifyEmail,
+    resendVerification,
+    googleLogin,
+  }), [user, loading, login, register, logout, handleOAuthCallback, verifyEmail, resendVerification, googleLogin]);
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, handleOAuthCallback, verifyEmail, resendVerification, googleLogin }}>
+    <AuthContext.Provider value={contextValue}>
       {children}
     </AuthContext.Provider>
   );

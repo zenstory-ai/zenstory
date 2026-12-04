@@ -14,6 +14,7 @@ import React, { useState, useEffect, useCallback, useRef, useContext } from "rea
 import { QueryClientContext } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useProject } from "../contexts/ProjectContext";
+import { useProjectStreaming } from "../contexts/ProjectStreamingContext";
 import { useAuth } from "../contexts/AuthContext";
 import { useMaterialLibraryContext } from "../contexts/MaterialLibraryContext";
 import { useMaterialAttachment } from "../contexts/MaterialAttachmentContext";
@@ -66,7 +67,7 @@ const EditorComponent: React.FC<EditorProps> = () => {
     currentProject,
     currentProjectId,
     streamingFileId,
-    streamingContent,
+    streamingContent: contextStreamingContent,
     triggerFileTreeRefresh,
     setSelectedItem,
     editorRefreshVersion,
@@ -85,6 +86,7 @@ const EditorComponent: React.FC<EditorProps> = () => {
     applyDiffReviewChanges,
   } = useProject();
 
+  const streamingContent = useProjectStreaming(contextStreamingContent);
   const materialLib = useMaterialLibraryContext();
   const { addMaterial, isMaterialAttached, isAtLimit, maxMaterials = 5 } = useMaterialAttachment();
 

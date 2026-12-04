@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
 type ThemeMode = 'dark' | 'light';
 
@@ -66,16 +66,21 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem('zenstory-accent-color', accentColor);
   }, [accentColor, theme]);
 
-  const setTheme = (newTheme: ThemeMode) => {
+  const setTheme = useCallback((newTheme: ThemeMode) => {
     setThemeState(newTheme);
-  };
+  }, []);
 
-  const setAccentColor = (newColor: string) => {
+  const setAccentColor = useCallback((newColor: string) => {
     setAccentColorState(newColor);
-  };
+  }, []);
+
+  const contextValue = useMemo(
+    () => ({ theme, accentColor, setTheme, setAccentColor }),
+    [theme, accentColor, setTheme, setAccentColor],
+  );
 
   return (
-    <ThemeContext.Provider value={{ theme, accentColor, setTheme, setAccentColor }}>
+    <ThemeContext.Provider value={contextValue}>
       {children}
     </ThemeContext.Provider>
   );

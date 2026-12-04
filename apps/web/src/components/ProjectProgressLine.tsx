@@ -1,5 +1,6 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
+import { getNumberFormat } from "../lib/intlCache";
 import type { ProjectProgress } from "../types";
 
 interface ProjectProgressLineProps {
@@ -15,7 +16,7 @@ export const ProjectProgressLine: React.FC<ProjectProgressLineProps> = ({ progre
   let label: string | null = null;
   if (progress.written_units > 0) {
     // "3.2万" / "32.5K": compact numbers in the UI language.
-    const compact = new Intl.NumberFormat(i18n.language || "zh", {
+    const compact = getNumberFormat(i18n.language || "zh", {
       notation: "compact",
       maximumFractionDigits: 1,
     }).format(progress.word_count);

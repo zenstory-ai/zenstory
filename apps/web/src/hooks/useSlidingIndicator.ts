@@ -116,11 +116,17 @@ export function useSlidingIndicator<T extends HTMLElement = HTMLDivElement>(
   }, [activeKey, layoutSignature, measure]);
 
   useEffect(() => {
+    let frameId: number | null = null;
     const handleWindowResize = () => {
-      measure(false, activeKeyRef.current);
+      if (frameId !== null) return;
+      frameId = requestAnimationFrame(() => {
+        frameId = null;
+        measure(false, activeKeyRef.current);
+      });
     };
-    window.addEventListener("resize", handleWindowResize);
+    window.addEventListener("resize", handleWindowResize, { passive: true });
     return () => {
+      if (frameId !== null) cancelAnimationFrame(frameId);
       window.removeEventListener("resize", handleWindowResize);
       observerRef.current?.disconnect();
       observerRef.current = null;

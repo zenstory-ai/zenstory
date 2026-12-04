@@ -1,7 +1,7 @@
-import React from "react";
+import React, { useDeferredValue, useMemo } from "react";
 import { Check, Clock, History, Loader2, Save, Sparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { countWords } from "../../lib/documentChunker";
+import { countParagraphs, countWords } from "../../lib/documentChunker";
 import { SavedAgoLabel } from "../SavedAgoLabel";
 
 const isAppleSaveShortcutPlatform = (): boolean => {
@@ -32,7 +32,7 @@ interface EditorStatusBarProps {
   onSave: () => void;
 }
 
-export const EditorStatusBar: React.FC<EditorStatusBarProps> = ({
+export const EditorStatusBar: React.FC<EditorStatusBarProps> = React.memo(({
   fileId,
   projectId,
   displayContent,
@@ -53,7 +53,14 @@ export const EditorStatusBar: React.FC<EditorStatusBarProps> = ({
   onSave,
 }) => {
   const { t } = useTranslation(["editor", "versions"]);
-  const paragraphCount = displayContent.split("\n").filter((line) => line.trim()).length;
+  const deferredContent = useDeferredValue(displayContent);
+  const { wordCount, paragraphCount } = useMemo(
+    () => ({
+      wordCount: countWords(deferredContent),
+      paragraphCount: countParagraphs(deferredContent),
+    }),
+    [deferredContent],
+  );
 
   return (
     <div className="shrink-0 px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 border-t border-[hsl(var(--separator-color)/0.7)] bg-[hsl(var(--bg-canvas))]">
@@ -65,7 +72,7 @@ export const EditorStatusBar: React.FC<EditorStatusBarProps> = ({
         >
           {t("editor:wordCount")}{" "}
           <strong className="tabular-nums text-[hsl(var(--text-primary))]">
-            {countWords(displayContent)}
+            {wordCount}
           </strong>
         </span>
         {/* One paragraph per non-empty line: manuscripts indent each paragraph instead of leaving blank lines. */}
@@ -177,4 +184,4 @@ export const EditorStatusBar: React.FC<EditorStatusBarProps> = ({
       </div>
     </div>
   );
-};
+});

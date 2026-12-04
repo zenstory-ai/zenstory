@@ -307,7 +307,7 @@ export function AdminDataTable<T>({
   columns,
   renderMobileCard,
   tableClassName = "w-full",
-  rowClassName = "border-b border-[hsl(var(--separator-color))] hover:bg-[hsl(var(--bg-tertiary))]",
+  rowClassName = "cv-auto-table-row border-b border-[hsl(var(--separator-color))] hover:bg-[hsl(var(--bg-tertiary))]",
   tableRegionLabel,
 }: {
   rows: T[];

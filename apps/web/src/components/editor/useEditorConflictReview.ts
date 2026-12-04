@@ -24,8 +24,11 @@ import {
   trackEditorSaveConflict409,
 } from "../../lib/editorSafetyTelemetry";
 import { notifyEditorContentSaved } from "../../lib/editorSaveTracker";
-import { rebaseLocalEdits } from "../../lib/rebaseLocalEdits";
-import { applyPendingEditsToDiffs, computeParagraphReviewDiffs } from "../../lib/diffReview";
+import {
+  getCachedDiffReviewModule,
+  getCachedRebaseLocalEditsModule,
+  loadRebaseLocalEditsModule,
+} from "../../lib/diffReviewLoader";
 import { consumePreloadedFile } from "../../lib/preloadedFileCache";
 import { updateWorkbenchSwrInitialFile } from "../../lib/workbenchSwrCache";
 import type { DiffReviewState, File, FileType, TreeNodeType } from "../../types";
@@ -64,9 +67,30 @@ export function useConflictReviewSession({
 }: UseConflictReviewSessionOptions) {
   const conflictReviewRef = useRef<ConflictReview | null>(null);
 
+  // Pre-warm lazy diff-match-patch / rebaseLocalEdits after idle so initial
+  // ProjectEditor boot never downloads utils-vendor on the critical path, while
+  // 409 conflict reviews open synchronously once warmed.
+  useEffect(() => {
+    if (getCachedRebaseLocalEditsModule()) return;
+    if (typeof window !== "undefined" && typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(() => {
+        void loadRebaseLocalEditsModule().catch(() => {});
+      }, { timeout: 5000 });
+      return () => {
+        if (typeof window.cancelIdleCallback === "function") {
+          window.cancelIdleCallback(id);
+        }
+      };
+    }
+    void loadRebaseLocalEditsModule().catch(() => {});
+  }, []);
+
   /**
    * Open the comparison for "the author has unsaved text written on an older
    * copy (`base`) and the server now holds a newer one".
+   *
+   * Returns synchronously when `rebaseLocalEdits` is already warmed (the common
+   * case after idle) and falls back to loading the lazy chunk on demand.
    */
   const openConflictReview = useCallback(
     (
@@ -74,25 +98,37 @@ export function useConflictReviewSession({
       base: string,
       serverContent: string,
       localContent: string,
-    ): ConflictReviewOutcome => {
-      const { merged, proposal, conflictEditIds } = rebaseLocalEdits(
-        base,
-        localContent,
-        serverContent,
-      );
-      if (proposal === serverContent) return "server";
-      if (merged === localContent) return "local";
-      enterDiffReview(fileId, localContent, merged, "conflict");
-      conflictReviewRef.current = {
-        fileId,
-        originalContent: localContent,
-        modifiedContent: merged,
-        serverContent,
-        base,
-        undecidedConflictIds: new Set(conflictEditIds),
+    ): ConflictReviewOutcome | Promise<ConflictReviewOutcome> => {
+      const runWithModule = (rebaseLocalEdits: (b: string, l: string, s: string) => {
+        merged: string;
+        proposal: string;
+        conflictEditIds: string[];
+      }): ConflictReviewOutcome => {
+        const { merged, proposal, conflictEditIds } = rebaseLocalEdits(
+          base,
+          localContent,
+          serverContent,
+        );
+        if (proposal === serverContent) return "server";
+        if (merged === localContent) return "local";
+        enterDiffReview(fileId, localContent, merged, "conflict");
+        conflictReviewRef.current = {
+          fileId,
+          originalContent: localContent,
+          modifiedContent: merged,
+          serverContent,
+          base,
+          undecidedConflictIds: new Set(conflictEditIds),
+        };
+        for (const editId of conflictEditIds) rejectEdit(editId);
+        return "review";
       };
-      for (const editId of conflictEditIds) rejectEdit(editId);
-      return "review";
+
+      const cached = getCachedRebaseLocalEditsModule();
+      if (cached) {
+        return runWithModule(cached.rebaseLocalEdits);
+      }
+      return loadRebaseLocalEditsModule().then((mod) => runWithModule(mod.rebaseLocalEdits));
     },
     [enterDiffReview, rejectEdit],
   );
@@ -168,10 +204,18 @@ export function buildReviewLeaveDraft(
   const undecided = review.pendingEdits.some(
     (edit) => edit.status === "rejected" && conflict.undecidedConflictIds.has(edit.id),
   );
-  const diffs = computeParagraphReviewDiffs(review.originalContent, review.modifiedContent);
+  const diffReviewMod = getCachedDiffReviewModule();
+  if (!diffReviewMod) {
+    return {
+      title: editTitle,
+      content: review.modifiedContent,
+      baseUpdatedAt: undecided ? undefined : opened.updated_at,
+    };
+  }
+  const diffs = diffReviewMod.computeParagraphReviewDiffs(review.originalContent, review.modifiedContent);
   return {
     title: editTitle,
-    content: applyPendingEditsToDiffs(diffs, review.pendingEdits),
+    content: diffReviewMod.applyPendingEditsToDiffs(diffs, review.pendingEdits),
     baseUpdatedAt: undecided ? undefined : opened.updated_at,
   };
 }
@@ -199,7 +243,7 @@ export interface UseReviewedFileCommitOptions {
     base: string,
     serverContent: string,
     localContent: string,
-  ) => ConflictReviewOutcome;
+  ) => ConflictReviewOutcome | Promise<ConflictReviewOutcome>;
   conflictReviewRef: MutableRefObject<ConflictReview | null>;
   activeProjectIdRef: MutableRefObject<string | null>;
   selectedIdRef: MutableRefObject<string | undefined>;
@@ -360,7 +404,10 @@ export function useReviewedFileCommit({
           currentFileRef.current = latest;
           setFile(latest);
           consumePreloadedFile(queryClient, currentUserId, projectId, fileId);
-          const outcome = openConflictReview(fileId, conflictBase, serverContent, content);
+          const outcomeOrPromise = openConflictReview(fileId, conflictBase, serverContent, content);
+          const outcome =
+            typeof outcomeOrPromise === "string" ? outcomeOrPromise : await outcomeOrPromise;
+          if (!isStillCurrent()) return;
           onStaleWrite?.(latest, outcome);
           if (outcome === "server") {
             exitDiffReview();

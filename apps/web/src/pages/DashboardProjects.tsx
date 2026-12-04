@@ -1,6 +1,7 @@
-import { useState, useMemo } from "react";
+import { useCallback, useContext, useState, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
+import { QueryClientContext } from "@tanstack/react-query";
 import { Book, Plus } from "../components/icons";
 import { DashboardSearchBar } from "../components/dashboard/DashboardSearchBar";
 import { DashboardEmptyState } from "../components/dashboard/DashboardEmptyState";
@@ -9,8 +10,16 @@ import { ProjectDeleteConfirmDialog } from "../components/dashboard/ProjectDelet
 import { filterAndSortProjects, useProjectDeleteDialog } from "../hooks/useProjectList";
 import { PROJECT_TYPE_STYLES, SUPPORTED_PROJECT_TYPES } from "../components/dashboard/projectTypeStyles";
 import { Button } from "../components/ui/Button";
+import { useOptionalAuth } from "../contexts/AuthContext";
 import { useProject } from "../contexts/ProjectContext";
 import { useProjectsProgress } from "../hooks/useProjectsProgress";
+import { preloadRoute } from "../hooks/usePreloadRoute";
+import { getLastOpenedFile } from "../lib/lastOpenedFile";
+import {
+  BOOTSTRAP_DEFAULT_CHAT_LIMIT,
+  isProjectBootstrapAvailable,
+  startProjectBootstrap,
+} from "../lib/workbenchBootstrap";
 import type { ProjectType } from "../types";
 import { useIsMobile, useIsTablet } from "../hooks/useMediaQuery";
 import { DashboardPageHeader } from "../components/dashboard/DashboardPageHeader";
@@ -19,6 +28,9 @@ import { DashboardFilterPills, type FilterPillOption } from "../components/dashb
 export default function DashboardProjects() {
   const { t } = useTranslation(['dashboard', 'common']);
   const navigate = useNavigate();
+  const queryClient = useContext(QueryClientContext);
+  const auth = useOptionalAuth();
+  const userId = auth?.user?.id ?? null;
   const {
     projects,
     loading,
@@ -41,6 +53,26 @@ export default function DashboardProjects() {
     closeDeleteDialog,
     confirmDelete,
   } = useProjectDeleteDialog(contextDeleteProject);
+
+  const handleOpenProject = useCallback((projectId?: string) => {
+    if (projectId) navigate(`/project/${projectId}`);
+  }, [navigate]);
+
+  const handleDeleteProject = useCallback((projectId?: string) => {
+    setPendingDeleteProjectId(projectId || null);
+  }, [setPendingDeleteProjectId]);
+
+  const handlePrefetchProject = useCallback((projectId: string) => {
+    preloadRoute(() => import("./ProjectEditor"), "/project");
+    if (userId && queryClient && isProjectBootstrapAvailable()) {
+      void startProjectBootstrap(queryClient, {
+        userId,
+        projectId,
+        fileId: getLastOpenedFile(userId, projectId),
+        chatLimit: BOOTSTRAP_DEFAULT_CHAT_LIMIT,
+      }).catch(() => {});
+    }
+  }, [queryClient, userId]);
 
   // Filter options for DashboardFilterPills
   const filterOptions: FilterPillOption<ProjectType | "all">[] = useMemo(() => {
@@ -143,8 +175,9 @@ export default function DashboardProjects() {
               key={project.id}
               project={project}
               progress={project.id ? projectProgress.get(project.id) : undefined}
-              onOpen={() => navigate(`/project/${project.id}`)}
-              onDelete={() => setPendingDeleteProjectId(project.id || null)}
+              onOpen={handleOpenProject}
+              onDelete={handleDeleteProject}
+              onPrefetch={handlePrefetchProject}
               alwaysShowDelete={showDeleteAction}
             />
           ))}

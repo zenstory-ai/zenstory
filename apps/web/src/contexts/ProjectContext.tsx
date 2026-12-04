@@ -6,29 +6,20 @@ import { useAuth } from './AuthContext';
 import { logger } from '../lib/logger';
 import { trackEvent } from '../lib/analytics';
 import { rearmAiFileOpened } from '../lib/activationEvents';
+import {
+  getCachedDiffReviewModule,
+  loadDiffReviewModule,
+  type DiffReviewModule,
+} from '../lib/diffReviewLoader';
+import {
+  createProjectStreamingStore,
+  ProjectStreamingContext,
+  useProjectStreaming,
+  type ProjectStreamingStore,
+} from './ProjectStreamingContext';
 
-type DiffReviewModule = typeof import('../lib/diffReview');
-
-let cachedDiffReviewModule: DiffReviewModule | null = null;
-let diffReviewModulePromise: Promise<DiffReviewModule> | null = null;
-
-function loadDiffReviewModule(): Promise<DiffReviewModule> {
-  if (cachedDiffReviewModule) {
-    return Promise.resolve(cachedDiffReviewModule);
-  }
-  if (!diffReviewModulePromise) {
-    diffReviewModulePromise = import('../lib/diffReview')
-      .then((mod) => {
-        cachedDiffReviewModule = mod;
-        return mod;
-      })
-      .catch((err) => {
-        diffReviewModulePromise = null;
-        throw err;
-      });
-  }
-  return diffReviewModulePromise;
-}
+// eslint-disable-next-line react-refresh/only-export-components
+export { useProjectStreaming };
 
 type DiffReviewEditAction =
   | { type: 'accept'; editId: string }
@@ -198,9 +189,15 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
     setPendingAgentUiAction((current) => (current?.id === id ? null : current));
   }, []);
 
-  // File streaming state (for AI-generated content)
+  // File streaming state (for AI-generated content).
+  // `streamingContent` lives in a dedicated external store so 40ms stream ticks
+  // only re-render subscribers (Editor), not FileTreePane/Header/Layout/ChatPanel.
   const [streamingFileId, setStreamingFileId] = useState<string | null>(null);
-  const [streamingContent, setStreamingContent] = useState('');
+  const streamingStoreRef = useRef<ProjectStreamingStore | null>(null);
+  if (streamingStoreRef.current === null) {
+    streamingStoreRef.current = createProjectStreamingStore();
+  }
+  const streamingStore = streamingStoreRef.current;
   const streamingContentBufferRef = useRef('');
   const streamingContentFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -236,9 +233,9 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
     }
     streamingContentFlushTimerRef.current = setTimeout(() => {
       streamingContentFlushTimerRef.current = null;
-      setStreamingContent(streamingContentBufferRef.current);
+      streamingStore.setContent(streamingContentBufferRef.current);
     }, STREAMING_CONTENT_FLUSH_MS);
-  }, []);
+  }, [streamingStore]);
 
   const resetStreamingContent = useCallback(() => {
     if (streamingContentFlushTimerRef.current) {
@@ -246,8 +243,8 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
       streamingContentFlushTimerRef.current = null;
     }
     streamingContentBufferRef.current = '';
-    setStreamingContent('');
-  }, []);
+    streamingStore.setContent('');
+  }, [streamingStore]);
 
   // Trigger file tree refresh (increment version to signal FileTree to reload)
   const triggerFileTreeRefresh = useCallback(() => {
@@ -351,9 +348,10 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
       });
     };
 
-    if (cachedDiffReviewModule) {
+    const cachedMod = getCachedDiffReviewModule();
+    if (cachedMod) {
       diffReviewPendingRef.current = false;
-      commitReview(cachedDiffReviewModule, []);
+      commitReview(cachedMod, []);
       return;
     }
 
@@ -427,15 +425,16 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
   // This reconstructs the text based on accepted/rejected edits
   // Note: pending edits are treated as "accepted" (default behavior when finishing review)
   const applyDiffReviewChanges = useCallback((): string => {
-    if (!diffReviewState || !cachedDiffReviewModule) return '';
+    const cachedMod = getCachedDiffReviewModule();
+    if (!diffReviewState || !cachedMod) return '';
 
     const { originalContent, pendingEdits } = diffReviewState;
-    const diffs = cachedDiffReviewModule.computeParagraphReviewDiffs(
+    const diffs = cachedMod.computeParagraphReviewDiffs(
       originalContent,
       diffReviewState.modifiedContent
     );
 
-    return cachedDiffReviewModule.applyPendingEditsToDiffs(diffs, pendingEdits);
+    return cachedMod.applyPendingEditsToDiffs(diffs, pendingEdits);
   }, [diffReviewState]);
 
   // Derive current project from projects list
@@ -792,7 +791,9 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
     requestAgentUiAction,
     consumeAgentUiAction,
     streamingFileId: identityMatchesProjects ? streamingFileId : null,
-    streamingContent: identityMatchesProjects ? streamingContent : '',
+    get streamingContent() {
+      return identityMatchesProjects ? streamingStore.getSnapshot() : '';
+    },
     appendFileContent,
     finishFileStreaming,
     startFileStreaming,
@@ -836,7 +837,7 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
     requestAgentUiAction,
     consumeAgentUiAction,
     streamingFileId,
-    streamingContent,
+    streamingStore,
     appendFileContent,
     finishFileStreaming,
     startFileStreaming,
@@ -852,9 +853,11 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
   ]);
 
   return (
-    <ProjectContext.Provider value={contextValue}>
-      {children}
-    </ProjectContext.Provider>
+    <ProjectStreamingContext.Provider value={streamingStore}>
+      <ProjectContext.Provider value={contextValue}>
+        {children}
+      </ProjectContext.Provider>
+    </ProjectStreamingContext.Provider>
   );
 };
 

@@ -95,7 +95,7 @@ export interface UseEditorFileSyncOptions {
     base: string,
     serverContent: string,
     localContent: string,
-  ) => ConflictReviewOutcome;
+  ) => ConflictReviewOutcome | Promise<ConflictReviewOutcome>;
   onProjectChange?: () => void;
 }
 
@@ -694,7 +694,7 @@ export function useEditorFileSync({
   }, []);
 
   const applyServerCopyToOpenFile = useCallback(
-    (data: File, syncSeq: number, generation: number) => {
+    async (data: File, syncSeq: number, generation: number) => {
       if (!data) return;
       const fileId = data.id;
       const current = currentFileRef.current;
@@ -734,7 +734,19 @@ export function useEditorFileSync({
         return;
       }
 
-      const outcome = openConflictReview(fileId, savedContent, serverContent, localContent);
+      const outcomeOrPromise = openConflictReview(fileId, savedContent, serverContent, localContent);
+      const outcome =
+        typeof outcomeOrPromise === "string" ? outcomeOrPromise : await outcomeOrPromise;
+      if (
+        typeof outcomeOrPromise !== "string" &&
+        (generation !== loadGenerationRef.current ||
+          syncSeq !== serverSyncSeqRef.current ||
+          currentFileRef.current?.id !== fileId ||
+          selectedIdRef.current !== fileId ||
+          activeProjectIdRef.current !== data.project_id)
+      ) {
+        return;
+      }
       if (outcome === "server") {
         adoptServerCopy(data, nextTitle);
         return;
@@ -796,7 +808,7 @@ export function useEditorFileSync({
         if (!isStillOpen()) return;
       }
     }
-    applyServerCopyToOpenFile(data, syncSeq, generation);
+    await applyServerCopyToOpenFile(data, syncSeq, generation);
   }, [applyServerCopyToOpenFile]);
   syncOpenFileFromServerRef.current = syncOpenFileFromServer;
 
@@ -824,7 +836,7 @@ export function useEditorFileSync({
       }
       const generation = loadGenerationRef.current;
       const syncSeq = ++serverSyncSeqRef.current;
-      applyServerCopyToOpenFile(detail.file, syncSeq, generation);
+      void applyServerCopyToOpenFile(detail.file, syncSeq, generation);
     };
     const onBootstrapFailed = (event: Event) => {
       const detail = (event as CustomEvent<WorkbenchBootstrapFailedDetail>).detail;
@@ -934,11 +946,13 @@ export function useEditorFileSync({
           submission.versionIntent?.skip_version
             ? "auto_save"
             : "manual";
-        trackEditorSaveConflict409({
-          surface: saveSurface,
-          isMobile: openContextRef.current.isMobile,
-          reason: "stale_write",
-        });
+        const emitConflict409Telemetry = () => {
+          trackEditorSaveConflict409({
+            surface: saveSurface,
+            isMobile: openContextRef.current.isMobile,
+            reason: "stale_write",
+          });
+        };
         const currentContent = saveError.details.current_content;
         const currentUpdatedAt = saveError.details.current_updated_at;
         const localContent = submission.content;
@@ -980,10 +994,15 @@ export function useEditorFileSync({
           }
           setFile((prev) => (prev?.id === targetFileId ? nextFile(prev) : prev));
           if (currentContent !== localContent) {
-            const outcome =
+            const outcomeOrPromise =
               isStillOpen && openedFile
                 ? openConflictReview(targetFileId, baseContent, currentContent, localContent)
                 : null;
+            const outcome =
+              outcomeOrPromise === null || typeof outcomeOrPromise === "string"
+                ? outcomeOrPromise
+                : await outcomeOrPromise;
+            emitConflict409Telemetry();
             if (outcome === "server" && openedFile) {
               adoptServerCopy(nextFile(openedFile), editTitleRef.current);
               return { outcome: "conflict" };
@@ -1003,6 +1022,7 @@ export function useEditorFileSync({
             return { outcome: "conflict" };
           }
         }
+        emitConflict409Telemetry();
         toast.error(t("editor:saveStaleWrite"));
         return { outcome: "conflict" };
       }

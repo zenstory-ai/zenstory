@@ -20,6 +20,7 @@ import type { SimpleEditorProps } from "./editor/types";
 
 export type { SaveOutcome, SaveResult, SaveSubmission } from "./editor/types";
 import { useNaturalPolish } from "./editor/useNaturalPolish";
+import { hasNonWhitespace } from "../lib/documentChunker";
 
 const FileVersionHistory = lazy(() =>
   import("./FileVersionHistory").then((m) => ({ default: m.FileVersionHistory }))
@@ -279,11 +280,12 @@ export const SimpleEditor = ({
   };
 
   const handleContentChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    markContentChanged(e.target.value);
+    const nextValue = e.target.value;
+    markContentChanged(nextValue);
     // During IME composition (e.g. Chinese Pinyin), avoid resizing on each intermediate update.
     // We'll resize on `compositionend` / effect instead.
     if (!isComposingRef.current) {
-      adjustTextareaHeight();
+      adjustTextareaHeight(false, nextValue);
     }
   };
 
@@ -352,7 +354,7 @@ export const SimpleEditor = ({
           {...bindPinchZoom()}
         >
           <div className="px-4 sm:px-6 py-4">
-            {!content.trim() && !readOnly && !isStreaming && emptyHint && (
+            {!hasNonWhitespace(content) && !readOnly && !isStreaming && emptyHint && (
               <EditorEmptyHint renderHint={emptyHint} onFocusEditor={focusEditorBody} />
             )}
             <div className="relative">
