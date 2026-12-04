@@ -219,3 +219,134 @@ class TestProtocolFilterHelpers:
     def test_strip_code_spans_removes_fences_and_inline_backticks(self):
         text = "前 `inline` 中\n```py\nx = 1\n```\n后"
         assert strip_code_spans(text) == "前  中\n\n后"
+
+
+@pytest.mark.unit
+class TestOrphanAndBareProtocolLeaks550:
+    @pytest.mark.parametrize("chunk_size", [1, 2, 5, 13, 64])
+    @pytest.mark.parametrize(
+        "raw,expected_sub,forbidden",
+        [
+            (
+                "</edits><id>36933bba-e83f-40f3-ba4d-aa079bc8d366</id></invoke>\n\n修改已完成。",
+                "修改已完成。",
+                ("</edits>", "36933bba", "</invoke>"),
+            ),
+            (
+                "<id>cfee92cf-88cc-4174-a2e5-34d8e23e37ff</id></invoke>\n\n《第二章》已保存。",
+                "《第二章》已保存。",
+                ("<id>", "cfee92cf", "</invoke>"),
+            ),
+            (
+                "</text></item></edits></invoke>\n\n完成。",
+                "完成。",
+                ("</text>", "</edits>", "</invoke>"),
+            ),
+            (
+                '<invoke name="edit_file"><id>00000000-0000-0000-0000-000000000000</id>'
+                + ("x" * 260)
+                + "</invoke>\n\n已完成修改。",
+                "已完成修改。",
+                ("<invoke", "edit_file", "00000000", "</invoke>"),
+            ),
+            (
+                "<invoke name='edit_file'><id>abc</id></invoke>\n正文。",
+                "正文。",
+                ("<invoke", "edit_file", "</invoke>"),
+            ),
+            (
+                '<parameter name="edits">' + ("y" * 260) + "</parameter></invoke>\n\n搞定。",
+                "搞定。",
+                ("<parameter", "</parameter>", "</invoke>"),
+            ),
+            (
+                "<tool_call><invoke name=\"edit_file\"><id>1</id></invoke></tool_call>\n正常回复。",
+                "正常回复。",
+                ("<tool_call>", "<invoke", "</tool_call>"),
+            ),
+            # Real prod Type B: bare orphan opening tag directly followed by normal Chinese reply
+            # (NO </tool_call>) — must strip ONLY the tag and preserve the reply!
+            (
+                "<<tool_call>\n\n第105章《荒村古井》已写完入库，2112 字。",
+                "第105章《荒村古井》已写完入库，2112 字。",
+                ("<<tool_call>", "tool_call"),
+            ),
+            (
+                "<tool_call>\n\n第一章《灵根也能加点》已写好，共 2737 字。",
+                "第一章《灵根也能加点》已写好，共 2737 字。",
+                ("<tool_call>", "tool_call"),
+            ),
+            # Real prod Type C: malformed `<invoke name="file>` before actual prose — preserve prose!
+            (
+                '<invoke name="file>\n世界观设定（改编版·待审核）',
+                "世界观设定（改编版·待审核）",
+                ('<invoke name="file>', "<invoke"),
+            ),
+        ],
+    )
+    def test_orphan_and_bare_leaks_stripped_cleanly(
+        self, chunk_size: int, raw: str, expected_sub: str, forbidden: tuple[str, ...]
+    ):
+        chunks = [raw[i : i + chunk_size] for i in range(0, len(raw), chunk_size)]
+        hits: list[int] = []
+        flt = MiniMaxLeakFilter(on_leak_stripped=lambda: hits.append(1))
+        pieces = [flt.feed(c) for c in chunks]
+        pieces.append(flt.feed("", at_eof=True))
+        out = "".join(pieces)
+        assert expected_sub in out
+        for bad in forbidden:
+            assert bad not in out
+        assert not flt.has_pending
+        assert len(hits) >= 1
+
+        # One-shot helper must agree with streaming filter.
+        oneshot_hits: list[int] = []
+        cleaned = strip_minimax_tool_leaks(raw, on_leak_stripped=lambda: oneshot_hits.append(1))
+        assert expected_sub in cleaned
+        for bad in forbidden:
+            assert bad not in cleaned
+        assert len(oneshot_hits) >= 1
+
+    def test_lookahead_cap_rollback_still_catches_subsequent_leak(self):
+        long_prose = f"<em>{'字' * 260}</em> 句末。</edits><id>uuid-123</id></invoke>\n正常收尾。"
+        out, flt = _feed_chunks([long_prose[i : i + 7] for i in range(0, len(long_prose), 7)])
+        assert f"<em>{'字' * 260}</em> 句末。" in out
+        assert "正常收尾。" in out
+        assert "</edits>" not in out
+        assert "uuid-123" not in out
+        assert "</invoke>" not in out
+        assert not flt.has_pending
+
+    @pytest.mark.parametrize(
+        "safe_text",
+        [
+            "编号 <id>123</id> 留在正文里。",
+            "面板：<属性>力量+5</属性> 生效。",
+            "<第一幕> 暴雨夜。",
+            "她翻开《<<书名>>》读了下去。",
+            "条件是 a < b 且 x << 2。",
+            "用 <br>\n换行，再看 <file> 标签和 <file></file>。",
+            "参考 <https://example.com/path> 链接。",
+            "<em>强调</em> 与 <div class=\"x\">文本</div>。",
+            "```xml\n</edits><id>00000000-0000-0000-0000-000000000000</id></invoke>\n```",
+            "~~~xml\n<invoke name=\"edit_file\"><id>1</id></invoke>\n~~~",
+            "行内示例 `</edits><id>abc</id></invoke>` 保留。",
+        ],
+    )
+    def test_prose_and_code_false_positive_protection(self, safe_text: str):
+        hits: list[int] = []
+        assert strip_minimax_tool_leaks(safe_text, on_leak_stripped=lambda: hits.append(1)) == safe_text
+        assert hits == []
+
+        if not safe_text.startswith(("```", "~~~")):
+            flt = MiniMaxLeakFilter(on_leak_stripped=lambda: hits.append(1))
+            out = "".join(flt.feed(ch) for ch in safe_text) + flt.feed("", at_eof=True)
+            assert out == safe_text
+            assert hits == []
+
+    def test_unclosed_block_notifies_on_leak_stripped_only_once(self):
+        hits: list[int] = []
+        flt = MiniMaxLeakFilter(on_leak_stripped=lambda: hits.append(1))
+        assert flt.feed('前文。<invoke name="edit_file"><id>1</id>未闭合') == "前文。"
+        assert flt.feed("", at_eof=True) == ""
+        assert len(hits) == 1

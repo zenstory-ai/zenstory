@@ -134,11 +134,11 @@ _BODY_CUT_CONTEXT_EN = (
 )
 # 正文写完后自查的精简 3 项高信号清单（由四种续跑模板共用，避免长清单诱发冗余深度思考和反复微调）。
 _BODY_SAVED_SELF_CHECK = (
-    "现在直接对照上方刚写完的正文做一次快速自查（只写资料文件时跳过；不要调 read_files 重读刚写完的章节）：\n"
-    "- 事实与连贯：核对关键人名字形、称谓设定、时间线与大纲要点是否一致，有无提前剧透后续情节；\n"
-    "- 完整性与字面硬伤：检查是否完整收束无截断、有无明显错别字或误混外文词；\n"
-    "- 仅在确凿硬伤时改一次：合并进单次 edit_file 修正正文即停，切勿为凑字数或润色措辞反复改正文/大纲，也勿重调 write_chapter；"
-    "若本章新确立或改写了核心剧情、主要角色或设定，按需同步对应大纲/角色/设定文件。"
+    "直接对照上方刚写完的正文快速自查（只写资料时跳过；勿调 read_files 重读本章）：\n"
+    "- 事实与连贯：核对关键人名、称谓、设定、时间线与大纲要点，避免剧透后续；\n"
+    "- 完整与硬伤：查有无截断、错别字或误混外文词；\n"
+    "- 确凿硬伤合并单次 edit_file 修正即停，勿为凑字数/润色反复改正文/大纲，勿重调 write_chapter，禁在对话复述正文或输出 <file>；"
+    "若本章确立或改写了核心剧情/角色/设定，按需同步对应大纲/角色/设定文件。"
 )
 _BODY_SAVED_SELF_CHECK_EN = (
     "Do one quick self-check directly against the newly written text above "
@@ -146,7 +146,8 @@ _BODY_SAVED_SELF_CHECK_EN = (
     "- Facts & continuity: verify key names, timeline, outline beats, and no premature spoilers;\n"
     "- Completeness & clear errors: check for a clean ending (no truncation), typos, or stray foreign words;\n"
     "- Fix hard errors in the chapter at most once: batch concrete fixes into one edit_file then stop; "
-    "never churn edit_file for approximate word-count padding or polishing on drafts/outlines, and do not re-call write_chapter on this chapter. "
+    "never churn edit_file for word-count padding or polishing on drafts/outlines, do not re-call write_chapter on this chapter, "
+    "and never paste/rewrite chapter prose in chat or emit a <file> block without a file-creating tool. "
     "If this chapter established or materially changed key plot, major characters, or lore, sync the matching outline/character/lore file as needed."
 )
 # 正文写完、回复停在 </file> 上时的续跑说明（相当于工具结果）：保存的文件与真实字数由调用方附在后面。
@@ -620,12 +621,13 @@ async def run_loop_agent_streaming(
     accumulated_text = ""
     terminated = False
     pending_self_check = False
+    pending_self_check_closed_file = False
     followup_ended_on_file = False
     followup_saved_titles: list[str] = []
     try:
         while runs < max_runs:
             if runs > 0 and run_meter.past_wrap_up:
-                if pending_self_check:
+                if pending_self_check and pending_self_check_closed_file:
                     # 正文已确认落库、无待写空文件/截断残稿/未保存替换/未执行工具与插话：
                     # 待办仅剩常规写后自查，直接按正常完成收尾，不发「可能未完成 / 继续」暂停卡。
                     log_with_context(
@@ -666,9 +668,11 @@ async def run_loop_agent_streaming(
                 break
             runs += 1
             in_self_check = pending_self_check
+            req_ctx.in_self_check = in_self_check
             run_saved_titles = list(followup_saved_titles)
             run_ended_on_file = followup_ended_on_file
             pending_self_check = False
+            pending_self_check_closed_file = False
             followup_ended_on_file = False
             followup_saved_titles = []
             unexecuted_this_run = False
@@ -998,6 +1002,7 @@ async def run_loop_agent_streaming(
                         and not unexecuted_this_run
                     ):
                         pending_self_check = True
+                        pending_self_check_closed_file = not ends_on_unclosed_file_block(tail_text)
                         followup_ended_on_file = bool(ended_on_file)
                         content_ids = set(req_ctx.saved_content_body_ids()) - unsaved_ids
                         followup_saved_titles = [
@@ -1012,6 +1017,7 @@ async def run_loop_agent_streaming(
                     yield steering_received_event(message_id=msg["id"], preview=msg["content"][:50])
             if mid_run_steering or boundary_steering:
                 pending_self_check = False
+                pending_self_check_closed_file = False
                 steering_ctx = (
                     run_support.STEERING_FOLLOWUP_CONTEXT_EN
                     if english
@@ -1088,3 +1094,4 @@ async def run_loop_agent_streaming(
         yield StreamEvent(type=StreamEventType.ERROR, data=info.as_event_data(error_type=type(exc).__name__))
     finally:
         req_ctx.current_agent = None
+        req_ctx.in_self_check = False

@@ -984,6 +984,7 @@ class AgentRequestContext:
         default_factory=dict, repr=False
     )
     skill_tokens_used: dataclasses.InitVar[int] = 0
+    in_self_check: bool = False
 
     def __post_init__(self, skill_tokens_used: int) -> None:
         if skill_tokens_used and self.skill_content_budget._used == 0:
@@ -1063,6 +1064,7 @@ class AgentRequestContext:
         """Clear shared mutable request containers at request end."""
         self.pending_empty_file_state.clear_all()
         self.tool_ui_payloads.clear()
+        self.in_self_check = False
         with self._batch_replace_processed_lock:
             self._batch_replace_processed.clear()
         _current_tool_call_id_var.set(None)

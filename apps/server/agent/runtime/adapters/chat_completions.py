@@ -282,6 +282,10 @@ class ChatCompletionsStreamAdapter:
                 and usage_output_tokens(latest_usage) >= int(max_tokens * OUTPUT_CAP_RATIO)
             ):
                 output_capped, stop_basis = True, "usage_ratio_fallback"
+            elif finish_reason == "content_filter":
+                output_capped, stop_basis = False, "content_filter"
+            elif finish_reason is None:
+                output_capped, stop_basis = False, "incomplete_eof"
             else:
                 output_capped, stop_basis = False, "completed"
 
