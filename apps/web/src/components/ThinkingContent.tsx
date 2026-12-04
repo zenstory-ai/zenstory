@@ -75,6 +75,22 @@ const readStoredExpanded = (): boolean => {
 };
 
 const PREVIEW_MAX_CLAUSE_TARGET = 48;
+/** Bounded tail window sanitized while collapsed so 200k-char reasoning streams stay O(1) per flush. */
+const COLLAPSED_TAIL_WINDOW = 2000;
+
+/**
+ * Slices a line-aligned tail window from long reasoning text so collapsed-state
+ * sanitization never bisects a `<file>` tag, UUID, or control marker mid-line.
+ */
+function sliceCollapsedTail(raw: string): string {
+  if (raw.length <= COLLAPSED_TAIL_WINDOW) return raw;
+  const start = raw.length - COLLAPSED_TAIL_WINDOW;
+  const newlineIdx = raw.indexOf("\n", start);
+  if (newlineIdx !== -1 && newlineIdx + 1 < raw.length) {
+    return raw.slice(newlineIdx + 1);
+  }
+  return raw.slice(start);
+}
 const CODE_FENCE_LINE = /^\s*```/;
 const HORIZONTAL_RULE_LINE = /^\s*[-*_]{3,}\s*$/;
 const PUNCTUATION_ONLY = /^[\s.,;:!?。，；：！？…·\-—–()（）【】[\]「」『』“”‘’"']+$/;
@@ -188,9 +204,29 @@ export function ThinkingContent({ content, isStreaming = false }: ThinkingConten
   // Collapsed unless the author previously chose to expand it.
   // Note: Hooks must be called unconditionally before any early returns
   const [isExpanded, setIsExpanded] = useState(readStoredExpanded);
+  // Snapshot of the last expanded text so AnimatedCollapse's 160ms close transition
+  // does not flash blank before unmounting.
+  const [closingDisplayContent, setClosingDisplayContent] = useState("");
+
+  const rawContent = content ?? "";
+
+  // When collapsed, sanitize only a bounded line-aligned tail window (O(1) on 200k+ streams).
+  // Full sanitization runs only when expanded, or as a fallback if the tail sanitized empty on long text.
+  const collapsedTailDisplay = useMemo(() => {
+    if (isExpanded) return "";
+    return sanitizeThinkingForDisplay(sliceCollapsedTail(rawContent), (key) => t(key));
+  }, [isExpanded, rawContent, t]);
+
+  const fullDisplayContent = useMemo(() => {
+    if (!isExpanded) return "";
+    return sanitizeThinkingForDisplay(rawContent, (key) => t(key));
+  }, [isExpanded, rawContent, t]);
 
   // Persist only explicit toggles; mounting never writes, so the default stays collapsed.
   const handleToggle = useCallback(() => {
+    if (isExpanded) {
+      setClosingDisplayContent(fullDisplayContent);
+    }
     setIsExpanded((prev) => {
       const next = !prev;
       try {
@@ -200,30 +236,40 @@ export function ThinkingContent({ content, isStreaming = false }: ThinkingConten
       }
       return next;
     });
-  }, []);
+  }, [isExpanded, fullDisplayContent]);
 
-  const displayContent = useMemo(
-    () => sanitizeThinkingForDisplay(content ?? "", (key) => t(key)),
-    [content, t],
-  );
+  const hasDisplayableContent = useMemo(() => {
+    if (isExpanded) {
+      return fullDisplayContent.trim().length > 0;
+    }
+    if (collapsedTailDisplay.trim().length > 0) {
+      return true;
+    }
+    if (rawContent.length > COLLAPSED_TAIL_WINDOW) {
+      return sanitizeThinkingForDisplay(rawContent, (key) => t(key)).trim().length > 0;
+    }
+    return false;
+  }, [isExpanded, fullDisplayContent, collapsedTailDisplay, rawContent, t]);
 
   const activeLanguage = (i18n?.resolvedLanguage || i18n?.language || "").trim().toLowerCase();
   const isNonChineseUi = Boolean(activeLanguage) && !activeLanguage.startsWith("zh");
 
   const livePreview = useMemo(() => {
     if (!isStreaming || isExpanded) return "";
-    const extracted = extractThinkingPreview(displayContent);
+    const extracted = extractThinkingPreview(collapsedTailDisplay);
     if (!extracted) return "";
     if (isNonChineseUi && isCjkHeavyPreview(extracted)) {
       return t("chat:thinking.reasoningInProgress");
     }
     return extracted;
-  }, [isStreaming, isExpanded, displayContent, isNonChineseUi, t]);
+  }, [isStreaming, isExpanded, collapsedTailDisplay, isNonChineseUi, t]);
 
   // Return null if nothing is left to show
-  if (!displayContent || displayContent.trim().length === 0) {
+  if (!hasDisplayableContent) {
     return null;
   }
+
+  const expandedMarkdownContent = isExpanded ? fullDisplayContent : closingDisplayContent;
 
   return (
     <div className="max-w-full">
@@ -273,7 +319,7 @@ export function ThinkingContent({ content, isStreaming = false }: ThinkingConten
       <AnimatedCollapse open={isExpanded} fast>
         <div className="mt-1.5 pl-3 border-l border-[hsl(var(--separator-color))] py-0.5">
           <div className="prose prose-xs max-w-none text-[hsl(var(--text-secondary))]">
-            <LazyMarkdown>{displayContent}</LazyMarkdown>
+            <LazyMarkdown>{expandedMarkdownContent}</LazyMarkdown>
           </div>
         </div>
       </AnimatedCollapse>

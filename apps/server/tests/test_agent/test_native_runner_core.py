@@ -1280,14 +1280,92 @@ async def test_reasoning_only_call_past_cut_point_lands_with_wall_clock_pause_ca
     assert len(exhausted) == 1
     assert exhausted[0].data["limit"] == runtime_runner.LANDING_LIMIT_WALL_CLOCK
     assert exhausted[0].data["layer"] == "tool_call"
-    # 被截断的调用没有写总结：卡片不能说「AI 先写下了阶段总结」。
+    # 被截断的调用没有写总结，且本轮 0 文件写入：不能说「阶段总结」也不能误称「已保存」。
     assert "阶段总结" not in exhausted[0].data["reason"]
-    assert "已经写进文件的内容都保存了" in exhausted[0].data["reason"]
+    assert exhausted[0].data["saved_files"] is False
+    assert "尚未写入文件" in exhausted[0].data["reason"]
     assert events[-1].type == StreamEventType.MESSAGE_END
     assert events[-1].data["stop_reason"] == runtime_runner.RUN_DEADLINE_STOP_REASON
     assert OUTPUT_CAPPED_KEY not in events[-1].data
-    # The cut reasoning is not replayed; the saved transcript stays the clean input.
-    assert [item.get("role") for item in state["run_items"]] == ["user"]
+    # The cut reasoning is not replayed; a concise synthetic assistant closing note seals the dangling user tail
+    # so wire_prefix_cache stays well-formed without leaving a bare trailing user item.
+    from agent.loop.wire_prefix_cache import is_well_formed_wire_prefix
+
+    assert [item.get("role") for item in state["run_items"]] == ["user", "assistant"]
+    assert is_well_formed_wire_prefix(state["run_items"]) is True
+
+
+@pytest.mark.asyncio
+async def test_reasoning_deadline_cut_after_tool_call_seals_function_call_output_tail():
+    """#548: reasoning_deadline_cut after a tool call appends an assistant closing item so wire_prefix_cache stays valid."""
+    from agent.loop.wire_prefix_cache import is_well_formed_wire_prefix
+    from agent.runtime.types import ToolCallDone, ToolCallStart
+
+    run_meter = _cut_meter(700.0)
+    model = _ClockAdvancingModelClient(
+        run_meter,
+        [
+            [
+                ResponseStarted(),
+                ToolCallStart(output_index=0, item_id="fc1", call_id="c1", name="read_files"),
+                ToolCallDone(output_index=0, item_id="fc1", call_id="c1", name="read_files", arguments="{}"),
+                ResponseDone(
+                    output_items=[
+                        {"type": "function_call", "call_id": "c1", "name": "read_files", "arguments": "{}"}
+                    ],
+                    usage={"input_tokens": 10, "output_tokens": 5},
+                ),
+            ],
+            [
+                ResponseStarted(),
+                ("advance", 30.0),  # past 720s cut point
+                ReasoningDelta("工具之后开始超长思考。"),
+                ReasoningDelta("不应该再被消费。"),
+            ],
+        ],
+    )
+    state = _make_state(run_meter=run_meter)
+    events = await _collect_events(state, model)
+
+    assert model.closed_early is True
+    assert state["run_items"][-2]["type"] == "function_call_output"
+    assert state["run_items"][-1]["role"] == "assistant"
+    assert is_well_formed_wire_prefix(state["run_items"]) is True
+    exhausted = [e for e in events if e.type == StreamEventType.ITERATION_EXHAUSTED]
+    assert len(exhausted) == 1
+    assert exhausted[0].data["saved_files"] is False
+
+
+@pytest.mark.asyncio
+async def test_reasoning_deadline_cut_after_synthetic_user_tail_seals_wire_prefix():
+    """#548: reasoning_deadline_cut after a continuing synthetic user prompt seals the tail with an assistant item."""
+    from agent.loop.wire_prefix_cache import is_well_formed_wire_prefix
+
+    run_meter = _cut_meter(700.0)
+    model = _ClockAdvancingModelClient(
+        run_meter,
+        [
+            [
+                ResponseStarted(),
+                ("advance", 30.0),
+                ReasoningDelta("续跑首轮超长思考。"),
+            ],
+        ],
+    )
+    prior_items = [
+        {"role": "user", "content": "写大纲"},
+        {"role": "assistant", "content": "<file>\n大纲\n</file>"},
+    ]
+    state = _make_state(
+        run_meter=run_meter,
+        run_items=prior_items,
+    )
+    state["run_input_override"] = "[系统提醒] 上一次回复写完的正文已保存。"
+    await _collect_events(state, model)
+
+    assert state["run_items"][-2]["role"] == "user"
+    assert state["run_items"][-1]["role"] == "assistant"
+    assert is_well_formed_wire_prefix(state["run_items"]) is True
 
 
 @pytest.mark.asyncio

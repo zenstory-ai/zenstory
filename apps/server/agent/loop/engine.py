@@ -654,6 +654,11 @@ async def run_loop_agent_streaming(
                     type=StreamEventType.TEXT,
                     data={"text": await run_support.wrap_up_text(english, request_context=req_ctx)},
                 )
+                has_saved_files = bool(
+                    set(req_ctx.saved_bodies_this_request()) - req_ctx.unsaved_chapter_replacement_ids()
+                    or set(read_guard.files_written) - req_ctx.unsaved_chapter_replacement_ids()
+                    or read_guard.files_deleted
+                )
                 yield StreamEvent(
                     type=StreamEventType.ITERATION_EXHAUSTED,
                     data={
@@ -662,6 +667,7 @@ async def run_loop_agent_streaming(
                         "max_iterations": max_runs,
                         "reason": run_support.WRAP_UP_CARD_REASON_EN if english else run_support.WRAP_UP_CARD_REASON,
                         "limit": WALL_CLOCK_LIMIT,
+                        "saved_files": has_saved_files,
                     },
                 )
                 terminated = True
@@ -783,15 +789,32 @@ async def run_loop_agent_streaming(
                         runs=runs,
                         saved_count=len(run_saved_titles),
                     )
+                    emitted_summary: str | None = None
                     if run_ended_on_file and not tail_text.strip():
+                        emitted_summary = run_support.wrap_up_self_check_skipped_text(
+                            english, run_saved_titles
+                        )
                         yield StreamEvent(
                             type=StreamEventType.TEXT,
-                            data={
-                                "text": run_support.wrap_up_self_check_skipped_text(
-                                    english, run_saved_titles
-                                )
-                            },
+                            data={"text": emitted_summary},
                         )
+                    # 自查阶段被 reasoning_deadline_cut 截停但本轮实际按正常完成收尾：
+                    # 避免把 runner 追加的「这一轮没做完：时间用完了」合成收口留在 wire_prefix_cache 里与 end_turn 矛盾。
+                    if run_policy.wall_clock_interrupted and isinstance(state.get("run_items"), list):
+                        run_items = state["run_items"]
+                        if emitted_summary and run_items and isinstance(run_items[-1], dict) and run_items[-1].get("role") == "assistant":
+                            run_items[-1] = {"role": "assistant", "content": emitted_summary}
+                        elif (
+                            not emitted_summary
+                            and len(run_items) >= 3
+                            and isinstance(run_items[-1], dict)
+                            and run_items[-1].get("role") == "assistant"
+                            and isinstance(run_items[-2], dict)
+                            and run_items[-2].get("role") == "user"
+                            and isinstance(run_items[-3], dict)
+                            and run_items[-3].get("role") == "assistant"
+                        ):
+                            del run_items[-2:]
                     terminated = True
                     break
                 if not in_self_check and _can_soft_land_after_saved_body(
@@ -1086,6 +1109,7 @@ async def run_loop_agent_streaming(
                         else f"这一轮已连续运行 {max_runs} 次，先停在这里。"
                         "任务可能未完全完成，您可以继续对话让 AI 完成剩余工作。"
                     ),
+                    "saved_files": bool(seen_ids or read_guard.files_deleted),
                 },
             )
     except Exception as exc:

@@ -1970,6 +1970,7 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
                     canRetry={canRetryStreamError}
                     isMobile={isMobile}
                     onRetry={handleRetry}
+                    onQuickDraftAction={handleIterationAssistAction}
                     onOpenUpgradeModal={() => quotaState.setShowQuotaUpgradeModal(true)}
                   />
                 )}
