@@ -26,11 +26,7 @@ vi.mock("../../lib/materialsApi", () => ({
   },
 }));
 
-vi.mock("react-i18next", () => ({
-  useTranslation: () => ({
-    t: (key: string) => key,
-  }),
-}));
+vi.mock('react-i18next', async () => (await import('../../test/mocks')).i18nKeyMock)
 
 vi.mock("../ui/Modal", () => {
   const Modal = ({

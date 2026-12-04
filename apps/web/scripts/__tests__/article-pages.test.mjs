@@ -1,41 +1,16 @@
 import assert from 'node:assert/strict'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
-import { spawnSync } from 'node:child_process'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import test from 'node:test'
-import { fileURLToPath } from 'node:url'
 import { finalizeSite } from '../build-site-layout.mjs'
+import {
+  LANGS, createOrgSandbox, escapeHtml, graphOf, loadContent, matches,
+  readOutput, routeIn, runScript, urlIn, webRoot,
+} from './helpers.mjs'
 
-const here = dirname(fileURLToPath(import.meta.url))
-const scriptsDir = resolve(here, '..')
-const webRoot = resolve(scriptsDir, '..')
-const GENERATOR_FILES = ['build-org-pages.mjs', 'site-shell.mjs', 'org-pages.css']
-const LANGS = ['en', 'zh']
-const routeIn = (lang, route) => (lang === 'zh' ? (route === '/' ? '/zh' : `/zh${route}`) : route)
-const urlIn = (lang, route) => `https://zenstory.ai${routeIn(lang, route)}`
-const matches = (html, pattern) => [...html.matchAll(pattern)]
-const escape = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-const graphOf = (html) => JSON.parse(matches(html, /<script type="application\/ld\+json">([\s\S]*?)<\/script>/gi)[0][1])['@graph']
-const readPage = (outDir, path) => readFileSync(join(outDir, path, 'index.html'), 'utf8')
-
-/** A scratch copy of the generator and content, so fixtures never touch the real content JSON. */
-const scratch = (t, articles) => {
-  const root = mkdtempSync(join(tmpdir(), 'zenstory-articles-'))
-  t.after(() => rmSync(root, { recursive: true, force: true }))
-  mkdirSync(join(root, 'scripts'))
-  cpSync(join(webRoot, 'content'), join(root, 'content'), { recursive: true })
-  for (const file of GENERATOR_FILES) cpSync(join(scriptsDir, file), join(root, 'scripts', file))
-  if (articles) {
-    writeFileSync(join(root, 'content/articles.json'), JSON.stringify(articles))
-    // Paths and layers cite the real article library; the tool notes do not.
-    writeFileSync(join(root, 'content/home-reading.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(root, 'content/home-reading.json'), 'utf8')), levels: [] }))
-  }
-  return root
-}
-const build = (root) => {
+const build = (root, allowFail = false) => {
   const out = join(root, 'output')
-  return { out, result: spawnSync(process.execPath, [join(root, 'scripts/build-org-pages.mjs'), out], { cwd: root, encoding: 'utf8' }) }
+  return { out, result: runScript('build-org-pages.mjs', out, root, { allowFail }) }
 }
 
 const section = (id, zh, en) => ({ id, heading: { zh: `小节 ${id}`, ...(en ? { en: `Section ${id}` } : {}) }, body: { zh, ...(en ? { en } : {}) } })
@@ -65,118 +40,101 @@ const fixtureZhOnly = {
 }
 
 test('craft articles render free-form sections, one language per URL, and Chinese-only pages without a hreflang pair', (t) => {
-  const root = scratch(t, [fixtureBilingual, fixtureZhOnly])
-  const { out, result } = build(root)
-  assert.equal(result.status, 0, result.stderr)
+  const { out } = build(createOrgSandbox(t, 'zenstory-articles-', { articles: [fixtureBilingual, fixtureZhOnly] }))
   const bilingualRoute = '/oh-story/fixture-chapter-hooks'
   const zhOnlyRoute = '/oh-story/fixture-zh-only'
 
   for (const lang of LANGS) {
-    const html = readPage(out, routeIn(lang, bilingualRoute).slice(1))
+    const html = readOutput(out, routeIn(lang, bilingualRoute).slice(1))
     const a = fixtureBilingual
     assert.match(html, new RegExp(`<html lang="${lang === 'zh' ? 'zh-CN' : 'en'}" data-lang="${lang}">`))
-    assert.ok(html.includes(`<title>${escape(a.seo_title[lang])} | ZenStory AI</title>`))
-    assert.ok(html.includes(`<meta name="description" content="${escape(a.description[lang])}">`))
+    assert.ok(html.includes(`<title>${escapeHtml(a.seo_title[lang])} | ZenStory AI</title>`))
+    assert.ok(html.includes(`<meta name="description" content="${escapeHtml(a.description[lang])}">`))
     assert.ok(html.includes(`<link rel="canonical" href="${urlIn(lang, bilingualRoute)}">`))
     for (const [hreflang, target] of [['en', 'en'], ['zh-CN', 'zh'], ['zh', 'zh'], ['x-default', 'en']]) {
-      assert.ok(html.includes(`<link rel="alternate" hreflang="${hreflang}" href="${urlIn(target, bilingualRoute)}">`), `${lang}: missing hreflang ${hreflang}`)
+      assert.ok(html.includes(`<link rel="alternate" hreflang="${hreflang}" href="${urlIn(target, bilingualRoute)}">`))
     }
     assert.equal(matches(html, /<h1\b/g).length, 1)
-    assert.ok(html.includes(`<h1>${escape(a.title[lang])}</h1>`))
+    assert.ok(html.includes(`<h1>${escapeHtml(a.title[lang])}</h1>`))
     assert.ok(html.includes(lang === 'zh' ? '<strong>具体</strong>' : '<strong>specific</strong>'))
-    for (const s of a.sections) assert.ok(html.includes(`<h2 id="${s.id}">${escape(s.heading[lang])}</h2>`))
-    for (const id of ['types', 'links', 'faq', 'use-the-skill', 'related']) assert.ok(html.includes(`<li><a href="#${id}">`), `${lang}: contents lack #${id}`)
+    for (const s of a.sections) assert.ok(html.includes(`<h2 id="${s.id}">${escapeHtml(s.heading[lang])}</h2>`))
+    for (const id of ['types', 'links', 'faq', 'use-the-skill', 'related']) assert.ok(html.includes(`<li><a href="#${id}">`))
     assert.match(html, /<div class="table-wrap" role="region" tabindex="0" aria-label="[^"]+"><table><thead><tr><th scope="col">/)
     assert.ok(html.includes('href="https://github.com/zenstory-ai/oh-story-claudecode/tree/main/skills/story-long-write"'))
     const graph = graphOf(html)
-    assert.deepEqual(graph.map((node) => node['@type']), ['Organization', 'Article', 'BreadcrumbList'])
-    assert.equal(graph[1].url, urlIn(lang, bilingualRoute))
-    assert.equal(graph[1].datePublished, a.published_on)
-    assert.equal(graph[1].dateModified, a.updated_on)
-    assert.equal(graph[1].headline, a.title[lang])
-    // One date per page.
-    assert.equal(html.split(a.updated_on).length - 1, 2, 'visible date appears once besides JSON-LD')
+    assert.deepEqual(graph.map((n) => n['@type']), ['Organization', 'Article', 'BreadcrumbList'])
+    assert.deepEqual([graph[1].url, graph[1].datePublished, graph[1].dateModified, graph[1].headline], [urlIn(lang, bilingualRoute), a.published_on, a.updated_on, a.title[lang]])
+    assert.equal(html.split(a.updated_on).length - 1, 2)
   }
 
-  const zh = readPage(out, routeIn('zh', bilingualRoute).slice(1))
-  assert.ok(zh.includes('<ul><li>第一条</li><li>第二条</li></ul>'))
-  assert.ok(zh.includes('<h3>小标题</h3>'))
-  assert.ok(zh.includes('<ul class="checklist"><li>可复制的检查项</li><li>第二项</li></ul>'))
-  assert.ok(zh.includes('<blockquote><p>原创示例第一段。</p><p>原创示例第二段。</p></blockquote>'))
-  assert.ok(zh.includes('href="/zh/oh-story/long-novel-continuity"'), 'zh body links stay on /zh')
-  assert.ok(zh.includes(`href="/zh${zhOnlyRoute}"`), 'zh page links the Chinese-only article')
-  assert.ok(zh.includes('href="/zh/glossary/gouzi"'), 'absolute self-links become localized paths without the trailing slash')
-  assert.ok(zh.includes('<code>**不加粗** [不是链接](/nope)</code>'), 'code spans are literal')
-  const en = readPage(out, bilingualRoute.slice(1))
-  assert.ok(en.includes('<a href="/oh-story/long-novel-continuity">continuity guide</a>'))
-  assert.ok(en.includes('<code>**literal**</code>'))
-  assert.ok(en.includes('<span lang="zh-CN">钩子</span> — '), 'Chinese glossary terms keep their language on English pages')
-  assert.ok(en.includes('<ol><li>First</li><li>Second</li></ol>'))
-  assert.ok(!en.includes(zhOnlyRoute), 'English pages never link a Chinese-only article')
+  const zh = readOutput(out, routeIn('zh', bilingualRoute).slice(1))
+  for (const snippet of [
+    '<ul><li>第一条</li><li>第二条</li></ul>', '<h3>小标题</h3>',
+    '<ul class="checklist"><li>可复制的检查项</li><li>第二项</li></ul>',
+    '<blockquote><p>原创示例第一段。</p><p>原创示例第二段。</p></blockquote>',
+    'href="/zh/oh-story/long-novel-continuity"', `href="/zh${zhOnlyRoute}"`,
+    'href="/zh/glossary/gouzi"', '<code>**不加粗** [不是链接](/nope)</code>',
+  ]) assert.ok(zh.includes(snippet))
 
-  // Chinese-only article: exists only under /zh, no hreflang pair, the language switch leads to the English project page.
+  const en = readOutput(out, bilingualRoute.slice(1))
+  for (const snippet of [
+    '<a href="/oh-story/long-novel-continuity">continuity guide</a>',
+    '<code>**literal**</code>', '<span lang="zh-CN">钩子</span> — ', '<ol><li>First</li><li>Second</li></ol>',
+  ]) assert.ok(en.includes(snippet))
+  assert.ok(!en.includes(zhOnlyRoute))
+
   assert.equal(existsSync(join(out, zhOnlyRoute.slice(1), 'index.html')), false)
-  const only = readPage(out, routeIn('zh', zhOnlyRoute).slice(1))
+  const only = readOutput(out, routeIn('zh', zhOnlyRoute).slice(1))
   assert.ok(only.includes(`<link rel="canonical" href="${urlIn('zh', zhOnlyRoute)}">`))
-  assert.doesNotMatch(only, /<link rel="alternate" hreflang=/)
-  assert.doesNotMatch(only, /og:locale:alternate/)
-  assert.ok(only.includes('<a href="/oh-story" lang="en" hreflang="en">EN</a>'))
-  assert.ok(only.includes(`href="/zh${bilingualRoute}"`))
+  assert.doesNotMatch(only, /<link rel="alternate" hreflang=|og:locale:alternate/)
+  assert.ok(only.includes('<a href="/oh-story" lang="en" hreflang="en">EN</a>') && only.includes(`href="/zh${bilingualRoute}"`))
 
-  // Listed on its task page (fixtures carry no topic, so Oh Story's default task) and the guides index of
-  // each language it exists in. Project pages link tasks, not every article (2026-10-10).
   for (const lang of LANGS) {
     for (const hub of ['/guides/plot-and-outline', '/guides']) {
-      const html = readPage(out, routeIn(lang, hub).slice(1))
-      assert.ok(html.includes(`href="${routeIn(lang, bilingualRoute)}"`), `${hub} (${lang}) lacks the bilingual article`)
-      assert.equal(html.includes(`href="${routeIn(lang, zhOnlyRoute)}"`), lang === 'zh', `${hub} (${lang}) Chinese-only listing`)
+      const html = readOutput(out, routeIn(lang, hub).slice(1))
+      assert.ok(html.includes(`href="${routeIn(lang, bilingualRoute)}"`))
+      assert.equal(html.includes(`href="${routeIn(lang, zhOnlyRoute)}"`), lang === 'zh')
     }
   }
 
-  // Sitemap: the bilingual pair carries alternates; the Chinese-only entry stands alone.
   writeFileSync(join(out, 'index.html'), readFileSync(join(webRoot, 'index.html'), 'utf8'))
   finalizeSite(out)
   const siteMap = readFileSync(join(out, '_site/sitemap.xml'), 'utf8')
   const entry = (url) => matches(siteMap, new RegExp(`<url><loc>${url.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}</loc>(.*?)</url>`, 'g'))
   for (const lang of LANGS) {
     const [found] = entry(urlIn(lang, bilingualRoute))
-    assert.ok(found?.[1].includes(`hreflang="zh" href="${urlIn('zh', bilingualRoute)}"`))
-    assert.ok(found?.[1].includes(`<lastmod>${fixtureBilingual.updated_on}</lastmod>`))
+    assert.ok(found?.[1].includes(`hreflang="zh" href="${urlIn('zh', bilingualRoute)}"`) && found?.[1].includes(`<lastmod>${fixtureBilingual.updated_on}</lastmod>`))
   }
-  const [zhOnlyEntry] = entry(urlIn('zh', zhOnlyRoute))
-  assert.equal(zhOnlyEntry?.[1], `<lastmod>${fixtureZhOnly.updated_on}</lastmod>`)
+  assert.equal(entry(urlIn('zh', zhOnlyRoute))[0]?.[1], `<lastmod>${fixtureZhOnly.updated_on}</lastmod>`)
   assert.equal(entry(urlIn('en', zhOnlyRoute)).length, 0)
 })
 
 test('published craft articles are listed in llms.txt and render in every language they declare', (t) => {
-  const articles = JSON.parse(readFileSync(join(webRoot, 'content/articles.json'), 'utf8'))
+  const articles = loadContent('articles')
   const directory = readFileSync(join(webRoot, 'public/llms.txt'), 'utf8')
-  const root = scratch(t)
-  const { out, result } = build(root)
-  assert.equal(result.status, 0, result.stderr)
+  const { out } = build(createOrgSandbox(t, 'zenstory-articles-'))
   for (const a of articles) {
     const route = `/${a.owner}/${a.slug}`
     const bilingual = a.langs.includes('en')
-    assert.ok(directory.includes(`](${urlIn(bilingual ? 'en' : 'zh', route)})`), `llms.txt lacks ${route}`)
+    assert.ok(directory.includes(`](${urlIn(bilingual ? 'en' : 'zh', route)})`))
     for (const lang of LANGS) {
-      assert.equal(existsSync(join(out, routeIn(lang, route).slice(1), 'index.html')), a.langs.includes(lang), `${route} (${lang})`)
+      assert.equal(existsSync(join(out, routeIn(lang, route).slice(1), 'index.html')), a.langs.includes(lang))
       if (!a.langs.includes(lang)) continue
-      const html = readPage(out, routeIn(lang, route).slice(1))
-      assert.ok(html.includes(`<link rel="canonical" href="${urlIn(lang, route)}">`), `${route} (${lang}) canonical`)
-      assert.equal(matches(html, /<link rel="alternate" hreflang=/g).length, bilingual ? 4 : 0, `${route} (${lang}) hreflang set`)
-      if (!bilingual) assert.ok(html.includes(`<a href="/${a.owner}" lang="en" hreflang="en">EN</a>`), `${route}: EN switch leads to the project page`)
-      assert.equal(matches(html, /<h1\b/g).length, 1, `${route} (${lang}) has one h1`)
-      // The brand appears once: a seo_title that already ends with it is not suffixed twice.
-      assert.ok(html.includes(`<title>${escape(a.seo_title[lang].replace(/\s*[｜|]\s*ZenStory(?: AI)?\s*$/, ''))} | ZenStory AI</title>`), `${route} (${lang}) title`)
-      assert.equal(matches(html.match(/<title>[^<]*<\/title>/)[0], /ZenStory/g).length, 1, `${route} (${lang}) repeats the brand in its title`)
+      const html = readOutput(out, routeIn(lang, route).slice(1))
+      assert.ok(html.includes(`<link rel="canonical" href="${urlIn(lang, route)}">`))
+      assert.equal(matches(html, /<link rel="alternate" hreflang=/g).length, bilingual ? 4 : 0)
+      if (!bilingual) assert.ok(html.includes(`<a href="/${a.owner}" lang="en" hreflang="en">EN</a>`))
+      assert.equal(matches(html, /<h1\b/g).length, 1)
+      assert.ok(html.includes(`<title>${escapeHtml(a.seo_title[lang].replace(/\s*[｜|]\s*ZenStory(?: AI)?\s*$/, ''))} | ZenStory AI</title>`))
+      assert.equal(matches(html.match(/<title>[^<]*<\/title>/)[0], /ZenStory/g).length, 1)
       const ids = matches(html, /\sid="([^"]+)"/g).map((m) => m[1])
-      assert.equal(ids.length, new Set(ids).size, `${route} (${lang}) duplicate id`)
-      for (const [, target] of matches(html, /href="#([^"]+)"/g)) assert.ok(ids.includes(target), `${route} (${lang}) anchor #${target} has no target`)
-      assert.deepEqual(graphOf(html).map((node) => node['@type']), ['Organization', 'Article', 'BreadcrumbList'])
+      assert.equal(ids.length, new Set(ids).size)
+      for (const [, target] of matches(html, /href="#([^"]+)"/g)) assert.ok(ids.includes(target))
+      assert.deepEqual(graphOf(html).map((n) => n['@type']), ['Organization', 'Article', 'BreadcrumbList'])
       if (lang === 'zh') {
         const body = html.slice(html.indexOf('<body>')).replace(/<div class="lang-switch"[\s\S]*?<\/div>/, '')
         for (const [, href] of [...matches(body, /href="(\/[^"]*)"/g), ...matches(body, /href="https:\/\/zenstory\.ai(\/[^"]*)"/g)]) {
-          assert.ok(/^\/(?:zh(?:\/|$)|docs(?:\/|$)|privacy-policy|terms-of-service|llms\.txt|brand\/|org\/|favicon\.svg)/.test(href), `${route} (zh) links off the Chinese site: ${href}`)
+          assert.ok(/^\/(?:zh(?:\/|$)|docs(?:\/|$)|privacy-policy|terms-of-service|llms\.txt|brand\/|org\/|favicon\.svg)/.test(href))
         }
       }
     }
@@ -185,14 +143,13 @@ test('published craft articles are listed in llms.txt and render in every langua
   finalizeSite(out)
   const siteMap = readFileSync(join(out, '_site/sitemap.xml'), 'utf8')
   for (const a of articles) {
-    for (const lang of a.langs) {
-      assert.ok(siteMap.includes(`<loc>${urlIn(lang, `/${a.owner}/${a.slug}`)}</loc><lastmod>${a.updated_on}</lastmod>`), `${a.slug} (${lang}) modification date`)
-    }
+    for (const lang of a.langs) assert.ok(siteMap.includes(`<loc>${urlIn(lang, `/${a.owner}/${a.slug}`)}</loc><lastmod>${a.updated_on}</lastmod>`))
   }
 })
 
 test('invalid craft articles fail the build before any page is written', (t) => {
   const valid = { ...fixtureZhOnly, related: [] }
+  const englishLinksChineseOnly = { ...fixtureBilingual, related: [], sections: [section('one', '正文。', 'See [the zh-only page](/oh-story/fixture-zh-only).'), section('two', '正文。', 'Body.')] }
   const cases = [
     [{ ...valid, slug: '../escape' }, /Invalid article identity/],
     [{ ...valid, owner: 'unknown' }, /Invalid article identity/],
@@ -209,15 +166,14 @@ test('invalid craft articles fail the build before any page is written', (t) => 
     [{ ...valid, sections: [section('one', '见[旧页](https://zenstory.ai/oh-story/missing)。'), section('two', '正文。')] }, /does not exist in zh/],
     [{ ...valid, sections: [section('main', '正文。'), section('two', '正文。')] }, /Invalid article section ids/],
     [{ ...valid, sections: [section('one', '正文。'), section('two', '正文。')], related: ['/oh-story/fixture-zh-only'] }, /lists itself or an untitled page/],
+    [[englishLinksChineseOnly, valid], /does not exist in en/],
   ]
-  // An English page must not link a Chinese-only article.
-  const englishLinksChineseOnly = { ...fixtureBilingual, related: [], sections: [section('one', '正文。', 'See [the zh-only page](/oh-story/fixture-zh-only).'), section('two', '正文。', 'Body.')] }
-  cases.push([[englishLinksChineseOnly, valid], /does not exist in en/])
+  const root = createOrgSandbox(t, 'zenstory-articles-bad-', { articles: [] })
   for (const [article, pattern] of cases) {
-    const root = scratch(t, Array.isArray(article) ? article : [article])
-    const { out, result } = build(root)
-    assert.notEqual(result.status, 0, `accepted ${JSON.stringify(article).slice(0, 80)}`)
+    writeFileSync(join(root, 'content/articles.json'), JSON.stringify(Array.isArray(article) ? article : [article]))
+    const { out, result } = build(root, true)
+    assert.notEqual(result.status, 0)
     assert.match(result.stderr, pattern)
-    assert.equal(existsSync(out), false, 'no partial output')
+    assert.equal(existsSync(out), false)
   }
 })

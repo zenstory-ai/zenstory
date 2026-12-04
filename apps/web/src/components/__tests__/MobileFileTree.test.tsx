@@ -32,11 +32,7 @@ const {
   mockSelected: { version: 0, value: null as { id: string; type: string; title: string } | null },
 }));
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string) => key,
-  }),
-}));
+vi.mock('react-i18next', async () => (await import('../../test/mocks')).i18nKeyMock)
 
 vi.mock('../../contexts/ProjectContext', () => ({
   useProject: () => ({

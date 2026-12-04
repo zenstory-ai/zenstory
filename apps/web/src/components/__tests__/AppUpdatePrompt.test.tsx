@@ -3,11 +3,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("react-i18next", () => ({
-  useTranslation: () => ({
-    t: (key: string, fallback?: string) => fallback ?? key,
-  }),
-}));
+vi.mock('react-i18next', async () => (await import('../../test/mocks')).i18nFallbackMock)
 
 type AppUpdate = typeof import("../../lib/appUpdate");
 type Prompt = typeof import("../AppUpdatePrompt");
