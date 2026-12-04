@@ -20,23 +20,14 @@ from models.file_version import (
     VERSION_BASE_INTERVAL,
 )
 from models.subscription import SubscriptionPlan, UserSubscription
-from services.core.auth_service import hash_password
 from services.features.file_version_service import FileVersionService
+from tests._factories import make_user
 
 PARAGRAPH = "　　夜里起了风，檐下的灯笼晃个不停。\n"
 
 
 async def _login(client: AsyncClient, db_session: Session, username: str) -> tuple[User, dict]:
-    user = User(
-        username=username,
-        email=f"{username}@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
-    )
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
+    user = make_user(db_session, username, email=f"{username}@example.com")
     resp = await client.post("/api/auth/login", data={"username": username, "password": "password123"})
     assert resp.status_code == 200, resp.text
     return user, {"Authorization": f"Bearer {resp.json()['access_token']}"}

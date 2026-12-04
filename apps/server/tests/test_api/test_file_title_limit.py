@@ -6,6 +6,7 @@ from sqlmodel import Session
 from api.agent_api import FileCreate as AgentFileCreate
 from api.agent_api import FileUpdate as AgentFileUpdate
 from api.files import FileCreate, FileUpdate
+from tests._factories import make_file, make_project
 
 
 @pytest.mark.parametrize("model", [FileCreate, AgentFileCreate])
@@ -49,16 +50,12 @@ async def _login(client: AsyncClient, db_session: Session, name: str) -> dict:
 def _legacy_file(db_session: Session, username: str):
     from sqlmodel import select
 
-    from models import File, Project, User
+    from models import User
 
     user = db_session.exec(select(User).where(User.username == username)).one()
-    project = Project(name="旧项目", owner_id=user.id)
-    db_session.add(project)
-    db_session.commit()
+    project = make_project(db_session, user.id, name="旧项目")
     # Saved before the limit existed: the title is longer than 255.
-    legacy = File(project_id=project.id, title="雨" * 300, file_type="draft", content="旧正文")
-    db_session.add(legacy)
-    db_session.commit()
+    legacy = make_file(db_session, project.id, title="雨" * 300, file_type="draft", content="旧正文")
     return legacy.id
 
 

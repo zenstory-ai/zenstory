@@ -17,6 +17,7 @@ from sqlmodel import select
 
 from agent.skills.package import read_skill_zip
 from models import PublicSkill, SkillResource, UsageQuota, User, UserAddedSkill, UserSkill
+from tests._factories import make_user
 
 SKILL_MD = """---
 name: suspense-master
@@ -41,17 +42,8 @@ def _zip(entries: dict[str, str | bytes]) -> bytes:
 
 
 async def _login(client: AsyncClient, db_session, username: str) -> tuple[User, dict[str, str]]:
-    from services.core.auth_service import hash_password
 
-    user = User(
-        username=username,
-        email=f"{username}@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
-    )
-    db_session.add(user)
-    db_session.commit()
+    user = make_user(db_session, username, email=f"{username}@example.com")
     response = await client.post("/api/auth/login", data={"username": username, "password": "password123"})
     assert response.status_code == 200
     return user, {"Authorization": f"Bearer {response.json()['access_token']}"}

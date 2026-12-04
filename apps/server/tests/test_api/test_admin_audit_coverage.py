@@ -6,21 +6,11 @@ from sqlmodel import Session, select
 
 from models import User, UserFeedback
 from models.subscription import AdminAuditLog
-from services.core.auth_service import hash_password
+from tests._factories import make_user
 
 
 def _user(db_session: Session, username: str, *, is_superuser: bool = False) -> User:
-    user = User(
-        username=username,
-        email=f"{username}@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
-        is_superuser=is_superuser,
-    )
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
+    user = make_user(db_session, username, email=f"{username}@example.com", is_superuser=is_superuser)
     return user
 
 

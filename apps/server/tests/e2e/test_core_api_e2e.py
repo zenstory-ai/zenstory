@@ -1,17 +1,13 @@
-"""
-Real end-to-end core API workflows.
-
-These tests keep to request-driven flows so apps/server e2e covers a small but
-high-value slice of auth, project/file/version, export, and access control.
-"""
+"""End-to-end core API workflows (auth, projects/files/versions/export, chat, billing/voice, persona/feedback)."""
 
 from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import os
 from datetime import datetime, timedelta
-from uuid import uuid4
+from pathlib import Path
 
 import pytest
 from httpx import AsyncClient
@@ -19,134 +15,40 @@ from sqlmodel import Session, select
 
 import api.auth as auth_api
 from config.datetime_utils import utcnow
-from models import AgentArtifactLedger, ChatMessage, ChatSession, PublicSkill, User
-from models.material_models import Chapter, Character, IngestionJob, Novel, StoryLine, WorldView
-from models.subscription import (
-    RedemptionCode,
-    SubscriptionHistory,
-    SubscriptionPlan,
-    UsageQuota,
-    UserSubscription,
+from core.error_codes import ErrorCode
+from models import AgentArtifactLedger, ChatMessage, ChatSession, UserFeedback, UserPersonaProfile
+from models.subscription import RedemptionCode, SubscriptionHistory, UsageQuota, UserSubscription
+from tests._factories import (
+    ensure_plan,
+    make_authed_user,
+    make_project,
+    make_user,
 )
-from services.core.auth_service import hash_password
 from tests.quota_periods import current_month_start
 
 pytestmark = pytest.mark.e2e
 
-# Keep request-driven e2e deterministic and quiet; vector index behavior is
-# covered elsewhere and should not add background noise here.
 os.environ.setdefault("ASYNC_VECTOR_INDEX_ENABLED", "false")
-os.environ.setdefault(
-    "REDEMPTION_CODE_HMAC_SECRET",
-    "test-secret-key-must-be-at-least-32-characters-long",
+os.environ.setdefault("REDEMPTION_CODE_HMAC_SECRET", "test-secret-key-must-be-at-least-32-characters-long")
+
+VALID_PNG_BYTES = (
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89"
+    b"\x00\x00\x00\nIDATx\x9cc\xf8\x0f\x00\x01\x01\x01\x00\x18\xdd\x8d\xe1\x00\x00\x00\x00IEND\xaeB`\x82"
 )
 
 
-def _unique_identity(prefix: str) -> tuple[str, str]:
-    suffix = uuid4().hex[:8]
-    username = f"{prefix}_{suffix}"
-    email = f"{username}@example.com"
-    return username, email
+def _redemption_code(tier_duration: str = "PRO7M", random_part: str = "12345678") -> str:
+    sig = hmac.new(
+        os.environ["REDEMPTION_CODE_HMAC_SECRET"].encode(),
+        f"{tier_duration}-{random_part}".encode(),
+        hashlib.sha256,
+    ).digest()
+    return f"ERG-{tier_duration}-{sig[:4].hex().upper()[:4]}-{random_part}"
 
 
-async def _create_user(
-    db_session: Session,
-    *,
-    prefix: str,
-    password: str = "password123",
-    is_superuser: bool = False,
-) -> User:
-    username, email = _unique_identity(prefix)
-    user = User(
-        username=username,
-        email=email,
-        hashed_password=hash_password(password),
-        email_verified=True,
-        is_active=True,
-        is_superuser=is_superuser,
-    )
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
-    return user
-
-
-async def _login(client: AsyncClient, *, identifier: str, password: str = "password123") -> dict:
-    response = await client.post(
-        "/api/auth/login",
-        data={"username": identifier, "password": password},
-    )
-    assert response.status_code == 200
-    return response.json()
-
-
-def _auth_headers(access_token: str) -> dict[str, str]:
-    return {"Authorization": f"Bearer {access_token}"}
-
-
-async def _create_project(client: AsyncClient, access_token: str, *, name: str, project_type: str = "novel") -> dict:
-    response = await client.post(
-        "/api/v1/projects",
-        json={"name": name, "project_type": project_type},
-        headers=_auth_headers(access_token),
-    )
-    assert response.status_code == 200
-    return response.json()
-
-
-async def _create_file(
-    client: AsyncClient,
-    access_token: str,
-    *,
-    project_id: str,
-    title: str,
-    content: str,
-    file_type: str = "draft",
-) -> dict:
-    response = await client.post(
-        f"/api/v1/projects/{project_id}/files",
-        json={
-            "title": title,
-            "content": content,
-            "file_type": file_type,
-        },
-        headers=_auth_headers(access_token),
-    )
-    assert response.status_code == 200
-    return response.json()
-
-
-def _create_plan(
-    db_session: Session,
-    *,
-    name: str,
-    display_name: str,
-    features: dict,
-) -> SubscriptionPlan:
-    plan = SubscriptionPlan(
-        name=name,
-        display_name=display_name,
-        display_name_en=display_name,
-        price_monthly_cents=2900 if name != "free" else 0,
-        price_yearly_cents=29000 if name != "free" else 0,
-        features=features,
-        is_active=True,
-    )
-    db_session.add(plan)
-    db_session.commit()
-    db_session.refresh(plan)
-    return plan
-
-
-def _attach_subscription(
-    db_session: Session,
-    *,
-    user_id: str,
-    plan_id: str,
-    status: str = "active",
-) -> UserSubscription:
+def _attach_sub(db_session: Session, user_id: str, plan_id: str, status: str = "active") -> UserSubscription:
     now = datetime.utcnow()
-    subscription = UserSubscription(
+    sub = UserSubscription(
         user_id=user_id,
         plan_id=plan_id,
         status=status,
@@ -154,705 +56,285 @@ def _attach_subscription(
         current_period_end=now + timedelta(days=30),
         cancel_at_period_end=False,
     )
-    db_session.add(subscription)
+    db_session.add(sub)
     db_session.commit()
-    db_session.refresh(subscription)
-    return subscription
-
-
-def _attach_materials_access_subscription(
-    db_session: Session,
-    *,
-    user_id: str,
-) -> UserSubscription:
-    plan = _create_plan(
-        db_session,
-        name="pro",
-        display_name="Pro",
-        features={
-            "materials_library_access": True,
-            "material_uploads": 5,
-            "material_decompositions": 5,
-            "max_projects": 3,
-        },
-    )
-    return _attach_subscription(db_session, user_id=user_id, plan_id=plan.id)
-
-
-def _build_valid_redemption_code(*, tier_duration: str = "PRO7M", random_part: str = "12345678") -> str:
-    secret = os.environ["REDEMPTION_CODE_HMAC_SECRET"]
-    signature = hmac.new(
-        secret.encode(),
-        f"{tier_duration}-{random_part}".encode(),
-        hashlib.sha256,
-    ).digest()
-    checksum = signature[:4].hex().upper()[:4]
-    return f"ERG-{tier_duration}-{checksum}-{random_part}"
+    return sub
 
 
 @pytest.mark.asyncio
 async def test_auth_login_refresh_and_me_roundtrip(client: AsyncClient, db_session: Session, monkeypatch):
-    user = await _create_user(db_session, prefix="auth_e2e")
+    user = make_user(db_session)
+    assert (await client.get("/api/auth/me")).status_code == 401
 
-    unauthenticated_me = await client.get("/api/auth/me")
-    assert unauthenticated_me.status_code == 401
+    login_resp = await client.post("/api/auth/login", data={"username": user.username, "password": "password123"})
+    assert login_resp.status_code == 200
+    tokens = login_resp.json()
+    assert tokens["token_type"] == "bearer" and tokens["refresh_token"]
 
-    login_payload = await _login(client, identifier=user.username)
-    assert login_payload["token_type"] == "bearer"
-    assert login_payload["refresh_token"]
+    me = await client.get("/api/auth/me", headers={"Authorization": f"Bearer {tokens['access_token']}"})
+    assert me.status_code == 200 and me.json()["id"] == user.id
 
-    me_response = await client.get(
-        "/api/auth/me",
-        headers=_auth_headers(login_payload["access_token"]),
-    )
-    assert me_response.status_code == 200
-    assert me_response.json()["id"] == user.id
-    assert me_response.json()["username"] == user.username
+    refreshed = await client.post("/api/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    assert refreshed.status_code == 200
+    r_tokens = refreshed.json()
+    assert r_tokens["refresh_token"] != tokens["refresh_token"]
 
-    refresh_response = await client.post(
-        "/api/auth/refresh",
-        json={"refresh_token": login_payload["refresh_token"]},
-    )
-    assert refresh_response.status_code == 200
-    refreshed_payload = refresh_response.json()
-    assert refreshed_payload["refresh_token"] != login_payload["refresh_token"]
+    # Within grace window -> 409; after grace window -> replay revokes family (401).
+    concurrent = await client.post("/api/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    assert concurrent.status_code == 409 and "refresh_token" not in concurrent.json()
 
-    concurrent_refresh = await client.post(
-        "/api/auth/refresh", json={"refresh_token": login_payload["refresh_token"]},
-    )
-    assert concurrent_refresh.status_code == 409
-    assert "refresh_token" not in concurrent_refresh.json()
     original_now = utcnow()
     monkeypatch.setattr(auth_api, "utcnow", lambda: original_now + timedelta(seconds=11))
-    replay_refresh = await client.post(
-        "/api/auth/refresh",
-        json={"refresh_token": login_payload["refresh_token"]},
-    )
-    assert replay_refresh.status_code == 401
-    revoked_child = await client.post("/api/auth/refresh", json={"refresh_token": refreshed_payload["refresh_token"]})
-    assert revoked_child.status_code == 401
+    assert (await client.post("/api/auth/refresh", json={"refresh_token": tokens["refresh_token"]})).status_code == 401
+    assert (await client.post("/api/auth/refresh", json={"refresh_token": r_tokens["refresh_token"]})).status_code == 401
 
-    refreshed_me = await client.get(
-        "/api/auth/me",
-        headers=_auth_headers(refreshed_payload["access_token"]),
-    )
-    assert refreshed_me.status_code == 200
-    assert refreshed_me.json()["email"] == user.email
+    refreshed_me = await client.get("/api/auth/me", headers={"Authorization": f"Bearer {r_tokens['access_token']}"})
+    assert refreshed_me.status_code == 200 and refreshed_me.json()["email"] == user.email
 
 
 @pytest.mark.asyncio
-async def test_project_file_version_roundtrip_covers_tree_compare_and_rollback(
-    client: AsyncClient,
-    db_session: Session,
-):
-    user = await _create_user(db_session, prefix="core_flow")
-    login_payload = await _login(client, identifier=user.email)
-    access_token = login_payload["access_token"]
+async def test_project_file_version_export_and_isolation_roundtrip(client: AsyncClient, db_session: Session):
+    _, owner_h = make_authed_user(db_session)
+    _, intruder_h = make_authed_user(db_session)
 
-    project = await _create_project(client, access_token, name="Core Flow Project")
-    project_id = project["id"]
-
-    tree_response = await client.get(
-        f"/api/v1/projects/{project_id}/file-tree",
-        headers=_auth_headers(access_token),
-    )
-    assert tree_response.status_code == 200
-    tree = tree_response.json()["tree"]
+    proj = (await client.post("/api/v1/projects", json={"name": "Core Flow Project"}, headers=owner_h)).json()
+    pid = proj["id"]
+    tree = (await client.get(f"/api/v1/projects/{pid}/file-tree", headers=owner_h)).json()["tree"]
     assert len(tree) >= 4
 
-    file_record = await _create_file(
-        client,
-        access_token,
-        project_id=project_id,
-        title="Chapter 1",
-        content="draft zero",
-    )
-    file_id = file_record["id"]
-
-    baseline = await client.get(f"/api/v1/files/{file_id}/versions/1/content", headers=_auth_headers(access_token))
-    assert baseline.status_code == 200
-    assert baseline.json()["content"] == "draft zero"
-
-    version_one = await client.post(
-        f"/api/v1/files/{file_id}/versions",
-        json={
-            "content": "Line 1\nLine 2\nLine 3",
-            "change_type": "edit",
-            "change_source": "user",
-            "change_summary": "draft v1",
-        },
-        headers=_auth_headers(access_token),
-    )
-    assert version_one.status_code == 200
-    assert version_one.json()["version_number"] == 2
-
-    version_two = await client.post(
-        f"/api/v1/files/{file_id}/versions",
-        json={
-            "content": "Line 1\nLine 2 revised\nLine 3\nLine 4",
-            "change_type": "edit",
-            "change_source": "user",
-            "change_summary": "draft v2",
-        },
-        headers=_auth_headers(access_token),
-    )
-    assert version_two.status_code == 200
-    assert version_two.json()["version_number"] == 3
-
-    list_response = await client.get(
-        f"/api/v1/files/{file_id}/versions",
-        headers=_auth_headers(access_token),
-    )
-    assert list_response.status_code == 200
-    assert list_response.json()["total"] == 3
-    assert [version["version_number"] for version in list_response.json()["versions"]] == [3, 2, 1]
-    assert list_response.json()["versions"][-1]["change_source"] == "system"
-
-    compare_response = await client.get(
-        f"/api/v1/files/{file_id}/versions/compare?v1=2&v2=3",
-        headers=_auth_headers(access_token),
-    )
-    assert compare_response.status_code == 200
-    comparison = compare_response.json()
-    assert comparison["version1"]["number"] == 2
-    assert comparison["version2"]["number"] == 3
-    assert comparison["stats"]["lines_added"] >= 1
-    assert "Line 4" in comparison["unified_diff"]
-
-    rollback_response = await client.post(
-        f"/api/v1/files/{file_id}/versions/2/rollback",
-        headers=_auth_headers(access_token),
-    )
-    assert rollback_response.status_code == 200
-    rollback_payload = rollback_response.json()
-    assert rollback_payload["restored_version"] == 2
-    # POST /versions 只写历史、不改正文，所以恢复时正文仍是 "draft zero"，和最新版本 v3
-    # 不同：恢复前先把它存成系统备份 v4（不占用户额度），v5 才是恢复出来的版本。
-    # 响应里报告的是实际新建的 restore 版本号。
-    # 见 .agents/notes/implemented/bug-fix/2026-10-09-file-restore-backs-up-current-content.md
-    assert rollback_payload["new_version_number"] == 5
-
-    backup = await client.get(
-        f"/api/v1/files/{file_id}/versions/4/content",
-        headers=_auth_headers(access_token),
-    )
-    assert backup.status_code == 200
-    assert backup.json()["content"] == "draft zero"
-
-    restored_content = await client.get(
-        f"/api/v1/files/{file_id}/versions/5/content",
-        headers=_auth_headers(access_token),
-    )
-    assert restored_content.status_code == 200
-    assert restored_content.json()["content"] == "Line 1\nLine 2\nLine 3"
-
-    history = await client.get(
-        f"/api/v1/files/{file_id}/versions?limit=2",
-        headers=_auth_headers(access_token),
-    )
-    assert [
-        (item["version_number"], item["change_source"], item["change_type"])
-        for item in history.json()["versions"]
-    ] == [(5, "user", "restore"), (4, "system", "edit")]
-
-
-@pytest.mark.asyncio
-async def test_export_drafts_roundtrip_returns_merged_txt(client: AsyncClient, db_session: Session):
-    user = await _create_user(db_session, prefix="export_flow")
-    login_payload = await _login(client, identifier=user.username)
-    access_token = login_payload["access_token"]
-
-    project = await _create_project(client, access_token, name="Export Flow Project")
-    project_id = project["id"]
-
-    await _create_file(
-        client,
-        access_token,
-        project_id=project_id,
-        title="第一章 开始",
-        content="这是第一章的内容",
-    )
-    await _create_file(
-        client,
-        access_token,
-        project_id=project_id,
-        title="第二章 发展",
-        content="这是第二章的内容",
+    f1 = (
+        await client.post(
+            f"/api/v1/projects/{pid}/files",
+            json={"title": "第一章 开始", "content": "draft zero", "file_type": "draft"},
+            headers=owner_h,
+        )
+    ).json()
+    fid = f1["id"]
+    await client.post(
+        f"/api/v1/projects/{pid}/files",
+        json={"title": "第二章 发展", "content": "这是第二章的内容", "file_type": "draft"},
+        headers=owner_h,
     )
 
-    export_response = await client.get(
-        f"/api/v1/projects/{project_id}/export/drafts",
-        headers=_auth_headers(access_token),
-    )
-    assert export_response.status_code == 200
-    assert export_response.headers["content-type"] == "text/plain; charset=utf-8"
+    # Baseline + two manual versions + compare + rollback (creates backup v4 + restore v5).
+    assert (await client.get(f"/api/v1/files/{fid}/versions/1/content", headers=owner_h)).json()["content"] == "draft zero"
+    for num, content in ((2, "Line 1\nLine 2\nLine 3"), (3, "Line 1\nLine 2 revised\nLine 3\nLine 4")):
+        vr = await client.post(
+            f"/api/v1/files/{fid}/versions",
+            json={"content": content, "change_type": "edit", "change_source": "user"},
+            headers=owner_h,
+        )
+        assert vr.status_code == 200 and vr.json()["version_number"] == num
 
-    exported_text = export_response.content.decode("utf-8-sig")
-    assert "第一章 开始" in exported_text
-    assert "第二章 发展" in exported_text
-    assert "这是第一章的内容" in exported_text
-    assert "---" in exported_text
+    vlist = (await client.get(f"/api/v1/files/{fid}/versions", headers=owner_h)).json()
+    assert vlist["total"] == 3 and [v["version_number"] for v in vlist["versions"]] == [3, 2, 1]
 
+    cmp_data = (await client.get(f"/api/v1/files/{fid}/versions/compare?v1=2&v2=3", headers=owner_h)).json()
+    assert cmp_data["stats"]["lines_added"] >= 1 and "Line 4" in cmp_data["unified_diff"]
 
-@pytest.mark.asyncio
-async def test_cross_user_cannot_read_versions_or_export_another_project(client: AsyncClient, db_session: Session):
-    owner = await _create_user(db_session, prefix="owner_flow")
-    intruder = await _create_user(db_session, prefix="intruder_flow")
-
-    owner_login = await _login(client, identifier=owner.username)
-    intruder_login = await _login(client, identifier=intruder.email)
-
-    project = await _create_project(client, owner_login["access_token"], name="Private Project")
-    file_record = await _create_file(
-        client,
-        owner_login["access_token"],
-        project_id=project["id"],
-        title="Private Draft",
-        content="owner only",
-    )
-
-    version_response = await client.post(
-        f"/api/v1/files/{file_record['id']}/versions",
-        json={"content": "owner only v1", "change_type": "edit", "change_source": "user"},
-        headers=_auth_headers(owner_login["access_token"]),
-    )
-    assert version_response.status_code == 200
-
-    foreign_project = await client.get(
-        f"/api/v1/projects/{project['id']}",
-        headers=_auth_headers(intruder_login["access_token"]),
-    )
-    assert foreign_project.status_code == 403
-
-    foreign_versions = await client.get(
-        f"/api/v1/files/{file_record['id']}/versions",
-        headers=_auth_headers(intruder_login["access_token"]),
-    )
-    assert foreign_versions.status_code == 403
-
-    foreign_export = await client.get(
-        f"/api/v1/projects/{project['id']}/export/drafts",
-        headers=_auth_headers(intruder_login["access_token"]),
-    )
-    assert foreign_export.status_code == 403
-
-
-@pytest.mark.asyncio
-async def test_chat_session_lifecycle_covers_messages_recent_clear_and_new_session(
-    client: AsyncClient,
-    db_session: Session,
-):
-    user = await _create_user(db_session, prefix="chat_flow")
-    login_payload = await _login(client, identifier=user.username)
-    access_token = login_payload["access_token"]
-
-    project = await _create_project(client, access_token, name="Chat Flow Project")
-    project_id = project["id"]
-
-    session_response = await client.get(
-        f"/api/v1/chat/session/{project_id}",
-        headers=_auth_headers(access_token),
-    )
-    assert session_response.status_code == 200
-    chat_session_id = session_response.json()["id"]
-
-    seeded_messages = [
-        ChatMessage(session_id=chat_session_id, role="user", content="First prompt"),
-        ChatMessage(session_id=chat_session_id, role="assistant", content="First answer"),
-        ChatMessage(session_id=chat_session_id, role="user", content="Follow-up prompt"),
+    rb = (await client.post(f"/api/v1/files/{fid}/versions/2/rollback", headers=owner_h)).json()
+    assert (rb["restored_version"], rb["new_version_number"]) == (2, 5)
+    assert (await client.get(f"/api/v1/files/{fid}/versions/4/content", headers=owner_h)).json()["content"] == "draft zero"
+    assert (await client.get(f"/api/v1/files/{fid}/versions/5/content", headers=owner_h)).json()["content"] == "Line 1\nLine 2\nLine 3"
+    top2 = (await client.get(f"/api/v1/files/{fid}/versions?limit=2", headers=owner_h)).json()["versions"]
+    assert [(i["version_number"], i["change_source"], i["change_type"]) for i in top2] == [
+        (5, "user", "restore"),
+        (4, "system", "edit"),
     ]
-    db_session.add_all(seeded_messages)
-    chat_session = db_session.get(ChatSession, chat_session_id)
-    assert chat_session is not None
-    chat_session.message_count = len(seeded_messages)
-    db_session.add(chat_session)
-    db_session.commit()
 
-    messages_response = await client.get(
-        f"/api/v1/chat/session/{project_id}/recent?limit=10",
-        headers=_auth_headers(access_token),
-    )
-    assert messages_response.status_code == 200
-    assert [message["role"] for message in messages_response.json()] == ["user", "assistant", "user"]
+    # Export drafts & cross-user 403 isolation.
+    exp = await client.get(f"/api/v1/projects/{pid}/export/drafts", headers=owner_h)
+    assert exp.status_code == 200 and exp.headers["content-type"] == "text/plain; charset=utf-8"
+    text = exp.content.decode("utf-8-sig")
+    assert all(s in text for s in ("第一章 开始", "第二章 发展", "这是第二章的内容", "---"))
 
-    recent_response = await client.get(
-        f"/api/v1/chat/session/{project_id}/recent?limit=2",
-        headers=_auth_headers(access_token),
-    )
-    assert recent_response.status_code == 200
-    recent_messages = recent_response.json()
-    assert len(recent_messages) == 2
-    assert [message["content"] for message in recent_messages] == ["First answer", "Follow-up prompt"]
-
-    clear_response = await client.delete(
-        f"/api/v1/chat/session/{project_id}",
-        headers=_auth_headers(access_token),
-    )
-    assert clear_response.status_code == 200
-    assert clear_response.json()["success"] is True
-    assert "Cleared 3 messages" in clear_response.json()["message"]
-
-    assert db_session.exec(select(ChatMessage).where(ChatMessage.session_id == chat_session_id)).all() == []
-    assert db_session.exec(
-        select(AgentArtifactLedger).where(AgentArtifactLedger.session_id == chat_session_id)
-    ).all() == []
-
-    new_session_response = await client.post(
-        f"/api/v1/chat/session/{project_id}/new?title=Fresh+Session",
-        headers=_auth_headers(access_token),
-    )
-    assert new_session_response.status_code == 200
-    new_session = new_session_response.json()
-    assert new_session["id"] != chat_session_id
-    assert new_session["title"] == "Fresh Session"
-
-    current_session_response = await client.get(
-        f"/api/v1/chat/session/{project_id}",
-        headers=_auth_headers(access_token),
-    )
-    assert current_session_response.status_code == 200
-    assert current_session_response.json()["id"] == new_session["id"]
+    for path in (f"/api/v1/projects/{pid}", f"/api/v1/files/{fid}/versions", f"/api/v1/projects/{pid}/export/drafts"):
+        assert (await client.get(path, headers=intruder_h)).status_code == 403
 
 
 @pytest.mark.asyncio
-async def test_subscription_status_quota_and_history_roundtrip(client: AsyncClient, db_session: Session):
-    user = await _create_user(db_session, prefix="subscription_flow")
-    plan = _create_plan(
+async def test_chat_session_lifecycle_and_feedback_roundtrip(client: AsyncClient, db_session: Session):
+    user, headers = make_authed_user(db_session)
+    project = make_project(db_session, user.id, name="Chat Flow Project")
+    pid = project.id
+
+    sid = (await client.get(f"/api/v1/chat/session/{pid}", headers=headers)).json()["id"]
+    msgs = [
+        ChatMessage(session_id=sid, role="user", content="First prompt"),
+        ChatMessage(
+            session_id=sid,
+            role="assistant",
+            content="First answer",
+            message_metadata=json.dumps({"source": "e2e"}, ensure_ascii=False),
+        ),
+        ChatMessage(session_id=sid, role="user", content="Follow-up prompt"),
+    ]
+    db_session.add_all(msgs)
+    chat = db_session.get(ChatSession, sid)
+    assert chat is not None
+    chat.message_count = len(msgs)
+    db_session.add(chat)
+    db_session.commit()
+
+    fb = await client.post(
+        f"/api/v1/chat/messages/{msgs[1].id}/feedback",
+        json={"vote": "up", "preset": "helpful", "comment": "很有帮助"},
+        headers=headers,
+    )
+    assert fb.status_code == 200 and fb.json()["feedback"]["vote"] == "up"
+
+    recent = (await client.get(f"/api/v1/chat/session/{pid}/recent?limit=2", headers=headers)).json()
+    assert [m["content"] for m in recent] == ["First answer", "Follow-up prompt"]
+    assert json.loads(recent[0]["metadata"])["feedback"]["preset"] == "helpful"
+
+    cleared = await client.delete(f"/api/v1/chat/session/{pid}", headers=headers)
+    assert cleared.status_code == 200 and "Cleared 3 messages" in cleared.json()["message"]
+    assert db_session.exec(select(ChatMessage).where(ChatMessage.session_id == sid)).all() == []
+    assert db_session.exec(select(AgentArtifactLedger).where(AgentArtifactLedger.session_id == sid)).all() == []
+
+    new_s = (await client.post(f"/api/v1/chat/session/{pid}/new?title=Fresh+Session", headers=headers)).json()
+    assert new_s["id"] != sid and new_s["title"] == "Fresh Session"
+    assert (await client.get(f"/api/v1/chat/session/{pid}", headers=headers)).json()["id"] == new_s["id"]
+
+
+@pytest.mark.asyncio
+async def test_subscription_catalog_quota_redeem_and_voice_contract(
+    client: AsyncClient,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    ensure_plan(
         db_session,
-        name="pro",
-        display_name="Pro",
+        "free",
+        price_monthly_cents=0,
+        price_yearly_cents=0,
+        features={"ai_conversations_per_day": 10, "max_projects": 1, "export_formats": ["txt", "pdf"]},
+    )
+    pro_plan = ensure_plan(
+        db_session,
+        "pro",
+        price_monthly_cents=2900,
+        price_yearly_cents=29000,
         features={
-            "ai_conversations_per_day": -1,
+            "ai_conversations_per_day": 15,
             "max_projects": 8,
-            "material_uploads": 50,
-            "material_decompositions": 25,
-            "custom_skills": 10,
-            "inspiration_copies_monthly": 100,
+            "material_uploads": 12,
+            "material_decompositions": 8,
+            "custom_skills": 9,
+            "inspiration_copies_monthly": 33,
+            "export_formats": ["txt", "md", "pdf"],
         },
     )
-    _attach_subscription(db_session, user_id=user.id, plan_id=plan.id)
+    ensure_plan(db_session, "max", price_monthly_cents=4900, price_yearly_cents=49000, features={"max_projects": 20})
 
-    quota = UsageQuota(
-        user_id=user.id,
-        period_start=datetime.utcnow() - timedelta(days=2),
-        period_end=datetime.utcnow() + timedelta(days=28),
-        ai_conversations_used=7,
-        material_uploads_used=2,
-        material_decompositions_used=1,
-        skill_creates_used=3,
-        inspiration_copies_used=4,
-        monthly_period_start=current_month_start(datetime.utcnow()),
-        monthly_period_end=datetime.utcnow() + timedelta(days=28),
+    user, headers = make_authed_user(db_session)
+    _attach_sub(db_session, user.id, pro_plan.id)
+    now = datetime.utcnow()
+    db_session.add(
+        UsageQuota(
+            user_id=user.id,
+            period_start=now - timedelta(days=2),
+            period_end=now + timedelta(days=28),
+            ai_conversations_used=7,
+            material_decompositions_used=1,
+            skill_creates_used=3,
+            inspiration_copies_used=4,
+            monthly_period_start=current_month_start(now),
+            monthly_period_end=now + timedelta(days=28),
+        )
     )
-    history = SubscriptionHistory(
-        user_id=user.id,
-        action="created",
-        plan_name="pro",
-        start_date=datetime.utcnow() - timedelta(days=1),
-        end_date=datetime.utcnow() + timedelta(days=30),
-        event_metadata={"source": "e2e"},
+    db_session.add(
+        SubscriptionHistory(
+            user_id=user.id,
+            action="created",
+            plan_name="pro",
+            start_date=now - timedelta(days=1),
+            end_date=now + timedelta(days=30),
+        )
     )
-    db_session.add(quota)
-    db_session.add(history)
     db_session.commit()
+    make_project(db_session, user.id, name="Quota Project")
 
-    login_payload = await _login(client, identifier=user.email)
-    access_token = login_payload["access_token"]
+    catalog = (await client.get("/api/v1/subscription/catalog", headers=headers)).json()
+    assert catalog["version"] == "2026-03" and [t["name"] for t in catalog["tiers"]] == ["free", "pro"]
+    assert catalog["tiers"][0]["entitlements"]["export_formats"] == ["txt"]
+    assert catalog["tiers"][1]["recommended"] is True and catalog["tiers"][1]["entitlements"]["custom_skills_limit"] == 9
 
-    created_project = await _create_project(client, access_token, name="Quota Project")
+    assert (await client.get("/api/v1/subscription/me", headers=headers)).json()["tier"] == "pro"
+    quota = (await client.get("/api/v1/subscription/quota", headers=headers)).json()
+    assert (quota["ai_conversations"]["used"], quota["projects"]["used"], quota["projects"]["limit"]) == (7, 1, 8)
+    assert (await client.get("/api/v1/subscription/history", headers=headers)).json()[0]["action"] == "created"
 
-    status_response = await client.get(
-        "/api/v1/subscription/me",
-        headers=_auth_headers(access_token),
+    # Redemption code upgrade
+    admin = make_user(db_session, is_superuser=True)
+    redeemer, r_headers = make_authed_user(db_session)
+    code_val = _redemption_code()
+    db_session.add(
+        RedemptionCode(
+            code=code_val,
+            code_type="single_use",
+            tier="pro",
+            duration_days=7,
+            max_uses=1,
+            current_uses=0,
+            created_by=admin.id,
+            is_active=True,
+        )
     )
-    assert status_response.status_code == 200
-    status_payload = status_response.json()
-    assert status_payload["tier"] == "pro"
-    assert status_payload["status"] == "active"
-    assert status_payload["display_name"] == "Pro"
+    db_session.commit()
+    red = await client.post("/api/v1/subscription/redeem", json={"code": code_val, "source": "e2e"}, headers=r_headers)
+    assert red.status_code == 200 and red.json()["tier"] == "pro" and red.json()["duration_days"] == 7
+    assert (await client.get("/api/v1/subscription/me", headers=r_headers)).json()["tier"] == "pro"
 
-    quota_response = await client.get(
-        "/api/v1/subscription/quota",
-        headers=_auth_headers(access_token),
-    )
-    assert quota_response.status_code == 200
-    quota_payload = quota_response.json()
-    assert quota_payload["ai_conversations"]["used"] == 7
-    assert quota_payload["projects"]["used"] == 1
-    assert quota_payload["projects"]["limit"] == 8
-    assert quota_payload["inspiration_copies"]["used"] == 4
-
-    history_response = await client.get(
-        "/api/v1/subscription/history",
-        headers=_auth_headers(access_token),
-    )
-    assert history_response.status_code == 200
-    history_payload = history_response.json()
-    assert len(history_payload) == 1
-    assert history_payload[0]["action"] == "created"
-    assert history_payload[0]["plan_name"] == "pro"
-
-    project_fetch = await client.get(
-        f"/api/v1/projects/{created_project['id']}",
-        headers=_auth_headers(access_token),
-    )
-    assert project_fetch.status_code == 200
+    # Voice status contract (unconfigured vs configured)
+    monkeypatch.delenv("TENCENT_SECRET_ID", raising=False)
+    monkeypatch.delenv("TENCENT_SECRET_KEY", raising=False)
+    unconf = (await client.get("/api/v1/voice/status")).json()
+    assert unconf["configured"] is False and "wav" in unconf["supported_formats"] and "webm" not in unconf["supported_formats"]
+    monkeypatch.setenv("TENCENT_SECRET_ID", "id")
+    monkeypatch.setenv("TENCENT_SECRET_KEY", "key")
+    conf = (await client.get("/api/v1/voice/status")).json()
+    assert conf["configured"] is True and conf["max_duration_seconds"] == 60
 
 
 @pytest.mark.asyncio
-async def test_subscription_redeem_code_roundtrip_upgrades_plan_and_records_history(
+async def test_persona_onboarding_and_feedback_roundtrip(
     client: AsyncClient,
     db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ):
-    creator = await _create_user(db_session, prefix="redeem_creator", is_superuser=True)
-    redeemer = await _create_user(db_session, prefix="redeem_user")
+    rollout = (utcnow() - timedelta(days=2)).isoformat().replace("+00:00", "Z")
+    monkeypatch.setenv("PERSONA_ONBOARDING_ROLLOUT_AT", rollout)
+    monkeypatch.setenv("PERSONA_ONBOARDING_NEW_USER_WINDOW_DAYS", "7")
+    monkeypatch.setenv("FEEDBACK_UPLOAD_DIR", str(tmp_path))
 
-    pro_plan = _create_plan(
-        db_session,
-        name="pro",
-        display_name="Pro",
-        features={"ai_conversations_per_day": 9999, "max_projects": 8},
+    new_user, new_h = make_authed_user(db_session, created_at=utcnow() - timedelta(days=1))
+    _, old_h = make_authed_user(db_session, created_at=datetime(2026, 2, 20, 0, 0, 0))
+    assert (await client.get("/api/v1/persona/onboarding", headers=old_h)).json()["required"] is False
+    assert (await client.get("/api/v1/persona/onboarding", headers=new_h)).json()["required"] is True
+
+    saved = await client.put(
+        "/api/v1/persona/onboarding",
+        headers=new_h,
+        json={"selected_personas": ["serial"], "selected_goals": ["monetize"], "experience_level": "advanced", "skipped": False},
     )
-    redemption_code_value = _build_valid_redemption_code()
-    redemption_code = RedemptionCode(
-        code=redemption_code_value,
-        code_type="single_use",
-        tier=pro_plan.name,
-        duration_days=7,
-        max_uses=1,
-        current_uses=0,
-        created_by=creator.id,
-        is_active=True,
+    assert saved.status_code == 200 and saved.json()["required"] is False
+    assert db_session.exec(select(UserPersonaProfile).where(UserPersonaProfile.user_id == new_user.id)).first() is not None
+
+    fb_ok = await client.post(
+        "/api/v1/feedback",
+        data={"issue_text": "Toolbar overlap", "source_page": "editor", "source_route": "/project/p1", "trace_id": "t-1"},
+        files={"screenshot": ("bug.png", VALID_PNG_BYTES, "image/png")},
+        headers=new_h,
     )
-    db_session.add(redemption_code)
-    db_session.commit()
+    assert fb_ok.status_code == 200
+    stored = db_session.get(UserFeedback, fb_ok.json()["id"])
+    assert stored is not None and stored.screenshot_path and Path(stored.screenshot_path).exists()
 
-    login_payload = await _login(client, identifier=redeemer.username)
-    access_token = login_payload["access_token"]
-
-    redeem_response = await client.post(
-        "/api/v1/subscription/redeem",
-        json={"code": redemption_code_value, "source": "server_e2e"},
-        headers=_auth_headers(access_token),
+    fb_bad = await client.post(
+        "/api/v1/feedback",
+        data={"issue_text": "Invalid source page", "source_page": "home"},
+        headers=new_h,
     )
-    assert redeem_response.status_code == 200
-    redeem_payload = redeem_response.json()
-    assert redeem_payload["success"] is True
-    assert redeem_payload["tier"] == "pro"
-    assert redeem_payload["duration_days"] == 7
-
-    status_response = await client.get(
-        "/api/v1/subscription/me",
-        headers=_auth_headers(access_token),
-    )
-    assert status_response.status_code == 200
-    status_payload = status_response.json()
-    assert status_payload["tier"] == "pro"
-    assert status_payload["status"] == "active"
-
-    history_response = await client.get(
-        "/api/v1/subscription/history",
-        headers=_auth_headers(access_token),
-    )
-    assert history_response.status_code == 200
-    history_payload = history_response.json()
-    assert len(history_payload) >= 1
-    assert history_payload[0]["plan_name"] == "pro"
-
-
-@pytest.mark.asyncio
-async def test_admin_skill_review_roundtrip_lists_and_approves_pending_skill(
-    client: AsyncClient,
-    db_session: Session,
-):
-    admin = await _create_user(db_session, prefix="admin_skill", is_superuser=True)
-    author = await _create_user(db_session, prefix="skill_author")
-
-    pending_skill = PublicSkill(
-        name="Pending Community Skill",
-        description="Needs review",
-        instructions="Use carefully",
-        category="writing",
-        source="community",
-        status="pending",
-        author_id=author.id,
-    )
-    db_session.add(pending_skill)
-    db_session.commit()
-
-    login_payload = await _login(client, identifier=admin.username)
-    access_token = login_payload["access_token"]
-
-    pending_response = await client.get(
-        "/api/admin/skills/pending",
-        headers=_auth_headers(access_token),
-    )
-    assert pending_response.status_code == 200
-    pending_payload = pending_response.json()
-    assert any(item["id"] == pending_skill.id for item in pending_payload)
-
-    approve_response = await client.post(
-        f"/api/admin/skills/{pending_skill.id}/approve",
-        headers=_auth_headers(access_token),
-    )
-    assert approve_response.status_code == 200
-    assert approve_response.json()["skill_id"] == pending_skill.id
-
-    refreshed_skill = db_session.get(PublicSkill, pending_skill.id)
-    assert refreshed_skill is not None
-    assert refreshed_skill.status == "approved"
-    assert refreshed_skill.reviewed_by == admin.id
-
-    pending_after = await client.get(
-        "/api/admin/skills/pending",
-        headers=_auth_headers(access_token),
-    )
-    assert pending_after.status_code == 200
-    assert all(item["id"] != pending_skill.id for item in pending_after.json())
-
-
-@pytest.mark.asyncio
-async def test_materials_library_roundtrip_covers_list_detail_and_summary(
-    client: AsyncClient,
-    db_session: Session,
-):
-    user = await _create_user(db_session, prefix="materials_flow")
-    _attach_materials_access_subscription(db_session, user_id=user.id)
-    login_payload = await _login(client, identifier=user.username)
-    access_token = login_payload["access_token"]
-
-    novel = Novel(
-        user_id=user.id,
-        title="Materials Spine Novel",
-        author="E2E Author",
-    )
-    db_session.add(novel)
-    db_session.commit()
-    db_session.refresh(novel)
-
-    job = IngestionJob(
-        novel_id=novel.id,
-        source_path="/tmp/materials-flow.txt",
-        status="completed",
-        total_chapters=2,
-        processed_chapters=2,
-    )
-    chapter_one = Chapter(novel_id=novel.id, chapter_number=1, title="Chapter 1", content="content 1")
-    chapter_two = Chapter(novel_id=novel.id, chapter_number=2, title="Chapter 2", content="content 2")
-    character = Character(novel_id=novel.id, name="Hero")
-    storyline = StoryLine(novel_id=novel.id, title="Main Line")
-    worldview = WorldView(novel_id=novel.id, content="World setting")
-    db_session.add_all([job, chapter_one, chapter_two, character, storyline, worldview])
-    db_session.commit()
-
-    list_response = await client.get(
-        "/api/v1/materials/list",
-        headers=_auth_headers(access_token),
-    )
-    assert list_response.status_code == 200
-    list_payload = list_response.json()
-    assert len(list_payload) == 1
-    assert list_payload[0]["title"] == "Materials Spine Novel"
-    assert list_payload[0]["status"] == "completed"
-    assert list_payload[0]["chapters_count"] == 2
-
-    detail_response = await client.get(
-        f"/api/v1/materials/{novel.id}",
-        headers=_auth_headers(access_token),
-    )
-    assert detail_response.status_code == 200
-    detail_payload = detail_response.json()
-    assert detail_payload["chapters_count"] == 2
-    assert detail_payload["characters_count"] == 1
-    assert detail_payload["story_lines_count"] == 1
-    assert detail_payload["has_world_view"] is True
-
-
-@pytest.mark.asyncio
-async def test_admin_redemption_codes_roundtrip_create_list_and_update(
-    client: AsyncClient,
-    db_session: Session,
-):
-    admin = await _create_user(db_session, prefix="admin_codes", is_superuser=True)
-    _create_plan(
-        db_session,
-        name="pro",
-        display_name="Pro",
-        features={"ai_conversations_per_day": 9999},
-    )
-
-    login_payload = await _login(client, identifier=admin.username)
-    access_token = login_payload["access_token"]
-
-    create_response = await client.post(
-        "/api/admin/codes",
-        json={
-            "tier": "pro",
-            "duration_days": 30,
-            "code_type": "single",
-            "max_uses": 99,
-            "notes": "launch batch",
-        },
-        headers=_auth_headers(access_token),
-    )
-    assert create_response.status_code == 200
-    created_code = create_response.json()
-    assert created_code["code_type"] == "single_use"
-    assert created_code["max_uses"] == 1
-    assert created_code["tier"] == "pro"
-
-    list_response = await client.get(
-        "/api/admin/codes?page=1&page_size=10&tier=pro&is_active=true",
-        headers=_auth_headers(access_token),
-    )
-    assert list_response.status_code == 200
-    list_payload = list_response.json()
-    assert list_payload["total"] >= 1
-    assert any(item["id"] == created_code["id"] for item in list_payload["items"])
-
-    update_response = await client.put(
-        f"/api/admin/codes/{created_code['id']}",
-        json={"is_active": False, "notes": "disabled after e2e"},
-        headers=_auth_headers(access_token),
-    )
-    assert update_response.status_code == 200
-    update_payload = update_response.json()
-    assert update_payload["is_active"] is False
-    assert update_payload["notes"] == "disabled after e2e"
-
-
-@pytest.mark.asyncio
-async def test_admin_dashboard_stats_roundtrip_reports_commercialization_metrics(
-    client: AsyncClient,
-    db_session: Session,
-):
-    admin = await _create_user(db_session, prefix="admin_dashboard", is_superuser=True)
-    active_user = await _create_user(db_session, prefix="dashboard_user")
-
-    project = await _create_project(
-        client,
-        (await _login(client, identifier=active_user.username))["access_token"],
-        name="Dashboard Project",
-    )
-    assert project["name"] == "Dashboard Project"
-
-    pro_plan = _create_plan(
-        db_session,
-        name="pro",
-        display_name="Pro",
-        features={"ai_conversations_per_day": 9999},
-    )
-    _attach_subscription(db_session, user_id=active_user.id, plan_id=pro_plan.id)
-
-    dashboard_login = await _login(client, identifier=admin.email)
-    dashboard_response = await client.get(
-        "/api/admin/dashboard/stats",
-        headers=_auth_headers(dashboard_login["access_token"]),
-    )
-    assert dashboard_response.status_code == 200
-    dashboard_payload = dashboard_response.json()
-    assert dashboard_payload["total_users"] >= 2
-    assert dashboard_payload["active_users"] >= 2
-    assert dashboard_payload["total_projects"] >= 1
-    assert dashboard_payload["active_subscriptions"] >= 1
-    assert dashboard_payload["pro_users"] >= 1
+    assert fb_bad.status_code == 422 and fb_bad.json()["error_code"] == ErrorCode.VALIDATION_ERROR

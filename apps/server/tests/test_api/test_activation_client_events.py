@@ -14,10 +14,10 @@ from models import (
     ActivationEvent,
     File,
     FileVersion,
-    Project,
     User,
 )
 from services.core.auth_service import create_access_token
+from tests._factories import make_file, make_project
 
 URL = "/api/v1/activation/events"
 
@@ -27,17 +27,13 @@ def _author(session):
     user = User(username=suffix, email=f"{suffix}@example.test", hashed_password="unused", email_verified=True)
     session.add(user)
     session.commit()
-    project = Project(name="我的小说", owner_id=user.id, project_type="novel")
-    session.add(project)
-    session.commit()
+    project = make_project(session, user.id, name="我的小说", project_type="novel")
     headers = {"Authorization": f"Bearer {create_access_token({'sub': user.id})}"}
     return user, project, headers
 
 
 def _file(session, project, *, change_source: str | None, file_type: str = "draft") -> File:
-    file = File(project_id=project.id, title="第一章", content="正文", file_type=file_type)
-    session.add(file)
-    session.commit()
+    file = make_file(session, project.id, title="第一章", file_type=file_type, content="正文")
     if change_source is not None:
         session.add(
             FileVersion(

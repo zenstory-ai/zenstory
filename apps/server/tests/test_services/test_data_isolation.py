@@ -16,6 +16,7 @@ from services.infra.file_search_service import (
     FileSearchService,
     SearchResult,
 )
+from tests._factories import make_file
 
 
 @pytest.fixture(name="session")
@@ -151,16 +152,7 @@ class TestFileSearchIsolation:
     def test_lexical_search_skips_oversized_tokens(self, session: Session, test_projects):
         """Oversized query tokens should be ignored to avoid excessive OR conditions."""
         project1, _ = test_projects
-        file_one = File(
-            id="lex_file_guardrail_1",
-            project_id=project1.id,
-            title="Hero patrol",
-            content="hero scouts the old city",
-            file_type="draft",
-            is_deleted=False,
-        )
-        session.add(file_one)
-        session.commit()
+        file_one = make_file(session, project1.id, title="Hero patrol", file_type="draft", content="hero scouts the old city", is_deleted=False, id="lex_file_guardrail_1")
 
         service = FileSearchService()
         long_noise = "x" * 120
@@ -179,16 +171,7 @@ class TestFileSearchIsolation:
         """When all tokens are oversized, lexical search should use safe truncated fallback."""
         project1, _ = test_projects
         overlong_prefix = "y" * 40
-        file_one = File(
-            id="lex_file_guardrail_2",
-            project_id=project1.id,
-            title="Noise capture",
-            content=f"{overlong_prefix} tail",
-            file_type="draft",
-            is_deleted=False,
-        )
-        session.add(file_one)
-        session.commit()
+        file_one = make_file(session, project1.id, title="Noise capture", file_type="draft", content=f"{overlong_prefix} tail", is_deleted=False, id="lex_file_guardrail_2")
 
         service = FileSearchService()
         overlong_query = "y" * 120

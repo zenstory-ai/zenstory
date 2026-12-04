@@ -19,8 +19,8 @@ from models import (
     ActivationEvent,
     User,
 )
-from services.core.auth_service import hash_password
 from services.features.activation_event_service import activation_event_service
+from tests._factories import make_user
 
 
 async def _create_user(
@@ -31,17 +31,7 @@ async def _create_user(
     password: str = "password123",
     is_superuser: bool = False,
 ) -> User:
-    user = User(
-        username=username,
-        email=email,
-        hashed_password=hash_password(password),
-        email_verified=True,
-        is_active=True,
-        is_superuser=is_superuser,
-    )
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
+    user = make_user(db_session, username, email=email, password=password, is_superuser=is_superuser)
     return user
 
 

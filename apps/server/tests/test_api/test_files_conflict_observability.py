@@ -10,8 +10,7 @@ from api.files import (
     get_stale_write_conflict_metrics,
     reset_stale_write_conflict_metrics,
 )
-from models import File, Project, User
-from services.core.auth_service import hash_password
+from tests._factories import make_file, make_project, make_user
 
 
 @pytest.mark.integration
@@ -29,15 +28,7 @@ async def test_stale_write_409_emits_structured_log_and_increments_counter_witho
     secret_server_content = "服务端刚刚保存的绝密AI正文"
     secret_client_content = "作者本地尚未保存的绝密草稿"
 
-    user = User(
-        username=secret_username,
-        email=secret_email,
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
-    )
-    db_session.add(user)
-    db_session.commit()
+    user = make_user(db_session, secret_username, email=secret_email)
 
     login_response = await client.post(
         "/api/auth/login",
@@ -47,19 +38,9 @@ async def test_stale_write_409_emits_structured_log_and_increments_counter_witho
     token = login_response.json()["access_token"]
     headers = {"Authorization": f"Bearer {token}"}
 
-    project = Project(name="Conflict Observability Project", owner_id=user.id)
-    db_session.add(project)
-    db_session.commit()
+    project = make_project(db_session, user.id, name="Conflict Observability Project")
 
-    target_file = File(
-        project_id=project.id,
-        title=secret_title,
-        file_type="draft",
-        content=secret_server_content,
-    )
-    db_session.add(target_file)
-    db_session.commit()
-    db_session.refresh(target_file)
+    target_file = make_file(db_session, project.id, title=secret_title, file_type="draft", content=secret_server_content)
 
     stale_token = (target_file.updated_at - timedelta(seconds=5)).isoformat()
 

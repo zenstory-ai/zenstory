@@ -23,7 +23,7 @@ from core.error_codes import ErrorCode
 from models import File, FileVersion, Project, User
 from models.file_version import CHANGE_SOURCE_USER
 from models.subscription import SubscriptionPlan, UserSubscription
-from services.core.auth_service import hash_password
+from tests._factories import make_file, make_project, make_user
 
 BASE_CONTENT = "第三章 雨夜\n林风推开门。\n远处传来钟声。\n"
 
@@ -40,16 +40,7 @@ def agent_sessions_on_test_db(db_session: Session, monkeypatch):
 
 
 async def _setup_user(client: AsyncClient, db_session: Session, username: str):
-    user = User(
-        username=username,
-        email=f"{username}@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
-    )
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
+    user = make_user(db_session, username, email=f"{username}@example.com")
 
     resp = await client.post(
         "/api/auth/login",
@@ -58,24 +49,13 @@ async def _setup_user(client: AsyncClient, db_session: Session, username: str):
     assert resp.status_code == 200, resp.text
     headers = {"Authorization": f"Bearer {resp.json()['access_token']}"}
 
-    project = Project(name="Round3 G7 Project", owner_id=user.id)
-    db_session.add(project)
-    db_session.commit()
-    db_session.refresh(project)
+    project = make_project(db_session, user.id, name="Round3 G7 Project")
 
     return user, project, headers
 
 
 def _make_draft(db_session: Session, project: Project, content: str = BASE_CONTENT) -> File:
-    file = File(
-        project_id=project.id,
-        title="第三章",
-        file_type="draft",
-        content=content,
-    )
-    db_session.add(file)
-    db_session.commit()
-    db_session.refresh(file)
+    file = make_file(db_session, project.id, title="第三章", file_type="draft", content=content)
     return file
 
 

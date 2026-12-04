@@ -9,22 +9,12 @@ from httpx import AsyncClient
 from sqlmodel import Session, select
 
 from models import User, UserPersonaProfile
-from services.core.auth_service import hash_password
+from tests._factories import make_user
 
 
 async def _create_user_and_login(client: AsyncClient, db_session: Session, username: str) -> str:
     created_at = datetime(2026, 3, 6, 0, 0, 0)
-    user = User(
-        username=username,
-        email=f"{username}@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
-        created_at=created_at,
-        updated_at=created_at,
-    )
-    db_session.add(user)
-    db_session.commit()
+    make_user(db_session, username, email=f"{username}@example.com", created_at=created_at, updated_at=created_at)
 
     response = await client.post(
         "/api/auth/login",

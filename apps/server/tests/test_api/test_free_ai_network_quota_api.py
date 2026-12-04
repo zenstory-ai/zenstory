@@ -17,7 +17,7 @@ from core.error_codes import ERROR_MESSAGES, ErrorCode
 from models import File, Project, User
 from models.free_ai_network_quota import FreeAINetworkReservation
 from models.subscription import SubscriptionPlan, UsageQuota, UserSubscription
-from services.core.auth_service import hash_password
+from tests._factories import make_file, make_project, make_user
 
 SERVER_ROOT = Path(__file__).resolve().parents[2]
 IP = "93.184.216.34"
@@ -49,21 +49,9 @@ class _Service:
 
 async def _member(client: AsyncClient, db_session) -> tuple[str, User, Project, File]:
     suffix = uuid4().hex[:8]
-    user = User(
-        username=f"network_api_{suffix}",
-        email=f"network_api_{suffix}@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
-    )
-    db_session.add(user)
-    db_session.commit()
-    project = Project(name="Network", owner_id=user.id)
-    db_session.add(project)
-    db_session.commit()
-    draft = File(project_id=project.id, title="第一章", file_type="draft", content="原始文本")
-    db_session.add(draft)
-    db_session.commit()
+    user = make_user(db_session, f"network_api_{suffix}", email=f"network_api_{suffix}@example.com")
+    project = make_project(db_session, user.id, name="Network")
+    draft = make_file(db_session, project.id, title="第一章", file_type="draft", content="原始文本")
     login = await client.post("/api/auth/login", data={"username": user.username, "password": "password123"})
     assert login.status_code == 200
     return login.json()["access_token"], user, project, draft

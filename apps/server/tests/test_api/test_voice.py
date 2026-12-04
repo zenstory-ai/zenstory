@@ -14,8 +14,7 @@ import pytest
 from httpx import AsyncClient
 
 from api.voice import MAX_VOICE_REQUEST_BYTES
-from models import User
-from services.core.auth_service import hash_password
+from tests._factories import make_user
 
 
 # Helper function to create a verified user and get auth token
@@ -23,15 +22,7 @@ async def create_verified_user_and_get_token(
     client: AsyncClient, db_session, username: str = "testuser"
 ) -> str:
     """Create a verified user and return access token."""
-    user = User(
-        username=username,
-        email=f"{username}@example.com",
-        hashed_password=hash_password("testpassword123"),
-        email_verified=True,
-        is_active=True,
-    )
-    db_session.add(user)
-    db_session.commit()
+    make_user(db_session, username, email=f"{username}@example.com", password="testpassword123")
 
     # Login to get token
     login_response = await client.post(

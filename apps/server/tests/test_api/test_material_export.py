@@ -1,13 +1,12 @@
 """Tests for one-click material breakdown TXT export (`GET /api/v1/materials/{novel_id}/export`)."""
 
 import json
-from datetime import datetime, timedelta
+from datetime import timedelta
 from urllib.parse import quote
 from uuid import uuid4
 
 import pytest
 from httpx import AsyncClient
-from sqlmodel import select
 
 from config.datetime_utils import utcnow
 from core.error_codes import ErrorCode
@@ -25,8 +24,8 @@ from models.material_models import (
     StoryLine,
     WorldView,
 )
-from models.subscription import SubscriptionPlan, UsageQuota, UserSubscription
-from services.core.auth_service import hash_password
+from models.subscription import UsageQuota
+from tests._factories import auth_headers_for, make_pro_user, make_user
 from tests.quota_periods import current_month_start
 
 
@@ -38,66 +37,17 @@ async def _create_pro_user(
     decompositions_limit: int = 5,
 ) -> tuple[User, dict[str, str]]:
     suffix = uuid4().hex[:8]
-    user = User(
-        username=f"pro_export_{suffix}",
-        email=f"pro_export_{suffix}@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
+    user, headers = make_pro_user(
+        db_session,
+        f"pro_export_{suffix}",
+        features={
+            "materials_library_access": True,
+            "material_decompositions": decompositions_limit,
+            "export_formats": ["txt"],
+        },
+        decompositions_used=decompositions_used,
     )
-    db_session.add(user)
-    db_session.commit()
-
-    plan = db_session.exec(select(SubscriptionPlan).where(SubscriptionPlan.name == "pro")).first()
-    if plan is None:
-        plan = SubscriptionPlan(
-            name="pro",
-            display_name="Pro",
-            display_name_en="Pro",
-            price_monthly_cents=4900,
-            price_yearly_cents=39900,
-            features={
-                "materials_library_access": True,
-                "material_decompositions": decompositions_limit,
-                "export_formats": ["txt"],
-            },
-            is_active=True,
-        )
-        db_session.add(plan)
-        db_session.commit()
-        db_session.refresh(plan)
-
-    now = datetime.utcnow()
-    db_session.add(
-        UserSubscription(
-            user_id=user.id,
-            plan_id=plan.id,
-            status="active",
-            current_period_start=now,
-            current_period_end=now + timedelta(days=30),
-        )
-    )
-    if decompositions_used:
-        month_start = current_month_start(utcnow())
-        db_session.add(
-            UsageQuota(
-                user_id=user.id,
-                period_start=now,
-                period_end=now + timedelta(days=1),
-                material_decompositions_used=decompositions_used,
-                monthly_period_start=month_start,
-                monthly_period_end=month_start + timedelta(days=30),
-                last_reset_at=now,
-            )
-        )
-    db_session.commit()
-
-    login = await client.post(
-        "/api/auth/login",
-        data={"username": user.username, "password": "password123"},
-    )
-    assert login.status_code == 200
-    return user, {"Authorization": f"Bearer {login.json()['access_token']}"}
+    return user, headers
 
 
 async def _create_free_user(
@@ -107,15 +57,7 @@ async def _create_free_user(
     trial_used: bool = False,
 ) -> tuple[User, dict[str, str]]:
     suffix = uuid4().hex[:8]
-    user = User(
-        username=f"free_export_{suffix}",
-        email=f"free_export_{suffix}@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
-    )
-    db_session.add(user)
-    db_session.commit()
+    user = make_user(db_session, f"free_export_{suffix}", email=f"free_export_{suffix}@example.com")
     if trial_used:
         now = utcnow()
         month_start = current_month_start(now)
@@ -131,13 +73,7 @@ async def _create_free_user(
             )
         )
         db_session.commit()
-
-    login = await client.post(
-        "/api/auth/login",
-        data={"username": user.username, "password": "password123"},
-    )
-    assert login.status_code == 200
-    return user, {"Authorization": f"Bearer {login.json()['access_token']}"}
+    return user, auth_headers_for(user)
 
 
 @pytest.mark.integration

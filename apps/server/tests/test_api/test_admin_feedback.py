@@ -9,8 +9,8 @@ from sqlmodel import Session
 
 from api.admin.feedback import _resolve_existing_feedback_screenshot
 from models import User, UserFeedback
-from services.core.auth_service import hash_password
 from services.infra.upload_storage import StoredObject
+from tests._factories import make_user
 
 VALID_PNG_BYTES = (
     b"\x89PNG\r\n\x1a\n"
@@ -28,17 +28,7 @@ async def create_user(
     is_superuser: bool = False,
 ) -> User:
     """Create a user for tests."""
-    user = User(
-        username=username,
-        email=email,
-        hashed_password=hash_password(password),
-        email_verified=True,
-        is_active=True,
-        is_superuser=is_superuser,
-    )
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
+    user = make_user(db_session, username, email=email, password=password, is_superuser=is_superuser)
     return user
 
 

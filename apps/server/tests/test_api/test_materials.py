@@ -27,7 +27,7 @@ from api.materials.constants import MAX_FILE_SIZE, MAX_TEXT_CHARACTERS
 from config.upload_storage import UploadStorageSettings
 from core.error_codes import ErrorCode
 from core.error_handler import APIException
-from models import File, Project, User
+from models import User
 from models.material_models import (
     Chapter,
     Character,
@@ -42,6 +42,7 @@ from models.material_models import (
 from models.subscription import SubscriptionPlan, UsageQuota, UserSubscription
 from services.infra.upload_storage import S3UploadStorage, UploadReferenceError
 from services.material.novel_text import decode_novel_bytes
+from tests._factories import auth_token_for, make_file, make_pro_user, make_project, make_user
 from tests.quota_periods import current_month_start
 
 # ==================== Helper Functions ====================
@@ -69,64 +70,19 @@ def stub_flow_dispatch(monkeypatch):
 
 
 async def create_test_user(client: AsyncClient, db_session, username: str = "testuser") -> tuple[User, str]:
-    """Create a test user and return (user, token)."""
-    from services.core.auth_service import hash_password
-
-    user = User(
-        username=username,
-        email=f"{username}@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
+    """Create a Pro test user and return (user, token)."""
+    user, _headers = make_pro_user(
+        db_session,
+        username,
+        features={
+            "materials_library_access": True,
+            "material_uploads": 5,
+            "material_decompositions": 5,
+            "ai_conversations_per_day": -1,
+            "max_projects": -1,
+        },
     )
-    db_session.add(user)
-    db_session.commit()
-
-    paid_plan = db_session.exec(
-        select(SubscriptionPlan).where(SubscriptionPlan.name == "pro")
-    ).first()
-    if paid_plan is None:
-        paid_plan = SubscriptionPlan(
-            name="pro",
-            display_name="Pro",
-            display_name_en="Pro",
-            price_monthly_cents=4900,
-            price_yearly_cents=39900,
-            features={
-                "materials_library_access": True,
-                "material_uploads": 5,
-                "material_decompositions": 5,
-                "ai_conversations_per_day": -1,
-                "max_projects": -1,
-            },
-            is_active=True,
-        )
-        db_session.add(paid_plan)
-        db_session.commit()
-        db_session.refresh(paid_plan)
-
-    existing_subscription = db_session.exec(
-        select(UserSubscription).where(UserSubscription.user_id == user.id)
-    ).first()
-    if existing_subscription is None:
-        now = datetime.utcnow()
-        db_session.add(
-            UserSubscription(
-                user_id=user.id,
-                plan_id=paid_plan.id,
-                status="active",
-                current_period_start=now,
-                current_period_end=now + timedelta(days=30),
-            )
-        )
-        db_session.commit()
-
-    login_response = await client.post(
-        "/api/auth/login", data={"username": username, "password": "password123"}
-    )
-    assert login_response.status_code == 200
-    token = login_response.json()["access_token"]
-    return user, token
+    return user, auth_token_for(user)
 
 
 def create_test_novel(db_session, user_id: str, title: str = "Test Novel") -> Novel:
@@ -415,17 +371,8 @@ def test_material_decompose_atomic_quota_consumption_caps_concurrent_requests(
     db_session,
 ):
     """Two real DB consumers racing for the last unit cannot both succeed."""
-    from services.core.auth_service import hash_password
 
-    user = User(
-        username="quota_atomic_cap",
-        email="quota_atomic_cap@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
-    )
-    db_session.add(user)
-    db_session.commit()
+    user = make_user(db_session, "quota_atomic_cap")
     paid_plan = db_session.exec(
         select(SubscriptionPlan).where(SubscriptionPlan.name == "pro")
     ).first()
@@ -842,17 +789,8 @@ async def test_upload_material_invalid_extension(client: AsyncClient, db_session
 @pytest.mark.integration
 async def test_upload_material_requires_paid_materials_access(client: AsyncClient, db_session):
     """Free users should receive a feature-not-included error when uploading."""
-    from services.core.auth_service import hash_password
 
-    user = User(
-        username="freeuploaduser",
-        email="freeuploaduser@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
-    )
-    db_session.add(user)
-    db_session.commit()
+    user = make_user(db_session, "freeuploaduser")
 
     login_response = await client.post(
         "/api/auth/login",
@@ -874,17 +812,8 @@ async def test_upload_material_requires_paid_materials_access(client: AsyncClien
 
 
 async def _create_free_user_token(client: AsyncClient, db_session, username: str) -> str:
-    from services.core.auth_service import hash_password
 
-    user = User(
-        username=username,
-        email=f"{username}@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
-    )
-    db_session.add(user)
-    db_session.commit()
+    make_user(db_session, username, email=f"{username}@example.com")
     login_response = await client.post(
         "/api/auth/login",
         data={"username": username, "password": "password123"},
@@ -1746,624 +1675,163 @@ async def test_get_characters_includes_first_appearance_chapter_number(
     assert payload[0]["first_appearance_chapter"] == 7
 
 
-# ==================== Material Detail Tests ====================
+# ==================== Material Detail, Preview, Import, Delete & Auth Tests ====================
 
 
 @pytest.mark.integration
-async def test_get_material_detail_success(client: AsyncClient, db_session):
-    """Test getting material detail successfully."""
-    user, token = await create_test_user(client, db_session, "detailuser1")
-
-    novel = create_test_novel(db_session, user.id, "Detail Novel")
-    novel.synopsis = "A test synopsis"
-    create_test_job(db_session, novel.id, "completed")
-
-    # Add entities
-    chapter = Chapter(novel_id=novel.id, chapter_number=1, title="Chapter 1")
-    character = Character(novel_id=novel.id, name="Character 1")
-    storyline = StoryLine(novel_id=novel.id, title="Story Line 1")
-    golden_finger = GoldenFinger(novel_id=novel.id, name="GF 1")
-    worldview = WorldView(novel_id=novel.id, power_system="Power")
-    db_session.add_all([chapter, character, storyline, golden_finger, worldview])
-    db_session.commit()
-
-    response = await client.get(
-        f"/api/v1/materials/{novel.id}",
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert response.status_code == 200
-    data = response.json()
-    assert data["id"] == novel.id
-    assert data["title"] == "Detail Novel"
-    assert data["synopsis"] == "A test synopsis"
-    assert data["status"] == "completed"
-    assert data["chapters_count"] == 1
-    assert data["characters_count"] == 1
-    assert data["story_lines_count"] == 1
-    assert data["golden_fingers_count"] == 1
-    assert data["has_world_view"] is True
-
-
-@pytest.mark.integration
-async def test_get_material_detail_not_found(client: AsyncClient, db_session):
-    """Test getting non-existent material returns 403."""
-    user, token = await create_test_user(client, db_session, "detailuser2")
-
-    response = await client.get(
-        "/api/v1/materials/99999",
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert response.status_code == 403
-
-
-@pytest.mark.integration
-async def test_get_material_detail_unauthorized(client: AsyncClient, db_session):
-    """Test getting another user's material returns 403."""
-    user1, token1 = await create_test_user(client, db_session, "detailuser3")
-    user2, _ = await create_test_user(client, db_session, "detailuser4")
-
-    novel = create_test_novel(db_session, user2.id, "User2 Novel")
-    create_test_job(db_session, novel.id, "completed")
-
-    response = await client.get(
-        f"/api/v1/materials/{novel.id}",
-        headers={"Authorization": f"Bearer {token1}"},
-    )
-
-    assert response.status_code == 403
-
-
-@pytest.mark.integration
-async def test_get_material_detail_deleted(client: AsyncClient, db_session):
-    """Test getting soft-deleted material returns 403."""
-    from datetime import datetime
-
-    user, token = await create_test_user(client, db_session, "detailuser5")
-
-    novel = create_test_novel(db_session, user.id, "Deleted Novel")
-    novel.deleted_at = datetime.utcnow()
-    db_session.commit()
-
-    create_test_job(db_session, novel.id, "completed")
-
-    response = await client.get(
-        f"/api/v1/materials/{novel.id}",
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert response.status_code == 403
-
-
-# ==================== Preview & Import Tests ====================
-
-
-@pytest.mark.integration
-async def test_get_relationship_preview_returns_single_entity(client: AsyncClient, db_session):
-    """Relationship preview should only include the requested relationship."""
-    user, token = await create_test_user(client, db_session, "previewuser1")
-    novel = create_test_novel(db_session, user.id, "Preview Novel")
-    create_test_job(db_session, novel.id, "completed")
-
-    # Create 3 characters and 2 relationships in the same novel
-    c1 = Character(novel_id=novel.id, name="A")
-    c2 = Character(novel_id=novel.id, name="B")
-    c3 = Character(novel_id=novel.id, name="C")
-    db_session.add_all([c1, c2, c3])
-    db_session.commit()
-    db_session.refresh(c1)
-    db_session.refresh(c2)
-    db_session.refresh(c3)
-
-    rel1 = CharacterRelationship(
-        novel_id=novel.id,
-        character_a_id=c1.id,
-        character_b_id=c2.id,
-        relationship_type="ally",
-    )
-    rel2 = CharacterRelationship(
-        novel_id=novel.id,
-        character_a_id=c2.id,
-        character_b_id=c3.id,
-        relationship_type="enemy",
-    )
-    db_session.add_all([rel1, rel2])
-    db_session.commit()
-    db_session.refresh(rel1)
-
-    response = await client.get(
-        f"/api/v1/materials/{novel.id}/relationships/{rel1.id}/preview",
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert response.status_code == 200
-    data = response.json()
-    assert data["title"] == "A ↔ B"
-    assert "A ↔ B" in data["markdown"]
-    assert "B ↔ C" not in data["markdown"]
-
-
-@pytest.mark.integration
-async def test_worldview_preview_rejects_mismatched_entity_id(client: AsyncClient, db_session):
-    """Worldview preview should enforce entity_id ownership and match."""
-    user, token = await create_test_user(client, db_session, "previewuser2")
-    novel = create_test_novel(db_session, user.id, "Preview Worldview Novel")
-    create_test_job(db_session, novel.id, "completed")
-
-    worldview = WorldView(novel_id=novel.id, power_system="Qi")
-    db_session.add(worldview)
-    db_session.commit()
-    db_session.refresh(worldview)
-
-    response = await client.get(
-        f"/api/v1/materials/{novel.id}/worldview/{worldview.id + 1}/preview",
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert response.status_code == 404
-
-
-@pytest.mark.integration
-async def test_import_material_invalid_target_folder_rejected(client: AsyncClient, db_session):
-    """Import should reject invalid target_folder_id."""
-    user, token = await create_test_user(client, db_session, "importuser1")
-    novel = create_test_novel(db_session, user.id, "Import Novel")
-    create_test_job(db_session, novel.id, "completed")
-
-    character = Character(novel_id=novel.id, name="Importer")
-    db_session.add(character)
-
-    project = Project(name="Import Project", owner_id=user.id)
-    db_session.add(project)
-    db_session.commit()
-    db_session.refresh(character)
-    db_session.refresh(project)
-
-    response = await client.post(
-        "/api/v1/materials/import",
-        headers={"Authorization": f"Bearer {token}"},
-        json={
-            "project_id": project.id,
-            "novel_id": novel.id,
-            "entity_type": "characters",
-            "entity_id": character.id,
-            "target_folder_id": "non-existent-folder-id",
-        },
-    )
-
-    assert response.status_code == 404
-
-
-@pytest.mark.integration
-async def test_import_material_returns_selected_target_folder_name(client: AsyncClient, db_session):
-    """Import response should report the actual selected folder, not the suggestion."""
-    from models.file_model import File as ProjectFile
-
-    user, token = await create_test_user(client, db_session, "importuser_selected_folder")
-    novel = create_test_novel(db_session, user.id, "Import Selected Folder Novel")
-    create_test_job(db_session, novel.id, "completed")
-
-    character = Character(novel_id=novel.id, name="Folder Hero")
-    db_session.add(character)
-
-    project = Project(name="Import Selected Folder Project", owner_id=user.id)
-    db_session.add(project)
-    db_session.commit()
-    db_session.refresh(character)
-    db_session.refresh(project)
-
-    target_folder = ProjectFile(
-        project_id=project.id,
-        title="Custom References",
-        file_type="folder",
-        content="",
-    )
-    db_session.add(target_folder)
-    db_session.commit()
-    db_session.refresh(target_folder)
-
-    response = await client.post(
-        "/api/v1/materials/import",
-        headers={"Authorization": f"Bearer {token}"},
-        json={
-            "project_id": project.id,
-            "novel_id": novel.id,
-            "entity_type": "characters",
-            "entity_id": character.id,
-            "target_folder_id": target_folder.id,
-        },
-    )
-
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload["folder_name"] == "Custom References"
-
-    imported_file = db_session.get(ProjectFile, payload["file_id"])
-    assert imported_file is not None
-    assert imported_file.parent_id == target_folder.id
-
-
-@pytest.mark.integration
-async def test_import_material_skips_soft_deleted_auto_folder(client: AsyncClient, db_session):
-    """Auto-folder lookup should ignore soft-deleted folders with same title."""
-    from models.file_model import File as ProjectFile
-
-    user, token = await create_test_user(client, db_session, "importuser2")
-    novel = create_test_novel(db_session, user.id, "Import Novel 2")
-    create_test_job(db_session, novel.id, "completed")
-
-    character = Character(novel_id=novel.id, name="Importer2")
-    db_session.add(character)
-
-    project = Project(name="Import Project 2", owner_id=user.id)
-    db_session.add(project)
-    db_session.commit()
-    db_session.refresh(character)
-    db_session.refresh(project)
-
-    deleted_folder = ProjectFile(
-        project_id=project.id,
-        title="角色",
-        file_type="folder",
-        content="",
-        is_deleted=True,
-    )
-    db_session.add(deleted_folder)
-    db_session.commit()
-    db_session.refresh(deleted_folder)
-
-    response = await client.post(
-        "/api/v1/materials/import",
-        headers={"Authorization": f"Bearer {token}"},
-        json={
-            "project_id": project.id,
-            "novel_id": novel.id,
-            "entity_type": "characters",
-            "entity_id": character.id,
-        },
-    )
-
-    assert response.status_code == 200
-    file_id = response.json()["file_id"]
-    imported_file = db_session.get(ProjectFile, file_id)
-    assert imported_file is not None
-    assert imported_file.parent_id != deleted_folder.id
-
-    new_folder = db_session.get(ProjectFile, imported_file.parent_id)
-    assert new_folder is not None
-    assert new_folder.title == "角色"
-    assert new_folder.is_deleted is False
-
-
-@pytest.mark.integration
-async def test_import_material_uses_accept_language_for_auto_folder(client: AsyncClient, db_session):
-    """Import should create the same localized auto-folder that preview recommended."""
-    from models.file_model import File as ProjectFile
-
-    user, token = await create_test_user(client, db_session, "importuser_locale_single")
-    novel = create_test_novel(db_session, user.id, "Localized Import Novel")
-    create_test_job(db_session, novel.id, "completed")
-
-    character = Character(novel_id=novel.id, name="Locale Hero")
-    db_session.add(character)
-
-    project = Project(name="Localized Import Project", owner_id=user.id)
-    db_session.add(project)
-    db_session.commit()
-    db_session.refresh(character)
-    db_session.refresh(project)
-
-    preview_response = await client.get(
-        f"/api/v1/materials/{novel.id}/characters/{character.id}/preview",
-        headers={"Authorization": f"Bearer {token}", "Accept-Language": "en"},
-    )
-    assert preview_response.status_code == 200
-    assert preview_response.json()["suggested_folder_name"] == "Characters"
-    assert "**Type**: Unknown" in preview_response.json()["markdown"]
-
-    response = await client.post(
-        "/api/v1/materials/import",
-        headers={"Authorization": f"Bearer {token}", "Accept-Language": "en"},
-        json={
-            "project_id": project.id,
-            "novel_id": novel.id,
-            "entity_type": "characters",
-            "entity_id": character.id,
-        },
-    )
-
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload["folder_name"] == "Characters"
-
-    imported_file = db_session.get(ProjectFile, payload["file_id"])
-    assert imported_file is not None
-    folder = db_session.get(ProjectFile, imported_file.parent_id)
-    assert folder is not None
-    assert folder.title == "Characters"
-
-
-@pytest.mark.integration
-async def test_batch_import_uses_accept_language_for_auto_folder(client: AsyncClient, db_session):
-    """Batch import should preserve localized auto-folder hints for each imported item."""
-    from models.file_model import File as ProjectFile
-
-    user, token = await create_test_user(client, db_session, "importuser_locale_batch")
-    novel = create_test_novel(db_session, user.id, "Localized Batch Novel")
-    create_test_job(db_session, novel.id, "completed")
-
-    character = Character(novel_id=novel.id, name="Batch Locale Hero")
-    db_session.add(character)
-
-    project = Project(name="Localized Batch Project", owner_id=user.id)
-    db_session.add(project)
-    db_session.commit()
-    db_session.refresh(character)
-    db_session.refresh(project)
-
-    response = await client.post(
-        "/api/v1/materials/batch-import",
-        headers={"Authorization": f"Bearer {token}", "Accept-Language": "en"},
-        json={
-            "project_id": project.id,
-            "items": [
-                {
-                    "novel_id": novel.id,
-                    "entity_type": "characters",
-                    "entity_id": character.id,
-                }
-            ],
-        },
-    )
-
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload["failed_count"] == 0
-    assert payload["results"][0]["folder_name"] == "Characters"
-
-    imported_file = db_session.get(ProjectFile, payload["results"][0]["file_id"])
-    assert imported_file is not None
-    folder = db_session.get(ProjectFile, imported_file.parent_id)
-    assert folder is not None
-    assert folder.title == "Characters"
-
-
-@pytest.mark.integration
-async def test_batch_import_counts_item_4xx_and_propagates_5xx(
-    client: AsyncClient, db_session, monkeypatch
-):
-    """Per-item 4xx increments failed_count, while unexpected DB/5xx errors raise 500."""
-    from sqlalchemy.exc import SQLAlchemyError
-
-    user, token = await create_test_user(client, db_session, "batcherruser")
-    novel = create_test_novel(db_session, user.id, "Batch Error Novel")
-    project = Project(name="Batch Error Project", owner_id=user.id)
-    db_session.add(project)
-    db_session.commit()
-    db_session.refresh(project)
-
-    # Missing entity -> 404 APIException -> counted as failed_count=1
-    resp_4xx = await client.post(
-        "/api/v1/materials/batch-import",
-        headers={"Authorization": f"Bearer {token}"},
-        json={
-            "project_id": project.id,
-            "items": [{"novel_id": novel.id, "entity_type": "characters", "entity_id": 999999}],
-        },
-    )
-    assert resp_4xx.status_code == 200
-    assert resp_4xx.json()["failed_count"] == 1
-
-    # Unexpected SQLAlchemyError -> must NOT return 200 OK
-    def boom(*_args, **_kwargs):
-        raise SQLAlchemyError("database connection lost")
-
-    monkeypatch.setattr("api.materials.import_.import_material", boom)
-    resp_5xx = await client.post(
-        "/api/v1/materials/batch-import",
-        headers={"Authorization": f"Bearer {token}"},
-        json={
-            "project_id": project.id,
-            "items": [{"novel_id": novel.id, "entity_type": "characters", "entity_id": 1}],
-        },
-    )
-    assert resp_5xx.status_code == 500
-
-
-# ==================== Delete Tests ====================
-
-
-@pytest.mark.integration
-async def test_delete_material_success(client: AsyncClient, db_session):
-    """Test successful soft delete of material."""
-    user, token = await create_test_user(client, db_session, "deleteuser1")
-
-    novel = create_test_novel(db_session, user.id, "To Delete")
-    create_test_job(db_session, novel.id, "completed")
-
-    response = await client.delete(
-        f"/api/v1/materials/{novel.id}",
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert response.status_code == 200
-
-    # Verify soft delete
-    db_session.refresh(novel)
-    assert novel.deleted_at is not None
-
-
-@pytest.mark.integration
-async def test_delete_material_not_found(client: AsyncClient, db_session):
-    """Test deleting non-existent material returns 403."""
-    user, token = await create_test_user(client, db_session, "deleteuser2")
-
-    response = await client.delete(
-        "/api/v1/materials/99999",
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert response.status_code == 403
-
-
-@pytest.mark.integration
-async def test_delete_material_unauthorized(client: AsyncClient, db_session):
-    """Test deleting another user's material returns 403."""
-    user1, token1 = await create_test_user(client, db_session, "deleteuser3")
-    user2, _ = await create_test_user(client, db_session, "deleteuser4")
-
-    novel = create_test_novel(db_session, user2.id, "User2 Novel")
-    create_test_job(db_session, novel.id, "completed")
-
-    response = await client.delete(
-        f"/api/v1/materials/{novel.id}",
-        headers={"Authorization": f"Bearer {token1}"},
-    )
-
-    assert response.status_code == 403
-
-
-# ==================== Import Tests ====================
-
-
-@pytest.mark.integration
-async def test_import_material_rejects_invalid_target_folder_id(client: AsyncClient, db_session):
-    """Test import endpoint rejects non-existent target folder IDs."""
-    user, token = await create_test_user(client, db_session, "importuser11")
-    novel = create_test_novel(db_session, user.id, "Import Novel")
-
-    character = Character(novel_id=novel.id, name="Hero")
-    db_session.add(character)
-    db_session.commit()
-
-    project = Project(name="Import Project", owner_id=user.id)
-    db_session.add(project)
-    db_session.commit()
-
-    response = await client.post(
-        "/api/v1/materials/import",
-        json={
-            "project_id": project.id,
-            "novel_id": novel.id,
-            "entity_type": "characters",
-            "entity_id": character.id,
-            "target_folder_id": "00000000-0000-0000-0000-000000000000",
-        },
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert response.status_code == 404
-
-
-@pytest.mark.integration
-async def test_import_material_rejects_target_folder_from_other_project(client: AsyncClient, db_session):
-    """Test import endpoint rejects target folders that belong to another project."""
-    user, token = await create_test_user(client, db_session, "importuser12")
-    novel = create_test_novel(db_session, user.id, "Import Novel")
-
-    character = Character(novel_id=novel.id, name="Hero")
-    db_session.add(character)
-    db_session.commit()
-
-    target_project = Project(name="Target Project", owner_id=user.id)
-    other_project = Project(name="Other Project", owner_id=user.id)
-    db_session.add_all([target_project, other_project])
-    db_session.commit()
-
-    other_project_folder = File(
-        project_id=other_project.id,
-        title="Characters",
-        file_type="folder",
-    )
-    db_session.add(other_project_folder)
-    db_session.commit()
-
-    response = await client.post(
-        "/api/v1/materials/import",
-        json={
-            "project_id": target_project.id,
-            "novel_id": novel.id,
-            "entity_type": "characters",
-            "entity_id": character.id,
-            "target_folder_id": other_project_folder.id,
-        },
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert response.status_code == 400
-
-
-@pytest.mark.integration
-async def test_import_material_rejects_non_folder_target(client: AsyncClient, db_session):
-    """Test import endpoint rejects target IDs that are files instead of folders."""
-    user, token = await create_test_user(client, db_session, "importuser13")
-    novel = create_test_novel(db_session, user.id, "Import Novel")
-
-    character = Character(novel_id=novel.id, name="Hero")
-    db_session.add(character)
-    db_session.commit()
-
-    project = Project(name="Import Project", owner_id=user.id)
-    db_session.add(project)
-    db_session.commit()
-
-    non_folder = File(
-        project_id=project.id,
-        title="Draft File",
-        file_type="draft",
-        content="content",
-    )
-    db_session.add(non_folder)
-    db_session.commit()
-
-    response = await client.post(
-        "/api/v1/materials/import",
-        json={
-            "project_id": project.id,
-            "novel_id": novel.id,
-            "entity_type": "characters",
-            "entity_id": character.id,
-            "target_folder_id": non_folder.id,
-        },
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert response.status_code == 400
-
-
-# ==================== Authentication Tests ====================
-
-
-@pytest.mark.integration
-async def test_materials_endpoints_require_auth(client: AsyncClient, db_session):
-    """Test that all material endpoints require authentication."""
-    endpoints = [
+async def test_material_detail_delete_auth_and_timeline_removed(client: AsyncClient, db_session):
+    for method, endpoint in (
         ("GET", "/api/v1/materials/list"),
         ("GET", "/api/v1/materials/library-summary"),
         ("GET", "/api/v1/materials/search?q=test"),
         ("GET", "/api/v1/materials/1"),
         ("DELETE", "/api/v1/materials/1"),
-    ]
+    ):
+        assert (await client.request(method, endpoint)).status_code == 401
 
-    for method, endpoint in endpoints:
-        if method == "GET":
-            response = await client.get(endpoint)
-        elif method == "DELETE":
-            response = await client.delete(endpoint)
+    user1, token1 = await create_test_user(client, db_session, "detailuser1")
+    user2, _ = await create_test_user(client, db_session, "detailuser2")
+    h1 = {"Authorization": f"Bearer {token1}"}
 
-        assert response.status_code == 401, f"{method} {endpoint} should return 401"
+    novel = create_test_novel(db_session, user1.id, "Detail Novel")
+    novel.synopsis = "A test synopsis"
+    create_test_job(db_session, novel.id, "completed")
+    db_session.add_all([
+        Chapter(novel_id=novel.id, chapter_number=1, title="Chapter 1"),
+        Character(novel_id=novel.id, name="Character 1"),
+        StoryLine(novel_id=novel.id, title="Story Line 1"),
+        GoldenFinger(novel_id=novel.id, name="GF 1"),
+        WorldView(novel_id=novel.id, power_system="Power"),
+    ])
+    db_session.commit()
+
+    detail = await client.get(f"/api/v1/materials/{novel.id}", headers=h1)
+    assert detail.status_code == 200
+    d = detail.json()
+    assert (d["id"], d["title"], d["synopsis"], d["status"], d["has_world_view"]) == (
+        novel.id, "Detail Novel", "A test synopsis", "completed", True
+    )
+    assert (d["chapters_count"], d["characters_count"], d["story_lines_count"], d["golden_fingers_count"]) == (1, 1, 1, 1)
+    assert (await client.get(f"/api/v1/materials/{novel.id}/timeline", headers=h1)).status_code in (404, 405)
+
+    # Not found, other user's material, and soft-deleted material all return 403 on detail & delete.
+    other_novel = create_test_novel(db_session, user2.id, "User2 Novel")
+    create_test_job(db_session, other_novel.id, "completed")
+    for path in ("/api/v1/materials/99999", f"/api/v1/materials/{other_novel.id}"):
+        assert (await client.get(path, headers=h1)).status_code == 403
+        assert (await client.delete(path, headers=h1)).status_code == 403
+
+    assert (await client.delete(f"/api/v1/materials/{novel.id}", headers=h1)).status_code == 200
+    db_session.refresh(novel)
+    assert novel.deleted_at is not None
+    assert (await client.get(f"/api/v1/materials/{novel.id}", headers=h1)).status_code == 403
 
 
 @pytest.mark.integration
-async def test_timeline_endpoint_removed(client: AsyncClient, db_session):
-    """No decomposition stage populates event timelines; the unused endpoint is gone."""
-    user, token = await create_test_user(client, db_session, "timelinegone")
-    novel = create_test_novel(db_session, user.id, "No Timeline")
+async def test_material_preview_import_auto_folder_locale_and_batch_errors(client: AsyncClient, db_session, monkeypatch):
+    from sqlalchemy.exc import SQLAlchemyError
 
-    response = await client.get(
-        f"/api/v1/materials/{novel.id}/timeline",
-        headers={"Authorization": f"Bearer {token}"},
+    from models.file_model import File as ProjectFile
+
+    user, token = await create_test_user(client, db_session, "import_preview_user")
+    headers = {"Authorization": f"Bearer {token}"}
+    novel = create_test_novel(db_session, user.id, "Import Preview Novel")
+    create_test_job(db_session, novel.id, "completed")
+
+    c1, c2, c3 = Character(novel_id=novel.id, name="A"), Character(novel_id=novel.id, name="B"), Character(novel_id=novel.id, name="C")
+    wv = WorldView(novel_id=novel.id, power_system="Qi")
+    db_session.add_all([c1, c2, c3, wv])
+    db_session.commit()
+    for obj in (c1, c2, c3, wv):
+        db_session.refresh(obj)
+    rel1 = CharacterRelationship(novel_id=novel.id, character_a_id=c1.id, character_b_id=c2.id, relationship_type="ally")
+    rel2 = CharacterRelationship(novel_id=novel.id, character_a_id=c2.id, character_b_id=c3.id, relationship_type="enemy")
+    db_session.add_all([rel1, rel2])
+    db_session.commit()
+    db_session.refresh(rel1)
+
+    # Relationship preview isolates single entity; worldview rejects mismatched entity_id.
+    rel_prev = await client.get(f"/api/v1/materials/{novel.id}/relationships/{rel1.id}/preview", headers=headers)
+    assert rel_prev.status_code == 200 and rel_prev.json()["title"] == "A ↔ B"
+    assert "A ↔ B" in rel_prev.json()["markdown"] and "B ↔ C" not in rel_prev.json()["markdown"]
+    assert (await client.get(f"/api/v1/materials/{novel.id}/worldview/{wv.id + 1}/preview", headers=headers)).status_code == 404
+
+    project = make_project(db_session, user.id, name="Import Project")
+    other_project = make_project(db_session, user.id, name="Other Project")
+    other_folder = make_file(db_session, other_project.id, title="Characters", file_type="folder")
+    non_folder = make_file(db_session, project.id, title="Draft", file_type="draft", content="c")
+    custom_folder = make_file(db_session, project.id, title="Custom References", file_type="folder")
+    deleted_auto = make_file(db_session, project.id, title="角色", file_type="folder", is_deleted=True)
+
+    # Target folder validation: nonexistent -> 404; other project / non-folder -> 400.
+    for target_id, expected_status in (
+        ("00000000-0000-0000-0000-000000000000", 404),
+        (other_folder.id, 400),
+        (non_folder.id, 400),
+    ):
+        r = await client.post(
+            "/api/v1/materials/import",
+            headers=headers,
+            json={"project_id": project.id, "novel_id": novel.id, "entity_type": "characters", "entity_id": c1.id, "target_folder_id": target_id},
+        )
+        assert r.status_code == expected_status
+
+    # Selected target folder name returned accurately.
+    sel = await client.post(
+        "/api/v1/materials/import",
+        headers=headers,
+        json={"project_id": project.id, "novel_id": novel.id, "entity_type": "characters", "entity_id": c1.id, "target_folder_id": custom_folder.id},
     )
+    assert sel.status_code == 200 and sel.json()["folder_name"] == "Custom References"
+    assert db_session.get(ProjectFile, sel.json()["file_id"]).parent_id == custom_folder.id
 
-    assert response.status_code in (404, 405)
+    # Auto-folder skips soft-deleted folder with same title and creates an active one.
+    auto_zh = await client.post(
+        "/api/v1/materials/import",
+        headers=headers,
+        json={"project_id": project.id, "novel_id": novel.id, "entity_type": "characters", "entity_id": c1.id},
+    )
+    assert auto_zh.status_code == 200
+    f_zh = db_session.get(ProjectFile, auto_zh.json()["file_id"])
+    assert f_zh.parent_id != deleted_auto.id
+    new_zh_folder = db_session.get(ProjectFile, f_zh.parent_id)
+    assert new_zh_folder.title == "角色" and new_zh_folder.is_deleted is False
+
+    # Accept-Language: en controls both preview suggestion and single/batch import auto-folder.
+    en_project = make_project(db_session, user.id, name="EN Import Project")
+    en_headers = {**headers, "Accept-Language": "en"}
+    en_prev = await client.get(f"/api/v1/materials/{novel.id}/characters/{c1.id}/preview", headers=en_headers)
+    assert en_prev.status_code == 200 and en_prev.json()["suggested_folder_name"] == "Characters"
+    assert "**Type**: Unknown" in en_prev.json()["markdown"]
+
+    en_imp = await client.post(
+        "/api/v1/materials/import",
+        headers=en_headers,
+        json={"project_id": en_project.id, "novel_id": novel.id, "entity_type": "characters", "entity_id": c1.id},
+    )
+    assert en_imp.status_code == 200 and en_imp.json()["folder_name"] == "Characters"
+    assert db_session.get(ProjectFile, db_session.get(ProjectFile, en_imp.json()["file_id"]).parent_id).title == "Characters"
+
+    en_batch = await client.post(
+        "/api/v1/materials/batch-import",
+        headers=en_headers,
+        json={"project_id": en_project.id, "items": [{"novel_id": novel.id, "entity_type": "characters", "entity_id": c2.id}]},
+    )
+    assert en_batch.status_code == 200 and en_batch.json()["failed_count"] == 0
+    assert en_batch.json()["results"][0]["folder_name"] == "Characters"
+
+    # Batch import counts per-item 4xx as failed_count=1 and propagates unexpected 5xx.
+    b_4xx = await client.post(
+        "/api/v1/materials/batch-import",
+        headers=headers,
+        json={"project_id": project.id, "items": [{"novel_id": novel.id, "entity_type": "characters", "entity_id": 999999}]},
+    )
+    assert b_4xx.status_code == 200 and b_4xx.json()["failed_count"] == 1
+
+    monkeypatch.setattr("api.materials.import_.import_material", lambda *_a, **_kw: (_ for _ in ()).throw(SQLAlchemyError("db lost")))
+    b_5xx = await client.post(
+        "/api/v1/materials/batch-import",
+        headers=headers,
+        json={"project_id": project.id, "items": [{"novel_id": novel.id, "entity_type": "characters", "entity_id": c1.id}]},
+    )
+    assert b_5xx.status_code == 500

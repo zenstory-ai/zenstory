@@ -10,8 +10,8 @@ from httpx import AsyncClient
 from sqlmodel import Session
 
 from config.datetime_utils import normalize_datetime_to_utc
-from models import File, Project, User
-from services.core.auth_service import hash_password
+from models import File, Project
+from tests._factories import make_user
 
 
 def _parse(value: str) -> datetime:
@@ -22,12 +22,7 @@ def _parse(value: str) -> datetime:
 async def test_file_edit_moves_project_activity_time_without_writing_project_row(
     client: AsyncClient, db_session: Session
 ):
-    user = User(
-        username="pa_time", email="pa_time@example.com",
-        hashed_password=hash_password("password123"), email_verified=True, is_active=True,
-    )
-    db_session.add(user)
-    db_session.commit()
+    user = make_user(db_session, "pa_time")
     login = await client.post("/api/auth/login", data={"username": "pa_time", "password": "password123"})
     headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
 

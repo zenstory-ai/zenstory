@@ -15,10 +15,10 @@ from models import User
 from models.payment import PaymentOrder
 from models.subscription import SubscriptionHistory, SubscriptionPlan, UserSubscription
 from scripts.release_preflight_check import creem_preflight_problems
-from services.core.auth_service import hash_password
 from services.subscription.creem_service import creem_service, sign_creem_payload
 from services.subscription.subscription_service import subscription_service
 from services.usage.admin_growth_service import get_growth_dashboard
+from tests._factories import make_user
 
 
 def _configure_creem_env(monkeypatch: pytest.MonkeyPatch, *, test_mode: bool = True) -> dict[str, str]:
@@ -36,17 +36,7 @@ def _configure_creem_env(monkeypatch: pytest.MonkeyPatch, *, test_mode: bool = T
 
 
 def _make_user(db_session: Session, name: str, *, admin: bool = False) -> User:
-    user = User(
-        username=name,
-        email=f"{name}@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
-        is_superuser=admin,
-    )
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
+    user = make_user(db_session, name, email=f"{name}@example.com", is_superuser=admin)
     return user
 
 

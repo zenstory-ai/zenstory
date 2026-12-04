@@ -6,7 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from models import AdminAuditLog, AnnouncementConfig, User
-from services.core.auth_service import hash_password
+from tests._factories import make_user
 
 
 async def _create_user(
@@ -15,17 +15,7 @@ async def _create_user(
     *,
     is_superuser: bool = False,
 ) -> User:
-    user = User(
-        username=username,
-        email=f"{username}@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
-        is_superuser=is_superuser,
-    )
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
+    user = make_user(db_session, username, email=f"{username}@example.com", is_superuser=is_superuser)
     return user
 
 

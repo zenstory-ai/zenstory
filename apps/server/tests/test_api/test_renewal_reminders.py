@@ -6,10 +6,9 @@ import pytest
 from httpx import AsyncClient
 from sqlmodel import Session
 
-from models import User
 from models.subscription import SubscriptionHistory
-from services.core.auth_service import hash_password
 from services.subscription.renewal_reminder_service import RENEWAL_REMINDER_ACTION
+from tests._factories import make_user
 
 URL = "/api/v1/subscription/internal/renewal-reminders"
 
@@ -55,14 +54,7 @@ async def test_dry_run_returns_counts_only(client: AsyncClient):
 
 @pytest.mark.integration
 async def test_history_leaves_out_reminder_records(client: AsyncClient, db_session: Session):
-    user = User(
-        username="history_author",
-        email="history_author@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-    )
-    db_session.add(user)
-    db_session.commit()
+    user = make_user(db_session, "history_author")
     for action in ("created", RENEWAL_REMINDER_ACTION):
         db_session.add(
             SubscriptionHistory(

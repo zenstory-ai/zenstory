@@ -8,22 +8,25 @@ from unittest.mock import MagicMock
 import pytest
 from sqlmodel import Session, select
 
-from models import Chapter, LLMUsageEvent, Novel, User
+from models import Chapter, LLMUsageEvent, Novel
 from services.usage import llm_usage_service as svc
 from services.usage.llm_usage_service import LLMUsageAttribution, UsageTokens, extract_usage_tokens
+from tests._factories import make_user
 
 
-def _user(db_session: Session, name: str = "meter") -> User:
-    user = User(username=name, email=f"{name}@example.com", hashed_password="x")
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
-    return user
-
-
-def _events(db_session: Session) -> list[LLMUsageEvent]:
+def _events(
+    db_session: Session,
+    *,
+    user_id: str | None = None,
+    correlation_id: str | None = None,
+) -> list[LLMUsageEvent]:
     db_session.expire_all()
-    return list(db_session.exec(select(LLMUsageEvent)).all())
+    stmt = select(LLMUsageEvent)
+    if user_id is not None:
+        stmt = stmt.where(LLMUsageEvent.user_id == user_id)
+    if correlation_id is not None:
+        stmt = stmt.where(LLMUsageEvent.correlation_id == correlation_id)
+    return list(db_session.exec(stmt).all())
 
 
 # ---------------------------------------------------------------------------
@@ -117,7 +120,7 @@ def test_missing_bool_and_mock_values_count_as_zero():
 
 @pytest.mark.integration
 def test_record_writes_one_priced_row(db_session: Session):
-    user = _user(db_session)
+    user = make_user(db_session, "meter")
     written = svc.record_llm_usage(
         LLMUsageAttribution(user_id=user.id, source="suggest", project_id="p-1", correlation_id="run-1"),
         model="deepseek-flash",
@@ -126,7 +129,7 @@ def test_record_writes_one_priced_row(db_session: Session):
         occurred_at=datetime(2026, 10, 8, 2, 0),
     )
     assert written is True
-    [event] = _events(db_session)
+    [event] = _events(db_session, user_id=user.id, correlation_id="run-1")
     assert (event.user_id, event.source, event.project_id, event.correlation_id) == (
         user.id,
         "suggest",
@@ -142,18 +145,18 @@ def test_record_writes_one_priced_row(db_session: Session):
 
 @pytest.mark.integration
 def test_record_skips_without_user_or_tokens(db_session: Session):
-    user = _user(db_session)
+    user = make_user(db_session, "meter_skip")
     usage = {"prompt_tokens": 10, "completion_tokens": 1}
     assert svc.record_llm_usage(None, model="m", usage=usage) is False
     assert svc.record_llm_usage(LLMUsageAttribution(user_id=None, source="agent"), model="m", usage=usage) is False
     assert svc.record_llm_usage(LLMUsageAttribution(user_id=user.id, source="agent"), model="m", usage={}) is False
-    assert _events(db_session) == []
+    assert _events(db_session, user_id=user.id) == []
 
 
 @pytest.mark.integration
 @pytest.mark.asyncio
 async def test_failed_attempt_is_written_without_tokens_and_old_rows_stay_unrecorded(db_session: Session):
-    user = _user(db_session, "meter_attempts")
+    user = make_user(db_session, "meter_attempts")
     # A failed attempt has no usage but is still a row for the model metrics.
     task = svc.schedule_llm_usage_record(
         LLMUsageAttribution(user_id=user.id, source="agent"),
@@ -166,7 +169,7 @@ async def test_failed_attempt_is_written_without_tokens_and_old_rows_stay_unreco
     # A call site that does not report timing keeps the old contract: no tokens, no row; tokens -> outcome NULL.
     assert svc.record_llm_usage(LLMUsageAttribution(user_id=user.id, source="material"), model="m", usage={}) is False
     svc.record_llm_usage(LLMUsageAttribution(user_id=user.id, source="material"), model="m", tokens=UsageTokens(output=9))
-    rows = {event.source: event for event in _events(db_session)}
+    rows = {event.source: event for event in _events(db_session, user_id=user.id)}
     failed = rows["agent"]
     assert (failed.outcome, failed.duration_ms, failed.ttft_ms) == ("timeout", 45_000, None)
     assert (failed.cache_hit_tokens, failed.cache_miss_tokens, failed.output_tokens) == (0, 0, 0)
@@ -236,7 +239,7 @@ def test_record_closes_session_when_commit_fails(monkeypatch):
 @pytest.mark.integration
 @pytest.mark.asyncio
 async def test_schedule_writes_in_background(db_session: Session):
-    user = _user(db_session, "meter_async")
+    user = make_user(db_session, "meter_async")
     task = svc.schedule_llm_usage_record(
         LLMUsageAttribution(user_id=user.id, source="router"),
         model="deepseek-flash",
@@ -247,7 +250,7 @@ async def test_schedule_writes_in_background(db_session: Session):
     await svc.drain_pending_usage_records()
     assert task.result() is True
     assert task not in svc._pending_records
-    [event] = _events(db_session)
+    [event] = _events(db_session, user_id=user.id)
     assert (event.source, event.cache_miss_tokens, event.output_tokens) == ("router", 7, 3)
 
 
@@ -302,7 +305,7 @@ def clear_owner_cache():
 
 @pytest.mark.integration
 def test_material_usage_is_billed_to_novel_owner(db_session: Session, clear_owner_cache):
-    owner = _user(db_session, "novel_owner")
+    owner = make_user(db_session, "novel_owner")
     novel = Novel(user_id=owner.id, title="Book")
     db_session.add(novel)
     db_session.commit()
@@ -319,7 +322,7 @@ def test_material_usage_is_billed_to_novel_owner(db_session: Session, clear_owne
     assert svc._chapter_novel_cache[chapter.id] == novel.id
     assert svc._novel_owner_cache[novel.id] == owner.id
 
-    events = _events(db_session)
+    events = _events(db_session, user_id=owner.id)
     assert len(events) == 2
     assert {event.user_id for event in events} == {owner.id}
     assert {event.source for event in events} == {"material"}
@@ -328,12 +331,13 @@ def test_material_usage_is_billed_to_novel_owner(db_session: Session, clear_owne
 
 @pytest.mark.integration
 def test_material_usage_skips_unknown_or_missing_targets(db_session: Session, clear_owner_cache):
+    before = len(_events(db_session))
     usage = {"prompt_tokens": 5, "completion_tokens": 5}
     assert svc.record_material_llm_usage(model="m", usage=usage) is False
     assert svc.record_material_llm_usage(model="m", usage=usage, novel_id=987654) is False
     assert svc.record_material_llm_usage(model="m", usage=usage, chapter_id=987654) is False
     assert svc.record_material_llm_usage(model="m", usage={}, novel_id=1) is False
-    assert _events(db_session) == []
+    assert len(_events(db_session)) == before
 
 
 @pytest.mark.integration

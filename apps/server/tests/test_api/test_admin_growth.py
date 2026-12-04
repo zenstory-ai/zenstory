@@ -11,8 +11,8 @@ from models import User
 from models.llm_usage import LLMUsageEvent
 from models.payment import PaymentOrder
 from models.subscription import SubscriptionHistory
-from services.core.auth_service import hash_password
 from services.usage.admin_growth_service import get_growth_dashboard
+from tests._factories import make_user
 
 NOW = datetime(2026, 10, 7, 8, 0, tzinfo=UTC)  # 16:00 Beijing
 
@@ -29,19 +29,7 @@ def _user(
     admin: bool = False,
     active: bool = True,
 ) -> User:
-    user = User(
-        username=name,
-        email=f"{name}@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_superuser=admin,
-        is_active=active,
-        created_at=_naive(created_at),
-        updated_at=_naive(created_at),
-    )
-    session.add(user)
-    session.commit()
-    session.refresh(user)
+    user = make_user(session, name, email=f"{name}@example.com", is_superuser=admin, is_active=active, created_at=_naive(created_at), updated_at=_naive(created_at))
     return user
 
 

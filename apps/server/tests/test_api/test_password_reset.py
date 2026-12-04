@@ -11,10 +11,10 @@ from httpx import AsyncClient
 from sqlmodel import select
 
 from models import RefreshTokenRecord, User
-from services.core.auth_service import hash_password
 from services.features import password_reset_service
 from services.infra import email_client
 from services.infra import redis_client as storage
+from tests._factories import make_user
 from tests.test_services.test_verification_consumption import owned_redis  # noqa: F401
 
 OLD_PASSWORD = "old-secret-1"
@@ -54,16 +54,7 @@ def reset_env(owned_redis, monkeypatch):  # noqa: F811
 
 
 def _make_user(db_session, email: str, *, verified: bool = True, active: bool = True) -> User:
-    user = User(
-        username=f"u{uuid4().hex[:12]}",
-        email=email,
-        hashed_password=hash_password(OLD_PASSWORD),
-        email_verified=verified,
-        is_active=active,
-    )
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
+    user = make_user(db_session, f"u{uuid4().hex[:12]}", email=email, password=OLD_PASSWORD, is_active=active, email_verified=verified)
     return user
 
 
