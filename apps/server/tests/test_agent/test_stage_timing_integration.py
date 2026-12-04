@@ -93,6 +93,7 @@ async def test_runner_hooks_record_completed_model_and_preserve_usage_terminal()
     assert events[-1].data == {
         "stop_reason": "end_turn",
         "usage": {"input_tokens": 2, "output_tokens": 3, "total_tokens": 5},
+        "natural_text_eof": True,
     }
     schedule_usage.assert_called_once()
     report = meter.timing_report()["stage_timings"]

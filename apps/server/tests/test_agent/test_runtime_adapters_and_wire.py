@@ -1099,7 +1099,7 @@ async def test_chat_adapter_insufficient_system_resource_failover_and_post_answe
     ("completion_tokens", "expected_capped", "expected_basis"),
     [
         (980, True, "usage_ratio_fallback"),
-        (979, False, "completed"),
+        (979, False, "incomplete_eof"),
     ],
 )
 async def test_chat_adapter_usage_ratio_fallback_when_finish_reason_missing(

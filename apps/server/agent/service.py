@@ -2452,6 +2452,8 @@ class AgentService:
                             wire_prefix_skip_reason = "unconsumed_steering"
                         elif has_pending_file_state:
                             wire_prefix_skip_reason = "pending_file_state"
+                        elif stream_adapter.suppressed_unclaimed_prebody:
+                            wire_prefix_skip_reason = "suppressed_prebody"
                         elif not is_well_formed_wire_prefix(completed_wire_items):
                             wire_prefix_skip_reason = "malformed_items"
                         elif not run_meter.last_served_provider_key:

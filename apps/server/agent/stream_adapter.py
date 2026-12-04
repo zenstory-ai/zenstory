@@ -20,7 +20,7 @@ from utils.logger import get_logger, log_with_context
 from utils.text_metrics import count_words
 
 from .constants import coerce_bool
-from .core.author_facing_text import rewrite_not_saved_notice
+from .core.author_facing_text import rewrite_not_saved_notice, self_check_saved_fallback_text
 from .core.chat_storage import slim_query_files_result_for_persistence
 from .core.events import (
     WALL_CLOCK_LIMIT,
@@ -69,6 +69,7 @@ from .core.workflow_events import (
 from .core.workflow_events import StreamEvent as WorkflowStreamEvent
 from .loop.history import slim_client_tool_result
 from .runtime.guards.events import extract_tool_result_text, parse_mcp_tool_payload
+from .runtime.runner import NATURAL_TEXT_EOF_KEY
 from .tools.file_ops.edit import EDIT_ERROR_PROJECT_FIELD_TOO_LONG, edit_error_user_message
 
 logger = get_logger(__name__)
@@ -186,6 +187,7 @@ class StreamAdapter:
             project_id=self.config.project_id,
             user_id=self.config.user_id,
             prebody_capture=True,
+            on_leak_stripped=self._record_stripped_protocol_leak,
         )
         # 没有待写文件时先写出、还没认领的 <file> 正文，以及它之后的对话文字（按出现顺序，
         # ("body" | "chat", 文字)）：同一回复里的 create_file 结果确认 body_in_reply 时第一段正文
@@ -193,6 +195,18 @@ class StreamAdapter:
         self._held_reply: list[tuple[str, str]] = []
         # 扣着正文的这条回复已经到了工具结果阶段（之后再来的文字属于下一条回复）
         self._held_reply_tools_done = False
+
+        # Per-run state for self_check prebody suppression (#549) and leak telemetry dedup (#550).
+        self._saw_message_start = False
+        self._run_in_self_check = False
+        self._emitted_chat_in_current_run = False
+        self._mutated_in_current_run = False
+        self._suppressed_prebody_in_run = False
+        self._suppressed_prebody_fallback_emitted_in_run = False
+        self._run_leak_stripped = False
+        # Request-level flag: an unclaimed <file> body was suppressed during self_check;
+        # AgentService uses this to invalidate wire_prefix_cache so Turn N+1 does not see the unsaved rewrite.
+        self.suppressed_unclaimed_prebody = False
 
         # Pending file write (set when create_file tool returns empty file)
         self._pending_file_write: PendingFileWrite | None = None
@@ -428,11 +442,21 @@ class StreamAdapter:
             and self.config.process_file_markers
             and self._stream_processor.is_active
         ):
+            was_prebody = self._stream_processor.file_id == PREBODY_FILE_ID
             final_result = self._stream_processor.finalize_on_stream_end()
-            async for sse_event in self._emit_stream_result(final_result):
-                yield sse_event
+            if was_prebody and self._is_in_self_check() and not final_result.file_id and final_result.conversation_content.strip():
+                self._mark_suppressed_prebody(
+                    content_length=len(final_result.conversation_content),
+                    reason="unclosed_prebody_contamination_stream_end",
+                )
+            else:
+                async for sse_event in self._emit_stream_result(final_result):
+                    yield sse_event
         for sse_event in self._release_held_reply():
             yield sse_event
+        if not self._fatal_stream_error:
+            for sse_event in self._emit_suppressed_prebody_fallback():
+                yield sse_event
 
         # An abandoned <file> write (create_file emitted an empty file but the model never
         # streamed its <file>...</file> content) leaves both the adapter tracker and the
@@ -482,6 +506,15 @@ class StreamAdapter:
             # A later run can fail without MESSAGE_END. Its stop reason must not
             # inherit the previous run's success; request usage remains cumulative.
             self._last_message_stop_reason = None
+            self._saw_message_start = True
+            self._run_in_self_check = bool(
+                self.config.request_context is not None and getattr(self.config.request_context, "in_self_check", False)
+            )
+            self._emitted_chat_in_current_run = False
+            self._mutated_in_current_run = False
+            self._suppressed_prebody_in_run = False
+            self._suppressed_prebody_fallback_emitted_in_run = False
+            self._run_leak_stripped = False
 
         if event_type == StreamEventType.TEXT:
             # Text content
@@ -564,10 +597,33 @@ class StreamAdapter:
                 # 保留 _pending_file_write 与 req_ctx 待写守卫，等待单循环经 FILE_BODY_RESUME 恢复捕获。
                 self._stream_processor.reset()
             if self.config.process_file_markers and self._stream_processor.is_active:
+                natural_eof = bool(data.get(NATURAL_TEXT_EOF_KEY) is True)
+                was_prebody = self._stream_processor.file_id == PREBODY_FILE_ID
                 boundary_result = self._stream_processor.finalize_on_stream_end()
-                async for sse_event in self._emit_stream_result(boundary_result):
+                if (
+                    was_prebody
+                    and self._is_in_self_check()
+                    and not boundary_result.file_id
+                    and boundary_result.conversation_content.strip()
+                ):
+                    self._mark_suppressed_prebody(
+                        content_length=len(boundary_result.conversation_content),
+                        reason="unclosed_prebody_contamination",
+                    )
+                else:
+                    async for sse_event in self._emit_stream_result(
+                        boundary_result,
+                        natural_eof=natural_eof,
+                    ):
+                        yield sse_event
+            if self.config.process_file_markers:
+                # Reset idle line-start/fence state between runs so a Run 2 `<file>`
+                # after Run 1 chat text without trailing `\n` still triggers prebody capture.
+                for sse_event in self._conversation_events(self._stream_processor.begin_reply_text()):
                     yield sse_event
             for sse_event in self._release_held_reply():
+                yield sse_event
+            for sse_event in self._emit_suppressed_prebody_fallback():
                 yield sse_event
                 # NOTE: deliberately keep self._pending_file_write and the
                 # AgentRequestContext pending-empty-file guard set. The StreamProcessor is
@@ -613,7 +669,11 @@ class StreamAdapter:
             if data.get("limit") == WALL_CLOCK_LIMIT:
                 # 时限暂停卡（runner 的时限收尾或循环收尾）：这一轮落可「继续」的时限原因。
                 self._last_message_stop_reason = RUN_DEADLINE_STOP_REASON
-            if data.get("layer") == "unexecuted_tool_text" and self.config.run_meter is not None:
+            if (
+                data.get("layer") == "unexecuted_tool_text"
+                and self.config.run_meter is not None
+                and not self._run_leak_stripped
+            ):
                 self.config.run_meter.record_leaked_tool_call()
             yield iteration_exhausted_event(
                 layer=data.get("layer", ""),
@@ -705,6 +765,7 @@ class StreamAdapter:
                 and parsed_result.get("mutation_applied") is True
             ):
                 self._file_mutated = True
+                self._mutated_in_current_run = True
 
             # 全失败与可恢复文件编辑错误只按严格白名单透传目标文件身份与安全摘要字段，
             # 绝不把面向模型的 error 指令正文透给浏览器或落库卡片。
@@ -1692,7 +1753,19 @@ class StreamAdapter:
         if not (self.config.process_file_markers and self._stream_processor.is_active):
             return
 
+        was_prebody = self._stream_processor.file_id == PREBODY_FILE_ID
         result = self._stream_processor.finalize_on_stream_end()
+        if (
+            was_prebody
+            and self._is_in_self_check()
+            and not result.file_id
+            and result.conversation_content.strip()
+        ):
+            self._mark_suppressed_prebody(
+                content_length=len(result.conversation_content),
+                reason="unclosed_prebody_contamination_flush",
+            )
+            return
         async for sse_event in self._emit_stream_result(result):
             yield sse_event
 
@@ -1709,6 +1782,8 @@ class StreamAdapter:
         if not self.config.process_file_markers:
             # No file marker processing, just emit content
             if text:
+                if text.strip():
+                    self._emitted_chat_in_current_run = True
                 yield content_event(text)
             return
 
@@ -1718,6 +1793,62 @@ class StreamAdapter:
         async for sse_event in self._emit_stream_result(result):
             yield sse_event
 
+    def _record_stripped_protocol_leak(self) -> None:
+        self._run_leak_stripped = True
+        if self.config.run_meter is not None:
+            self.config.run_meter.record_leaked_tool_call()
+
+    def _is_in_self_check(self) -> bool:
+        if self._saw_message_start:
+            return self._run_in_self_check
+        return bool(
+            self.config.request_context is not None
+            and getattr(self.config.request_context, "in_self_check", False)
+        )
+
+    def _mark_suppressed_prebody(self, *, content_length: int, reason: str) -> None:
+        log_with_context(
+            logger,
+            30,  # WARNING
+            "Suppressing unclaimed <file> body emitted during self_check",
+            project_id=self.config.project_id,
+            user_id=self.config.user_id,
+            content_length=content_length,
+            reason=reason,
+        )
+        self._suppressed_prebody_in_run = True
+        self.suppressed_unclaimed_prebody = True
+
+    def _emit_suppressed_prebody_fallback(self) -> list[SSEEvent]:
+        if not self._suppressed_prebody_in_run or self._suppressed_prebody_fallback_emitted_in_run:
+            return []
+        self._suppressed_prebody_fallback_emitted_in_run = True
+        english = (self.config.language or "").strip().lower().startswith("en")
+        events: list[SSEEvent] = []
+        if not self._content_started:
+            events.append(content_start_event())
+            self._content_started = True
+        if self._emitted_chat_in_current_run:
+            events.append(content_event("\n\n" + rewrite_not_saved_notice(english)))
+            return events
+        titles: list[str] = []
+        req_ctx = self.config.request_context
+        if req_ctx is not None:
+            saved_bodies = req_ctx.saved_bodies_this_request()
+            content_ids = set(req_ctx.saved_content_body_ids())
+            titles = [t for fid, t in saved_bodies.items() if fid in content_ids and t] or [
+                t for t in saved_bodies.values() if t
+            ]
+        events.append(
+            content_event(
+                self_check_saved_fallback_text(
+                    english, titles, mutated=self._mutated_in_current_run
+                )
+            )
+        )
+        self._emitted_chat_in_current_run = True
+        return events
+
     def _conversation_events(self, text: str) -> list[SSEEvent]:
         if not text:
             return []
@@ -1725,9 +1856,16 @@ class StreamAdapter:
             # 扣着待认领正文时，之后的对话文字跟在它后面，放出时保持原顺序
             self._held_reply.append(("chat", text))
             return []
+        if text.strip():
+            self._emitted_chat_in_current_run = True
         return [content_event(text)]
 
-    async def _emit_stream_result(self, result: StreamResult) -> AsyncIterator[SSEEvent]:
+    async def _emit_stream_result(
+        self,
+        result: StreamResult,
+        *,
+        natural_eof: bool = False,
+    ) -> AsyncIterator[SSEEvent]:
         """Emit SSE events mapped from StreamProcessor result."""
         if result.file_id == PREBODY_FILE_ID:
             for sse_event in self._hold_prebody_result(result):
@@ -1747,7 +1885,7 @@ class StreamAdapter:
 
         # Handle file completion
         if result.file_complete and result.file_id:
-            async for sse_event in self._complete_file_write(result):
+            async for sse_event in self._complete_file_write(result, natural_eof=natural_eof):
                 yield sse_event
 
         # Emit any post-file conversation content after file completion.
@@ -1755,11 +1893,18 @@ class StreamAdapter:
             yield sse_event
 
     def _hold_prebody_result(self, result: StreamResult) -> list[SSEEvent]:
-        """待认领正文的处理结果：闭合且非空的正文先扣住，未闭合的照旧作为对话放出。"""
+        """待认领正文的处理结果：闭合且非空的正文先扣住，未闭合的照旧作为对话放出（自查阶段除外）。"""
         events = self._conversation_events(result.conversation_content)
         if result.file_complete:
             if result.auto_completed:
-                events += self._conversation_events(result.final_content)
+                if self._is_in_self_check():
+                    if result.final_content.strip():
+                        self._mark_suppressed_prebody(
+                            content_length=len(result.final_content),
+                            reason="unclosed_prebody",
+                        )
+                else:
+                    events += self._conversation_events(result.final_content)
             elif result.final_content.strip():
                 log_with_context(
                     logger,
@@ -1776,12 +1921,24 @@ class StreamAdapter:
         return events
 
     def _release_held_reply(self) -> list[SSEEvent]:
-        """没被 create_file 认领的正文和它之后扣着的对话文字按原顺序放出（正文与以前一样进对话）。"""
+        """没被 create_file 认领的正文和它之后扣着的对话文字按原顺序放出；自查阶段抑制未认领正文及随后的误导尾语。"""
         held = self._held_reply
         self._held_reply = []
         self._held_reply_tools_done = False
         events: list[SSEEvent] = []
-        for _kind, text in held:
+        suppressing = self._is_in_self_check()
+        dropped_body = False
+        for kind, text in held:
+            if suppressing and kind == "body":
+                self._mark_suppressed_prebody(
+                    content_length=len(text),
+                    reason="unclaimed_prebody_body",
+                )
+                dropped_body = True
+                continue
+            if suppressing and dropped_body:
+                # 丢弃紧跟在被抑制 <file> 块后的尾语（如“已修订完毕”），避免误导作者。
+                continue
             events += self._conversation_events(text)
         return events
 
@@ -1848,7 +2005,12 @@ class StreamAdapter:
         for sse_event in self._release_held_reply():
             yield sse_event
 
-    async def _complete_file_write(self, result: StreamResult) -> AsyncIterator[SSEEvent]:
+    async def _complete_file_write(
+        self,
+        result: StreamResult,
+        *,
+        natural_eof: bool = False,
+    ) -> AsyncIterator[SSEEvent]:
         """Persist finalized file content and emit file completion event."""
         self._completed_unsaved = None
         # 覆盖保护：这次完成来自"没等到 </file> 的自动补全"，而目标文件本来
@@ -1901,7 +2063,7 @@ class StreamAdapter:
             return
 
         # Save accumulated file content to database before emitting end event
-        saved = await self._save_new_body(result, pending)
+        saved = await self._save_new_body(result, pending, natural_eof=natural_eof)
         if not saved:
             self._fatal_stream_error = True
             # Clear pending state to avoid blocking future create_file calls.
@@ -1923,7 +2085,13 @@ class StreamAdapter:
         # Also clear AgentRequestContext pending state, allowing next create_file.
         self._clear_pending_empty_file_guard(result.file_id)
 
-    async def _save_new_body(self, result: StreamResult, pending: PendingFileWrite | None) -> bool:
+    async def _save_new_body(
+        self,
+        result: StreamResult,
+        pending: PendingFileWrite | None,
+        *,
+        natural_eof: bool = False,
+    ) -> bool:
         """正常路径的新正文保存：在独立任务里跑并 shield，取消落在保存中途时交给 settle_aborted_capture 等结果。"""
         from agent.tools.file_ops.crud import strip_duplicate_leading_chapter_title
 
@@ -1931,13 +2099,27 @@ class StreamAdapter:
         file_type, baseline_updated_at = self._save_target(file_id, pending)
         title = self._save_title(file_id, pending)
         content = strip_duplicate_leading_chapter_title(result.final_content, title, file_type)
+        # 新建空文件在自然文本 EOF（未触及输出上限、未中断、stop_basis=completed）下漏写 </file> 时，
+        # 按完整保存记账（恢复 chapter_written_this_turn / RepeatEditGuard / in_self_check 护栏），不误标 cut_bodies。
+        # 已有非空文件已在 _should_refuse_truncated_overwrite 中保守拒存，不会走到这里。
+        treat_as_complete = (not result.auto_completed) or natural_eof
+        if result.auto_completed:
+            log_with_context(
+                logger,
+                20 if natural_eof else 30,
+                "Auto-completed new file body persistence mode",
+                file_id=file_id,
+                title=title,
+                auto_completed_mode="auto_completed_eof" if natural_eof else "auto_completed_capped",
+                content_length=len(content),
+            )
         save = asyncio.ensure_future(
             self._save_file_content(
                 file_id,
                 content,
                 file_type=file_type,
                 baseline_updated_at=baseline_updated_at,
-                complete_title=None if result.auto_completed else title,
+                complete_title=title if treat_as_complete else None,
             )
         )
         try:
@@ -1947,7 +2129,7 @@ class StreamAdapter:
             _ABORT_SAVE_TASKS.add(save)
             save.add_done_callback(_ABORT_SAVE_TASKS.discard)
             raise
-        if saved and result.auto_completed and self.config.request_context is not None:
+        if saved and result.auto_completed and not natural_eof and self.config.request_context is not None:
             self.config.request_context.mark_cut_body_saved(file_id, self._save_title(file_id, pending))
         return saved
 

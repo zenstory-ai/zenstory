@@ -90,6 +90,7 @@ NO_PROGRESS_STOP = NO_PROGRESS_STOP_REASON
 _REPETITION_CHECK_EVERY_CHARS = 256
 OUTPUT_TRUNCATED_STOP_REASON = "output_truncated"
 OUTPUT_CAPPED_KEY = "output_capped"
+NATURAL_TEXT_EOF_KEY = "natural_text_eof"
 
 TOOL_PREPARING_STEP = "tool_preparing"
 TOOL_ARG_PROGRESS_INTERVAL_S = 2.0
@@ -771,7 +772,9 @@ def _resolve_output_cap(
         AGENT_OPENAI_AGENTS_MAX_OUTPUT_TOKENS > 0
         and last_output_tokens >= AGENT_OPENAI_AGENTS_MAX_OUTPUT_TOKENS * OUTPUT_CAP_RATIO
     )
-    return output_at_cap, ("usage_output_tokens_at_cap" if output_at_cap else "completed")
+    if output_at_cap:
+        return True, "usage_output_tokens_at_cap"
+    return False, last_turn_stop_basis or "completed"
 
 
 def _build_exhausted_payload(
@@ -1020,6 +1023,7 @@ async def run_native_streaming_agent(
         last_turn_usage: Any = None
         last_turn_output_capped = False
         last_turn_stop_basis = ""
+        natural_no_tool_exit = False
 
         while True:
             # ---------------- Hook 1: Pre-Call ----------------
@@ -1239,6 +1243,7 @@ async def run_native_streaming_agent(
                 if isinstance(item, dict) and item.get("type") == "function_call"
             ]
             if not function_calls:
+                natural_no_tool_exit = True
                 break
 
             batch_outputs: list[str] = []
@@ -1516,6 +1521,13 @@ async def run_native_streaming_agent(
             "end_turn" if (not turns_exhausted or defer_wall_clock) else exhausted_stop_reason
         )
         message_end: dict[str, Any] = {"stop_reason": run_stop_reason, "usage": usage}
+        if (
+            natural_no_tool_exit
+            and not turns_exhausted
+            and not output_at_cap
+            and stop_basis == "completed"
+        ):
+            message_end[NATURAL_TEXT_EOF_KEY] = True
         if (not turns_exhausted or time_landed) and output_at_cap:
             message_end[OUTPUT_CAPPED_KEY] = True
             log_with_context(

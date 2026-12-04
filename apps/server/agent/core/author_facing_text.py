@@ -18,6 +18,41 @@ def rewrite_not_saved_notice(english: bool) -> str:
     return REWRITE_NOT_SAVED_NOTICE_EN if english else REWRITE_NOT_SAVED_NOTICE
 
 
+def self_check_saved_fallback_text(
+    english: bool,
+    titles: list[str],
+    *,
+    mutated: bool = False,
+) -> str:
+    """Deterministic fallback reply when self_check emitted an unclaimed <file> block and no other chat text."""
+    cleaned = list(dict.fromkeys(t.strip() for t in titles if isinstance(t, str) and t.strip()))
+    if english:
+        if cleaned:
+            named = ", ".join(f'"{t}"' for t in cleaned[:6])
+            if len(cleaned) > 6:
+                named += f" and {len(cleaned) - 6} more"
+            return (
+                f"{named} saved."
+                if mutated
+                else f"{named} saved; no further changes were made during the self-check."
+            )
+        return (
+            "The written body is saved."
+            if mutated
+            else "The written body is saved; no further changes were made during the self-check."
+        )
+    if cleaned:
+        named = "、".join(f"《{t}》" for t in cleaned[:6])
+        if len(cleaned) > 6:
+            named += f"等 {len(cleaned)} 份文件"
+        return (
+            f"{named}正文已保存。"
+            if mutated
+            else f"{named}正文已保存，本次自查未对正文作修改。"
+        )
+    return "正文已保存。" if mutated else "正文已保存，本次自查未对正文作修改。"
+
+
 # 新正文写到单次回复的输出上限、在中途被截断（runner 的 output_capped）时给作者的固定说明：
 # 截断处之前的正文已保存，不说这一章写完了。
 BODY_CUT_AT_OUTPUT_CAP_NOTICE = "{titles}写到了单次回复的输出上限，正文已保存到中断处。"

@@ -12,6 +12,7 @@ State transitions:
 """
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
 
@@ -55,6 +56,7 @@ ESCAPED_FILE_PATTERNS = [
 
 # 代码块围栏定界符（与 ESCAPED_FILE_PATTERNS 中代码块模式的定界一致）
 FENCE = "```"
+TILDE_FENCE = "~~~"
 
 # 标记判定结果：真实标记 / 代码上下文中的字面量 / 需要更多 chunk 才能判定
 _MARKER_REAL = "real"
@@ -383,7 +385,13 @@ class StreamProcessor:
     idle_at_line_start: bool = True
     idle_line_head: str = ""
     idle_fence_open: bool = False
+    idle_fence_char: str = ""
+    on_leak_stripped: Callable[[], None] | None = field(default=None, repr=False)
     _minimax_filter: MiniMaxLeakFilter = field(default_factory=MiniMaxLeakFilter, repr=False)
+
+    def __post_init__(self) -> None:
+        if self.on_leak_stripped is not None:
+            self._minimax_filter.on_leak_stripped = self.on_leak_stripped
 
     def reset(self) -> None:
         """Reset processor to idle state."""
@@ -404,6 +412,10 @@ class StreamProcessor:
         self.idle_at_line_start = True
         self.idle_line_head = ""
         self.idle_fence_open = False
+        self.idle_fence_char = ""
+
+    def _strip_leaks(self, text: str) -> str:
+        return strip_minimax_tool_leaks(text, on_leak_stripped=self.on_leak_stripped)
 
     def start_file_write(self, file_id: str) -> None:
         """
@@ -597,7 +609,19 @@ class StreamProcessor:
                 else:
                     out.append(self._filter_idle_minimax(held + "\n"))
                 if self.idle_line_head.startswith(FENCE):
-                    self.idle_fence_open = not self.idle_fence_open
+                    if not self.idle_fence_open:
+                        self.idle_fence_open = True
+                        self.idle_fence_char = FENCE
+                    elif self.idle_fence_char == FENCE:
+                        self.idle_fence_open = False
+                        self.idle_fence_char = ""
+                elif self.idle_line_head.startswith(TILDE_FENCE):
+                    if not self.idle_fence_open:
+                        self.idle_fence_open = True
+                        self.idle_fence_char = TILDE_FENCE
+                    elif self.idle_fence_char == TILDE_FENCE:
+                        self.idle_fence_open = False
+                        self.idle_fence_char = ""
                 self.idle_at_line_start = True
                 self.idle_line_head = ""
                 continue
@@ -724,7 +748,7 @@ class StreamProcessor:
             # This is required for "<file>...</file>" arriving in one delta.
             result = self._process_writing("")
             if before_marker:
-                cleaned_before = strip_minimax_tool_leaks(before_marker)
+                cleaned_before = self._strip_leaks(before_marker)
                 result.conversation_content = cleaned_before + result.conversation_content
             return result
 
@@ -757,7 +781,7 @@ class StreamProcessor:
             buffered = self.temp_buffer
             self.reset()
             return StreamResult(
-                conversation_content=buffered,
+                conversation_content=self._strip_leaks(buffered),
                 buffer_exceeded=True,
             )
 
@@ -1082,7 +1106,8 @@ class StreamProcessor:
                 return StreamResult()
             after_marker = buffer[end_match.end():]
             self.reset()
-            return StreamResult(conversation_content=after_marker or "")
+            filtered_after = self._filter_lone_tag_lines(after_marker) if after_marker else ""
+            return StreamResult(conversation_content=filtered_after)
 
         # Bound the drain buffer — only the tail is needed to spot a split </file>.
         if len(self.temp_buffer) > MAX_MARKER_LEN:
@@ -1121,7 +1146,7 @@ class StreamProcessor:
                 self.at_body_start = True
                 result = self.finalize_on_stream_end()
                 if before_marker:
-                    cleaned_before = strip_minimax_tool_leaks(before_marker)
+                    cleaned_before = self._strip_leaks(before_marker)
                     result.conversation_content = (
                         cleaned_before + result.conversation_content
                     )
@@ -1142,6 +1167,8 @@ class StreamProcessor:
                     file_id=self.file_id,
                     buffered_length=len(buffered),
                 )
+                if _starts_with_tool_call_marker(buffered) and self.on_leak_stripped is not None:
+                    self.on_leak_stripped()
                 self.reset()
                 return StreamResult()
             log_with_context(
@@ -1154,7 +1181,7 @@ class StreamProcessor:
                 buffered_length=len(buffered),
             )
             self.reset()
-            return StreamResult(conversation_content=strip_minimax_tool_leaks(buffered))
+            return StreamResult(conversation_content=self._strip_leaks(buffered))
 
         if self.state == StreamState.WRITING:
             # 流结束后悬置的反引号/围栏不会再闭合：先按 at_eof 语义重扫缓冲，
