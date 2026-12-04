@@ -1,9 +1,14 @@
-import { Modal } from "../../components/ui/Modal";
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
-import { Eye, X, RotateCcw } from "lucide-react";
-import { AdminPageState, AdminSelect } from "../../components/admin";
+import { Eye, RotateCcw } from "lucide-react";
+import {
+  AdminDataTable,
+  AdminModal,
+  AdminPageState,
+  AdminPagination,
+  AdminSelect,
+} from "../../components/admin";
 import { adminApi, type AuditLog } from "../../lib/adminApi";
 import { formatAdminDateTime } from "../../lib/dateUtils";
 import {
@@ -88,119 +93,72 @@ const DetailModal: React.FC<{
   if (!log) return null;
 
   return (
-    <Modal
-      open
-      ariaLabel={t("auditLogs.detailTitle")}
+    <AdminModal
+      title={t("auditLogs.detailTitle")}
       onClose={onClose}
-      closeOnEscape={true}
-      closeOnBackdropClick={false}
-      showCloseButton={false}
-      bodyClassName="p-0"
-      className="admin-shell rounded-xl!"
       size="lg"
-    >
-      {/* Header */}
-      <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-[hsl(var(--separator-color))] shrink-0">
-        <h2 className="text-lg font-semibold text-[hsl(var(--text-primary))]">
-          {t("auditLogs.detailTitle")}
-        </h2>
-        <button aria-label={t("common:close")}
-          onClick={onClose}
-          className="p-2.5 hover:bg-[hsl(var(--bg-tertiary))] rounded transition-colors"
-        >
-          <X size={20} className="text-[hsl(var(--text-secondary))]" />
-        </button>
-      </div>
-
-      {/* Content */}
-      <div tabIndex={0} className="px-4 sm:px-6 py-4 space-y-4 overflow-y-auto flex-1">
-        {/* Basic info */}
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label className="block text-sm font-medium text-[hsl(var(--text-secondary))] mb-1">
-              {t("auditLogs.admin")}
-            </label>
-            <p className="text-[hsl(var(--text-primary))]">{log.admin_name}</p>
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-[hsl(var(--text-secondary))] mb-1">
-              {t("auditLogs.timestamp")}
-            </label>
-            <p className="text-[hsl(var(--text-primary))]">{formatDate(log.created_at)}</p>
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-[hsl(var(--text-secondary))] mb-1">
-              {t("auditLogs.action")}
-            </label>
-            <span className={`inline-block px-2 py-1 rounded text-xs font-medium ${getActionColor(log.action)}`}>
-              {auditActionLabel(t, log.action)}
-            </span>
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-[hsl(var(--text-secondary))] mb-1">
-              {t("auditLogs.resourceType")}
-            </label>
-            <p className="text-[hsl(var(--text-primary))]">{auditResourceLabel(t, log.resource_type)}</p>
-          </div>
-        </div>
-
-        {/* Resource ID */}
-        <div>
-          <label className="block text-sm font-medium text-[hsl(var(--text-secondary))] mb-1">
-            {t("auditLogs.resourceId")}
-          </label>
-          <p className="font-mono text-sm text-[hsl(var(--text-primary))] bg-[hsl(var(--bg-secondary))] px-3 py-2 rounded">
-            <ResourceIdCell log={log} />
-          </p>
-        </div>
-
-        {/* Old Value */}
-        {log.old_value && Object.keys(log.old_value).length > 0 && (
-          <div>
-            <label className="block text-sm font-medium text-[hsl(var(--text-secondary))] mb-1">
-              {t("auditLogs.oldValue")}
-            </label>
-            <pre className="text-sm text-[hsl(var(--text-primary))] bg-[hsl(var(--bg-secondary))] px-3 py-2 rounded overflow-x-auto whitespace-pre-wrap break-words">
-              {JSON.stringify(log.old_value, null, 2)}
-            </pre>
-          </div>
-        )}
-
-        {/* New Value */}
-        {log.new_value && Object.keys(log.new_value).length > 0 && (
-          <div>
-            <label className="block text-sm font-medium text-[hsl(var(--text-secondary))] mb-1">
-              {t("auditLogs.newValue")}
-            </label>
-            <pre className="text-sm text-[hsl(var(--text-primary))] bg-[hsl(var(--bg-secondary))] px-3 py-2 rounded overflow-x-auto whitespace-pre-wrap break-words">
-              {JSON.stringify(log.new_value, null, 2)}
-            </pre>
-          </div>
-        )}
-
-        {/* IP Address */}
-        {log.ip_address && (
-          <div>
-            <label className="block text-sm font-medium text-[hsl(var(--text-secondary))] mb-1">
-              {t("auditLogs.ipAddress")}
-            </label>
-            <p className="font-mono text-sm text-[hsl(var(--text-primary))] bg-[hsl(var(--bg-secondary))] px-3 py-2 rounded">
-              {log.ip_address}
-            </p>
-          </div>
-        )}
-      </div>
-
-      {/* Footer */}
-      <div className="flex justify-end px-4 sm:px-6 py-4 border-t border-[hsl(var(--separator-color))] shrink-0">
+      bodyTabIndex={0}
+      bodyClassName="px-4 sm:px-6 py-4 space-y-4 overflow-y-auto flex-1"
+      footer={
         <button
           onClick={onClose}
           className="px-4 py-2.5 min-h-11 bg-[hsl(var(--bg-secondary))] border border-[hsl(var(--separator-color))] rounded-lg hover:bg-[hsl(var(--bg-tertiary))] active:scale-95 transition-all text-sm"
         >
           {t("common:close")}
         </button>
+      }
+    >
+      <div className="grid grid-cols-2 gap-4">
+        <div>
+          <label className="block text-sm font-medium text-[hsl(var(--text-secondary))] mb-1">{t("auditLogs.admin")}</label>
+          <p className="text-[hsl(var(--text-primary))]">{log.admin_name}</p>
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-[hsl(var(--text-secondary))] mb-1">{t("auditLogs.timestamp")}</label>
+          <p className="text-[hsl(var(--text-primary))]">{formatDate(log.created_at)}</p>
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-[hsl(var(--text-secondary))] mb-1">{t("auditLogs.action")}</label>
+          <span className={`inline-block px-2 py-1 rounded text-xs font-medium ${getActionColor(log.action)}`}>
+            {auditActionLabel(t, log.action)}
+          </span>
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-[hsl(var(--text-secondary))] mb-1">{t("auditLogs.resourceType")}</label>
+          <p className="text-[hsl(var(--text-primary))]">{auditResourceLabel(t, log.resource_type)}</p>
+        </div>
       </div>
-    </Modal>
+      <div>
+        <label className="block text-sm font-medium text-[hsl(var(--text-secondary))] mb-1">{t("auditLogs.resourceId")}</label>
+        <p className="font-mono text-sm text-[hsl(var(--text-primary))] bg-[hsl(var(--bg-secondary))] px-3 py-2 rounded">
+          <ResourceIdCell log={log} />
+        </p>
+      </div>
+      {log.old_value && Object.keys(log.old_value).length > 0 && (
+        <div>
+          <label className="block text-sm font-medium text-[hsl(var(--text-secondary))] mb-1">{t("auditLogs.oldValue")}</label>
+          <pre className="text-sm text-[hsl(var(--text-primary))] bg-[hsl(var(--bg-secondary))] px-3 py-2 rounded overflow-x-auto whitespace-pre-wrap break-words">
+            {JSON.stringify(log.old_value, null, 2)}
+          </pre>
+        </div>
+      )}
+      {log.new_value && Object.keys(log.new_value).length > 0 && (
+        <div>
+          <label className="block text-sm font-medium text-[hsl(var(--text-secondary))] mb-1">{t("auditLogs.newValue")}</label>
+          <pre className="text-sm text-[hsl(var(--text-primary))] bg-[hsl(var(--bg-secondary))] px-3 py-2 rounded overflow-x-auto whitespace-pre-wrap break-words">
+            {JSON.stringify(log.new_value, null, 2)}
+          </pre>
+        </div>
+      )}
+      {log.ip_address && (
+        <div>
+          <label className="block text-sm font-medium text-[hsl(var(--text-secondary))] mb-1">{t("auditLogs.ipAddress")}</label>
+          <p className="font-mono text-sm text-[hsl(var(--text-primary))] bg-[hsl(var(--bg-secondary))] px-3 py-2 rounded">
+            {log.ip_address}
+          </p>
+        </div>
+      )}
+    </AdminModal>
   );
 };
 
@@ -329,112 +287,70 @@ export const AuditLogPage: React.FC = () => {
           void refetch();
         }}
       >
-        <>
-          {/* Mobile card view */}
-          <div className="space-y-3 lg:hidden">
-            {logs.map((log) => (
-              <AuditLogCard
-                key={log.id}
-                log={log}
-                onViewDetails={handleViewDetails}
-                t={t}
-                formatDate={formatDate}
-              />
-            ))}
-          </div>
-
-          {/* Desktop table view */}
-          <div className="hidden lg:block admin-table-shell">
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead>
-                  <tr className="border-b border-[hsl(var(--separator-color))]">
-                    <th className="px-4 py-3 text-left text-sm font-semibold text-[hsl(var(--text-primary))]">
-                      {t("auditLogs.admin")}
-                    </th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold text-[hsl(var(--text-primary))]">
-                      {t("auditLogs.action")}
-                    </th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold text-[hsl(var(--text-primary))]">
-                      {t("auditLogs.resourceType")}
-                    </th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold text-[hsl(var(--text-primary))]">
-                      {t("auditLogs.resourceId")}
-                    </th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold text-[hsl(var(--text-primary))]">
-                      {t("auditLogs.timestamp")}
-                    </th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold text-[hsl(var(--text-primary))]">
-                      {t("auditLogs.actions")}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {logs.map((log) => (
-                    <tr
-                      key={log.id}
-                      className="border-b border-[hsl(var(--separator-color))] hover:bg-[hsl(var(--bg-tertiary))]"
-                    >
-                      <td className="px-4 py-3 text-sm text-[hsl(var(--text-primary))]">
-                        <AdminUserLink userId={log.admin_id}>{log.admin_name}</AdminUserLink>
-                      </td>
-                      <td className="px-4 py-3 text-sm">
-                        <span className={`px-2 py-1 rounded text-xs font-medium ${getActionColor(log.action)}`}>
-                          {auditActionLabel(t, log.action)}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-sm text-[hsl(var(--text-primary))]">
-                        {auditResourceLabel(t, log.resource_type)}
-                      </td>
-                      <td className="px-4 py-3 text-sm font-mono text-[hsl(var(--text-primary))]">
-                        <ResourceIdCell log={log} />
-                      </td>
-                      <td className="px-4 py-3 text-sm text-[hsl(var(--text-secondary))]">
-                        {formatDate(log.created_at)}
-                      </td>
-                      <td className="px-4 py-3 text-sm">
-                        <button
-                          onClick={() => handleViewDetails(log)}
-                          className="p-1.5 hover:bg-[hsl(var(--bg-tertiary))] rounded transition-colors"
-                          title={t("auditLogs.viewDetails")}
-                        >
-                          <Eye size={16} className="text-[hsl(var(--text-secondary))]" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </>
+        <AdminDataTable
+          rows={logs}
+          rowKey={(log) => log.id}
+          renderMobileCard={(log) => (
+            <AuditLogCard log={log} onViewDetails={handleViewDetails} t={t} formatDate={formatDate} />
+          )}
+          columns={[
+            {
+              key: "admin",
+              header: t("auditLogs.admin"),
+              cellClassName: "px-4 py-3 text-sm text-[hsl(var(--text-primary))]",
+              render: (log) => <AdminUserLink userId={log.admin_id}>{log.admin_name}</AdminUserLink>,
+            },
+            {
+              key: "action",
+              header: t("auditLogs.action"),
+              render: (log) => (
+                <span className={`px-2 py-1 rounded text-xs font-medium ${getActionColor(log.action)}`}>
+                  {auditActionLabel(t, log.action)}
+                </span>
+              ),
+            },
+            {
+              key: "resourceType",
+              header: t("auditLogs.resourceType"),
+              cellClassName: "px-4 py-3 text-sm text-[hsl(var(--text-primary))]",
+              render: (log) => auditResourceLabel(t, log.resource_type),
+            },
+            {
+              key: "resourceId",
+              header: t("auditLogs.resourceId"),
+              cellClassName: "px-4 py-3 text-sm font-mono text-[hsl(var(--text-primary))]",
+              render: (log) => <ResourceIdCell log={log} />,
+            },
+            {
+              key: "timestamp",
+              header: t("auditLogs.timestamp"),
+              cellClassName: "px-4 py-3 text-sm text-[hsl(var(--text-secondary))]",
+              render: (log) => formatDate(log.created_at),
+            },
+            {
+              key: "actions",
+              header: t("auditLogs.actions"),
+              render: (log) => (
+                <button
+                  onClick={() => handleViewDetails(log)}
+                  className="p-1.5 hover:bg-[hsl(var(--bg-tertiary))] rounded transition-colors"
+                  title={t("auditLogs.viewDetails")}
+                >
+                  <Eye size={16} className="text-[hsl(var(--text-secondary))]" />
+                </button>
+              ),
+            },
+          ]}
+        />
       </AdminPageState>
 
-      {/* Pagination */}
-      <div className="flex items-center justify-between gap-4">
-        <div className="text-sm text-[hsl(var(--text-secondary))]">
-          {t("auditLogs.pageInfo", { page })}
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
-            disabled={page === 1}
-            className="px-4 py-2.5 min-h-11 bg-[hsl(var(--bg-secondary))] border border-[hsl(var(--separator-color))] rounded-lg hover:bg-[hsl(var(--bg-tertiary))] active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed transition-all text-sm"
-          >
-            {t("common:previous")}
-          </button>
-          <span className="text-sm text-[hsl(var(--text-primary))]">
-            {page}
-          </span>
-          <button
-            onClick={() => setPage((p) => p + 1)}
-            disabled={!hasMore || isFetching || isError}
-            className="px-4 py-2.5 min-h-11 bg-[hsl(var(--bg-secondary))] border border-[hsl(var(--separator-color))] rounded-lg hover:bg-[hsl(var(--bg-tertiary))] active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed transition-all text-sm"
-          >
-            {t("common:next")}
-          </button>
-        </div>
-      </div>
+      <AdminPagination
+        page={page}
+        hasMore={hasMore}
+        disabledNext={!hasMore || isFetching || isError}
+        summaryText={t("auditLogs.pageInfo", { page })}
+        onPageChange={setPage}
+      />
 
       {/* Detail Modal */}
       <DetailModal

@@ -4,12 +4,12 @@ import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { logger } from "../lib/logger";
 import { Book, FileText, Clapperboard, Sparkles } from "../components/icons";
-import { ConfirmDialog } from "../components/ui/ConfirmDialog";
-import { QuotaBadge } from "../components/subscription/QuotaBadge";
 import { DashboardPageHeader } from "../components/dashboard/DashboardPageHeader";
 import { DashboardSearchBar } from "../components/dashboard/DashboardSearchBar";
 import { DashboardEmptyState } from "../components/dashboard/DashboardEmptyState";
 import { ProjectCard } from "../components/dashboard/ProjectCard";
+import { ProjectDeleteConfirmDialog } from "../components/dashboard/ProjectDeleteConfirmDialog";
+import { filterAndSortProjects, useProjectDeleteDialog } from "../hooks/useProjectList";
 import { PROJECT_TYPE_STYLES } from "../components/dashboard/projectTypeStyles";
 import { Button } from "../components/ui/Button";
 import { projectApi } from "../lib/api";
@@ -23,7 +23,7 @@ import { useProjectsProgress } from "../hooks/useProjectsProgress";
 import type { ProjectType } from "../types";
 import { useIsMobile, useIsTablet } from "../hooks/useMediaQuery";
 import { useSlidingIndicator } from "../hooks/useSlidingIndicator";
-import { parseUTCDate } from "../lib/dateUtils";
+import { QuotaBadge } from "../components/subscription/QuotaBadge";
 import { UpgradePromptModal } from "../components/subscription/UpgradePromptModal";
 import { IdeaQuotaWallModal } from "../components/subscription/IdeaQuotaWallModal";
 import { reportActivationEvent } from "../lib/activationEvents";
@@ -105,10 +105,34 @@ export default function DashboardHome() {
     : null;
   const { activeTab, hasChoice, setActiveTab, rememberCreatedType } = useDashboardProjectType(projects, untouchedType);
   const startInFirstWork = untouched && untouchedType === activeTab ? untouched : null;
-  const [pendingDeleteProjectId, setPendingDeleteProjectId] = useState<string | null>(null);
-  const [deletingProject, setDeletingProject] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [showProjectQuotaUpgradeModal, setShowProjectQuotaUpgradeModal] = useState(false);
+  const {
+    pendingDeleteProjectId,
+    setPendingDeleteProjectId,
+    deletingProject,
+    closeDeleteDialog,
+    confirmDelete,
+  } = useProjectDeleteDialog(contextDeleteProject, {
+    onDeleted: (projectId) => {
+      if (firstWork.data?.project_id === projectId) {
+        // A deleted first work must not keep 「开始创作」 pointing at it; the server state follows.
+        queryClient.setQueryData<FirstWorkState>(firstWorkQueryKey(userId), (state) =>
+          state ? { ...state, available: false } : state);
+        void queryClient.invalidateQueries({ queryKey: firstWorkQueryKey(userId) });
+      }
+    },
+    onError: (error) => {
+      if (
+        error instanceof ApiError &&
+        error.errorCode === "ERR_QUOTA_PROJECTS_EXCEEDED" &&
+        projectQuotaUpgradePrompt.surface === "modal"
+      ) {
+        setShowProjectQuotaUpgradeModal(true);
+        return true;
+      }
+    },
+  });
 
   // Dynamic project type config based on language
   const PROJECT_TYPE_CONFIG: Record<
@@ -177,52 +201,10 @@ export default function DashboardHome() {
     return available.length > 0 ? available : PREFERABLE_PROJECT_TYPES;
   }, [templates]);
 
-  // Filter and sort projects for recent display
-  const recentProjects = useMemo(() => {
-    return projects
-      .filter((p) =>
-        p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        p.description?.toLowerCase().includes(searchQuery.toLowerCase())
-      )
-      .sort((a, b) => {
-        const tb = parseUTCDate(b.updated_at ?? '').getTime() || 0;
-        const ta = parseUTCDate(a.updated_at ?? '').getTime() || 0;
-        return tb - ta;
-      });
-  }, [projects, searchQuery]);
-
-  const handleDeleteProject = async (projectId: string) => {
-    if (!projectId || deletingProject) {
-      return;
-    }
-
-    setDeletingProject(true);
-    try {
-      await contextDeleteProject(projectId);
-      setPendingDeleteProjectId(null);
-      if (firstWork.data?.project_id === projectId) {
-        // A deleted first work must not keep 「开始创作」 pointing at it; the server state follows.
-        queryClient.setQueryData<FirstWorkState>(firstWorkQueryKey(userId), (state) =>
-          state ? { ...state, available: false } : state);
-        void queryClient.invalidateQueries({ queryKey: firstWorkQueryKey(userId) });
-      }
-    } catch (error) {
-      setPendingDeleteProjectId(null);
-      if (!(error instanceof ApiError && error.status === 401)) {
-        if (
-          error instanceof ApiError &&
-          error.errorCode === "ERR_QUOTA_PROJECTS_EXCEEDED" &&
-          projectQuotaUpgradePrompt.surface === "modal"
-        ) {
-          setShowProjectQuotaUpgradeModal(true);
-        } else {
-          toast.error(handleApiError(error));
-        }
-      }
-    } finally {
-      setDeletingProject(false);
-    }
-  };
+  const recentProjects = useMemo(
+    () => filterAndSortProjects(projects, searchQuery),
+    [projects, searchQuery],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -592,22 +574,11 @@ export default function DashboardHome() {
         )}
       </div>
 
-      <ConfirmDialog
+      <ProjectDeleteConfirmDialog
         open={pendingDeleteProjectId !== null}
-        onClose={() => {
-          if (!deletingProject) setPendingDeleteProjectId(null);
-        }}
-        onConfirm={() => {
-          if (pendingDeleteProjectId) {
-            return handleDeleteProject(pendingDeleteProjectId);
-          }
-        }}
-        title={t('projects.deleteProject')}
-        message={t('projects.deleteConfirm')}
-        variant="danger"
         loading={deletingProject}
-        confirmLabel={t('common:delete')}
-        cancelLabel={t('common:cancel')}
+        onClose={closeDeleteDialog}
+        onConfirm={confirmDelete}
       />
 
       <IdeaQuotaWallModal

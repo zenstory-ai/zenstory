@@ -121,7 +121,7 @@ a:hover .arrow { transform: translateX(2px); }
 /* ---------- shared type roles ---------- */
 .eyebrow { font-size: 12.5px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--accent-text); margin: 0 0 12px; }
 html[data-lang="zh"] .eyebrow { font-size: 13.5px; }
-html[data-lang="zh"] :is(.eyebrow, .install-label, .jump-label, .sub-h, .foot-h, .terms > .terms-label, .guide-contents summary, .guide-contents summary b, .guide-example h3, .docs-group) { text-transform: none; letter-spacing: .03em; }
+html[data-lang="zh"] :is(.eyebrow, .install-label, .jump-label, .foot-h, .terms > .terms-label, .guide-contents summary, .guide-contents summary b, .guide-example h3, .docs-group) { text-transform: none; letter-spacing: .03em; }
 .lede { font-size: 19px; line-height: 1.55; color: var(--ink-2); margin: 14px 0 0; max-width: var(--measure); }
 .facts { font-size: 14px; color: var(--muted); }
 .section-lede { max-width: var(--measure); color: var(--ink-2); margin: -4px 0 24px; }
@@ -175,15 +175,13 @@ html[data-lang="zh"] :is(.eyebrow, .install-label, .jump-label, .sub-h, .foot-h,
 .terms > .terms-label { flex-basis: 100%; min-height: 0; border: 0; padding: 0; background: transparent; color: var(--muted); font-size: 12.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
 
 /* In-page jump links: chips after the hero; on wide project pages a sticky side rail */
-.jump-row, .page-rail { font-size: 14px; }
+.page-rail { font-size: 14px; }
 .jump-label { margin: 0 0 8px; font-size: 12.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .jump-label b { font-weight: 600; }
-:is(.jump-row, .page-rail) ul { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 8px; }
-:is(.jump-row, .page-rail) li { margin: 0; }
-:is(.jump-row, .page-rail) a { display: inline-flex; align-items: center; min-height: 34px; padding: 0 13px; border: 1px solid var(--rule-strong); border-radius: 999px; color: var(--ink); background: var(--surface); text-decoration: none; }
-:is(.jump-row, .page-rail) a:hover { border-color: var(--ink); }
-.jump-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 36px; padding-top: 18px; border-top: 1px solid var(--rule); }
-.jump-row .jump-label { margin: 0; }
+.page-rail ul { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.page-rail li { margin: 0; }
+.page-rail a { display: inline-flex; align-items: center; min-height: 34px; padding: 0 13px; border: 1px solid var(--rule-strong); border-radius: 999px; color: var(--ink); background: var(--surface); text-decoration: none; }
+.page-rail a:hover { border-color: var(--ink); }
 .page-rail { margin: 24px 0 0; }
 
 /* `.pair` blocks hold the page language's rendering of one content block. */
@@ -236,20 +234,6 @@ html[data-lang="zh"] .pair.answer::before { content: "一句话结论"; letter-s
 /* ---------- cards (shared by home and /projects) ---------- */
 
 /* Guide cards (home "Start here") */
-.guide-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 0 0 40px; }
-.guide-card { display: flex; flex-direction: column; gap: 8px; padding: 20px 22px; border: 1px solid var(--rule); border-radius: 10px; background: var(--surface); color: var(--ink); text-decoration: none; }
-.guide-card:hover { border-color: var(--rule-strong); }
-.guide-card .eyebrow { margin: 0; }
-.guide-card-title { font-family: var(--serif); font-size: 19px; line-height: 1.3; font-weight: 600; }
-.guide-card .facts { margin: auto 0 0; font-size: 12.5px; }
-.sub-h { font-family: var(--sans); font-size: 12.5px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin: 0 0 14px; }
-.guide-groups { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 32px; }
-.guide-group.wide { grid-column: 1 / -1; }
-.guide-group h4 { font-family: var(--sans); font-size: 14px; font-weight: 600; color: var(--ink); padding-bottom: 8px; border-bottom: 2px solid var(--ink); margin-bottom: 4px; }
-.guide-group h4 .count { color: var(--muted); font-weight: 400; margin-left: 4px; }
-.guide-group.wide .guide-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; } /* grid rows keep the two columns' rules level */
-.guide-group.wide .guide-list li:nth-child(2) { border-top: 0; }
-.guide-group .guide-list a { font-size: 14.5px; padding: 9px 0; }
 
 /* ---------- chapter bands (home v1 styles moved to the homepage block at the end) ---------- */
 .band { padding-block: 64px; }
@@ -332,15 +316,9 @@ html[data-lang="zh"] .pair.answer::before { content: "一句话结论"; letter-s
 .use-skill { margin-top: 36px; padding: 4px 24px 18px; border: 1px solid var(--rule); border-radius: 8px; background: var(--surface); }
 .use-skill h2 { border-top: 0; margin-top: 18px; padding-top: 0; font-size: 22px; }
 
-/* ---------- guides index ---------- */
-.guide-section { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 8px 48px; padding-top: 24px; margin-top: 48px; border-top: 1px solid var(--rule); }
-.guide-section h2 { margin: 0 0 8px; padding: 0; border: 0; word-break: keep-all; }
 /* "Oh Story（网文写作 skill 包）": the parenthetical is a subordinate line under the name */
 :is(h1, h2, h3) .paren { display: block; font: 400 .42em/1.5 var(--sans); color: var(--muted); letter-spacing: 0; margin-top: 6px; }
 h3 .paren { display: inline; font-size: .8em; margin: 0 0 0 .3em; }
-.guide-section-head p { font-size: 14.5px; color: var(--ink-2); }
-.guide-section-head .facts a { text-decoration: none; font-weight: 600; color: var(--ink); }
-.guides-index .page-body > .guide-section:first-child { margin-top: 24px; border-top: 0; padding-top: 0; }
 
 /* ---------- comparison ---------- */
 .comparison .page-body .pair { max-width: var(--measure); }
@@ -447,18 +425,13 @@ hr.lang { border: 0; border-top: 1px dashed var(--rule-strong); margin: 56px 0 4
   .page-rail a { display: block; min-height: 0; margin-left: -12px; padding: 6px 0 6px 10px; border: 0; border-left: 2px solid transparent; border-radius: 0; background: transparent; color: var(--ink-2); }
   .page-rail a:hover { color: var(--ink); border-left-color: var(--cyan); }
 }
-@media (max-width: 1100px) {
-  .guide-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
 @media (max-width: 960px) {
-  .guide-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .guide { display: block; }
   .guide-contents { position: static; margin: 20px 0 8px; padding: 0 16px; max-width: var(--measure); }
   .guide-contents summary { min-height: 48px; margin: 0; }
   .guide-contents details[open] > ul { padding-bottom: 14px; }
   .guide-contents ul { flex-direction: row; flex-wrap: wrap; gap: 4px 18px; }
   .guide-contents a { margin-left: 0; padding-left: 0; border-left: 0; }
-  .guide-section { grid-template-columns: 1fr; gap: 4px; }
   .foot-grid { grid-template-columns: 1fr 1fr; }
   .glossary { grid-template-columns: 1fr; }
   .glossary .entry:nth-child(2) { border-top: 1px solid var(--rule); padding-top: 20px; }
@@ -480,10 +453,6 @@ hr.lang { border: 0; border-top: 1px dashed var(--rule-strong); margin: 56px 0 4
   .band { padding-block: 44px; }
   .band > .wrap > h2, .roster > .wrap > h2 { font-size: 26px; }
   .pair.cols { grid-template-columns: 1fr; }
-  .guide-cards, .guide-groups { grid-template-columns: 1fr; }
-  .guide-group.wide .guide-list { grid-template-columns: 1fr; }
-  .guide-group.wide .guide-list li:nth-child(2) { border-top: 1px solid var(--rule); }
-  .jump-row { margin-top: 28px; padding-top: 14px; }
   .need-list li { grid-template-columns: 1fr; gap: 2px; }
   .start-list li { grid-template-columns: 36px 1fr; }
   .start-list li b { grid-column: 2; }
@@ -522,12 +491,8 @@ hr.lang { border: 0; border-top: 1px dashed var(--rule-strong); margin: 56px 0 4
 /* Creator task library: bounded entry points and optional search. */
 [hidden] { display: none !important; }
 /* /projects card facts: format, skills and stars on one quiet line instead of three chips. */
-.topic-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; margin: 24px 0; }
-.topic-card { padding: 24px; background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; min-width: 0; }
-.topic-card h3 { margin: 0 0 10px; font: 600 22px/1.4 var(--serif); }
-.topic-card h3 a, .reading-list > li > a { display: flex; justify-content: space-between; gap: 12px; }
-.topic-card p, .reading-list p { color: var(--ink-2); margin: 8px 0 14px; font-size: 14px; }
-.topic-card .guide-list { margin: 12px 0; }
+.reading-list > li > a { display: flex; justify-content: space-between; gap: 12px; }
+.reading-list p { color: var(--ink-2); margin: 8px 0 14px; font-size: 14px; }
 .topic-more { display: inline-flex; gap: 8px; font-size: 14px; margin-top: 12px; }
 .learning-paths { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 32px; margin: 24px 0 8px; }
 .learning-path { border-left: 2px solid var(--rule-strong); padding-left: 20px; min-width: 0; }
@@ -554,7 +519,7 @@ hr.lang { border: 0; border-top: 1px dashed var(--rule-strong); margin: 56px 0 4
 .skill-group .skill-chip { text-decoration: none; }
 .skill-group .skill-chip code { font-size: 12.5px; font-weight: 400; }
 .skill-group-count { margin-left: auto; font: 500 12.5px/1 var(--mono); color: var(--muted); }
-@media (max-width: 900px) { .topic-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .learning-paths { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .learning-paths { grid-template-columns: 1fr; } }
 /* /guides in four layers (get started → workflows → tasks → revise and look up). */
 .layer-jump ol { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 22px 0 0; padding: 0; }
 .layer-jump li { margin: 0; }
@@ -618,7 +583,6 @@ hr.lang { border: 0; border-top: 1px dashed var(--rule-strong); margin: 56px 0 4
 .term-row .term-all { border-color: transparent; background: none; font-weight: 600; }
 @media (max-width: 960px) { .task-index { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 600px) { .project .task-index { grid-template-columns: repeat(2, minmax(0, 1fr)); } .learning-path { padding-left: 14px; } .learning-path ol { padding-left: 18px; margin: 8px 0 0; } .task-index { grid-template-columns: repeat(2, minmax(0, 1fr)); } .task-index a { min-height: 76px; padding: 12px 14px; } .guide-layer { padding-top: 32px; margin-top: 32px; } }
-@media (max-width: 600px) { .topic-grid { grid-template-columns: 1fr; } .topic-card { padding: 20px; } }
 
 .library-pagination { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 24px; padding: 20px 0 40px; font-size: 14px; }
 .library-pagination a { display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--rule); border-radius: 6px; }
@@ -655,8 +619,7 @@ body:not([data-page="home"]) .learning-path li > code { justify-self: start; }
 body:not([data-page="home"]) .learning-path a { color: var(--ink); font-size: 14.5px; font-weight: 500; line-height: 1.45; text-decoration: none; }
 body:not([data-page="home"]) .learning-path a:hover { color: var(--accent-text); }
 /* One radius family: cards 16px, boxes 12px. */
-.guide-card, .topic-card { border-radius: var(--radius-card); }
-.pair.answer, .guide-example, .article-body blockquote, .table-wrap, .use-skill, .need-list, .start-list, .install-row, .guide-contents, .page-rail, .path-step, .path-next, .term-howto, .task-index a, .docs-note, .migration-note, .prose pre, .prose img, .guide-search input, .guide-search button, .path-direct a { border-radius: var(--radius-box); }
+.pair.answer, .guide-example, .article-body blockquote, .table-wrap, .use-skill, .need-list, .start-list, .install-row, .guide-contents, .page-rail, .path-step, .path-next, .term-howto, .task-index a, .migration-note, .prose pre, .prose img, .guide-search input, .guide-search button, .path-direct a { border-radius: var(--radius-box); }
 @media (max-width: 640px) { .page-hero { padding-block: 36px 28px; } }
 
 /* Homepage: an editorial story studio. Only this surface gets display type and the gallery. */

@@ -126,15 +126,10 @@
   "emptyStateTitle": "Start writing",
   "emptyStateDescription": "Open a file, or create a chapter or outline.",
   "emptyStateDescriptionScript": "Open a file, or create a script or outline.",
-  "emptyStateAction": "Create New File",
   "emptyStateHint": "Let the AI write the opening",
-  "emptyStateIcon": "file-plus",
   "reviewMode": "Review changes by paragraph",
   "reviewModeHint": "Accept or reject changes. Keyboard shortcuts are available.",
   "reviewModeHintMobile": "Accept or reject changes.",
-  "totalChanges_one": "{{count}} change",
-  "totalChanges_other": "{{count}} changes",
-  "totalChanges": "{{count}} changes",
   "paragraphBlocksCount_one": "{{count}} paragraph block",
   "paragraphBlocksCount_other": "{{count}} paragraph blocks",
   "paragraphBlocksCount": "{{count}} paragraph blocks",
@@ -151,9 +146,6 @@
   "filterPending": "Pending",
   "filterAccepted": "Accepted",
   "filterRejected": "Rejected",
-  "typeFilterAll": "All types",
-  "typeFilterContent": "Content",
-  "typeFilterPunct": "Punctuation/Whitespace",
   "prevChange": "Previous change (↑/K)",
   "nextChange": "Next change (↓/J)",
   "noChangesInFilter": "No changes under current filters",
@@ -233,7 +225,6 @@
   "naturalPolishPromptSelectionFallback": "Humanize the selected passage",
   "resetZoom": "Reset zoom",
   "loading": "Loading…",
-  "chunks": "Chunks",
   "editor": {
     "aiWriting": "AI is writing",
     "wordCount": "{{count}} words generated",
@@ -270,10 +261,6 @@
     "skills": "Skills",
     "materials": "References",
     "menu": "Menu"
-  },
-  "projectMenu": {
-    "ariaLabel": "Project menu",
-    "settings": "Project Settings"
   },
   "projectSwitcher": {
     "searchPlaceholder": "Search projects",

@@ -20,11 +20,6 @@
     "realInspirationsTitle": "如果你还没想好，可以从这里开始：",
     "realInspirationsRefresh": "换一批"
   },
-  "bottomNav": {
-    "projects": "项目",
-    "create": "创建",
-    "settings": "设置"
-  },
   "billing": {
     "title": "订阅权益",
     "subtitle": "查看当前套餐和用量，需要更多额度时可升级。",
@@ -256,16 +251,13 @@
   },
   "projectType": {
     "novel": {
-      "name": "长篇小说",
-      "description": "构建宏大的世界观体系，塑造立体的人物角色，适合 5 万字以上的连载小说"
+      "name": "长篇小说"
     },
     "short": {
-      "name": "短篇小说",
-      "description": "在精炼的篇幅中讲述完整故事，注重情节张力和余韵，适合 5000-20000 字的独立短篇"
+      "name": "短篇小说"
     },
     "screenplay": {
-      "name": "短剧剧本",
-      "description": "设计分集剧情和场景对白，打造节奏紧凑的微短剧，适合短视频剧本创作"
+      "name": "短剧剧本"
     }
   },
   "common": {

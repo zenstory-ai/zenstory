@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, RefreshCw } from "lucide-react";
-import { AdminPageState, AdminSelect } from "../../components/admin";
+import { AdminPageState, AdminPagination, AdminSelect } from "../../components/admin";
 import { AdminUserLink } from "../../components/admin/AdminUserLink";
 import { Button } from "../../components/ui/Button";
 import { Modal } from "../../components/ui/Modal";
@@ -203,14 +203,18 @@ export default function PaymentOrderManagement() {
         </div>}
       </AdminPageState>
       {!isError && (data?.total ?? 0) > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-[hsl(var(--text-secondary))]">
-          <span>{t("paymentOrders.total", { count: data?.total ?? 0 })}</span>
-          <div className="flex items-center gap-3">
-            <Button type="button" variant="secondary" size="touch" disabled={page <= 1 || isFetching} onClick={() => setPage(page - 1)}>{t("paymentOrders.previousPage")}</Button>
-            <span>{page} / {totalPages}</span>
-            <Button type="button" variant="secondary" size="touch" disabled={page >= totalPages || isFetching} onClick={() => setPage(page + 1)}>{t("paymentOrders.nextPage")}</Button>
-          </div>
-        </div>
+        <AdminPagination
+          page={page}
+          totalPages={totalPages}
+          alwaysShow
+          buttonStyle="compact"
+          summaryText={t("paymentOrders.total", { count: data?.total ?? 0 })}
+          prevLabel={t("paymentOrders.previousPage")}
+          nextLabel={t("paymentOrders.nextPage")}
+          disabledPrev={isFetching}
+          disabledNext={isFetching}
+          onPageChange={setPage}
+        />
       )}
       <Modal open={selectedOrder !== null} onClose={closeDetails} title={t("paymentOrders.details")} size="lg">
         {selectedOrder && <div className="space-y-4">

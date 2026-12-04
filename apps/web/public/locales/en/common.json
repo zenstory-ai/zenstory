@@ -30,7 +30,6 @@
   "untitled": "Untitled",
   "showing": "Showing {{from}}–{{to}} of {{total}}",
   "confirmDelete": "Are you sure you want to delete?",
-  "operationSuccess": "Operation successful",
   "operationFailed": "Operation failed",
   "copyFailed": "Couldn't copy. Please copy manually.",
   "errors": {
@@ -46,16 +45,8 @@
     "script": "Script",
     "scene": "Scene"
   },
-  "projectTypes": {
-    "novel": "Novel",
-    "short": "Short Story",
-    "screenplay": "Short Drama Script"
-  },
-  "appName": "ZenStory",
-  "slogan": "Let AI be your creative partner",
   "userMenu": {
     "profile": "Profile",
-    "settings": "Settings",
     "logout": "Logout",
     "adminPanel": "Admin Panel",
     "open": "Open user menu",
@@ -65,8 +56,7 @@
   },
   "productMenu": {
     "title": "Products",
-    "aiStory": "AI Story",
-    "aiManga": "AI Manga"
+    "aiStory": "AI Story"
   },
   "separator": ", ",
   "language": {
@@ -122,17 +112,11 @@
   "projectNotFound": "Project not found",
   "tryAgain": "Try Again",
   "backToDashboard": "Back to Dashboard",
-  "upgradePrompt": {
-    "badge": "Upgrade suggestion"
-  },
   "viewUpgrade": "View upgrade options",
   "viewPlans": "Compare plans",
   "closeModal": "Close modal",
   "clearSearch": "Clear search",
-  "closeSidebar": "Close sidebar",
   "loadingCard": "Loading card…",
-  "loadingTable": "Loading table…",
-  "loadingText": "Loading text…",
   "errorBoundary": {
     "title": "Something went wrong",
     "pageDescription": "The page hit an unexpected error. Reload to continue; your saved work is not affected.",

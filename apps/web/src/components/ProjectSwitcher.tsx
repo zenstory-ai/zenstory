@@ -29,7 +29,8 @@ import { useProject } from "../contexts/ProjectContext";
 import { useIsMobile } from "../hooks/useMediaQuery";
 import { useAnimatedPresence } from "../hooks/useAnimatedPresence";
 import { UpgradePromptModal } from "./subscription/UpgradePromptModal";
-import { ConfirmDialog } from "./ui/ConfirmDialog";
+import { ProjectDeleteConfirmDialog } from "./dashboard/ProjectDeleteConfirmDialog";
+import { useProjectDeleteDialog } from "../hooks/useProjectList";
 import { Button } from "./ui/Button";
 import { IconButton } from "./ui/IconButton";
 import { getUpgradePromptDefinition } from "../config/upgradeExperience";
@@ -115,8 +116,13 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = () => {
   const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState("");
   const [showProjectQuotaUpgradeModal, setShowProjectQuotaUpgradeModal] = useState(false);
-  const [pendingDeleteProjectId, setPendingDeleteProjectId] = useState<string | null>(null);
-  const [deletingProject, setDeletingProject] = useState(false);
+  const {
+    pendingDeleteProjectId,
+    setPendingDeleteProjectId,
+    deletingProject,
+    closeDeleteDialog,
+    confirmDelete: handleConfirmDeleteProject,
+  } = useProjectDeleteDialog(deleteProject);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -293,14 +299,6 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = () => {
     }
   };
 
-  /**
-   * Asks for confirmation before deleting a project.
-   *
-   * The last remaining project cannot be deleted; that is explained in a toast.
-   *
-   * @param {string} projectId - The ID of the project to delete
-   * @param {React.MouseEvent} e - The click event
-   */
   const handleRequestDeleteProject = (
     projectId: string,
     e: React.MouseEvent,
@@ -311,24 +309,6 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = () => {
       return;
     }
     setPendingDeleteProjectId(projectId);
-  };
-
-  /**
-   * Deletes the confirmed project. Shows a toast error if deletion fails.
-   */
-  const handleConfirmDeleteProject = async () => {
-    if (!pendingDeleteProjectId || deletingProject) return;
-    setDeletingProject(true);
-    try {
-      await deleteProject(pendingDeleteProjectId);
-    } catch (error) {
-      if (!(error instanceof ApiError && error.status === 401)) {
-        toast.error(handleApiError(error));
-      }
-    } finally {
-      setDeletingProject(false);
-      setPendingDeleteProjectId(null);
-    }
   };
 
   /** Projects filtered by the current search query (case-insensitive) */
@@ -610,18 +590,13 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = () => {
       )}
       </div>
 
-      <ConfirmDialog
+      <ProjectDeleteConfirmDialog
         open={pendingDeleteProjectId !== null}
-        onClose={() => {
-          if (!deletingProject) setPendingDeleteProjectId(null);
-        }}
+        loading={deletingProject}
+        onClose={closeDeleteDialog}
         onConfirm={handleConfirmDeleteProject}
         title={t('editor:projectSwitcher.deleteProject')}
         message={t('editor:projectSwitcher.confirmDelete')}
-        variant="danger"
-        loading={deletingProject}
-        confirmLabel={t('common:delete')}
-        cancelLabel={t('common:cancel')}
       />
 
       <UpgradePromptModal

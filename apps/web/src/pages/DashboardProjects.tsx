@@ -5,19 +5,16 @@ import { Book, Plus } from "../components/icons";
 import { DashboardSearchBar } from "../components/dashboard/DashboardSearchBar";
 import { DashboardEmptyState } from "../components/dashboard/DashboardEmptyState";
 import { ProjectCard } from "../components/dashboard/ProjectCard";
+import { ProjectDeleteConfirmDialog } from "../components/dashboard/ProjectDeleteConfirmDialog";
+import { filterAndSortProjects, useProjectDeleteDialog } from "../hooks/useProjectList";
 import { PROJECT_TYPE_STYLES, SUPPORTED_PROJECT_TYPES } from "../components/dashboard/projectTypeStyles";
 import { Button } from "../components/ui/Button";
 import { useProject } from "../contexts/ProjectContext";
 import { useProjectsProgress } from "../hooks/useProjectsProgress";
-import { parseUTCDate } from "../lib/dateUtils";
 import type { ProjectType } from "../types";
 import { useIsMobile, useIsTablet } from "../hooks/useMediaQuery";
-import { toast } from "../lib/toast";
-import { handleApiError } from "../lib/errorHandler";
-import { ApiError } from "../lib/apiClient";
 import { DashboardPageHeader } from "../components/dashboard/DashboardPageHeader";
 import { DashboardFilterPills, type FilterPillOption } from "../components/dashboard/DashboardFilterPills";
-import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 
 export default function DashboardProjects() {
   const { t } = useTranslation(['dashboard', 'common']);
@@ -36,9 +33,14 @@ export default function DashboardProjects() {
   const showDeleteAction = isMobile || isTablet;
 
   const [searchQuery, setSearchQuery] = useState("");
-  const [pendingDeleteProjectId, setPendingDeleteProjectId] = useState<string | null>(null);
-  const [deletingProject, setDeletingProject] = useState(false);
   const [filterType, setFilterType] = useState<ProjectType | "all">("all");
+  const {
+    pendingDeleteProjectId,
+    setPendingDeleteProjectId,
+    deletingProject,
+    closeDeleteDialog,
+    confirmDelete,
+  } = useProjectDeleteDialog(contextDeleteProject);
 
   // Filter options for DashboardFilterPills
   const filterOptions: FilterPillOption<ProjectType | "all">[] = useMemo(() => {
@@ -52,39 +54,10 @@ export default function DashboardProjects() {
     ];
   }, [t]);
 
-  const handleDeleteProject = async (projectId: string) => {
-    if (!projectId || deletingProject) {
-      return;
-    }
-
-    setDeletingProject(true);
-    try {
-      await contextDeleteProject(projectId);
-      setPendingDeleteProjectId(null);
-    } catch (error) {
-      setPendingDeleteProjectId(null);
-      if (!(error instanceof ApiError && error.status === 401)) {
-        toast.error(handleApiError(error));
-      }
-    } finally {
-      setDeletingProject(false);
-    }
-  };
-
-  // Filter and sort projects
-  const filteredProjects = projects
-    .filter((p) => {
-      const matchesSearch =
-        p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        p.description?.toLowerCase().includes(searchQuery.toLowerCase());
-      const matchesType = filterType === "all" || p.project_type === filterType;
-      return matchesSearch && matchesType;
-    })
-    .sort((a, b) => {
-      const tb = parseUTCDate(b.updated_at ?? '').getTime() || 0;
-      const ta = parseUTCDate(a.updated_at ?? '').getTime() || 0;
-      return tb - ta;
-    });
+  const filteredProjects = useMemo(
+    () => filterAndSortProjects(projects, searchQuery, filterType),
+    [projects, searchQuery, filterType],
+  );
 
   return (
     <>
@@ -178,23 +151,11 @@ export default function DashboardProjects() {
         </div>
       )}
 
-      {/* Delete Confirmation Dialog: same copy as the home page's, and no closing while deleting */}
-      <ConfirmDialog
+      <ProjectDeleteConfirmDialog
         open={pendingDeleteProjectId !== null}
-        onClose={() => {
-          if (!deletingProject) setPendingDeleteProjectId(null);
-        }}
-        onConfirm={() => {
-          if (pendingDeleteProjectId) {
-            return handleDeleteProject(pendingDeleteProjectId);
-          }
-        }}
-        title={t('projects.deleteProject')}
-        message={t('projects.deleteConfirm')}
-        variant="danger"
         loading={deletingProject}
-        confirmLabel={t('common:delete')}
-        cancelLabel={t('common:cancel')}
+        onClose={closeDeleteDialog}
+        onConfirm={confirmDelete}
       />
     </>
   );

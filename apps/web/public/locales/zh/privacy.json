@@ -139,8 +139,7 @@
     "contact": {
       "title": "11. 联系我们",
       "content": "如果您对本隐私政策或我们的数据实践有任何疑问，请联系我们：",
-      "email": "邮箱：support@zenstory.ai",
-      "controller": "数据控制者：ZenStory"
+      "email": "邮箱：support@zenstory.ai"
     }
   },
   "terms": {

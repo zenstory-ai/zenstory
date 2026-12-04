@@ -3,7 +3,7 @@ import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import { RefreshCw } from "lucide-react";
-import { AdminPageState, AdminSelect } from "../../components/admin";
+import { AdminDataTable, AdminPageState, AdminPagination, AdminSelect } from "../../components/admin";
 import { AdminSegmented } from "../../components/admin/AdminSegmented";
 import { Button } from "../../components/ui/Button";
 import { Modal } from "../../components/ui/Modal";
@@ -754,67 +754,51 @@ export default function UsageCostPage() {
           emptyText={t("usage.noUsers")}
           onRetry={() => void users.refetch()}
         >
-          <>
-            <div className="space-y-3 lg:hidden">
-              {rows.map((row) => <UserCard key={row.user_id} row={row} onOpen={openUser} />)}
-            </div>
-            <div className="hidden lg:block admin-table-shell overflow-x-auto" tabIndex={0} role="region" aria-label={t("usage.byUser")}>
-              <table className="w-full text-[hsl(var(--text-primary))]">
-                <thead>
-                  <tr className="border-b border-[hsl(var(--separator-color))]">
-                    <th className={headClass}>{t("usage.user")}</th>
-                    <th className={numberHeadClass}>{t("usage.calls")}</th>
-                    <th className={numberHeadClass}>{t("usage.cacheHit")}</th>
-                    <th className={numberHeadClass}>{t("usage.cacheMiss")}</th>
-                    <th className={numberHeadClass}>{t("usage.output")}</th>
-                    <th className={numberHeadClass}>{t("usage.peak")}</th>
-                    <th className={numberHeadClass}>{t("usage.offpeak")}</th>
-                    <th className={numberHeadClass}>{t("usage.cost")}</th>
-                    <th className={headClass}>{t("usage.lastUsed")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((row) => (
-                    <tr key={row.user_id} className="border-b border-[hsl(var(--separator-color))] last:border-0">
-                      <td className={cellClass}>
-                        <button
-                          type="button"
-                          className="text-left text-[var(--admin-accent-text)] hover:underline"
-                          onClick={() => openUser(row)}
-                        >
-                          {row.username}
-                        </button>
-                        <div className="text-xs text-[hsl(var(--text-secondary))]">{row.email}</div>
-                      </td>
-                      <td className={numberCellClass}>{row.calls.toLocaleString(locale)}</td>
-                      <td className={numberCellClass}>{row.cache_hit_tokens.toLocaleString(locale)}</td>
-                      <td className={numberCellClass}>{row.cache_miss_tokens.toLocaleString(locale)}</td>
-                      <td className={numberCellClass}>{row.output_tokens.toLocaleString(locale)}</td>
-                      <td className={numberCellClass}>{formatCny(row.peak_cost_cny, locale)}</td>
-                      <td className={numberCellClass}>{formatCny(row.offpeak_cost_cny, locale)}</td>
-                      <td className={`${numberCellClass} font-semibold`}>{formatCny(row.cost_cny, locale)}</td>
-                      <td className={`${cellClass} whitespace-nowrap`}>{formatDate(row.last_used_at)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
+          <AdminDataTable
+            rows={rows}
+            rowKey={(row) => row.user_id}
+            tableClassName="w-full text-[hsl(var(--text-primary))]"
+            rowClassName="border-b border-[hsl(var(--separator-color))] last:border-0"
+            tableRegionLabel={t("usage.byUser")}
+            renderMobileCard={(row) => <UserCard row={row} onOpen={openUser} />}
+            columns={[
+              {
+                key: "user",
+                header: t("usage.user"),
+                headerClassName: headClass,
+                cellClassName: cellClass,
+                render: (row) => (
+                  <>
+                    <button type="button" className="text-left text-[var(--admin-accent-text)] hover:underline" onClick={() => openUser(row)}>
+                      {row.username}
+                    </button>
+                    <div className="text-xs text-[hsl(var(--text-secondary))]">{row.email}</div>
+                  </>
+                ),
+              },
+              { key: "calls", header: t("usage.calls"), headerClassName: numberHeadClass, cellClassName: numberCellClass, render: (row) => row.calls.toLocaleString(locale) },
+              { key: "hit", header: t("usage.cacheHit"), headerClassName: numberHeadClass, cellClassName: numberCellClass, render: (row) => row.cache_hit_tokens.toLocaleString(locale) },
+              { key: "miss", header: t("usage.cacheMiss"), headerClassName: numberHeadClass, cellClassName: numberCellClass, render: (row) => row.cache_miss_tokens.toLocaleString(locale) },
+              { key: "output", header: t("usage.output"), headerClassName: numberHeadClass, cellClassName: numberCellClass, render: (row) => row.output_tokens.toLocaleString(locale) },
+              { key: "peak", header: t("usage.peak"), headerClassName: numberHeadClass, cellClassName: numberCellClass, render: (row) => formatCny(row.peak_cost_cny, locale) },
+              { key: "offpeak", header: t("usage.offpeak"), headerClassName: numberHeadClass, cellClassName: numberCellClass, render: (row) => formatCny(row.offpeak_cost_cny, locale) },
+              { key: "cost", header: t("usage.cost"), headerClassName: numberHeadClass, cellClassName: `${numberCellClass} font-semibold`, render: (row) => formatCny(row.cost_cny, locale) },
+              { key: "lastUsed", header: t("usage.lastUsed"), headerClassName: headClass, cellClassName: `${cellClass} whitespace-nowrap`, render: (row) => formatDate(row.last_used_at) },
+            ]}
+          />
         </AdminPageState>
 
         {!users.isError && totalUsers > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-[hsl(var(--text-secondary))]">
-            <span>{t("usage.totalUsers", { count: totalUsers })}</span>
-            <div className="flex items-center gap-3">
-              <Button type="button" variant="secondary" size="touch" disabled={page <= 1 || users.isFetching} onClick={() => setPage(page - 1)}>
-                {t("common:previous")}
-              </Button>
-              <span>{page} / {totalPages}</span>
-              <Button type="button" variant="secondary" size="touch" disabled={page >= totalPages || users.isFetching} onClick={() => setPage(page + 1)}>
-                {t("common:next")}
-              </Button>
-            </div>
-          </div>
+          <AdminPagination
+            page={page}
+            totalPages={totalPages}
+            alwaysShow
+            buttonStyle="compact"
+            summaryText={t("usage.totalUsers", { count: totalUsers })}
+            disabledPrev={users.isFetching}
+            disabledNext={users.isFetching}
+            onPageChange={setPage}
+          />
         )}
       </section>
 

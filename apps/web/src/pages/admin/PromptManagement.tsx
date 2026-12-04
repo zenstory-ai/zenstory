@@ -1,12 +1,11 @@
-import { Modal } from "../../components/ui/Modal";
 import { Button } from "../../components/ui/Button";
 import { IconButton } from "../../components/ui/IconButton";
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { Plus, FileText, Edit, Trash2, RefreshCw, AlertTriangle } from "lucide-react";
-import { AdminPageState } from "../../components/admin";
+import { Plus, FileText, Edit, Trash2, RefreshCw } from "lucide-react";
+import { AdminDangerConfirmModal, AdminPageState, AdminStatusBadge } from "../../components/admin";
 import { adminApi } from "../../lib/adminApi";
 import { toast } from "../../lib/toast";
 import { formatAdminDateTime } from "../../lib/dateUtils";
@@ -130,15 +129,9 @@ export const PromptManagement: React.FC = () => {
                   <h3 className="text-lg font-semibold text-[hsl(var(--text-primary))] mb-1 break-words">
                     {prompt.project_type}
                   </h3>
-                  <span
-                    className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${
-                      prompt.is_active
-                        ? "bg-[hsl(var(--success)/0.15)] text-[hsl(var(--success-text))]"
-                        : "bg-[hsl(var(--bg-tertiary))] text-[hsl(var(--text-secondary))]"
-                    }`}
-                  >
+                  <AdminStatusBadge tone={prompt.is_active ? "success" : "neutral"} className="inline-block px-2 py-0.5 rounded text-xs font-medium">
                     {prompt.is_active ? t("prompts.active") : t("prompts.inactive")}
-                  </span>
+                  </AdminStatusBadge>
                 </div>
                 <FileText size={20} className="shrink-0 text-[hsl(var(--text-secondary))]" />
               </div>
@@ -188,59 +181,16 @@ export const PromptManagement: React.FC = () => {
         </div>
       </AdminPageState>
 
-      {/* Delete Confirmation Modal */}
-      {deletingPrompt && (
-        <Modal
-          open
-          ariaLabel={t("prompts.delete")}
-          onClose={() => setDeletingPrompt(null)}
-          closeOnEscape={!(deleteMutation.isPending)}
-          closeOnBackdropClick={false}
-          showCloseButton={false}
-          bodyClassName="p-0"
-          className="admin-shell rounded-xl!"
-          size="md"
-        >
-          <div className="flex items-center gap-3 px-4 sm:px-6 py-4 border-b border-[hsl(var(--separator-color))]">
-            <AlertTriangle size={24} className="text-[hsl(var(--error-text))]" />
-            <h2 className="text-lg font-semibold text-[hsl(var(--text-primary))]">
-              {t("prompts.delete")}
-            </h2>
-          </div>
-
-          <div className="px-4 sm:px-6 py-4">
-            <p className="text-[hsl(var(--text-secondary))]">
-              {t("prompts.deleteConfirm")}
-            </p>
-            <p className="mt-2 text-sm text-[hsl(var(--text-primary))] font-medium">
-              {deletingPrompt.project_type}
-            </p>
-          </div>
-
-          <div className="flex flex-col-reverse sm:flex-row items-center justify-end gap-2 px-4 sm:px-6 py-4 border-t border-[hsl(var(--separator-color))]">
-            <Button
-              type="button"
-              variant="secondary"
-              size="touch"
-              onClick={() => setDeletingPrompt(null)}
-              disabled={deleteMutation.isPending}
-              className="w-full sm:w-auto"
-            >
-              {t("common:cancel")}
-            </Button>
-            <Button
-              type="button"
-              variant="danger"
-              size="touch"
-              onClick={handleDeleteConfirm}
-              disabled={deleteMutation.isPending}
-              className="w-full sm:w-auto"
-            >
-              {deleteMutation.isPending ? t("common:loading") : t("common:confirm")}
-            </Button>
-          </div>
-        </Modal>
-      )}
+      <AdminDangerConfirmModal
+        open={Boolean(deletingPrompt)}
+        title={t("prompts.delete")}
+        message={t("prompts.deleteConfirm")}
+        targetLabel={deletingPrompt?.project_type}
+        confirmLabel={t("common:confirm")}
+        busy={deleteMutation.isPending}
+        onClose={() => setDeletingPrompt(null)}
+        onConfirm={handleDeleteConfirm}
+      />
 
     </div>
   );

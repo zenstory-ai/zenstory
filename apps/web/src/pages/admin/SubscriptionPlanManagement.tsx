@@ -1,14 +1,8 @@
-import { Modal } from "../../components/ui/Modal";
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import {
-  X,
-  AlertTriangle,
-  Edit,
-  DollarSign,
-} from "lucide-react";
-import { AdminPageState, TouchCheckbox } from "../../components/admin";
+import { AlertTriangle, Edit, DollarSign } from "lucide-react";
+import { ADMIN_INPUT_CLASS, AdminModal, AdminPageState, TouchCheckbox } from "../../components/admin";
 import { adminApi } from "../../lib/adminApi";
 import type { SubscriptionPlan, SubscriptionFeatures } from "../../types/subscription";
 import { toast } from "../../lib/toast";
@@ -319,175 +313,98 @@ export const SubscriptionPlanManagement: React.FC = () => {
         </div>
       </AdminPageState>
 
-      {/* Edit Plan Modal */}
-      {showEditModal && editingPlan && (
-        <Modal
-          open
-          ariaLabel={t("plans.editPlan")}
-          onClose={() => {
-                  setShowEditModal(false);
-                  setEditingPlan(null);
-                  setJsonError(null);
-                }}
-          closeOnEscape={!(updateMutation.isPending)}
-          closeOnBackdropClick={false}
-          showCloseButton={false}
-          bodyClassName="p-0"
-          className="admin-shell rounded-xl!"
-          size="lg"
-        >
-          <div className="sticky top-0 bg-[hsl(var(--bg-primary))] flex items-center justify-between px-4 sm:px-6 py-4 border-b border-[hsl(var(--separator-color))]">
-            <h2 className="text-lg font-semibold text-[hsl(var(--text-primary))]">
-              {t("plans.editPlan")} - {editingPlan.name}
-            </h2>
-            <button
-              onClick={() => {
-                setShowEditModal(false);
-                setEditingPlan(null);
-                setJsonError(null);
-              }}
-              disabled={updateMutation.isPending}
-              aria-label={t("common:close")}
-              className="p-2.5 hover:bg-[hsl(var(--bg-tertiary))] rounded transition-colors"
-            >
-              <X size={20} className="text-[hsl(var(--text-secondary))]" />
-            </button>
+      {showEditModal && editingPlan && (() => {
+        const closeEdit = () => {
+          setShowEditModal(false);
+          setEditingPlan(null);
+          setJsonError(null);
+        };
+        const renderPriceField = (
+          id: string,
+          label: string,
+          cents: number,
+          unit: string,
+          onCentsChange: (next: number) => void,
+        ) => (
+          <div>
+            <label htmlFor={id} className="block text-sm font-medium text-[hsl(var(--text-primary))] mb-1">{label}</label>
+            <div className="relative">
+              <input
+                id={id}
+                type="number"
+                min="0"
+                step="0.01"
+                value={cents / 100}
+                onChange={(e) => onCentsChange(Math.round((parseFloat(e.target.value) || 0) * 100))}
+                className={`${ADMIN_INPUT_CLASS} pr-12`}
+              />
+              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[hsl(var(--text-secondary))]">{unit}</span>
+            </div>
           </div>
+        );
 
-          <div className="px-4 sm:px-6 py-4 space-y-4">
-            {/* Basic Info Section */}
+        return (
+          <AdminModal
+            title={`${t("plans.editPlan")} - ${editingPlan.name}`}
+            ariaLabel={t("plans.editPlan")}
+            onClose={closeEdit}
+            busy={updateMutation.isPending}
+            size="lg"
+            stickyChrome
+            bodyClassName="px-4 sm:px-6 py-4 space-y-4"
+            submitLabel={t("plans.save")}
+            submitDisabled={Boolean(jsonError)}
+            onSubmit={handleEditSubmit}
+          >
             <div className="space-y-3">
               <h3 className="text-sm font-medium text-[hsl(var(--text-primary))] uppercase tracking-wide">
                 {t("plans.basicInfo")}
               </h3>
-
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label htmlFor="admin-plans-displayName" className="block text-sm font-medium text-[hsl(var(--text-primary))] mb-1">
                     {t("plans.displayName")} ({t("plans.zh")})
                   </label>
-                  <input id="admin-plans-displayName"
+                  <input
+                    id="admin-plans-displayName"
                     type="text"
                     value={editFormData.display_name}
-                    onChange={(e) =>
-                      setEditFormData({ ...editFormData, display_name: e.target.value })
-                    }
-                    className="w-full px-3 py-2.5 min-h-11 bg-[hsl(var(--bg-secondary))] border border-[hsl(var(--separator-color))] rounded-lg focus:outline-none focus:ring-2 focus:ring-[hsl(var(--accent-primary))] text-[hsl(var(--text-primary))]"
+                    onChange={(e) => setEditFormData({ ...editFormData, display_name: e.target.value })}
+                    className={ADMIN_INPUT_CLASS}
                   />
                 </div>
                 <div>
                   <label htmlFor="admin-plans-displayNameEn" className="block text-sm font-medium text-[hsl(var(--text-primary))] mb-1">
                     {t("plans.displayName")} ({t("plans.en")})
                   </label>
-                  <input id="admin-plans-displayNameEn"
+                  <input
+                    id="admin-plans-displayNameEn"
                     type="text"
                     value={editFormData.display_name_en}
-                    onChange={(e) =>
-                      setEditFormData({ ...editFormData, display_name_en: e.target.value })
-                    }
-                    className="w-full px-3 py-2.5 min-h-11 bg-[hsl(var(--bg-secondary))] border border-[hsl(var(--separator-color))] rounded-lg focus:outline-none focus:ring-2 focus:ring-[hsl(var(--accent-primary))] text-[hsl(var(--text-primary))]"
+                    onChange={(e) => setEditFormData({ ...editFormData, display_name_en: e.target.value })}
+                    className={ADMIN_INPUT_CLASS}
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="admin-plans-monthlyPrice" className="block text-sm font-medium text-[hsl(var(--text-primary))] mb-1">
-                    {t("plans.monthlyPrice")}
-                  </label>
-                  <div className="relative">
-                    <input id="admin-plans-monthlyPrice"
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={editFormData.price_monthly_cents / 100}
-                      onChange={(e) =>
-                        setEditFormData({
-                          ...editFormData,
-                          price_monthly_cents: Math.round((parseFloat(e.target.value) || 0) * 100),
-                        })
-                      }
-                      className="w-full px-3 py-2.5 min-h-11 bg-[hsl(var(--bg-secondary))] border border-[hsl(var(--separator-color))] rounded-lg focus:outline-none focus:ring-2 focus:ring-[hsl(var(--accent-primary))] text-[hsl(var(--text-primary))] pr-12"
-                    />
-                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[hsl(var(--text-secondary))]">
-                      {t("plans.currency")}
-                    </span>
-                  </div>
-                </div>
-                <div>
-                  <label htmlFor="admin-plans-yearlyPrice" className="block text-sm font-medium text-[hsl(var(--text-primary))] mb-1">
-                    {t("plans.yearlyPrice")}
-                  </label>
-                  <div className="relative">
-                    <input id="admin-plans-yearlyPrice"
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={editFormData.price_yearly_cents / 100}
-                      onChange={(e) =>
-                        setEditFormData({
-                          ...editFormData,
-                          price_yearly_cents: Math.round((parseFloat(e.target.value) || 0) * 100),
-                        })
-                      }
-                      className="w-full px-3 py-2.5 min-h-11 bg-[hsl(var(--bg-secondary))] border border-[hsl(var(--separator-color))] rounded-lg focus:outline-none focus:ring-2 focus:ring-[hsl(var(--accent-primary))] text-[hsl(var(--text-primary))] pr-12"
-                    />
-                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[hsl(var(--text-secondary))]">
-                      {t("plans.currency")}
-                    </span>
-                  </div>
-                </div>
+                {renderPriceField("admin-plans-monthlyPrice", t("plans.monthlyPrice"), editFormData.price_monthly_cents, t("plans.currency"), (v) =>
+                  setEditFormData({ ...editFormData, price_monthly_cents: v }),
+                )}
+                {renderPriceField("admin-plans-yearlyPrice", t("plans.yearlyPrice"), editFormData.price_yearly_cents, t("plans.currency"), (v) =>
+                  setEditFormData({ ...editFormData, price_yearly_cents: v }),
+                )}
               </div>
 
               {editingPlan.name === "pro" && (
                 <div className="space-y-2">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label htmlFor="admin-plans-monthlyPriceUsd" className="block text-sm font-medium text-[hsl(var(--text-primary))] mb-1">
-                        {t("plans.monthlyPriceUsd")}
-                      </label>
-                      <div className="relative">
-                        <input id="admin-plans-monthlyPriceUsd"
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={editFormData.price_monthly_usd_cents / 100}
-                          onChange={(e) =>
-                            setEditFormData({
-                              ...editFormData,
-                              price_monthly_usd_cents: Math.round((parseFloat(e.target.value) || 0) * 100),
-                            })
-                          }
-                          className="w-full px-3 py-2.5 min-h-11 bg-[hsl(var(--bg-secondary))] border border-[hsl(var(--separator-color))] rounded-lg focus:outline-none focus:ring-2 focus:ring-[hsl(var(--accent-primary))] text-[hsl(var(--text-primary))] pr-12"
-                        />
-                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[hsl(var(--text-secondary))]">
-                          USD
-                        </span>
-                      </div>
-                    </div>
-                    <div>
-                      <label htmlFor="admin-plans-yearlyPriceUsd" className="block text-sm font-medium text-[hsl(var(--text-primary))] mb-1">
-                        {t("plans.yearlyPriceUsd")}
-                      </label>
-                      <div className="relative">
-                        <input id="admin-plans-yearlyPriceUsd"
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={editFormData.price_yearly_usd_cents / 100}
-                          onChange={(e) =>
-                            setEditFormData({
-                              ...editFormData,
-                              price_yearly_usd_cents: Math.round((parseFloat(e.target.value) || 0) * 100),
-                            })
-                          }
-                          className="w-full px-3 py-2.5 min-h-11 bg-[hsl(var(--bg-secondary))] border border-[hsl(var(--separator-color))] rounded-lg focus:outline-none focus:ring-2 focus:ring-[hsl(var(--accent-primary))] text-[hsl(var(--text-primary))] pr-12"
-                        />
-                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[hsl(var(--text-secondary))]">
-                          USD
-                        </span>
-                      </div>
-                    </div>
+                    {renderPriceField("admin-plans-monthlyPriceUsd", t("plans.monthlyPriceUsd"), editFormData.price_monthly_usd_cents, "USD", (v) =>
+                      setEditFormData({ ...editFormData, price_monthly_usd_cents: v }),
+                    )}
+                    {renderPriceField("admin-plans-yearlyPriceUsd", t("plans.yearlyPriceUsd"), editFormData.price_yearly_usd_cents, "USD", (v) =>
+                      setEditFormData({ ...editFormData, price_yearly_usd_cents: v }),
+                    )}
                   </div>
                   {(editFormData.price_monthly_usd_cents !== (editingPlan.price_monthly_usd_cents ?? 0)
                     || editFormData.price_yearly_usd_cents !== (editingPlan.price_yearly_usd_cents ?? 0)) && (
@@ -504,57 +421,63 @@ export const SubscriptionPlanManagement: React.FC = () => {
 
               <TouchCheckbox
                 checked={editFormData.is_active}
-                onChange={checked => setEditFormData({ ...editFormData, is_active: checked })}
+                onChange={(checked) => setEditFormData({ ...editFormData, is_active: checked })}
                 disabled={updateMutation.isPending}
                 label={t("plans.enablePlan")}
               />
             </div>
 
-            {/* Features JSON Editor Section */}
             <div className="space-y-3">
               <h3 className="text-sm font-medium text-[hsl(var(--text-primary))] uppercase tracking-wide">
                 {t("plans.featuresDetail.title")}
               </h3>
-
               {editingPlan.name === "free" && (
                 <>
                   <div>
                     <label htmlFor="admin-plans-free-daily-limit" className="block text-sm font-medium text-[hsl(var(--text-primary))] mb-1">
                       {t("plans.featuresDetail.ai_conversations_per_day")}
                     </label>
-                    <input id="admin-plans-free-daily-limit" type="number" value={freeDailyLimit} readOnly
+                    <input
+                      id="admin-plans-free-daily-limit"
+                      type="number"
+                      value={freeDailyLimit}
+                      readOnly
                       aria-describedby="admin-plans-free-daily-policy"
-                      className="w-full min-h-11 rounded-lg border border-[hsl(var(--separator-color))] bg-[hsl(var(--bg-secondary))] px-3 py-2.5 text-[hsl(var(--text-secondary))]" />
+                      className="w-full min-h-11 rounded-lg border border-[hsl(var(--separator-color))] bg-[hsl(var(--bg-secondary))] px-3 py-2.5 text-[hsl(var(--text-secondary))]"
+                    />
                     <p id="admin-plans-free-daily-policy" className="mt-1 text-sm text-[hsl(var(--text-secondary))]">
-                      {t("plans.featuresDetail.freeDailyPolicy", {count: freeDailyLimit})}
+                      {t("plans.featuresDetail.freeDailyPolicy", { count: freeDailyLimit })}
                     </p>
                   </div>
                   <div>
                     <label htmlFor="admin-plans-free-lifetime-limit" className="block text-sm font-medium text-[hsl(var(--text-primary))] mb-1">
                       {t("plans.featuresDetail.ai_conversations_lifetime")}
                     </label>
-                    <input id="admin-plans-free-lifetime-limit" type="number" value={freeLifetimeLimit} readOnly
+                    <input
+                      id="admin-plans-free-lifetime-limit"
+                      type="number"
+                      value={freeLifetimeLimit}
+                      readOnly
                       aria-describedby="admin-plans-free-lifetime-policy"
-                      className="w-full min-h-11 rounded-lg border border-[hsl(var(--separator-color))] bg-[hsl(var(--bg-secondary))] px-3 py-2.5 text-[hsl(var(--text-secondary))]" />
+                      className="w-full min-h-11 rounded-lg border border-[hsl(var(--separator-color))] bg-[hsl(var(--bg-secondary))] px-3 py-2.5 text-[hsl(var(--text-secondary))]"
+                    />
                     <p id="admin-plans-free-lifetime-policy" className="mt-1 text-sm text-[hsl(var(--text-secondary))]">
-                      {t("plans.featuresDetail.freeLifetimePolicy", {count: freeLifetimeLimit})}
+                      {t("plans.featuresDetail.freeLifetimePolicy", { count: freeLifetimeLimit })}
                     </p>
                   </div>
                 </>
               )}
-
               <div>
                 <label htmlFor="admin-plans-featuresDetail-jsonLabel" className="block text-sm font-medium text-[hsl(var(--text-primary))] mb-1">
                   {t("plans.featuresDetail.jsonLabel")}
                 </label>
-                <textarea id="admin-plans-featuresDetail-jsonLabel"
+                <textarea
+                  id="admin-plans-featuresDetail-jsonLabel"
                   value={editFormData.featuresJson}
                   onChange={(e) => handleJsonChange(e.target.value)}
                   rows={10}
                   className={`w-full px-3 py-2.5 bg-[hsl(var(--bg-secondary))] border rounded-lg focus:outline-none focus:ring-2 focus:ring-[hsl(var(--accent-primary))] text-[hsl(var(--text-primary))] font-mono text-sm ${
-                    jsonError
-                      ? "border-[hsl(var(--error))]"
-                      : "border-[hsl(var(--separator-color))]"
+                    jsonError ? "border-[hsl(var(--error))]" : "border-[hsl(var(--separator-color))]"
                   }`}
                   placeholder={t("plans.featuresDetail.jsonPlaceholder")}
                 />
@@ -566,30 +489,9 @@ export const SubscriptionPlanManagement: React.FC = () => {
                 )}
               </div>
             </div>
-          </div>
-
-          <div className="sticky bottom-0 bg-[hsl(var(--bg-primary))] flex flex-col-reverse sm:flex-row items-center justify-end gap-2 px-4 sm:px-6 py-4 border-t border-[hsl(var(--separator-color))]">
-            <button
-              onClick={() => {
-                setShowEditModal(false);
-                setEditingPlan(null);
-                setJsonError(null);
-              }}
-              disabled={updateMutation.isPending}
-              className="w-full sm:w-auto px-4 py-2.5 min-h-11 bg-[hsl(var(--bg-secondary))] border border-[hsl(var(--separator-color))] rounded-lg hover:bg-[hsl(var(--bg-tertiary))] active:scale-95 transition-all text-sm text-[hsl(var(--text-primary))] disabled:opacity-50"
-            >
-              {t("common:cancel")}
-            </button>
-            <button
-              onClick={handleEditSubmit}
-              disabled={updateMutation.isPending || !!jsonError}
-              className="w-full sm:w-auto px-4 py-2.5 min-h-11 bg-[hsl(var(--accent-primary))] text-white rounded-lg hover:opacity-90 active:scale-95 transition-all text-sm disabled:opacity-50"
-            >
-              {updateMutation.isPending ? t("common:loading") : t("plans.save")}
-            </button>
-          </div>
-        </Modal>
-      )}
+          </AdminModal>
+        );
+      })()}
 
     </div>
   );
