@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback, useMemo } from 'react';
 import type { ReactNode } from 'react';
 
 /** 单条消息最多显式选择的技能数（与后端 AgentRequest.selected_skill_ids 上限一致） */
@@ -42,8 +42,13 @@ export const SkillTriggerProvider: React.FC<{ children: ReactNode }> = ({ childr
     setSelectedSkills([]);
   }, []);
 
+  const value = useMemo(
+    () => ({ selectedSkills, selectSkill, removeSkill, clearSkills }),
+    [selectedSkills, selectSkill, removeSkill, clearSkills],
+  );
+
   return (
-    <SkillTriggerContext.Provider value={{ selectedSkills, selectSkill, removeSkill, clearSkills }}>
+    <SkillTriggerContext.Provider value={value}>
       {children}
     </SkillTriggerContext.Provider>
   );

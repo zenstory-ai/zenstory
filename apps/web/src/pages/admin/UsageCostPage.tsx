@@ -27,6 +27,7 @@ import {
 import { parseUTCDate } from "../../lib/dateUtils";
 import { formatCny } from "../../lib/formatCny";
 import { getLocaleCode } from "../../lib/i18n-helpers";
+import { getNumberFormat } from "../../lib/intlCache";
 
 const PAGE_SIZE = 20;
 const WINDOWS: UsageWindow[] = ["today", "yesterday", "7d"];
@@ -79,10 +80,10 @@ function SourceTable({ rows }: { rows: UsageSourceRow[] }) {
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={row.source} className="border-b border-[hsl(var(--separator-color))] last:border-0">
+            <tr key={row.source} className="cv-auto-table-row border-b border-[hsl(var(--separator-color))] last:border-0">
               <td className={cellClass}>{t(`usage.sources.${row.source}`, row.source)}</td>
-              <td className={numberCellClass}>{row.calls.toLocaleString(locale)}</td>
-              <td className={numberCellClass}>{totalTokens(row).toLocaleString(locale)}</td>
+              <td className={numberCellClass}>{getNumberFormat(locale).format(row.calls)}</td>
+              <td className={numberCellClass}>{getNumberFormat(locale).format(totalTokens(row))}</td>
               <td className={numberCellClass}>{formatCny(row.cost_cny, locale)}</td>
             </tr>
           ))}
@@ -113,11 +114,11 @@ function DailyTable({ rows, showUsers }: { rows: UsageDailyRow[]; showUsers?: bo
             const cost = Number(row.cost_cny) || 0;
             const width = maxCost > 0 ? Math.max(2, Math.round((cost / maxCost) * 100)) : 0;
             return (
-              <tr key={row.date} className="border-b border-[hsl(var(--separator-color))] last:border-0">
+              <tr key={row.date} className="cv-auto-table-row border-b border-[hsl(var(--separator-color))] last:border-0">
                 <td className={`${cellClass} whitespace-nowrap tabular-nums`}>{row.date}</td>
-                {showUsers && <td className={numberCellClass}>{(row.users ?? 0).toLocaleString(locale)}</td>}
-                <td className={numberCellClass}>{row.calls.toLocaleString(locale)}</td>
-                <td className={numberCellClass}>{totalTokens(row).toLocaleString(locale)}</td>
+                {showUsers && <td className={numberCellClass}>{getNumberFormat(locale).format(row.users ?? 0)}</td>}
+                <td className={numberCellClass}>{getNumberFormat(locale).format(row.calls)}</td>
+                <td className={numberCellClass}>{getNumberFormat(locale).format(totalTokens(row))}</td>
                 <td className={cellClass}>
                   <div className="flex items-center gap-2">
                     <div className="h-2 flex-1 overflow-hidden rounded-full bg-[hsl(var(--bg-tertiary))]">
@@ -143,13 +144,13 @@ function DailyTable({ rows, showUsers }: { rows: UsageDailyRow[]; showUsers?: bo
 /** "850 ms" under a second, "12.3 s" above; N/A without samples (never 0). */
 function formatMs(value: number | null, locale: string, na: string): string {
   if (value === null) return na;
-  if (value < 1000) return `${value.toLocaleString(locale)} ms`;
-  return `${(value / 1000).toLocaleString(locale, { maximumFractionDigits: 1 })} s`;
+  if (value < 1000) return `${getNumberFormat(locale).format(value)} ms`;
+  return `${getNumberFormat(locale, { maximumFractionDigits: 1 }).format(value / 1000)} s`;
 }
 
 function formatPercent(value: number | null, locale: string, na: string): string {
   if (value === null) return na;
-  return value.toLocaleString(locale, { style: "percent", maximumFractionDigits: 1 });
+  return getNumberFormat(locale, { style: "percent", maximumFractionDigits: 1 }).format(value);
 }
 
 function DistributionCell({ value }: { value: UsageDistribution }) {
@@ -169,21 +170,22 @@ function ModelMetricsTableRow({ label, row, emphasis }: { label: string; row: Mo
   const locale = getLocaleCode();
   const na = t("usage.models.na");
   const finished = row.success + row.error + row.timeout;
+  const intFmt = getNumberFormat(locale);
   const rate = row.success_rate === null
     ? na
-    : row.success_rate.toLocaleString(locale, { style: "percent", maximumFractionDigits: 1 });
+    : getNumberFormat(locale, { style: "percent", maximumFractionDigits: 1 }).format(row.success_rate);
   return (
-    <tr className={`border-b border-[hsl(var(--separator-color))] last:border-0 ${emphasis ? "font-semibold" : ""}`}>
+    <tr className={`cv-auto-table-row border-b border-[hsl(var(--separator-color))] last:border-0 ${emphasis ? "font-semibold" : ""}`}>
       <td className={`${metricCellClass} whitespace-nowrap`}>{label}</td>
-      <td className={metricNumberCellClass}>{row.attempts.toLocaleString(locale)}</td>
+      <td className={metricNumberCellClass}>{intFmt.format(row.attempts)}</td>
       <td className={metricNumberCellClass}>
         <div>{rate}</div>
         <div className="text-xs font-normal text-[hsl(var(--text-secondary))]">
-          {t("usage.models.rateDetail", { success: row.success.toLocaleString(locale), finished: finished.toLocaleString(locale) })}
+          {t("usage.models.rateDetail", { success: intFmt.format(row.success), finished: intFmt.format(finished) })}
         </div>
       </td>
       <td className={`${metricNumberCellClass} whitespace-nowrap`}>
-        {[row.error, row.timeout, row.cancelled, row.not_recorded].map((count) => count.toLocaleString(locale)).join(" / ")}
+        {[row.error, row.timeout, row.cancelled, row.not_recorded].map((count) => intFmt.format(count)).join(" / ")}
       </td>
       <DistributionCell value={row.latency_ms} />
       <DistributionCell value={row.ttft_ms} />
@@ -191,12 +193,12 @@ function ModelMetricsTableRow({ label, row, emphasis }: { label: string; row: Mo
         <div className="whitespace-nowrap">
           {row.decode_tps.value === null
             ? na
-            : t("usage.models.tokensPerSecond", { value: row.decode_tps.value.toLocaleString(locale, { maximumFractionDigits: 1 }) })}
+            : t("usage.models.tokensPerSecond", { value: getNumberFormat(locale, { maximumFractionDigits: 1 }).format(row.decode_tps.value) })}
         </div>
         <div className="text-xs font-normal text-[hsl(var(--text-secondary))]">{t("usage.models.samples", { count: row.decode_tps.samples })}</div>
       </td>
       <td className={`${metricNumberCellClass} whitespace-nowrap`}>
-        {(row.cache_hit_tokens + row.cache_miss_tokens).toLocaleString(locale)} / {row.output_tokens.toLocaleString(locale)}
+        {intFmt.format(row.cache_hit_tokens + row.cache_miss_tokens)} / {intFmt.format(row.output_tokens)}
       </td>
       <td className={metricNumberCellClass}>{formatCny(row.cost_cny, locale)}</td>
     </tr>
@@ -304,7 +306,7 @@ function StageLatencyDeviceTable({
               return (
                 <tr key={key} className="border-b border-[hsl(var(--separator-color))] last:border-0">
                   <td className={`${metricCellClass} whitespace-nowrap`}>{t(`usage.stageLatency.devices.${key}`)}</td>
-                  <td className={metricNumberCellClass}>{row.rounds.toLocaleString(locale)}</td>
+                  <td className={metricNumberCellClass}>{getNumberFormat(locale).format(row.rounds)}</td>
                   <td className={`${metricNumberCellClass} whitespace-nowrap`}>
                     {formatMs(row.first_output_ms.p50, locale, na)} / {formatMs(row.first_output_ms.p95, locale, na)}
                   </td>

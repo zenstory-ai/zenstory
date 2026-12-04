@@ -3,6 +3,7 @@ import type { MutableRefObject, RefObject } from "react";
 import { QueryClientContext } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { flushOpenEditor } from "../../lib/editorSaveTracker";
+import { hasNonWhitespace } from "../../lib/documentChunker";
 import { subscriptionQueryKeys } from "../../lib/subscriptionApi";
 import { toast } from "../../lib/toast";
 import type { QuotaResponse } from "../../types/subscription";
@@ -84,7 +85,7 @@ export function useNaturalPolish({
 
   const isNaturalPolishBusy =
     isStreaming || isChatStreaming || isAiEditing || isFlushingNaturalPolish;
-  const hasPolishableContent = Boolean(displayContent.trim());
+  const hasPolishableContent = hasNonWhitespace(displayContent);
 
   const startNaturalPolish = useCallback(async () => {
     if (
@@ -102,7 +103,7 @@ export function useNaturalPolish({
 
     const textarea = textareaRef.current;
     const currentText = textarea?.value ?? latestContentRef.current;
-    if (!currentText.trim()) {
+    if (!hasNonWhitespace(currentText)) {
       return;
     }
 

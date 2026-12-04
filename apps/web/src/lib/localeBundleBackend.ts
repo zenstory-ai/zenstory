@@ -23,17 +23,25 @@ const defaultCoreLoaders: LocaleBundleLoaders = {
 const defaultLazyLoaders: LazyNamespaceLoaders = {
   zh: {
     admin: async () => (await import('virtual:zenstory-locale-zh-admin')).default,
+    chat: async () => (await import('virtual:zenstory-locale-zh-chat')).default,
     docs: async () => (await import('virtual:zenstory-locale-zh-docs')).default,
+    editor: async () => (await import('virtual:zenstory-locale-zh-editor')).default,
     materials: async () => (await import('virtual:zenstory-locale-zh-materials')).default,
     privacy: async () => (await import('virtual:zenstory-locale-zh-privacy')).default,
+    settings: async () => (await import('virtual:zenstory-locale-zh-settings')).default,
     skills: async () => (await import('virtual:zenstory-locale-zh-skills')).default,
+    versions: async () => (await import('virtual:zenstory-locale-zh-versions')).default,
   },
   en: {
     admin: async () => (await import('virtual:zenstory-locale-en-admin')).default,
+    chat: async () => (await import('virtual:zenstory-locale-en-chat')).default,
     docs: async () => (await import('virtual:zenstory-locale-en-docs')).default,
+    editor: async () => (await import('virtual:zenstory-locale-en-editor')).default,
     materials: async () => (await import('virtual:zenstory-locale-en-materials')).default,
     privacy: async () => (await import('virtual:zenstory-locale-en-privacy')).default,
+    settings: async () => (await import('virtual:zenstory-locale-en-settings')).default,
     skills: async () => (await import('virtual:zenstory-locale-en-skills')).default,
+    versions: async () => (await import('virtual:zenstory-locale-en-versions')).default,
   },
 };
 

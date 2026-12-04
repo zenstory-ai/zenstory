@@ -10,6 +10,10 @@ export const AUTH_SESSION_USER_SCHEMA = 1 as const;
 export const AUTH_SESSION_USER_KEY = "zenstory:auth-session-user:v1";
 export const AUTH_SESSION_USER_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
+export const ONBOARDING_CLEAR_SCHEMA = 1 as const;
+export const ONBOARDING_CLEAR_KEY = "zenstory:onboarding-not-required:v1";
+export const ONBOARDING_CLEAR_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
 export interface WorkbenchSwrPayload {
   project: Project;
   files: FileTreeNode[];
@@ -282,6 +286,75 @@ export function clearWorkbenchSwrCache(): void {
     for (const key of keysToRemove) {
       storage.removeItem(key);
     }
+    storage.removeItem(ONBOARDING_CLEAR_KEY);
+  } catch {
+    // Ignore storage access errors.
+  }
+}
+
+interface OnboardingClearEnvelope {
+  schema: typeof ONBOARDING_CLEAR_SCHEMA;
+  userId: string;
+  cachedAt: number;
+}
+
+export function readOnboardingNotRequiredCache(
+  userId: string | null | undefined,
+  now: number = Date.now(),
+): boolean {
+  if (!userId) return false;
+  const storage = getSessionStorage();
+  if (!storage) return false;
+  try {
+    const raw = storage.getItem(ONBOARDING_CLEAR_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as Partial<OnboardingClearEnvelope>;
+    if (
+      parsed.schema !== ONBOARDING_CLEAR_SCHEMA ||
+      parsed.userId !== userId ||
+      typeof parsed.cachedAt !== "number" ||
+      !Number.isFinite(parsed.cachedAt) ||
+      now - parsed.cachedAt > ONBOARDING_CLEAR_MAX_AGE_MS
+    ) {
+      storage.removeItem(ONBOARDING_CLEAR_KEY);
+      return false;
+    }
+    return true;
+  } catch {
+    try {
+      storage.removeItem(ONBOARDING_CLEAR_KEY);
+    } catch {
+      // Ignore storage errors.
+    }
+    return false;
+  }
+}
+
+export function writeOnboardingNotRequiredCache(
+  userId: string | null | undefined,
+  now: number = Date.now(),
+): boolean {
+  if (!userId) return false;
+  const storage = getSessionStorage();
+  if (!storage) return false;
+  try {
+    const envelope: OnboardingClearEnvelope = {
+      schema: ONBOARDING_CLEAR_SCHEMA,
+      userId,
+      cachedAt: now,
+    };
+    storage.setItem(ONBOARDING_CLEAR_KEY, JSON.stringify(envelope));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function clearOnboardingNotRequiredCache(): void {
+  const storage = getSessionStorage();
+  if (!storage) return;
+  try {
+    storage.removeItem(ONBOARDING_CLEAR_KEY);
   } catch {
     // Ignore storage access errors.
   }

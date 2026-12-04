@@ -11,7 +11,6 @@ import { SEOProvider } from "./providers/SEOProvider";
 import { AuthIdentityQueryBoundary, AuthProvider, useAuth } from "./contexts/AuthContext";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import { FileSearchProvider } from "./contexts/FileSearchContext";
-import { ProtectedProviders } from "./providers/ProtectedProviders";
 import { ToastContainer } from "./components/Toast";
 import { RouteChangeTracker } from "./components/RouteChangeTracker";
 import { AppUpdatePrompt } from "./components/AppUpdatePrompt";
@@ -29,8 +28,21 @@ import {
 } from "./lib/authFlow";
 import { clearAuthStorage, resolveOwnedAuthSession } from "./lib/apiClient";
 import { onboardingPersonaApi, personaOnboardingQueryKey } from "./lib/onboardingPersonaApi";
+import {
+  clearOnboardingNotRequiredCache,
+  readOnboardingNotRequiredCache,
+  writeOnboardingNotRequiredCache,
+} from "./lib/workbenchSwrCache";
 import { lazyRoute } from "./lib/chunkRecovery";
 import { useVisualViewport } from "./hooks/useVisualViewport";
+
+// 懒加载受保护路由 Providers — 避免公开页面（/、/login、/pricing、/docs）加载 ProjectContext 与素材库模块
+const ProtectedProviders = lazyRoute<{ children: React.ReactNode }>(
+  () => import("./providers/ProtectedProviders").then((m) => ({
+    default: m.ProtectedProviders as React.ComponentType<{ children: React.ReactNode }>,
+  })),
+  "ProtectedProviders",
+);
 
 // 懒加载路由组件 - 按需加载，减少首屏 bundle 大小
 const ProjectEditor = lazyRoute(() => import("./pages/ProjectEditor"), "ProjectEditor");
@@ -88,9 +100,21 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
     enabled: shouldCheckOnboarding,
   });
   const signedInId = user?.id;
+  const cachedOnboardingClear = Boolean(
+    shouldCheckOnboarding && signedInId && readOnboardingNotRequiredCache(signedInId),
+  );
   React.useEffect(() => {
     if (signedInId) rememberSignedInUser(signedInId);
   }, [signedInId]);
+
+  React.useEffect(() => {
+    if (!shouldCheckOnboarding || !signedInId || !onboardingState.data) return;
+    if (onboardingState.data.required) {
+      clearOnboardingNotRequiredCache();
+    } else {
+      writeOnboardingNotRequiredCache(signedInId);
+    }
+  }, [shouldCheckOnboarding, signedInId, onboardingState.data]);
 
   if (loading) {
     return <PageLoader />;
@@ -102,11 +126,11 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
     return <Navigate to="/login" state={{ from: location, ...(owner ? { [RETURN_OWNER_KEY]: owner } : {}) }} replace />;
   }
 
-  if (shouldCheckOnboarding && onboardingState.isPending) {
+  if (shouldCheckOnboarding && onboardingState.isPending && !cachedOnboardingClear) {
     return <PageLoader />;
   }
 
-  if (shouldCheckOnboarding && onboardingState.isError) {
+  if (shouldCheckOnboarding && onboardingState.isError && !cachedOnboardingClear) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[hsl(var(--bg-primary))] p-4">
         <div className="w-full max-w-sm rounded-2xl border border-[hsl(var(--border-color))] bg-[hsl(var(--bg-secondary))] p-6 text-center" role="alert">

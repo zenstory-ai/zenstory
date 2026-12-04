@@ -14,7 +14,8 @@ interface AnimatedCollapseProps {
   id?: string;
   /** Optional ARIA role on the outer wrapper (e.g. "group" for tree children). */
   role?: string;
-  children: React.ReactNode;
+  /** Children or a lazy render function invoked only while mounted (open or exiting). */
+  children: React.ReactNode | (() => React.ReactNode);
 }
 
 /**
@@ -107,7 +108,9 @@ export const AnimatedCollapse: React.FC<AnimatedCollapseProps> = ({
       }}
       className={`motion-collapse ${fast ? "motion-collapse-fast" : ""} ${isExiting ? "pointer-events-none" : ""} ${className}`}
     >
-      <div className={`motion-collapse-inner ${innerClassName}`}>{children}</div>
+      <div className={`motion-collapse-inner ${innerClassName}`}>
+        {typeof children === "function" ? children() : children}
+      </div>
     </div>
   );
 };

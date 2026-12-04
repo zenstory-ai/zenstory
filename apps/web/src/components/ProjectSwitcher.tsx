@@ -18,7 +18,7 @@
  * @module components/ProjectSwitcher
  */
 
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { ChevronDown, Plus, Folder, Check, Trash2, Pencil, X } from "lucide-react";
@@ -91,7 +91,7 @@ interface ProjectSwitcherProps {
  *   <ProjectSwitcher />
  * </div>
  */
-export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = () => {
+export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = React.memo(() => {
   const { t } = useTranslation(['editor', 'common', 'dashboard', 'home']);
   const projectQuotaUpgradePrompt = getUpgradePromptDefinition("project_quota_blocked");
   const navigate = useNavigate();
@@ -312,9 +312,13 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = () => {
   };
 
   /** Projects filtered by the current search query (case-insensitive) */
-  const filteredProjects = projects.filter((project) =>
-    project && project.name && project.name.toLowerCase().includes(searchQuery.toLowerCase()),
-  );
+  const filteredProjects = useMemo(() => {
+    const query = searchQuery.toLowerCase();
+    if (!query) return projects.filter((project) => Boolean(project && project.name));
+    return projects.filter(
+      (project) => project && project.name && project.name.toLowerCase().includes(query),
+    );
+  }, [projects, searchQuery]);
 
   return (
     <>
@@ -614,6 +618,6 @@ export const ProjectSwitcher: React.FC<ProjectSwitcherProps> = () => {
       />
     </>
   );
-};
+});
 
 export default ProjectSwitcher;

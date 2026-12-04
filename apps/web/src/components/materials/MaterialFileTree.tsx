@@ -1,5 +1,7 @@
+import React from "react";
 import { useTranslation } from "react-i18next";
 import i18n from "../../lib/i18n";
+import { getNumberFormat } from "../../lib/intlCache";
 import {
   BookOpen,
   ChevronRight,
@@ -64,6 +66,46 @@ function getTreeItemIcon(type: MaterialTreeItemType, isExpanded: boolean) {
   }
 }
 
+interface MaterialLeafRowProps {
+  item: MaterialTreeItem;
+  level: number;
+  isSelected: boolean;
+  onItemClick: (item: MaterialTreeItem) => void;
+}
+
+const MaterialLeafRow = React.memo<MaterialLeafRowProps>(({
+  item,
+  level,
+  isSelected,
+  onItemClick,
+}) => (
+  <div className="cv-auto-row">
+    <button
+      type="button"
+      onClick={() => onItemClick(item)}
+      aria-current={isSelected ? "true" : undefined}
+      title={item.title}
+      className={`w-full flex items-center gap-2 px-2 py-1.5 min-h-8 max-md:min-h-11 rounded-lg text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--accent-primary)/0.5)] ${
+        isSelected
+          ? "bg-[hsl(var(--accent-primary)/0.12)] text-[hsl(var(--accent-primary))] font-medium"
+          : "hover:bg-[hsl(var(--bg-tertiary))] text-[hsl(var(--text-primary))] active:bg-[hsl(var(--bg-hover))]"
+      }`}
+      style={{ paddingLeft: `${level * 12 + 8}px` }}
+    >
+      <span
+        className={`shrink-0 ${
+          isSelected
+            ? "text-[hsl(var(--accent-primary))]"
+            : "text-[hsl(var(--text-secondary))]"
+        }`}
+      >
+        {getTreeItemIcon(item.type, false)}
+      </span>
+      <span className="truncate flex-1 text-left">{item.title}</span>
+    </button>
+  </div>
+));
+
 export function MaterialFileTree({
   items,
   selectedKey,
@@ -77,21 +119,35 @@ export function MaterialFileTree({
   level = 0,
 }: MaterialFileTreeProps) {
   const { t } = useTranslation(["materials", "common"]);
+  const countFormatter = getNumberFormat(i18n.language || undefined);
 
   return (
     <div className="space-y-0.5">
       {items.map((item) => {
-        const isExpanded = searchActive || expandedFolders.has(item.id);
         const isSelected = selectedKey === materialTreeItemKey(item);
-        const hasChildren = item.children && item.children.length > 0;
+
+        if (item.type !== "folder") {
+          return (
+            <MaterialLeafRow
+              key={item.id}
+              item={item}
+              level={level}
+              isSelected={isSelected}
+              onItemClick={onItemClick}
+            />
+          );
+        }
+
+        const isExpanded = searchActive || expandedFolders.has(item.id);
+        const hasChildren = Boolean(item.children && item.children.length > 0);
 
         return (
           <div key={item.id}>
             <button
               type="button"
-              id={item.type === "folder" ? `material-folder-${item.id}` : undefined}
+              id={`material-folder-${item.id}`}
               onClick={() => onItemClick(item)}
-              aria-expanded={item.type === "folder" ? isExpanded : undefined}
+              aria-expanded={isExpanded}
               aria-current={isSelected ? "true" : undefined}
               title={item.title}
               className={`w-full flex items-center gap-2 px-2 py-1.5 min-h-8 max-md:min-h-11 rounded-lg text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--accent-primary)/0.5)] ${
@@ -101,14 +157,12 @@ export function MaterialFileTree({
               }`}
               style={{ paddingLeft: `${level * 12 + 8}px` }}
             >
-              {item.type === "folder" && (
-                <span className="shrink-0 text-[hsl(var(--text-secondary))]">
-                  <ChevronRight
-                    aria-hidden="true"
-                    className={`w-3.5 h-3.5 motion-chevron ${isExpanded ? "rotate-90" : ""}`}
-                  />
-                </span>
-              )}
+              <span className="shrink-0 text-[hsl(var(--text-secondary))]">
+                <ChevronRight
+                  aria-hidden="true"
+                  className={`w-3.5 h-3.5 motion-chevron ${isExpanded ? "rotate-90" : ""}`}
+                />
+              </span>
               <span
                 className={`shrink-0 ${
                   isSelected
@@ -119,19 +173,19 @@ export function MaterialFileTree({
                 {getTreeItemIcon(item.type, isExpanded)}
               </span>
               <span className="truncate flex-1 text-left">{item.title}</span>
-              {item.type === "folder" && loadingStates[item.id] && (
+              {loadingStates[item.id] && (
                 <Loader2 className="w-3.5 h-3.5 animate-spin text-[hsl(var(--accent-primary))]" />
               )}
-              {item.type === "folder" && item.count !== undefined && (
+              {item.count !== undefined && (
                 <span className="min-w-[1.5rem] shrink-0 text-right text-xs tabular-nums text-[hsl(var(--text-secondary))]">
-                  {item.count.toLocaleString(i18n.language)}
+                  {countFormatter.format(item.count)}
                 </span>
               )}
             </button>
 
-            {item.type === "folder" && (
-              <AnimatedCollapse open={isExpanded} fast>
-                {folderErrors.has(item.id) ? (
+            <AnimatedCollapse open={isExpanded} fast>
+              {() =>
+                folderErrors.has(item.id) ? (
                   <div role="alert" className="ml-8 space-y-2 py-2 text-xs text-[hsl(var(--error-text))]">
                     <p>{t("materials:detail.folderLoadError", { defaultValue: "加载失败。" })}</p>
                     <Button variant="secondary" size="touch" onClick={() => onRetryFolder(item.id)}>
@@ -155,9 +209,9 @@ export function MaterialFileTree({
                   <p className="ml-8 px-2 py-2 text-xs text-[hsl(var(--text-secondary))]">
                     {t("materials:detail.emptyFolder")}
                   </p>
-                ) : null}
-              </AnimatedCollapse>
-            )}
+                ) : null
+              }
+            </AnimatedCollapse>
           </div>
         );
       })}

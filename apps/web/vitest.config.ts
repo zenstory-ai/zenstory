@@ -85,7 +85,7 @@ export default defineConfig({
       },
     },
     globals: true,
-    css: true,
+    css: false,
   },
   resolve: {
     alias: {

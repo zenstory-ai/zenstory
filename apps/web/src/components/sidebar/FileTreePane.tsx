@@ -1,7 +1,11 @@
-import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import React, { useState, useEffect, useCallback, useRef, useMemo, useContext } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { useOptionalAuth } from "../../contexts/AuthContext";
 import { useMobileLayout } from "../../contexts/MobileLayoutContext";
 import { useMaterialAttachment, MAX_ATTACHED_MATERIALS } from "../../contexts/MaterialAttachmentContext";
+import { fileApi } from "../../lib/api";
+import { peekPreloadedFile, seedPreloadedFile } from "../../lib/preloadedFileCache";
 import { toast } from "../../lib/toast";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Button } from "../ui/Button";
@@ -20,6 +24,137 @@ import {
 } from "lucide-react";
 
 const DRAFT_FOLDER_NAMES = ["正文", "Drafts", "Draft"];
+const FILE_PREFETCH_DEBOUNCE_MS = 100;
+
+interface FileTreeLeafRowProps {
+  node: FileTreeNode;
+  depth: number;
+  isMobileVariant: boolean;
+  isSelected: boolean;
+  attached: boolean;
+  onSelect: (id: string, fileType: string, title: string) => void;
+  onPrefetch?: (fileId: string) => void;
+  onCancelPrefetch?: (fileId: string) => void;
+  onToggleSnippet: (e: React.MouseEvent, node: FileTreeNode) => void;
+  onDelete: (e: React.MouseEvent, fileId: string, fileTitle: string) => void;
+  addToChatLabel: string;
+  removeFromChatLabel: string;
+  deleteLabel: string;
+}
+
+const FileTreeLeafRow = React.memo<FileTreeLeafRowProps>(({
+  node,
+  depth,
+  isMobileVariant,
+  isSelected,
+  attached,
+  onSelect,
+  onPrefetch,
+  onCancelPrefetch,
+  onToggleSnippet,
+  onDelete,
+  addToChatLabel,
+  removeFromChatLabel,
+  deleteLabel,
+}) => {
+  const activateNode = () => onSelect(node.id, node.file_type, node.title);
+  const handleIntentStart = () => {
+    if (!isSelected) onPrefetch?.(node.id);
+  };
+  const handleIntentEnd = () => {
+    onCancelPrefetch?.(node.id);
+  };
+
+  const fileActions = (
+    <>
+      {node.file_type === "snippet" && (
+        <>
+          <button
+            type="button"
+            onClick={(e) => onToggleSnippet(e, node)}
+            className={`${isMobileVariant ? "p-2 rounded-lg active:bg-[hsl(var(--bg-tertiary))] touch-target" : "p-2 md:p-1 min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 flex items-center justify-center"} ${
+              attached ? "text-[hsl(var(--accent-primary))]" : "text-[hsl(var(--text-secondary))] hover:text-[hsl(var(--accent-primary))]"
+            }`}
+            title={attached ? removeFromChatLabel : addToChatLabel}
+            aria-label={attached ? removeFromChatLabel : addToChatLabel}
+          >
+            {attached ? (
+              <Check key="attached" size={isMobileVariant ? 18 : 14} className="motion-icon-pop" />
+            ) : (
+              <MessageSquarePlus key="attach" size={isMobileVariant ? 18 : 14} className="motion-icon-pop" />
+            )}
+          </button>
+          <span aria-hidden="true" className={`mx-0.5 ${isMobileVariant ? "h-4 shrink-0" : "h-3.5"} w-px bg-[hsl(var(--separator-color))]`} />
+        </>
+      )}
+      <button
+        type="button"
+        onClick={(e) => onDelete(e, node.id, node.title)}
+        className={isMobileVariant
+          ? "p-2 rounded-lg text-[hsl(var(--text-secondary))] hover:text-[hsl(var(--error-text))] active:bg-[hsl(var(--bg-tertiary))] touch-target"
+          : "p-2 md:p-1 min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 flex items-center justify-center text-[hsl(var(--text-secondary))] hover:text-[hsl(var(--error-text))]"}
+        title={deleteLabel}
+        aria-label={deleteLabel}
+      >
+        <Trash2 size={isMobileVariant ? 18 : 12} />
+      </button>
+    </>
+  );
+
+  return (
+    <div
+      className={isMobileVariant ? "select-none cv-auto-row" : "cv-auto-row"}
+      style={!isMobileVariant && depth > 0 ? { marginLeft: 12 } : undefined}
+    >
+      <div
+        data-testid={isMobileVariant ? undefined : "file-tree-node"}
+        data-file-id={isMobileVariant ? undefined : node.id}
+        data-file-type={isMobileVariant ? undefined : node.file_type}
+        data-file-title={isMobileVariant ? undefined : node.title}
+        role="treeitem"
+        tabIndex={isMobileVariant ? undefined : 0}
+        aria-level={isMobileVariant ? undefined : depth + 1}
+        aria-selected={isSelected}
+        className={isMobileVariant
+          ? `flex items-center gap-3 px-4 cursor-pointer transition-colors min-h-[44px] ${
+              isSelected
+                ? "bg-[hsl(var(--accent-primary)/0.12)] text-[hsl(var(--accent-primary))] font-medium"
+                : "text-[hsl(var(--text-primary))] active:bg-[hsl(var(--bg-tertiary))]"
+            }`
+          : `flex items-center gap-2 px-2 py-1.5 rounded-lg cursor-pointer group transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[hsl(var(--accent-primary))] ${
+              isSelected
+                ? "bg-[hsl(var(--accent-primary)/0.12)] text-[hsl(var(--accent-primary))] font-medium"
+                : "text-[hsl(var(--text-primary))] hover:bg-[hsl(var(--bg-tertiary))]"
+            }`}
+        style={isMobileVariant ? { paddingLeft: `${12 + depth * 16}px` } : undefined}
+        onClick={activateNode}
+        onPointerEnter={handleIntentStart}
+        onPointerLeave={handleIntentEnd}
+        onFocus={handleIntentStart}
+        onBlur={handleIntentEnd}
+        onKeyDown={isMobileVariant ? undefined : (e) => {
+          if (e.target !== e.currentTarget) return;
+          if (e.key === "Enter" || e.key === " ") { e.preventDefault(); activateNode(); }
+          else if (moveTreeFocus(e.currentTarget, e.key)) { e.preventDefault(); }
+        }}
+      >
+        <span className={isMobileVariant ? "w-5" : "w-3.5 shrink-0"} />
+        <span className={`shrink-0 ${isSelected ? "text-[hsl(var(--accent-primary))]" : "text-[hsl(var(--text-secondary))]"}`}>
+          {renderFileIcon(node.file_type, isMobileVariant ? 20 : 16)}
+        </span>
+        <span className={`flex-1 min-w-0 truncate ${isMobileVariant ? "text-base font-medium" : ""}`}>{node.title}</span>
+
+        {isMobileVariant ? (
+          fileActions
+        ) : (
+          <div className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 flex items-center gap-0.5 shrink-0 transition-opacity">
+            {fileActions}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+});
 
 function renderFileIcon(fileType: string, size: number): React.ReactNode {
   switch (fileType) {
@@ -108,8 +243,17 @@ const FileTreePaneInner: React.FC<{
 }> = ({ variant, className, isFileSearchOpen, openSearch, closeSearch }) => {
   const isMobileVariant = variant === "mobile";
   const { t } = useTranslation(["editor", "common"]);
+  const queryClient = useContext(QueryClientContext);
+  const auth = useOptionalAuth();
+  const userId = auth?.user?.id ?? null;
   const { switchToEditor, isMobile } = useMobileLayout();
   const { addMaterial, removeMaterial, isMaterialAttached, isAtLimit } = useMaterialAttachment();
+  const isMaterialAttachedRef = useRef(isMaterialAttached);
+  const isAtLimitRef = useRef(isAtLimit);
+  useEffect(() => {
+    isMaterialAttachedRef.current = isMaterialAttached;
+    isAtLimitRef.current = isAtLimit;
+  }, [isMaterialAttached, isAtLimit]);
 
   const {
     currentProjectId, selectedItem, triggerFileTreeRefresh, activeProjectIdRef, mountedRef,
@@ -282,17 +426,73 @@ const FileTreePaneInner: React.FC<{
     }
   };
 
-  const handleToggleSnippet = (e: React.MouseEvent, node: FileTreeNode) => {
+  const handleToggleSnippet = useCallback((e: React.MouseEvent, node: FileTreeNode) => {
     e.stopPropagation();
-    if (isMaterialAttached(node.id)) {
+    if (isMaterialAttachedRef.current(node.id)) {
       removeMaterial(node.id);
       return;
     }
     const success = addMaterial(node.id, node.title);
-    if (!success && isAtLimit) {
+    if (!success && isAtLimitRef.current) {
       toast.info(t("editor:fileTree.maxMaterials", { max: MAX_ATTACHED_MATERIALS }));
     }
-  };
+  }, [addMaterial, removeMaterial, t]);
+
+  // Debounced hover/focus intent prefetch into preloadedFileCache (user/project-scoped, 10s TTL).
+  const prefetchTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const prefetchInFlightRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    const timers = prefetchTimersRef.current;
+    const inFlight = prefetchInFlightRef.current;
+    return () => {
+      for (const timer of timers.values()) clearTimeout(timer);
+      timers.clear();
+      inFlight.clear();
+    };
+  }, [currentProjectId]);
+
+  const cancelPrefetchFile = useCallback((fileId: string) => {
+    const timer = prefetchTimersRef.current.get(fileId);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      prefetchTimersRef.current.delete(fileId);
+    }
+  }, []);
+
+  const schedulePrefetchFile = useCallback((fileId: string) => {
+    if (!queryClient || !currentProjectId || typeof fileApi?.get !== "function") return;
+    if (peekPreloadedFile(queryClient, userId, currentProjectId, fileId)) return;
+    if (prefetchInFlightRef.current.has(fileId) || prefetchTimersRef.current.has(fileId)) return;
+
+    const projectIdAtSchedule = currentProjectId;
+    const timer = setTimeout(() => {
+      prefetchTimersRef.current.delete(fileId);
+      if (!mountedRef.current || activeProjectIdRef.current !== projectIdAtSchedule) return;
+      if (peekPreloadedFile(queryClient, userId, projectIdAtSchedule, fileId)) return;
+      if (prefetchInFlightRef.current.has(fileId)) return;
+
+      prefetchInFlightRef.current.add(fileId);
+      void fileApi.get(fileId)
+        .then((file) => {
+          if (!mountedRef.current || activeProjectIdRef.current !== projectIdAtSchedule) return;
+          if (file && file.project_id === projectIdAtSchedule) {
+            seedPreloadedFile(queryClient, userId, projectIdAtSchedule, file);
+          }
+        })
+        .catch(() => {
+          // Intent prefetch is best-effort; click load surfaces real errors.
+        })
+        .finally(() => {
+          prefetchInFlightRef.current.delete(fileId);
+        });
+    }, FILE_PREFETCH_DEBOUNCE_MS);
+    prefetchTimersRef.current.set(fileId, timer);
+  }, [activeProjectIdRef, currentProjectId, mountedRef, queryClient, userId]);
+
+  const addToChatLabel = t("editor:fileTree.addToChat");
+  const removeFromChatLabel = t("editor:fileTree.removeFromChat");
+  const deleteLabel = t("common:delete");
 
   const renderCreateRow = (node: FileTreeNode, depth: number) => {
     if (isCreating !== node.id) return null;
@@ -356,17 +556,39 @@ const FileTreePaneInner: React.FC<{
 
   const renderNode = (node: FileTreeNode, depth = 0): React.ReactNode => {
     const isFolder = node.file_type === "folder";
-    const isExpanded = expandedFolders.has(node.id);
     const isSelected = selectedItem?.id === node.id;
+    const attached = isMaterialAttached(node.id);
+
+    if (!isFolder) {
+      return (
+        <FileTreeLeafRow
+          key={node.id}
+          node={node}
+          depth={depth}
+          isMobileVariant={isMobileVariant}
+          isSelected={isSelected}
+          attached={attached}
+          onSelect={handleSelect}
+          onPrefetch={schedulePrefetchFile}
+          onCancelPrefetch={cancelPrefetchFile}
+          onToggleSnippet={handleToggleSnippet}
+          onDelete={handleDelete}
+          addToChatLabel={addToChatLabel}
+          removeFromChatLabel={removeFromChatLabel}
+          deleteLabel={deleteLabel}
+        />
+      );
+    }
+
+    const isExpanded = expandedFolders.has(node.id);
     const createFileType = getCreateFileType(node.title);
     const folderCreateLabel = `${t("common:create")} ${t(`common:fileTypes.${createFileType}`, { defaultValue: createFileType })}`;
-    const activateNode = () => (isFolder ? toggleFolder(node.id) : handleSelect(node.id, node.file_type, node.title));
-    const attached = isMaterialAttached(node.id);
+    const activateNode = () => toggleFolder(node.id);
     const actionBtnClass = isMobileVariant
       ? "min-h-[44px] min-w-[44px] p-2 rounded-lg flex items-center justify-center text-[hsl(var(--text-secondary))] hover:text-[hsl(var(--accent-primary))] active:bg-[hsl(var(--bg-tertiary))] touch-target"
       : "p-2 md:p-1 min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 flex items-center justify-center text-[hsl(var(--text-secondary))] hover:text-[hsl(var(--accent-primary))]";
 
-    const folderActions = isFolder && (
+    const folderActions = (
       <>
         <button
           type="button"
@@ -407,42 +629,6 @@ const FileTreePaneInner: React.FC<{
       </>
     );
 
-    const fileActions = !isFolder && (
-      <>
-        {node.file_type === "snippet" && (
-          <>
-            <button
-              type="button"
-              onClick={(e) => handleToggleSnippet(e, node)}
-              className={`${isMobileVariant ? "p-2 rounded-lg active:bg-[hsl(var(--bg-tertiary))] touch-target" : "p-2 md:p-1 min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 flex items-center justify-center"} ${
-                attached ? "text-[hsl(var(--accent-primary))]" : "text-[hsl(var(--text-secondary))] hover:text-[hsl(var(--accent-primary))]"
-              }`}
-              title={attached ? t("editor:fileTree.removeFromChat") : t("editor:fileTree.addToChat")}
-              aria-label={attached ? t("editor:fileTree.removeFromChat") : t("editor:fileTree.addToChat")}
-            >
-              {attached ? (
-                <Check key="attached" size={isMobileVariant ? 18 : 14} className="motion-icon-pop" />
-              ) : (
-                <MessageSquarePlus key="attach" size={isMobileVariant ? 18 : 14} className="motion-icon-pop" />
-              )}
-            </button>
-            <span aria-hidden="true" className={`mx-0.5 ${isMobileVariant ? "h-4 shrink-0" : "h-3.5"} w-px bg-[hsl(var(--separator-color))]`} />
-          </>
-        )}
-        <button
-          type="button"
-          onClick={(e) => handleDelete(e, node.id, node.title)}
-          className={isMobileVariant
-            ? "p-2 rounded-lg text-[hsl(var(--text-secondary))] hover:text-[hsl(var(--error-text))] active:bg-[hsl(var(--bg-tertiary))] touch-target"
-            : "p-2 md:p-1 min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 flex items-center justify-center text-[hsl(var(--text-secondary))] hover:text-[hsl(var(--error-text))]"}
-          title={t("common:delete")}
-          aria-label={t("common:delete")}
-        >
-          <Trash2 size={isMobileVariant ? 18 : 12} />
-        </button>
-      </>
-    );
-
     const emptyFolderLabel = isMaterialFolder(node)
       ? t("editor:fileTree.emptyMaterialFolder")
       : t("editor:fileTree.emptyFolder");
@@ -461,80 +647,63 @@ const FileTreePaneInner: React.FC<{
           role="treeitem"
           tabIndex={isMobileVariant ? undefined : 0}
           aria-level={isMobileVariant ? undefined : depth + 1}
-          aria-expanded={isFolder ? isExpanded : undefined}
-          aria-selected={!isFolder ? isSelected : undefined}
+          aria-expanded={isExpanded}
           className={isMobileVariant
-            ? `flex items-center gap-3 px-4 cursor-pointer transition-colors min-h-[44px] ${
-                isSelected && !isFolder
-                  ? "bg-[hsl(var(--accent-primary)/0.12)] text-[hsl(var(--accent-primary))] font-medium"
-                  : "text-[hsl(var(--text-primary))] active:bg-[hsl(var(--bg-tertiary))]"
-              }`
-            : `flex items-center gap-2 px-2 py-1.5 rounded-lg cursor-pointer group transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[hsl(var(--accent-primary))] ${
-                isSelected && !isFolder
-                  ? "bg-[hsl(var(--accent-primary)/0.12)] text-[hsl(var(--accent-primary))] font-medium"
-                  : "text-[hsl(var(--text-primary))] hover:bg-[hsl(var(--bg-tertiary))]"
-              }`}
+            ? "flex items-center gap-3 px-4 cursor-pointer transition-colors min-h-[44px] text-[hsl(var(--text-primary))] active:bg-[hsl(var(--bg-tertiary))]"
+            : "flex items-center gap-2 px-2 py-1.5 rounded-lg cursor-pointer group transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[hsl(var(--accent-primary))] text-[hsl(var(--text-primary))] hover:bg-[hsl(var(--bg-tertiary))]"}
           style={isMobileVariant ? { paddingLeft: `${12 + depth * 16}px` } : undefined}
           onClick={activateNode}
           onKeyDown={isMobileVariant ? undefined : (e) => {
             if (e.target !== e.currentTarget) return;
             if (e.key === "Enter" || e.key === " ") { e.preventDefault(); activateNode(); }
-            else if (isFolder && ((e.key === "ArrowRight" && !isExpanded) || (e.key === "ArrowLeft" && isExpanded))) { e.preventDefault(); toggleFolder(node.id); }
+            else if ((e.key === "ArrowRight" && !isExpanded) || (e.key === "ArrowLeft" && isExpanded)) { e.preventDefault(); toggleFolder(node.id); }
             else if (moveTreeFocus(e.currentTarget, e.key)) { e.preventDefault(); }
           }}
         >
-          {isFolder ? (
-            <ChevronRight size={isMobileVariant ? 20 : 14} aria-hidden="true" className={`text-[hsl(var(--text-secondary))] shrink-0 motion-chevron ${isExpanded ? "rotate-90" : ""}`} />
-          ) : (
-            <span className={isMobileVariant ? "w-5" : "w-3.5 shrink-0"} />
-          )}
-          <span className={`shrink-0 ${isSelected && !isFolder ? "text-[hsl(var(--accent-primary))]" : "text-[hsl(var(--text-secondary))]"}`}>
+          <ChevronRight size={isMobileVariant ? 20 : 14} aria-hidden="true" className={`text-[hsl(var(--text-secondary))] shrink-0 motion-chevron ${isExpanded ? "rotate-90" : ""}`} />
+          <span className="shrink-0 text-[hsl(var(--text-secondary))]">
             {renderFileIcon(node.file_type, isMobileVariant ? 20 : 16)}
           </span>
           <span className={`flex-1 min-w-0 truncate ${isMobileVariant ? "text-base font-medium" : ""}`}>{node.title}</span>
 
           {isMobileVariant ? (
             <>
-              {isFolder && <div className="flex items-center gap-0.5 shrink-0">{folderActions}</div>}
-              {isFolder && (
-                <span data-testid="file-tree-folder-count" className="min-w-[1.5rem] shrink-0 text-right text-sm tabular-nums text-[hsl(var(--text-secondary))]">
-                  {node.children?.length || 0}
-                </span>
-              )}
-              {fileActions}
+              <div className="flex items-center gap-0.5 shrink-0">{folderActions}</div>
+              <span data-testid="file-tree-folder-count" className="min-w-[1.5rem] shrink-0 text-right text-sm tabular-nums text-[hsl(var(--text-secondary))]">
+                {node.children?.length || 0}
+              </span>
             </>
           ) : (
             <>
               <div className={`${isMobile && (isDraftFolder(node) || isMaterialFolder(node)) ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"} flex items-center gap-0.5 shrink-0 transition-opacity`}>
                 {folderActions}
-                {fileActions}
               </div>
-              {isFolder && (
-                <span data-testid="file-tree-folder-count" className="min-w-[1.5rem] shrink-0 text-right text-xs tabular-nums text-[hsl(var(--text-secondary))]">
-                  {node.children?.length || 0}
-                </span>
-              )}
+              <span data-testid="file-tree-folder-count" className="min-w-[1.5rem] shrink-0 text-right text-xs tabular-nums text-[hsl(var(--text-secondary))]">
+                {node.children?.length || 0}
+              </span>
             </>
           )}
         </div>
 
         {isMobileVariant && renderCreateRow(node, depth)}
 
-        {isFolder && (
-          <AnimatedCollapse open={isExpanded} fast role={isMobileVariant ? undefined : "group"} className={isMobileVariant ? undefined : "mt-0.5"}>
-            {!isMobileVariant && renderCreateRow(node, depth)}
-            {node.children && node.children.length > 0 ? (
-              isMobileVariant ? <div>{node.children.map((child) => renderNode(child, depth + 1))}</div> : node.children.map((child) => renderNode(child, depth + 1))
-            ) : (isMobileVariant || treeHasFiles) && isCreating !== node.id ? (
-              <div
-                className={isMobileVariant ? "px-4 py-3 text-[hsl(var(--text-secondary))] text-sm italic" : "px-2 py-2 text-[hsl(var(--text-secondary))] text-xs italic"}
-                style={isMobileVariant ? { paddingLeft: `${28 + depth * 16}px` } : { marginLeft: 12 }}
-              >
-                {emptyFolderLabel}
-              </div>
-            ) : null}
-          </AnimatedCollapse>
-        )}
+        <AnimatedCollapse open={isExpanded} fast role={isMobileVariant ? undefined : "group"} className={isMobileVariant ? undefined : "mt-0.5"}>
+          {() => (
+            <>
+              {!isMobileVariant && renderCreateRow(node, depth)}
+              {node.children && node.children.length > 0 ? (
+                isMobileVariant ? <div>{node.children.map((child) => renderNode(child, depth + 1))}</div> : node.children.map((child) => renderNode(child, depth + 1))
+              ) : (isMobileVariant || treeHasFiles) && isCreating !== node.id ? (
+                <div
+                  className={isMobileVariant ? "px-4 py-3 text-[hsl(var(--text-secondary))] text-sm italic" : "px-2 py-2 text-[hsl(var(--text-secondary))] text-xs italic"}
+                  style={isMobileVariant ? { paddingLeft: `${28 + depth * 16}px` } : { marginLeft: 12 }}
+                >
+                  {emptyFolderLabel}
+                </div>
+              ) : null}
+            </>
+          )}
+        </AnimatedCollapse>
       </div>
     );
   };

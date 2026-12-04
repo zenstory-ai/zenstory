@@ -235,19 +235,29 @@ const WorkbenchLayoutContent: React.FC<
       }
     };
 
+    let frameId: number | null = null;
+    const scheduleMobileViewportUpdate = () => {
+      if (frameId !== null) return;
+      frameId = requestAnimationFrame(() => {
+        frameId = null;
+        updateMobileViewportState();
+      });
+    };
+
     updateMobileViewportState();
 
     const visualViewport = window.visualViewport;
-    visualViewport?.addEventListener("resize", updateMobileViewportState);
-    visualViewport?.addEventListener("scroll", updateMobileViewportState);
-    window.addEventListener("resize", updateMobileViewportState);
+    visualViewport?.addEventListener("resize", scheduleMobileViewportUpdate, { passive: true });
+    visualViewport?.addEventListener("scroll", scheduleMobileViewportUpdate, { passive: true });
+    window.addEventListener("resize", scheduleMobileViewportUpdate, { passive: true });
     document.addEventListener("focusin", updateMobileViewportState);
     document.addEventListener("focusout", updateMobileViewportState);
 
     return () => {
-      visualViewport?.removeEventListener("resize", updateMobileViewportState);
-      visualViewport?.removeEventListener("scroll", updateMobileViewportState);
-      window.removeEventListener("resize", updateMobileViewportState);
+      if (frameId !== null) cancelAnimationFrame(frameId);
+      visualViewport?.removeEventListener("resize", scheduleMobileViewportUpdate);
+      visualViewport?.removeEventListener("scroll", scheduleMobileViewportUpdate);
+      window.removeEventListener("resize", scheduleMobileViewportUpdate);
       document.removeEventListener("focusin", updateMobileViewportState);
       document.removeEventListener("focusout", updateMobileViewportState);
     };

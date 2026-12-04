@@ -57,3 +57,43 @@ declare module 'virtual:zenstory-locale-en-skills' {
   const resource: import('i18next').ResourceKey;
   export default resource;
 }
+
+declare module 'virtual:zenstory-locale-zh-chat' {
+  const resource: import('i18next').ResourceKey;
+  export default resource;
+}
+
+declare module 'virtual:zenstory-locale-en-chat' {
+  const resource: import('i18next').ResourceKey;
+  export default resource;
+}
+
+declare module 'virtual:zenstory-locale-zh-editor' {
+  const resource: import('i18next').ResourceKey;
+  export default resource;
+}
+
+declare module 'virtual:zenstory-locale-en-editor' {
+  const resource: import('i18next').ResourceKey;
+  export default resource;
+}
+
+declare module 'virtual:zenstory-locale-zh-settings' {
+  const resource: import('i18next').ResourceKey;
+  export default resource;
+}
+
+declare module 'virtual:zenstory-locale-en-settings' {
+  const resource: import('i18next').ResourceKey;
+  export default resource;
+}
+
+declare module 'virtual:zenstory-locale-zh-versions' {
+  const resource: import('i18next').ResourceKey;
+  export default resource;
+}
+
+declare module 'virtual:zenstory-locale-en-versions' {
+  const resource: import('i18next').ResourceKey;
+  export default resource;
+}

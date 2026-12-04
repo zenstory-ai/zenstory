@@ -296,11 +296,15 @@ export default defineConfig({
       // robots.txt 由 public/robots.txt 单独管理
       generateRobotsTxt: false,
     }),
-    visualizer({
-      open: false,
-      gzipSize: true,
-      brotliSize: true,
-    }),
+    ...(process.env.ANALYZE === 'true'
+      ? [
+          visualizer({
+            open: false,
+            gzipSize: true,
+            brotliSize: true,
+          }),
+        ]
+      : []),
   ],
   build: {
     // 代码分割配置

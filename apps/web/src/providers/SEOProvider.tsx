@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useState, useEffect } from 'react';
+import React, { createContext, useCallback, useContext, useMemo, useState, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { pageSEOConfig, defaultSEOConfig } from '../lib/seo-config';
@@ -188,8 +188,13 @@ export function SEOProvider({ children }: { children: React.ReactNode }) {
     setSeoConfig(prev => ({ ...prev, ...updates }));
   }, []);
 
+  const contextValue = useMemo(
+    () => ({ seoConfig, updateSEO }),
+    [seoConfig, updateSEO],
+  );
+
   return (
-    <SEOContext.Provider value={{ seoConfig, updateSEO }}>
+    <SEOContext.Provider value={contextValue}>
       {children}
     </SEOContext.Provider>
   );
