@@ -1494,13 +1494,10 @@ def list_chat_feedback_votes(
     if has_chat_message_archive_table(session.connection()):
         models_to_scan.append(ChatMessageArchive)
 
-    def _hydrate_ids(
+    def _scan_model_votes(
         model: type[ChatMessage] | type[ChatMessageArchive],
-        target_ids: list[str],
+        filters: tuple[Any, ...],
     ) -> tuple[int, int, Counter[str], list[dict[str, Any]], set[str]]:
-        if not target_ids:
-            return 0, 0, Counter(), [], set()
-        id_filters = (col(model.id).in_(target_ids),)
         scanned: tuple[int, int, Counter[str], list[dict[str, Any]], set[str]] | None = None
         if _is_postgres_session(session):
             pg_stmt = (
@@ -1515,7 +1512,7 @@ def list_chat_feedback_votes(
                 )
                 .join(ChatSession, ChatSession.id == model.session_id)
                 .join(User, User.id == ChatSession.user_id)
-                .where(*id_filters)
+                .where(*filters)
             )
             try:
                 with session.begin_nested():
@@ -1533,10 +1530,27 @@ def list_chat_feedback_votes(
                 )
                 .join(ChatSession, ChatSession.id == model.session_id)
                 .join(User, User.id == ChatSession.user_id)
-                .where(*id_filters)
+                .where(*filters)
             )
             scanned = _scan_votes(portable_stmt, yield_per=_STREAM_CHAT_BATCH_SIZE)
         return scanned
+
+    def _window_feedback_filters(
+        model: type[ChatMessage] | type[ChatMessageArchive],
+    ) -> tuple[Any, ...]:
+        feedback_match = (
+            func.strpos(model.message_metadata, '"feedback"') > 0
+            if _is_postgres(session)
+            else col(model.message_metadata).contains('"feedback"')
+        )
+        return (
+            User.is_superuser.is_(False),
+            model.role == "assistant",
+            model.created_at >= start,
+            model.created_at < end,
+            model.message_metadata.is_not(None),
+            feedback_match,
+        )
 
     with admin_read_statement_timeout(session):
         # Fast path: drive counts and voted message_ids from narrow chat_message_ux_summary
@@ -1579,7 +1593,9 @@ def list_chat_feedback_votes(
             for model in models_to_scan:
                 if not remaining_ids:
                     break
-                _, _, _, entries_part, batch_seen = _hydrate_ids(model, remaining_ids)
+                _, _, _, entries_part, batch_seen = _scan_model_votes(
+                    model, (col(model.id).in_(remaining_ids),)
+                )
                 entries.extend(entries_part)
                 seen_message_ids.update(batch_seen)
                 remaining_ids = [mid for mid in remaining_ids if mid not in seen_message_ids]
@@ -1588,40 +1604,16 @@ def list_chat_feedback_votes(
             for msg_id, _, _ in summary_vote_rows:
                 seen_message_ids.add(msg_id)
 
-            # Lightweight anti-join for any un-backfilled rows in the window.
+            # Single-query anti-join + PG JSON projection for any un-backfilled legacy rows.
             for model in models_to_scan:
-                feedback_match = (
-                    func.strpos(model.message_metadata, '"feedback"') > 0
-                    if _is_postgres(session)
-                    else col(model.message_metadata).contains('"feedback"')
+                unbackfilled_filters = (
+                    *_window_feedback_filters(model),
+                    ~exists(
+                        select(literal(1)).where(ChatMessageUxSummary.message_id == model.id)
+                    ),
                 )
-                unbackfilled_vote_ids = list(
-                    session.exec(
-                        select(model.id)
-                        .join(ChatSession, ChatSession.id == model.session_id)
-                        .join(User, User.id == ChatSession.user_id)
-                        .where(
-                            User.is_superuser.is_(False),
-                            model.role == "assistant",
-                            model.created_at >= start,
-                            model.created_at < end,
-                            model.message_metadata.is_not(None),
-                            feedback_match,
-                            ~exists(
-                                select(literal(1)).where(
-                                    ChatMessageUxSummary.message_id == model.id
-                                )
-                            ),
-                        )
-                    ).all()
-                )
-                unbackfilled_vote_ids = [
-                    mid for mid in unbackfilled_vote_ids if mid not in seen_message_ids
-                ]
-                if not unbackfilled_vote_ids:
-                    continue
-                up_part, down_part, presets_part, entries_part, batch_seen = _hydrate_ids(
-                    model, unbackfilled_vote_ids
+                up_part, down_part, presets_part, entries_part, batch_seen = _scan_model_votes(
+                    model, unbackfilled_filters
                 )
                 up_count += up_part
                 down_count += down_part
@@ -1632,58 +1624,9 @@ def list_chat_feedback_votes(
             # Fallback when chat_message_ux_summary has no votes in this window
             # (e.g. un-backfilled legacy rows or empty window).
             for model in models_to_scan:
-                feedback_match = (
-                    func.strpos(model.message_metadata, '"feedback"') > 0
-                    if _is_postgres(session)
-                    else col(model.message_metadata).contains('"feedback"')
+                up_part, down_part, presets_part, entries_part, batch_seen = _scan_model_votes(
+                    model, _window_feedback_filters(model)
                 )
-                base_filters = (
-                    User.is_superuser.is_(False),
-                    model.role == "assistant",
-                    model.created_at >= start,
-                    model.created_at < end,
-                    model.message_metadata.is_not(None),
-                    feedback_match,
-                )
-
-                scanned: tuple[int, int, Counter[str], list[dict[str, Any]], set[str]] | None = None
-                if _is_postgres_session(session):
-                    pg_stmt = (
-                        select(
-                            model.id,
-                            model.created_at,
-                            literal_column(_pg_projected_feedback_sql(model.__tablename__)).label(
-                                "projected_feedback"
-                            ),
-                            User.id,
-                            User.username,
-                        )
-                        .join(ChatSession, ChatSession.id == model.session_id)
-                        .join(User, User.id == ChatSession.user_id)
-                        .where(*base_filters)
-                    )
-                    try:
-                        with session.begin_nested():
-                            scanned = _scan_votes(pg_stmt, yield_per=_STREAM_PG_PROJECTED_BATCH_SIZE)
-                    except DataError:
-                        scanned = None
-
-                if scanned is None:
-                    portable_stmt = (
-                        select(
-                            model.id,
-                            model.created_at,
-                            model.message_metadata,
-                            User.id,
-                            User.username,
-                        )
-                        .join(ChatSession, ChatSession.id == model.session_id)
-                        .join(User, User.id == ChatSession.user_id)
-                        .where(*base_filters)
-                    )
-                    scanned = _scan_votes(portable_stmt, yield_per=_STREAM_CHAT_BATCH_SIZE)
-
-                up_part, down_part, presets_part, entries_part, batch_seen = scanned
                 up_count += up_part
                 down_count += down_part
                 preset_counter.update(presets_part)
