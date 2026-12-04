@@ -9,7 +9,6 @@ Decimal only for the response.
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any, Literal
@@ -30,6 +29,12 @@ from models.llm_usage import (
     has_usage_tokens,
 )
 from services.infra.admin_analytics_cache import admin_read_statement_timeout
+from services.usage.admin_metrics_common import (
+    basic_distribution as _distribution,
+)
+from services.usage.admin_metrics_common import (
+    is_postgres as _is_postgres,
+)
 from services.usage.pricing import (
     BEIJING_TZ_NAME,
     CHINA_PUBLIC_HOLIDAY_RANGES,
@@ -64,11 +69,6 @@ class Period:
     @property
     def utc_bounds(self) -> tuple[datetime, datetime]:
         return beijing_range_utc(self.first_day, self.last_day)
-
-
-def _is_postgres(session: Session) -> bool:
-    bind = session.get_bind()
-    return bind is not None and bind.dialect.name == "postgresql"
 
 
 def window_period(window: UsageWindow, now: datetime | None = None) -> Period:
@@ -468,19 +468,6 @@ def get_user_daily_usage(
 # retries stay inside one attempt). Rows written before the metric columns, and
 # call sites that do not report them (material flows), have outcome NULL:
 # counted as "not recorded", never as success or zero.
-
-
-def _percentile(sorted_values: list[int], fraction: float) -> int | None:
-    """Nearest-rank percentile of an ascending list (None when empty)."""
-    if not sorted_values:
-        return None
-    rank = max(1, math.ceil(fraction * len(sorted_values)))
-    return sorted_values[rank - 1]
-
-
-def _distribution(values: list[int]) -> dict[str, int | None]:
-    ordered = sorted(values)
-    return {"p50": _percentile(ordered, 0.5), "p95": _percentile(ordered, 0.95), "samples": len(ordered)}
 
 
 @dataclass

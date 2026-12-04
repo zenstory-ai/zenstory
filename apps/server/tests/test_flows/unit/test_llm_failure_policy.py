@@ -130,11 +130,10 @@ def test_unparsable_output_is_not_retried():
 
 @pytest.mark.unit
 def test_synopsis_prompt_asks_for_escaped_newlines():
-    from pathlib import Path
+    from prompts import get_prompt
 
-    templates = Path(__file__).resolve().parents[3] / "prompts" / "templates"
-    for name in ("web_long/novel_synopsis.j2", "web_short/novel_synopsis.j2"):
-        text = (templates / name).read_text(encoding="utf-8")
+    for novel_type in ("web_long", "web_short"):
+        text = get_prompt("novel_synopsis", novel_type=novel_type)
         assert "解析端已兼容" not in text
         assert "\\n 表示换行" in text
 
