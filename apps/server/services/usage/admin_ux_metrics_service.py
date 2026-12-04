@@ -27,9 +27,7 @@ Beijing calendar boundaries, matching ``admin_growth_service.py``.
 
 from __future__ import annotations
 
-import math
 from collections import Counter
-from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -38,7 +36,6 @@ from sqlalchemy.exc import DataError
 from sqlmodel import Session, col, func, select
 
 from config.datetime_utils import (
-    BEIJING_TIMEZONE,
     beijing_day_bounds,
     normalize_datetime_to_utc,
     utcnow,
@@ -67,6 +64,39 @@ from models.llm_usage import (
     has_usage_tokens,
 )
 from services.infra.admin_analytics_cache import admin_read_statement_timeout
+from services.usage.admin_metrics_common import (
+    WindowPeriod as UxPeriod,
+)
+from services.usage.admin_metrics_common import (
+    beijing_day_iso as _beijing_day_iso,
+)
+from services.usage.admin_metrics_common import (
+    beijing_window_days,
+)
+from services.usage.admin_metrics_common import (
+    delta_float as _delta_float,
+)
+from services.usage.admin_metrics_common import (
+    delta_int as _delta_int,
+)
+from services.usage.admin_metrics_common import (
+    is_postgres as _is_postgres,
+)
+from services.usage.admin_metrics_common import (
+    percentile as _percentile,
+)
+from services.usage.admin_metrics_common import (
+    period_key_for_ts as _period_key_for_ts,
+)
+from services.usage.admin_metrics_common import (
+    rate as _rate,
+)
+from services.usage.admin_metrics_common import (
+    two_period_condition as _two_period_condition,
+)
+from services.usage.admin_metrics_common import (
+    window_periods as _periods,
+)
 from services.usage.pricing import beijing_day_bucket_case
 
 UX_HEALTH_DAYS = (7, 14, 30)
@@ -115,73 +145,8 @@ _TTFV_EVENTS = (
 )
 
 
-@dataclass(frozen=True)
-class UxPeriod:
-    start: datetime
-    end: datetime
-
-    @property
-    def naive_bounds(self) -> tuple[datetime, datetime]:
-        return self.start.replace(tzinfo=None), self.end.replace(tzinfo=None)
-
-
-def _is_postgres(session: Session) -> bool:
-    bind = session.get_bind() if hasattr(session, "get_bind") else None
-    return getattr(getattr(bind, "dialect", None), "name", "") == "postgresql"
-
-
 def _is_postgres_session(session: Session) -> bool:
     return _is_postgres(session)
-
-
-def _periods(days: int, now: datetime) -> tuple[UxPeriod, UxPeriod]:
-    current_start = beijing_day_bounds(now - timedelta(days=days - 1))[0]
-    current = UxPeriod(current_start, normalize_datetime_to_utc(now))
-    previous = UxPeriod(
-        current.start - timedelta(days=days),
-        current.end - timedelta(days=days),
-    )
-    return current, previous
-
-
-def _two_period_condition(
-    column: Any,
-    curr_start: datetime,
-    curr_end: datetime,
-    prev_start: datetime,
-    prev_end: datetime,
-) -> Any:
-    return or_(
-        and_(column >= prev_start, column < prev_end),
-        and_(column >= curr_start, column < curr_end),
-    )
-
-
-def _period_key_for_ts(
-    ts: datetime,
-    curr_start: datetime,
-    curr_end: datetime,
-    prev_start: datetime,
-    prev_end: datetime,
-) -> str | None:
-    naive = ts.replace(tzinfo=None) if ts.tzinfo is not None else ts
-    if curr_start <= naive < curr_end:
-        return "current"
-    if prev_start <= naive < prev_end:
-        return "previous"
-    return None
-
-
-def _rate(numerator: int, denominator: int) -> float | None:
-    return round(numerator / denominator, 4) if denominator > 0 else None
-
-
-def _percentile(values: list[int], fraction: float) -> int | None:
-    if not values:
-        return None
-    ordered = sorted(values)
-    rank = max(1, math.ceil(fraction * len(ordered)))
-    return ordered[rank - 1]
 
 
 def _median_float(values: list[float]) -> float | None:
@@ -191,18 +156,6 @@ def _median_float(values: list[float]) -> float | None:
     mid = len(ordered) // 2
     median = ordered[mid] if len(ordered) % 2 == 1 else (ordered[mid - 1] + ordered[mid]) / 2.0
     return round(median, 1)
-
-
-def _delta_float(current: float | None, previous: float | None) -> float | None:
-    if current is None or previous is None:
-        return None
-    return round(current - previous, 4)
-
-
-def _delta_int(current: int | None, previous: int | None) -> int | None:
-    if current is None or previous is None:
-        return None
-    return current - previous
 
 
 _parse_json_dict = parse_json_dict
@@ -217,10 +170,6 @@ def _parse_iso_utc(raw: Any) -> datetime | None:
     except ValueError:
         return None
     return normalize_datetime_to_utc(parsed)
-
-
-def _beijing_day_iso(ts: datetime) -> str:
-    return normalize_datetime_to_utc(ts).astimezone(BEIJING_TIMEZONE).date().isoformat()
 
 
 _classify_round = classify_round
@@ -248,12 +197,7 @@ def _extract_feedback(metadata: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def _build_daily_skeleton(period: UxPeriod, *, days: int) -> tuple[list[date], dict[str, dict[str, Any]]]:
-    first_day = normalize_datetime_to_utc(period.start).astimezone(BEIJING_TIMEZONE).date()
-    day_list = [
-        first_day + timedelta(days=offset)
-        for offset in range(days)
-        if period.start + timedelta(days=offset) < period.end
-    ]
+    day_list = beijing_window_days(period, days)
     buckets: dict[str, dict[str, Any]] = {
         day.isoformat(): {
             "date": day,
@@ -450,190 +394,6 @@ def _empty_round_stats() -> dict[str, Any]:
     }
 
 
-def _query_tool_card_metrics_postgres_for_ids(
-    session: Session,
-    current: UxPeriod,
-    message_ids: list[str],
-    round_stats: dict[str, dict[str, Any]],
-    daily_buckets: dict[str, dict[str, Any]],
-) -> bool:
-    """Aggregate AI edit undo & delete restore cards in PostgreSQL for un-backfilled IDs."""
-    curr_start, curr_end = current.naive_bounds
-    try:
-        with session.begin_nested():
-            rows = session.execute(
-                text(
-                    r"""
-                    WITH candidate_msgs AS (
-                        SELECT
-                            CASE
-                                WHEN cm.created_at >= :curr_start AND cm.created_at < :curr_end THEN 'current'
-                                ELSE 'previous'
-                            END AS period_key,
-                            to_char((cm.created_at AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD') AS bj_day,
-                            cm.tool_calls::json AS calls
-                        FROM chat_message cm
-                        WHERE cm.id = ANY(:ids)
-                          AND cm.tool_calls IS NOT NULL
-                          AND left(ltrim(cm.tool_calls, E' \t\r\n'), 1) = '['
-                          AND (
-                              strpos(cm.tool_calls, '"edit_file"') > 0
-                              OR strpos(cm.tool_calls, '"write_chapter"') > 0
-                              OR strpos(cm.tool_calls, '"batch_replace_files"') > 0
-                              OR strpos(cm.tool_calls, '"delete_file"') > 0
-                          )
-                    ),
-                    expanded AS (
-                        SELECT
-                            c.period_key,
-                            c.bj_day,
-                            elem,
-                            CASE
-                                WHEN json_typeof(elem->'result') = 'object'
-                                     AND json_typeof(elem->'result'->'data') = 'object'
-                                THEN elem->'result'->'data'
-                                ELSE elem->'result'
-                            END AS data
-                        FROM candidate_msgs c
-                        CROSS JOIN LATERAL json_array_elements(c.calls) AS elem
-                        WHERE json_typeof(c.calls) = 'array'
-                          AND json_typeof(elem) = 'object'
-                          AND lower(btrim(COALESCE(elem->>'status', ''))) NOT IN ('error', 'failed', 'pending')
-                          AND (
-                              (elem->'error') IS NULL
-                              OR json_typeof(elem->'error') = 'null'
-                              OR (json_typeof(elem->'error') = 'boolean' AND (elem->>'error') = 'false')
-                              OR (json_typeof(elem->'error') = 'string' AND (elem->>'error') = '')
-                              OR (json_typeof(elem->'error') = 'number' AND (elem->>'error')::numeric = 0)
-                              OR (json_typeof(elem->'error') = 'array' AND json_array_length(elem->'error') = 0)
-                              OR (json_typeof(elem->'error') = 'object' AND (elem->'error')::text = '{}')
-                          )
-                    )
-                    SELECT
-                        period_key,
-                        CASE WHEN period_key = 'current' THEN bj_day ELSE NULL END AS bj_day,
-                        COALESCE(SUM(ec.edit_cards), 0) AS edit_cards,
-                        COALESCE(SUM(ec.edit_undone), 0) AS edit_undone,
-                        COUNT(*) FILTER (
-                            WHERE json_typeof(elem->'name') = 'string'
-                              AND (elem->>'name') = 'delete_file'
-                              AND (
-                                  (json_typeof(elem->'result') = 'boolean' AND (elem->>'result') = 'true')
-                                  OR (
-                                      json_typeof(data) = 'object'
-                                      AND (data->'error') IS NULL
-                                      AND (
-                                          (json_typeof(data->'mutation_applied') = 'boolean' AND (data->>'mutation_applied') = 'true')
-                                          OR (json_typeof(data->'restored') = 'boolean' AND (data->>'restored') = 'true')
-                                          OR ((data->'deleted_at') IS NOT NULL AND json_typeof(data->'deleted_at') <> 'null')
-                                      )
-                                  )
-                              )
-                        ) AS delete_cards,
-                        COUNT(*) FILTER (
-                            WHERE json_typeof(elem->'name') = 'string'
-                              AND (elem->>'name') = 'delete_file'
-                              AND json_typeof(data) = 'object'
-                              AND (data->'error') IS NULL
-                              AND json_typeof(data->'restored') = 'boolean'
-                              AND (data->>'restored') = 'true'
-                        ) AS delete_restored
-                    FROM expanded
-                    CROSS JOIN LATERAL (
-                        SELECT
-                            CASE
-                                WHEN json_typeof(elem->'name') = 'string'
-                                     AND (elem->>'name') IN ('edit_file', 'write_chapter')
-                                     AND json_typeof(data) = 'object'
-                                     AND json_typeof(data->'undo') = 'object'
-                                THEN 1
-                                WHEN json_typeof(elem->'name') = 'string'
-                                     AND (elem->>'name') = 'batch_replace_files'
-                                     AND json_typeof(data) = 'object'
-                                     AND NOT COALESCE(
-                                         json_typeof(data->'dry_run') = 'boolean' AND (data->>'dry_run') = 'true',
-                                         FALSE
-                                     )
-                                     AND (
-                                         CASE
-                                             WHEN json_typeof(data->'modified_files') = 'number'
-                                             THEN (data->>'modified_files')::numeric <> 0
-                                             ELSE TRUE
-                                         END
-                                     )
-                                     AND json_typeof(data->'files') = 'array'
-                                THEN (
-                                    SELECT COUNT(*)::int
-                                    FROM json_array_elements(data->'files') AS f
-                                    WHERE json_typeof(f) = 'object'
-                                      AND json_typeof(f->'undo') = 'object'
-                                )
-                                ELSE 0
-                            END AS edit_cards,
-                            CASE
-                                WHEN json_typeof(elem->'name') = 'string'
-                                     AND (elem->>'name') IN ('edit_file', 'write_chapter')
-                                     AND json_typeof(data) = 'object'
-                                     AND json_typeof(data->'undo') = 'object'
-                                     AND json_typeof(data->'undo'->'undone') = 'boolean'
-                                     AND (data->'undo'->>'undone') = 'true'
-                                THEN 1
-                                WHEN json_typeof(elem->'name') = 'string'
-                                     AND (elem->>'name') = 'batch_replace_files'
-                                     AND json_typeof(data) = 'object'
-                                     AND NOT COALESCE(
-                                         json_typeof(data->'dry_run') = 'boolean' AND (data->>'dry_run') = 'true',
-                                         FALSE
-                                     )
-                                     AND (
-                                         CASE
-                                             WHEN json_typeof(data->'modified_files') = 'number'
-                                             THEN (data->>'modified_files')::numeric <> 0
-                                             ELSE TRUE
-                                         END
-                                     )
-                                     AND json_typeof(data->'files') = 'array'
-                                THEN (
-                                    SELECT COUNT(*)::int
-                                    FROM json_array_elements(data->'files') AS f
-                                    WHERE json_typeof(f) = 'object'
-                                      AND json_typeof(f->'undo') = 'object'
-                                      AND json_typeof(f->'undo'->'undone') = 'boolean'
-                                      AND (f->'undo'->>'undone') = 'true'
-                                )
-                                ELSE 0
-                            END AS edit_undone
-                    ) ec
-                    GROUP BY 1, 2
-                    """
-                ),
-                {
-                    "curr_start": curr_start,
-                    "curr_end": curr_end,
-                    "ids": message_ids,
-                },
-            ).all()
-    except DataError:
-        return False
-
-    for period_key, bj_day, edit_cards, edit_undone, delete_cards, delete_restored in rows:
-        target = round_stats[period_key]
-        m_edit = int(edit_cards or 0)
-        m_undone = int(edit_undone or 0)
-        m_del = int(delete_cards or 0)
-        m_restored = int(delete_restored or 0)
-        target["ai_edit_cards"] += m_edit
-        target["ai_edit_undone"] += m_undone
-        target["ai_delete_cards"] += m_del
-        target["ai_delete_restored"] += m_restored
-        if period_key == "current" and bj_day:
-            bucket = daily_buckets.get(bj_day)
-            if bucket is not None:
-                bucket["edit_cards"] += m_edit
-                bucket["edit_undone"] += m_undone
-    return True
-
-
 def _merge_missing_round_and_tool_metrics(
     session: Session,
     current: UxPeriod,
@@ -748,11 +508,6 @@ def _merge_missing_round_and_tool_metrics(
             bucket["feedback_up"] += delta[3]
 
         # Tool cards scan (strictly decoupled from message_metadata).
-        if _is_postgres(session) and _query_tool_card_metrics_postgres_for_ids(
-            session, current, id_chunk, stats, daily_buckets
-        ):
-            continue
-
         tool_rows = session.exec(
             select(
                 ChatMessage.created_at,
@@ -1340,51 +1095,28 @@ def _assemble_period_metrics(
     }
 
 
+_DELTA_INT_KEYS = ("ttft_p50_ms", "ttft_p95_ms", "chapters_written", "net_words_written")
+_DELTA_FLOAT_KEYS = (
+    "ttft_slow_tail_rate",
+    "duration_slow_tail_rate",
+    "prompt_cache_hit_rate",
+    "healthy_round_rate",
+    "user_stopped_rate",
+    "client_disconnected_rate",
+    "abnormal_stop_rate",
+    "ai_edit_undo_rate",
+    "ai_delete_restore_rate",
+    "thumbs_up_rate",
+    "ttfv_p50_minutes",
+    "w1_retention_rate",
+    "mobile_share",
+)
+
+
 def _compute_delta(current: dict[str, Any], previous: dict[str, Any]) -> dict[str, Any]:
     return {
-        "ttft_p50_ms": _delta_int(current["ttft_p50_ms"], previous["ttft_p50_ms"]),
-        "ttft_p95_ms": _delta_int(current["ttft_p95_ms"], previous["ttft_p95_ms"]),
-        "ttft_slow_tail_rate": _delta_float(
-            current["ttft_slow_tail_rate"], previous["ttft_slow_tail_rate"]
-        ),
-        "duration_slow_tail_rate": _delta_float(
-            current["duration_slow_tail_rate"], previous["duration_slow_tail_rate"]
-        ),
-        "prompt_cache_hit_rate": _delta_float(
-            current["prompt_cache_hit_rate"], previous["prompt_cache_hit_rate"]
-        ),
-        "healthy_round_rate": _delta_float(
-            current["healthy_round_rate"], previous["healthy_round_rate"]
-        ),
-        "user_stopped_rate": _delta_float(
-            current["user_stopped_rate"], previous["user_stopped_rate"]
-        ),
-        "client_disconnected_rate": _delta_float(
-            current["client_disconnected_rate"], previous["client_disconnected_rate"]
-        ),
-        "abnormal_stop_rate": _delta_float(
-            current["abnormal_stop_rate"], previous["abnormal_stop_rate"]
-        ),
-        "ai_edit_undo_rate": _delta_float(
-            current["ai_edit_undo_rate"], previous["ai_edit_undo_rate"]
-        ),
-        "ai_delete_restore_rate": _delta_float(
-            current["ai_delete_restore_rate"], previous["ai_delete_restore_rate"]
-        ),
-        "thumbs_up_rate": _delta_float(current["thumbs_up_rate"], previous["thumbs_up_rate"]),
-        "ttfv_p50_minutes": _delta_float(
-            current["ttfv_p50_minutes"], previous["ttfv_p50_minutes"]
-        ),
-        "w1_retention_rate": _delta_float(
-            current["w1_retention_rate"], previous["w1_retention_rate"]
-        ),
-        "chapters_written": _delta_int(
-            current["chapters_written"], previous["chapters_written"]
-        ),
-        "net_words_written": _delta_int(
-            current["net_words_written"], previous["net_words_written"]
-        ),
-        "mobile_share": _delta_float(current["mobile_share"], previous["mobile_share"]),
+        **{k: _delta_int(current[k], previous[k]) for k in _DELTA_INT_KEYS},
+        **{k: _delta_float(current[k], previous[k]) for k in _DELTA_FLOAT_KEYS},
     }
 
 

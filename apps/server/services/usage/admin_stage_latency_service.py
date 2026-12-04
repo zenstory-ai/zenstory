@@ -34,6 +34,18 @@ from models.file_version import (
     FileVersion,
 )
 from services.infra.admin_analytics_cache import admin_read_statement_timeout
+from services.usage.admin_metrics_common import (
+    basic_distribution as _basic_distribution,
+)
+from services.usage.admin_metrics_common import (
+    is_postgres as _is_postgres,
+)
+from services.usage.admin_metrics_common import (
+    percentile as _percentile,
+)
+from services.usage.admin_metrics_common import (
+    rate as _rate,
+)
 from services.usage.admin_usage_service import Period, trailing_period
 from services.usage.pricing import BEIJING_TZ_NAME, beijing_day_bucket_case, beijing_today
 from utils.logger import get_logger
@@ -55,11 +67,6 @@ def _default_session_factory() -> Session:
 
 # Tests point this at their own database (see tests/conftest.py).
 _session_factory: SessionFactory = _default_session_factory
-
-
-def _is_postgres(session: Session) -> bool:
-    bind = session.get_bind()
-    return bind is not None and bind.dialect.name == "postgresql"
 
 
 def _bounded_str(value: Any, max_len: int) -> str | None:
@@ -208,38 +215,18 @@ def record_agent_round_metric(
 # ---------------------------------------------------------------------------
 
 
-def _percentile(sorted_values: list[int], fraction: float) -> int | None:
-    if not sorted_values:
-        return None
-    rank = max(1, math.ceil(fraction * len(sorted_values)))
-    return sorted_values[rank - 1]
-
-
-def _rate(numerator: int, denominator: int) -> float | None:
-    return round(numerator / denominator, 4) if denominator > 0 else None
-
-
-def _basic_distribution(values: list[int]) -> dict[str, int | None]:
-    ordered = sorted(values)
-    return {
-        "p50": _percentile(ordered, 0.50),
-        "p95": _percentile(ordered, 0.95),
-        "samples": len(ordered),
-    }
-
-
 def _slow_tail_distribution(values: list[int], *, include_p90: bool = False) -> dict[str, Any]:
     ordered = sorted(values)
     slow_count = sum(1 for item in ordered if item >= SLOW_TAIL_THRESHOLD_MS)
     payload: dict[str, Any] = {
-        "p50": _percentile(ordered, 0.50),
-        "p95": _percentile(ordered, 0.95),
+        "p50": _percentile(ordered, 0.50, presorted=True),
+        "p95": _percentile(ordered, 0.95, presorted=True),
         "samples": len(ordered),
         "slow_count": slow_count,
         "slow_rate": _rate(slow_count, len(ordered)),
     }
     if include_p90:
-        payload["p90"] = _percentile(ordered, 0.90)
+        payload["p90"] = _percentile(ordered, 0.90, presorted=True)
     return payload
 
 
