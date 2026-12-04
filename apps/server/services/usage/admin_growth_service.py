@@ -11,16 +11,13 @@ aggregates for the current period and combining current/prior scans.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import and_, case, literal, or_
+from sqlalchemy import and_, case, literal
 from sqlmodel import Session, func, select
 
 from config.datetime_utils import (
-    BEIJING_TIMEZONE,
-    beijing_day_bounds,
     normalize_datetime_to_utc,
     utcnow,
 )
@@ -29,6 +26,22 @@ from models.llm_usage import LLM_USAGE_SOURCE_SUGGEST, LLMUsageEvent, has_usage_
 from models.payment import PaymentOrder
 from models.subscription import SubscriptionHistory
 from services.infra.admin_analytics_cache import admin_read_statement_timeout
+from services.usage.admin_metrics_common import (
+    WindowPeriod as GrowthPeriod,
+)
+from services.usage.admin_metrics_common import (
+    beijing_day_iso,
+    beijing_window_days,
+)
+from services.usage.admin_metrics_common import (
+    rate as _rate,
+)
+from services.usage.admin_metrics_common import (
+    two_period_condition as _two_period_condition,
+)
+from services.usage.admin_metrics_common import (
+    window_periods as _periods,
+)
 from services.usage.pricing import beijing_day_bucket_case
 
 GROWTH_DAYS = (7, 14, 30)
@@ -44,45 +57,6 @@ def _revenue_by_currency_map(cny_cents: int, usd_cents: int) -> dict[str, int]:
     if usd_cents:
         totals["USD"] = usd_cents
     return totals
-
-
-@dataclass(frozen=True)
-class GrowthPeriod:
-    start: datetime
-    end: datetime
-
-    @property
-    def naive_bounds(self) -> tuple[datetime, datetime]:
-        return self.start.replace(tzinfo=None), self.end.replace(tzinfo=None)
-
-
-def _periods(days: int, now: datetime) -> tuple[GrowthPeriod, GrowthPeriod]:
-    current_start = beijing_day_bounds(now - timedelta(days=days - 1))[0]
-    current = GrowthPeriod(current_start, normalize_datetime_to_utc(now))
-    # Shift both bounds by the requested number of Beijing calendar days. This
-    # compares the same weekday/time-of-day slice and keeps durations identical.
-    previous = GrowthPeriod(
-        current.start - timedelta(days=days),
-        current.end - timedelta(days=days),
-    )
-    return current, previous
-
-
-def _rate(numerator: int, denominator: int) -> float | None:
-    return round(numerator / denominator, 4) if denominator else None
-
-
-def _two_period_condition(
-    column: Any,
-    curr_start: datetime,
-    curr_end: datetime,
-    prev_start: datetime,
-    prev_end: datetime,
-) -> Any:
-    return or_(
-        and_(column >= prev_start, column < prev_end),
-        and_(column >= curr_start, column < curr_end),
-    )
 
 
 def _day_or_prev_bucket(
@@ -154,13 +128,8 @@ def get_growth_dashboard(
     curr_start, curr_end = current.naive_bounds
     prev_start, prev_end = previous.naive_bounds
 
-    first_day = normalize_datetime_to_utc(current.start).astimezone(BEIJING_TIMEZONE).date()
-    day_list = [first_day + timedelta(days=offset) for offset in range(days)]
-    entries = [
-        _empty_daily(day)
-        for offset, day in enumerate(day_list)
-        if current.start + timedelta(days=offset) < current.end
-    ]
+    day_list = beijing_window_days(current, days)
+    entries = [_empty_daily(day) for day in day_list]
     by_day = {entry["date"].isoformat(): entry for entry in entries}
 
     customer = User.is_superuser.is_(False)
@@ -395,7 +364,7 @@ def get_growth_dashboard(
             c_bucket["events"] += 1
             c_bucket["user_ids"].add(user_id)
 
-            local_day = normalize_datetime_to_utc(created_at).astimezone(BEIJING_TIMEZONE).date().isoformat()
+            local_day = beijing_day_iso(created_at)
             entry = by_day.get(local_day)
             if entry is not None:
                 entry["grant_upgrade_events"] += 1

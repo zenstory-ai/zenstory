@@ -132,18 +132,22 @@ def get_skill_review_resources(
     )
 
 
-@router.post("/skills/{skill_id}/approve")
-def approve_skill(
+def _transition_skill_status(
+    session: Session,
     skill_id: str,
+    current_user: User,
     http_request: Request,
-    current_user: User = Depends(get_current_superuser),
-    session: Session = Depends(get_session),
-):
-    """
-    Approve a pending skill.
-
-    Requires superuser privileges.
-    """
+    *,
+    expected_status: str,
+    conflict_detail: str,
+    new_status: str,
+    audit_action: str,
+    log_message: str,
+    response_message: str,
+    rejection_reason: str | None = None,
+    include_rejection_reason: bool = False,
+    reset_shared_user_skills: bool = False,
+) -> dict[str, str]:
     skill = session.exec(
         select(PublicSkill).where(PublicSkill.id == skill_id).with_for_update()
     ).first()
@@ -153,45 +157,87 @@ def approve_skill(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Skill not found",
         )
-
-    if skill.status != "pending":
+    if skill.status != expected_status:
         raise APIException(
             error_code=ErrorCode.RESOURCE_CONFLICT,
             status_code=status.HTTP_409_CONFLICT,
-            detail="Skill is not pending review",
+            detail=conflict_detail,
         )
 
-    skill.status = "approved"
+    now = utcnow()
+    skill.status = new_status
     skill.reviewed_by = current_user.id
-    skill.reviewed_at = utcnow()
-    skill.updated_at = utcnow()
+    skill.reviewed_at = now
+    skill.updated_at = now
+    if include_rejection_reason:
+        skill.rejection_reason = rejection_reason
+
+    if reset_shared_user_skills:
+        user_skills = session.exec(
+            select(UserSkill).where(UserSkill.shared_skill_id == skill.id)
+        ).all()
+        for user_skill in user_skills:
+            user_skill.is_shared = False
+            user_skill.shared_skill_id = None
+            user_skill.updated_at = now
+            session.add(user_skill)
+
+    audit_new_value: dict[str, str | None] = {
+        "status": new_status,
+        "reviewed_by": current_user.id,
+    }
+    if include_rejection_reason:
+        audit_new_value["rejection_reason"] = rejection_reason
 
     session.add(skill)
     try:
         admin_audit_service.log_action(
-            session, current_user.id, "approve_skill", "skill", skill_id,
-            old_value={"status": "pending"},
-            new_value={
-                "status": "approved",
-                "reviewed_by": current_user.id,
-            },
-            request=http_request, commit=False,
+            session,
+            current_user.id,
+            audit_action,
+            "skill",
+            skill_id,
+            old_value={"status": expected_status},
+            new_value=audit_new_value,
+            request=http_request,
+            commit=False,
         )
         session.commit()
     except Exception:
         session.rollback()
         raise
 
-    log_with_context(
-        logger,
-        logging.INFO,
-        "Approved skill",
-        user_id=current_user.id,
-        skill_id=skill_id,
-        skill_name=skill.name,
-    )
+    log_extra: dict[str, str | None] = {
+        "user_id": current_user.id,
+        "skill_id": skill_id,
+        "skill_name": skill.name,
+    }
+    if include_rejection_reason:
+        log_extra["reason"] = rejection_reason
+    log_with_context(logger, logging.INFO, log_message, **log_extra)
+    return {"message": response_message, "skill_id": skill_id}
 
-    return {"message": "Skill approved successfully", "skill_id": skill_id}
+
+@router.post("/skills/{skill_id}/approve")
+def approve_skill(
+    skill_id: str,
+    http_request: Request,
+    current_user: User = Depends(get_current_superuser),
+    session: Session = Depends(get_session),
+):
+    """Approve a pending skill. Requires superuser privileges."""
+    return _transition_skill_status(
+        session,
+        skill_id,
+        current_user,
+        http_request,
+        expected_status="pending",
+        conflict_detail="Skill is not pending review",
+        new_status="approved",
+        audit_action="approve_skill",
+        log_message="Approved skill",
+        response_message="Skill approved successfully",
+    )
 
 
 @router.post("/skills/{skill_id}/reject")
@@ -202,72 +248,22 @@ def reject_skill(
     current_user: User = Depends(get_current_superuser),
     session: Session = Depends(get_session),
 ):
-    """
-    Reject a pending skill.
-
-    Requires superuser privileges.
-    """
-    skill = session.exec(
-        select(PublicSkill).where(PublicSkill.id == skill_id).with_for_update()
-    ).first()
-    if not skill:
-        raise APIException(
-            error_code=ErrorCode.NOT_FOUND,
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Skill not found",
-        )
-
-    if skill.status != "pending":
-        raise APIException(
-            error_code=ErrorCode.RESOURCE_CONFLICT,
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Skill is not pending review",
-        )
-
-    skill.status = "rejected"
-    skill.reviewed_by = current_user.id
-    skill.reviewed_at = utcnow()
-    skill.rejection_reason = request.rejection_reason
-    skill.updated_at = utcnow()
-
-    # Reset original user skill sharing state so author can resubmit after edits.
-    user_skills = session.exec(
-        select(UserSkill).where(UserSkill.shared_skill_id == skill.id)
-    ).all()
-    for user_skill in user_skills:
-        user_skill.is_shared = False
-        user_skill.shared_skill_id = None
-        user_skill.updated_at = utcnow()
-        session.add(user_skill)
-
-    session.add(skill)
-    try:
-        admin_audit_service.log_action(
-            session, current_user.id, "reject_skill", "skill", skill_id,
-            old_value={"status": "pending"},
-            new_value={
-                "status": "rejected",
-                "reviewed_by": current_user.id,
-                "rejection_reason": request.rejection_reason,
-            },
-            request=http_request, commit=False,
-        )
-        session.commit()
-    except Exception:
-        session.rollback()
-        raise
-
-    log_with_context(
-        logger,
-        logging.INFO,
-        "Rejected skill",
-        user_id=current_user.id,
-        skill_id=skill_id,
-        skill_name=skill.name,
-        reason=request.rejection_reason,
+    """Reject a pending skill and reset author share state. Requires superuser privileges."""
+    return _transition_skill_status(
+        session,
+        skill_id,
+        current_user,
+        http_request,
+        expected_status="pending",
+        conflict_detail="Skill is not pending review",
+        new_status="rejected",
+        audit_action="reject_skill",
+        log_message="Rejected skill",
+        response_message="Skill rejected",
+        rejection_reason=request.rejection_reason,
+        include_rejection_reason=True,
+        reset_shared_user_skills=True,
     )
-
-    return {"message": "Skill rejected", "skill_id": skill_id}
 
 
 @router.post("/skills/{skill_id}/unpublish")
@@ -278,62 +274,18 @@ def unpublish_skill(
     current_user: User = Depends(get_current_superuser),
     session: Session = Depends(get_session),
 ):
-    """
-    Take an approved public skill down (status -> unpublished).
-
-    下架后公共库列表、技能目录、load_skill 与已添加用户的技能列表都不再返回它
-    （各处只认 approved）。作者的技能保持「已分享」链接，能看到「已下架」状态，
-    不能直接重投同一个技能。
-    Requires superuser privileges.
-    """
-    skill = session.exec(
-        select(PublicSkill).where(PublicSkill.id == skill_id).with_for_update()
-    ).first()
-    if not skill:
-        raise APIException(
-            error_code=ErrorCode.NOT_FOUND,
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Skill not found",
-        )
-
-    if skill.status != "approved":
-        raise APIException(
-            error_code=ErrorCode.RESOURCE_CONFLICT,
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Only approved skills can be unpublished",
-        )
-
-    skill.status = "unpublished"
-    skill.reviewed_by = current_user.id
-    skill.reviewed_at = utcnow()
-    skill.rejection_reason = request.rejection_reason
-    skill.updated_at = utcnow()
-
-    session.add(skill)
-    try:
-        admin_audit_service.log_action(
-            session, current_user.id, "unpublish_skill", "skill", skill_id,
-            old_value={"status": "approved"},
-            new_value={
-                "status": "unpublished",
-                "reviewed_by": current_user.id,
-                "rejection_reason": request.rejection_reason,
-            },
-            request=http_request, commit=False,
-        )
-        session.commit()
-    except Exception:
-        session.rollback()
-        raise
-
-    log_with_context(
-        logger,
-        logging.INFO,
-        "Unpublished skill",
-        user_id=current_user.id,
-        skill_id=skill_id,
-        skill_name=skill.name,
-        reason=request.rejection_reason,
+    """Take an approved public skill down (status -> unpublished). Requires superuser privileges."""
+    return _transition_skill_status(
+        session,
+        skill_id,
+        current_user,
+        http_request,
+        expected_status="approved",
+        conflict_detail="Only approved skills can be unpublished",
+        new_status="unpublished",
+        audit_action="unpublish_skill",
+        log_message="Unpublished skill",
+        response_message="Skill unpublished",
+        rejection_reason=request.rejection_reason,
+        include_rejection_reason=True,
     )
-
-    return {"message": "Skill unpublished", "skill_id": skill_id}
