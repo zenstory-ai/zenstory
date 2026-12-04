@@ -206,10 +206,14 @@ test('guides index layers, workflow chains, skill provenance, TOC disclosure, gl
 test('guide search ranks title matches first, understands question phrasing and synonyms, and finds glossary terms', async (t) => {
   const { Window } = await import('happy-dom')
   const html = readOutput(out, 'zh/guides')
-  const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]).find((src) => src.includes('data-guide-search'))
   const window = new Window({ url: 'https://zenstory.ai/zh/guides' })
   t.after(() => window.close())
-  window.document.body.innerHTML = html.slice(html.indexOf('<body'), html.lastIndexOf('</body>')).replace(/^<body[^>]*>/, '').replace(/<script[\s\S]*?<\/script>/g, '')
+  const parsed = new window.DOMParser().parseFromString(html, 'text/html')
+  const scripts = [...parsed.querySelectorAll('script')]
+  const script = scripts.map((node) => node.textContent ?? '').find((src) => src.includes('data-guide-search'))
+  assert.ok(script)
+  for (const node of scripts) node.remove()
+  window.document.body.replaceChildren(...parsed.body.childNodes)
   window.eval(script)
   const input = window.document.getElementById('guide-query')
   const search = (query) => {
