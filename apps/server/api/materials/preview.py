@@ -15,6 +15,7 @@ from models.material_models import (
     Character,
     CharacterRelationship,
     GoldenFinger,
+    Novel,
     Story,
     StoryLine,
     WorldView,
@@ -58,20 +59,14 @@ def _localized_import_hints(entity_type: str, lang: str) -> tuple[str, str]:
 
 # ==================== Preview Endpoint ====================
 
-@router.get("/{novel_id}/{entity_type}/{entity_id}/preview", response_model=MaterialPreviewResponse)
-def get_material_preview(
-    novel_id: int,
+def _build_material_preview(
+    session: Session,
+    novel: Novel,
     entity_type: str,
     entity_id: int,
-    accept_language: str | None = Header(None, alias="Accept-Language"),
-    current_user: User = Depends(get_current_active_user),
-    session: Session = Depends(get_session),
-):
-    """
-    Get formatted markdown preview for a material entity.
-
-    entity_type: characters, worldview, goldenfingers, storylines, stories, relationships
-    """
+    accept_language: str | None = None,
+) -> MaterialPreviewResponse:
+    """Format preview markdown for an already-authorized ``novel`` (avoids redundant Novel SELECT)."""
     from api.material_utils import (
         format_character_to_markdown,
         format_goldenfinger_to_markdown,
@@ -81,8 +76,8 @@ def get_material_preview(
         format_worldview_to_markdown,
     )
 
-    # Verify novel ownership
-    novel = _get_novel_or_404(session, novel_id, current_user.id)
+    novel_id = novel.id
+    assert novel_id is not None
 
     markdown = ""
     title = ""
@@ -176,6 +171,24 @@ def get_material_preview(
         suggested_folder_name=suggested_folder_name,
         suggested_file_name=suggested_file_name,
     )
+
+
+@router.get("/{novel_id}/{entity_type}/{entity_id}/preview", response_model=MaterialPreviewResponse)
+def get_material_preview(
+    novel_id: int,
+    entity_type: str,
+    entity_id: int,
+    accept_language: str | None = Header(None, alias="Accept-Language"),
+    current_user: User = Depends(get_current_active_user),
+    session: Session = Depends(get_session),
+):
+    """
+    Get formatted markdown preview for a material entity.
+
+    entity_type: characters, worldview, goldenfingers, storylines, stories, relationships
+    """
+    novel = _get_novel_or_404(session, novel_id, current_user.id)
+    return _build_material_preview(session, novel, entity_type, entity_id, accept_language)
 
 
 __all__ = ["router"]

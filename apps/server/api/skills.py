@@ -23,6 +23,7 @@ from fastapi.responses import Response
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, BeforeValidator, Field
 from sqlalchemy import case, delete, update
+from sqlalchemy.orm import defer
 from sqlmodel import Session, col, select
 
 from agent.skills.package import (
@@ -262,6 +263,7 @@ def _query_user_skill_sets(
 
     community_stmt = (
         select(UserAddedSkill, PublicSkill)
+        .options(defer(PublicSkill.skill_metadata))
         .join(PublicSkill, UserAddedSkill.public_skill_id == PublicSkill.id)
         .where(
             UserAddedSkill.user_id == user_id,
@@ -302,7 +304,7 @@ def _query_user_skill_sets(
 
 
 @router.get("", response_model=SkillListResponse)
-async def list_skills(
+def list_skills(
     search: str | None = None,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_active_user),
@@ -356,7 +358,7 @@ async def list_skills(
 
 
 @router.post("", response_model=SkillResponse)
-async def create_skill(
+def create_skill(
     request: CreateSkillRequest,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_active_user),
@@ -379,7 +381,7 @@ async def create_skill(
 
 
 @router.put("/{skill_id}", response_model=SkillResponse)
-async def update_skill(
+def update_skill(
     skill_id: str,
     request: UpdateSkillRequest,
     session: Session = Depends(get_session),
@@ -458,7 +460,7 @@ async def update_skill(
 
 
 @router.delete("/{skill_id}")
-async def delete_skill(
+def delete_skill(
     skill_id: str,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_active_user),
@@ -529,7 +531,7 @@ class MySkillsResponse(BaseModel):
 
 
 @router.get("/my-skills", response_model=MySkillsResponse)
-async def get_my_skills(
+def get_my_skills(
     search: str | None = None,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_active_user),
@@ -607,7 +609,7 @@ class ShareSkillResponse(BaseModel):
 
 
 @router.post("/{skill_id}/share", response_model=ShareSkillResponse)
-async def share_skill(
+def share_skill(
     skill_id: str,
     request: ShareSkillRequest,
     session: Session = Depends(get_session),
@@ -712,11 +714,10 @@ class BatchUpdateResponse(BaseModel):
     message: str
 
 
-@router.post("/batch-update", response_model=BatchUpdateResponse)
-async def batch_update_skills(
+def _batch_update_skills_sync(
     request: BatchUpdateRequest,
-    session: Session = Depends(get_session),
-    current_user: User = Depends(get_current_active_user),
+    session: Session,
+    current_user: User,
 ) -> BatchUpdateResponse:
     """Batch update skills (enable/disable/delete).
 
@@ -859,6 +860,16 @@ async def batch_update_skills(
     )
 
 
+@router.post("/batch-update", response_model=BatchUpdateResponse)
+async def batch_update_skills(
+    request: BatchUpdateRequest,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_active_user),
+) -> BatchUpdateResponse:
+    """Batch update skills (enable/disable/delete), offloading sync DB work off the event loop."""
+    return await asyncio.to_thread(_batch_update_skills_sync, request, session, current_user)
+
+
 # ==================== Skill Package Endpoints ====================
 
 
@@ -946,19 +957,22 @@ async def import_skill(
     parsed = await asyncio.to_thread(
         skill_package_service.parse_skill_upload, file.filename, data
     )
-    require_custom_skill_slot(session, current_user.id)
-    db_skill, warnings = skill_package_service.import_skill_package(
-        session, current_user.id, file.filename, data, parsed=parsed
-    )
-    user_resource_counts, _ = skill_package_service.count_resources(
-        session, user_skill_ids=[db_skill.id]
-    )
-    return ImportSkillResponse(
-        skill=_build_user_skill_response(
-            db_skill, resource_count=user_resource_counts.get(db_skill.id, 0)
-        ),
-        warnings=warnings,
-    )
+    def _persist_import() -> ImportSkillResponse:
+        require_custom_skill_slot(session, current_user.id)
+        db_skill, warnings = skill_package_service.import_skill_package(
+            session, current_user.id, file.filename, data, parsed=parsed
+        )
+        user_resource_counts, _ = skill_package_service.count_resources(
+            session, user_skill_ids=[db_skill.id]
+        )
+        return ImportSkillResponse(
+            skill=_build_user_skill_response(
+                db_skill, resource_count=user_resource_counts.get(db_skill.id, 0)
+            ),
+            warnings=warnings,
+        )
+
+    return await asyncio.to_thread(_persist_import)
 
 
 router.add_api_route(
@@ -971,7 +985,7 @@ router.add_api_route(
 
 
 @router.get("/{skill_id}/export")
-async def export_skill(
+def export_skill(
     skill_id: str,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_active_user),
@@ -986,7 +1000,7 @@ async def export_skill(
 
 
 @router.get("/{skill_id}/resources", response_model=SkillResourceListResponse)
-async def list_skill_resources(
+def list_skill_resources(
     skill_id: str,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_active_user),
@@ -1002,7 +1016,7 @@ async def list_skill_resources(
 
 
 @router.get("/{skill_id}/resources/content", response_model=SkillResourceContentResponse)
-async def get_skill_resource_content(
+def get_skill_resource_content(
     skill_id: str,
     path: str = Query(..., description="Resource path, e.g. references/style.md"),
     session: Session = Depends(get_session),
@@ -1014,7 +1028,7 @@ async def get_skill_resource_content(
 
 
 @router.put("/{skill_id}/resources", response_model=SkillResourceInfo)
-async def upsert_skill_resource(
+def upsert_skill_resource(
     skill_id: str,
     request: UpsertSkillResourceRequest,
     session: Session = Depends(get_session),
@@ -1028,7 +1042,7 @@ async def upsert_skill_resource(
 
 
 @router.delete("/{skill_id}/resources")
-async def delete_skill_resource(
+def delete_skill_resource(
     skill_id: str,
     path: str = Query(..., description="Resource path, e.g. references/style.md"),
     session: Session = Depends(get_session),

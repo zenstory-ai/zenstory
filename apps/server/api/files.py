@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic_core import PydanticCustomError
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import load_only
+from sqlalchemy.orm import defer, load_only
 from sqlmodel import Session, col, select
 
 from config.datetime_utils import advance_timestamp, normalize_datetime_to_utc, utcnow
@@ -406,8 +406,13 @@ def _resolve_change_type(change_type: str | None) -> str:
     return change_type
 
 
-def _load_file_for_write(session: Session, file_id: str) -> File | None:
-    return load_file_for_write(session, file_id)
+def _load_file_for_write(
+    session: Session,
+    file_id: str,
+    *,
+    defer_content: bool = False,
+) -> File | None:
+    return load_file_for_write(session, file_id, defer_content=defer_content)
 
 
 _stale_write_conflict_lock = threading.Lock()
@@ -911,6 +916,10 @@ def update_file(
         if file_data.metadata is not None:
             updated_metadata = {**existing_metadata, **file_data.metadata}
 
+        computed_word_count: int | None = None
+        if content_changed:
+            computed_word_count = count_words(prospective_content)
+
         if content_changed and file.file_type in {"draft", "script"}:
             if updated_metadata is None:
                 updated_metadata = dict(existing_metadata)
@@ -924,8 +933,9 @@ def update_file(
                 resolved_word_count = (
                     int(file_data.word_count)
                     if file_data.word_count is not None
-                    else count_words(prospective_content)
+                    else computed_word_count
                 )
+                assert resolved_word_count is not None
                 updated_metadata["word_count"] = max(0, resolved_word_count)
 
         prospective_metadata = json.dumps(updated_metadata) if updated_metadata is not None else file.file_metadata
@@ -952,6 +962,8 @@ def update_file(
 
         file.title = prospective_title
         file.content = prospective_content
+        if computed_word_count is not None:
+            file._precomputed_word_count = (prospective_content, computed_word_count)  # type: ignore[attr-defined]
         file.parent_id = prospective_parent_id
         file.file_metadata = prospective_metadata
         file.order = prospective_order
@@ -970,15 +982,22 @@ def update_file(
         # 历史不会被小改动刷屏，也不会漏掉任何一次保存。
         create_version_needed = content_changed
         if content_changed and change_type == CHANGE_TYPE_EDIT:
-            coalesce_target = file_version_service.find_coalescible_user_version(
-                session, file, pre_save_content=pre_save_content
+            coalesce_target, prev_content = (
+                file_version_service.find_coalescible_user_version_with_prev(
+                    session, file, pre_save_content=pre_save_content
+                )
             )
             if coalesce_target is not None:
                 try:
                     # 合并改写已有版本，不占新额度，额度已满也照常进行。
                     with session.begin_nested():
                         file_version_service.amend_latest_user_version(
-                            session, coalesce_target, file.content
+                            session,
+                            coalesce_target,
+                            file.content,
+                            previous_content=prev_content,
+                            word_count=computed_word_count,
+                            verified_latest=True,
                         )
                     create_version_needed = False
                 except Exception as e:
@@ -1034,6 +1053,7 @@ def update_file(
                         skip_quota=True,
                         quota_source=CHANGE_SOURCE_USER,
                         commit=False,
+                        precomputed_word_count=computed_word_count,
                     )
             except Exception as e:
                 log_with_context(
@@ -1100,7 +1120,9 @@ def delete_file(
         recursive=recursive,
     )
 
-    file = session.get(File, file_id)
+    file = session.exec(
+        select(File).options(defer(File.content)).where(File.id == file_id)
+    ).first()
     if not file:
         log_with_context(
             logger,
@@ -1119,7 +1141,7 @@ def delete_file(
 
     lock_ctx = contextlib.nullcontext() if is_postgres else file_write_lock(file_id)
     with lock_ctx:
-        file = _load_file_for_write(session, file_id)
+        file = _load_file_for_write(session, file_id, defer_content=True)
         if not file:
             raise APIException(error_code=ErrorCode.FILE_NOT_FOUND, status_code=404)
         verify_project_ownership(file.project_id, current_user, session)
@@ -1274,9 +1296,12 @@ def reorder_files(
     lock_project_for_files(session, project_id)
     verify_project_ownership(project_id, current_user, session)
     # Lock order is independent of request order; omitted siblings stay untouched.
-    query = select(File).where(
-        File.project_id == project_id, File.id.in_(request.ordered_ids),
-    ).order_by(File.id)
+    query = (
+        select(File)
+        .options(defer(File.content))
+        .where(File.project_id == project_id, File.id.in_(request.ordered_ids))
+        .order_by(File.id)
+    )
     if is_postgres:
         query = query.with_for_update(key_share=True)
     requested_files = {

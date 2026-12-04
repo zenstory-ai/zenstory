@@ -200,7 +200,7 @@ def get_characters(
 # ==================== Story Endpoints ====================
 
 @router.get("/{novel_id}/stories")
-async def get_stories(
+def get_stories(
     novel_id: int,
     current_user: User = Depends(get_current_active_user),
     session: Session = Depends(get_session),

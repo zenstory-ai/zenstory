@@ -359,29 +359,33 @@ async def register(
     # Before any lookup, so the answer does not depend on whether the address is taken.
     ensure_registration_email_allowed(normalized_email, entry="register")
 
-    # A chosen username must be free; otherwise derive one from the email prefix.
-    if request.username is not None:
-        existing_user = session.exec(
-            select(User).where(User.username == request.username)
-        ).first()
-        if existing_user:
-            raise APIException(
-                error_code=ErrorCode.AUTH_USERNAME_EXISTS,
-                status_code=status.HTTP_400_BAD_REQUEST
-            )
-        username = request.username
-    else:
-        username = unique_username(session, normalized_email.split("@")[0])
+    def _validate_and_reserve_username() -> str:
+        # A chosen username must be free; otherwise derive one from the email prefix.
+        if request.username is not None:
+            existing_user = session.exec(
+                select(User).where(User.username == request.username)
+            ).first()
+            if existing_user:
+                raise APIException(
+                    error_code=ErrorCode.AUTH_USERNAME_EXISTS,
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+            resolved_username = request.username
+        else:
+            resolved_username = unique_username(session, normalized_email.split("@")[0])
 
-    # Check if email already exists
-    existing_email = session.exec(
-        select(User).where(email_identity_matches(User.email, normalized_email))
-    ).first()
-    if existing_email:
-        raise APIException(
-            error_code=ErrorCode.AUTH_EMAIL_EXISTS,
-            status_code=status.HTTP_400_BAD_REQUEST
-        )
+        # Check if email already exists
+        existing_email = session.exec(
+            select(User).where(email_identity_matches(User.email, normalized_email))
+        ).first()
+        if existing_email:
+            raise APIException(
+                error_code=ErrorCode.AUTH_EMAIL_EXISTS,
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        return resolved_username
+
+    username = await asyncio.to_thread(_validate_and_reserve_username)
 
     # Create new user with email_verified=False
     # bcrypt is CPU-bound (~0.3s); keep it off the event loop.
@@ -402,37 +406,42 @@ async def register(
         # Keep the unique reservation until no former owner code can verify it.
         await clear_registration_verification(normalized_email)
     except Exception:
-        session.rollback()
+        await asyncio.to_thread(session.rollback)
         raise APIException(error_code=ErrorCode.AUTH_RESEND_FAILED, status_code=503) from None
     try:
         success, error = await send_verification_code(normalized_email, language=request.language or "zh")
     except InvalidRecipientError:
-        session.rollback()
+        await asyncio.to_thread(session.rollback)
         raise APIException(error_code=ErrorCode.AUTH_EMAIL_UNDELIVERABLE, status_code=400) from None
-    from services.first_work_service import enroll_new_user
-    enroll_new_user(session, new_user)
-    set_ui_language(session, new_user.id, request.language)
-    session.commit()
-    session.refresh(new_user)
 
-    try:
-        _ensure_user_free_subscription_and_quota(
-            session=session,
-            user_id=new_user.id,
-            source="registration",
-        )
-    except Exception as e:
-        # Recover failed SQL before logging expired attributes or continuing signup.
-        session.rollback()
-        # Log but don't fail registration
-        log_with_context(
-            logger,
-            logging.WARNING,
-            "Failed to bootstrap subscription/quota for new user",
-            user_id=new_user.id,
-            error=str(e),
-            error_type=type(e).__name__,
-        )
+    def _finalize_registration() -> None:
+        from services.first_work_service import enroll_new_user
+
+        enroll_new_user(session, new_user)
+        set_ui_language(session, new_user.id, request.language)
+        session.commit()
+        session.refresh(new_user)
+
+        try:
+            _ensure_user_free_subscription_and_quota(
+                session=session,
+                user_id=new_user.id,
+                source="registration",
+            )
+        except Exception as e:
+            # Recover failed SQL before logging expired attributes or continuing signup.
+            session.rollback()
+            # Log but don't fail registration
+            log_with_context(
+                logger,
+                logging.WARNING,
+                "Failed to bootstrap subscription/quota for new user",
+                user_id=new_user.id,
+                error=str(e),
+                error_type=type(e).__name__,
+            )
+
+    await asyncio.to_thread(_finalize_registration)
 
     if not success:
         # Keep registration successful to avoid "account created but API failed" inconsistency.
@@ -489,7 +498,7 @@ async def change_registration_email(
 
 
 @router.post("/login", response_model=LoginResponse)
-async def login(
+def login(
     http_request: Request,
     form_data: OAuth2PasswordRequestForm = Depends(),
     session: Session = Depends(get_session),
@@ -550,9 +559,7 @@ async def login(
         )
     ).first()
 
-    password_ok = bool(user) and await asyncio.to_thread(
-        verify_password, form_data.password, user.hashed_password
-    )
+    password_ok = bool(user) and verify_password(form_data.password, user.hashed_password)
     if not user or not password_ok:
         log_with_context(
             logger,
@@ -994,23 +1001,26 @@ async def request_password_reset(
     """
     normalized_email = normalize_email_identity(str(request.email))
     if _is_auth_rate_limit_enabled():
-        _enforce_auth_rate_limit(
-            http_request=http_request,
-            key="auth_password_reset_request_ip",
-            max_requests=_safe_int_from_env("AUTH_PASSWORD_RESET_IP_PER_10_MIN", 5, minimum=1),
-            window_seconds=600,
-            endpoint="password_reset_request",
-            error_code=ErrorCode.AUTH_PASSWORD_RESET_TOO_MANY_REQUESTS,
-        )
-        _enforce_auth_rate_limit(
-            http_request=http_request,
-            key=f"auth_password_reset_request_email:{normalized_email}",
-            max_requests=_safe_int_from_env("AUTH_PASSWORD_RESET_EMAIL_PER_HOUR", 3, minimum=1),
-            window_seconds=3600,
-            endpoint="password_reset_request",
-            include_client_ip=False,
-            error_code=ErrorCode.AUTH_PASSWORD_RESET_TOO_MANY_REQUESTS,
-        )
+        def _enforce_reset_request_limits() -> None:
+            _enforce_auth_rate_limit(
+                http_request=http_request,
+                key="auth_password_reset_request_ip",
+                max_requests=_safe_int_from_env("AUTH_PASSWORD_RESET_IP_PER_10_MIN", 5, minimum=1),
+                window_seconds=600,
+                endpoint="password_reset_request",
+                error_code=ErrorCode.AUTH_PASSWORD_RESET_TOO_MANY_REQUESTS,
+            )
+            _enforce_auth_rate_limit(
+                http_request=http_request,
+                key=f"auth_password_reset_request_email:{normalized_email}",
+                max_requests=_safe_int_from_env("AUTH_PASSWORD_RESET_EMAIL_PER_HOUR", 3, minimum=1),
+                window_seconds=3600,
+                endpoint="password_reset_request",
+                include_client_ip=False,
+                error_code=ErrorCode.AUTH_PASSWORD_RESET_TOO_MANY_REQUESTS,
+            )
+
+        await asyncio.to_thread(_enforce_reset_request_limits)
 
     await password_reset_service.request_reset(
         session,
@@ -1039,7 +1049,8 @@ async def confirm_password_reset(
     rejected); the user then logs in with the new password.
     """
     if _is_auth_rate_limit_enabled():
-        _enforce_auth_rate_limit(
+        await asyncio.to_thread(
+            _enforce_auth_rate_limit,
             http_request=http_request,
             key="auth_password_reset_confirm_ip",
             max_requests=_safe_int_from_env("AUTH_PASSWORD_RESET_CONFIRM_IP_PER_10_MIN", 20, minimum=1),

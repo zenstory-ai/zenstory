@@ -161,6 +161,48 @@ POSTGRES_PERFORMANCE_INDEX_SQL: tuple[str, ...] = (
         "CREATE INDEX IF NOT EXISTS ix_snapshot_project_file_created_at_desc "
         "ON snapshot (project_id, file_id, created_at DESC)"
     ),
+    # Index-Only Scan for AI draft survival, author-edit checks, and version lookups
+    (
+        "CREATE INDEX IF NOT EXISTS ix_file_version_file_ver_meta "
+        "ON file_version (file_id, version_number) "
+        "INCLUDE (change_source, change_type, word_count)"
+    ),
+    # Index-Only Scan for admin UX output metrics & W1 writer retention
+    (
+        "CREATE INDEX IF NOT EXISTS ix_file_version_created_file_ver "
+        "ON file_version (created_at, file_id) "
+        "INCLUDE (version_number, word_count)"
+    ),
+    # Index-Only Scan for admin growth, usage, and UX dashboards
+    (
+        "CREATE INDEX IF NOT EXISTS ix_llm_usage_event_occurred_active "
+        "ON llm_usage_event (occurred_at, user_id) "
+        "INCLUDE (source, cache_hit_tokens, cache_miss_tokens, output_tokens) "
+        "WHERE is_backfilled = false"
+    ),
+    # Bootstrap initial-file lookup & project list latest-edit timestamp without sort
+    (
+        "CREATE INDEX IF NOT EXISTS ix_file_project_updated_active "
+        "ON file (project_id, updated_at DESC, created_at DESC, id DESC) "
+        "WHERE is_deleted = false AND file_type <> 'folder'"
+    ),
+    # Zero-heap anti-join for chat_message_ux_summary backfill check
+    (
+        "CREATE INDEX IF NOT EXISTS ix_chat_message_role_created_cov "
+        "ON chat_message (role, created_at) "
+        "INCLUDE (id, session_id)"
+    ),
+    # Public skill marketplace pagination & official skill listing
+    (
+        "CREATE INDEX IF NOT EXISTS ix_public_skill_status_source_rank "
+        "ON public_skill (status, source, add_count DESC, created_at DESC)"
+    ),
+    # Growth & acquisition cohort-paid EXISTS semi-joins
+    (
+        "CREATE INDEX IF NOT EXISTS ix_payment_order_user_status_paid "
+        "ON payment_order (user_id, status, paid_at) "
+        "WHERE status = 'paid' AND paid_at IS NOT NULL"
+    ),
 )
 
 

@@ -7,11 +7,14 @@ Skill package service.
 """
 
 import json
+import threading
+import time
 from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import defer
 from sqlmodel import Session, col, select
 
 from agent.skills.active_skills import get_skill_resource, list_skill_resources
@@ -34,6 +37,10 @@ from config.datetime_utils import utcnow
 from core.error_codes import ErrorCode
 from core.error_handler import APIException
 from models import PublicSkill, SkillResource, UserAddedSkill, UserSkill
+from services.infra.process_table_cache import (
+    engine_cache_key,
+    register_table_cache_invalidator,
+)
 from utils.logger import get_logger, log_with_context
 
 logger = get_logger(__name__)
@@ -188,22 +195,108 @@ def resolve_owned_skill(session: Session, user_id: str, skill_id: str) -> OwnedS
     raise _not_found()
 
 
-def list_active_official_skills(
-    session: Session, user_id: str
-) -> list[tuple[PublicSkill, UserAddedSkill | None]]:
-    """Return active approved official skills for ``user_id`` in deterministic order.
+_OFFICIAL_SKILLS_CACHE_TTL_SECONDS = 60.0
+_official_skills_cache_lock = threading.Lock()
+_official_skills_cache: dict[int, tuple[float, tuple[PublicSkill, ...]]] = {}
 
-    Approved official skills are enabled by default unless the user has an
-    explicit opt-out row ``UserAddedSkill(is_active=False)``.
-    """
-    official_skills = session.exec(
+
+def _invalidate_official_skills_for_engine(engine_id: int) -> None:
+    with _official_skills_cache_lock:
+        _official_skills_cache.pop(engine_id, None)
+
+
+def invalidate_official_skills_cache(session: Session | None = None) -> None:
+    """Invalidate the short-TTL approved official skills metadata cache."""
+    with _official_skills_cache_lock:
+        if session is None:
+            _official_skills_cache.clear()
+        else:
+            _official_skills_cache.pop(engine_cache_key(session), None)
+
+
+register_table_cache_invalidator("public_skill", _invalidate_official_skills_for_engine)
+
+
+def _detach_official_skill_meta(skill: PublicSkill) -> PublicSkill:
+    """Copy non-TOAST metadata fields into a detached PublicSkill instance for caching."""
+    return PublicSkill(
+        id=skill.id,
+        name=skill.name,
+        description=skill.description,
+        instructions="",
+        skill_metadata=None,
+        category=skill.category,
+        tags=skill.tags,
+        source=skill.source,
+        author_id=skill.author_id,
+        status=skill.status,
+        rejection_reason=skill.rejection_reason,
+        reviewed_by=skill.reviewed_by,
+        reviewed_at=skill.reviewed_at,
+        add_count=skill.add_count,
+        created_at=skill.created_at,
+        updated_at=skill.updated_at,
+    )
+
+
+def _get_approved_official_skills_cached(
+    session: Session,
+    *,
+    include_instructions: bool = False,
+) -> list[PublicSkill]:
+    if include_instructions:
+        return list(
+            session.exec(
+                select(PublicSkill)
+                .where(
+                    PublicSkill.source == "official",
+                    PublicSkill.status == "approved",
+                )
+                .order_by(PublicSkill.created_at, PublicSkill.id)
+            ).all()
+        )
+
+    bind_key = engine_cache_key(session)
+    now_mono = time.monotonic()
+    with _official_skills_cache_lock:
+        cached = _official_skills_cache.get(bind_key)
+        if cached is not None and cached[0] > now_mono:
+            return list(cached[1])
+
+    rows = session.exec(
         select(PublicSkill)
+        .options(defer(PublicSkill.instructions), defer(PublicSkill.skill_metadata))
         .where(
             PublicSkill.source == "official",
             PublicSkill.status == "approved",
         )
         .order_by(PublicSkill.created_at, PublicSkill.id)
     ).all()
+    detached = tuple(_detach_official_skill_meta(item) for item in rows)
+    with _official_skills_cache_lock:
+        _official_skills_cache[bind_key] = (
+            time.monotonic() + _OFFICIAL_SKILLS_CACHE_TTL_SECONDS,
+            detached,
+        )
+    return list(detached)
+
+
+def list_active_official_skills(
+    session: Session,
+    user_id: str,
+    *,
+    include_instructions: bool = False,
+) -> list[tuple[PublicSkill, UserAddedSkill | None]]:
+    """Return active approved official skills for ``user_id`` in deterministic order.
+
+    Approved official skills are enabled by default unless the user has an
+    explicit opt-out row ``UserAddedSkill(is_active=False)``.
+    Official instructions are always hidden from REST list routes, so
+    ``include_instructions=False`` defers TOAST blobs and uses a 60s engine-keyed cache.
+    """
+    official_skills = _get_approved_official_skills_cached(
+        session, include_instructions=include_instructions
+    )
     if not official_skills:
         return []
 

@@ -2,10 +2,12 @@
 Rate Limiting - Simple in-memory rate limiter with proxy support.
 """
 
+import contextlib
 import logging
 import math
 import os
 import time
+import weakref
 from collections import defaultdict
 from functools import lru_cache
 from ipaddress import IPv4Network, IPv6Network, ip_address, ip_network
@@ -240,6 +242,41 @@ def _record_redis_failure(error: Exception) -> None:
     )
 
 
+# Atomic 1-RTT fixed-window increment + conditional TTL repair (avoids 2-3 RTTs
+# and eliminates the crash-without-TTL race between INCR and EXPIRE).
+_RATE_LIMIT_LUA = """
+local count = redis.call('INCR', KEYS[1])
+if count == 1 then
+    redis.call('EXPIRE', KEYS[1], ARGV[1])
+else
+    local ttl = redis.call('TTL', KEYS[1])
+    if ttl < 0 then
+        redis.call('EXPIRE', KEYS[1], ARGV[1])
+    end
+end
+return count
+"""
+_redis_rate_limit_scripts_lock = Lock()
+_redis_rate_limit_scripts: weakref.WeakKeyDictionary[object, object] = weakref.WeakKeyDictionary()
+
+
+def _get_rate_limit_lua_script(client: object):
+    register_script = getattr(client, "register_script", None)
+    if not callable(register_script):
+        return None
+    with _redis_rate_limit_scripts_lock:
+        try:
+            script = _redis_rate_limit_scripts.get(client)
+        except TypeError:
+            script = None
+        if script is not None:
+            return script
+        script = register_script(_RATE_LIMIT_LUA)
+        with contextlib.suppress(TypeError):
+            _redis_rate_limit_scripts[client] = script
+        return script
+
+
 def _check_rate_limit_redis(
     rate_key: str,
     max_requests: int,
@@ -257,13 +294,18 @@ def _check_rate_limit_redis(
         client = get_redis_client()
         redis_key = _build_redis_rate_key(rate_key)
 
-        current_count = int(client.incr(redis_key))
-        if current_count == 1:
-            client.expire(redis_key, window_seconds)
+        script = _get_rate_limit_lua_script(client)
+        if script is not None:
+            raw_count = script(keys=[redis_key], args=[window_seconds])
+            current_count = int(raw_count[0] if isinstance(raw_count, (list, tuple)) else raw_count)
         else:
-            ttl = int(client.ttl(redis_key))
-            if ttl < 0:
+            current_count = int(client.incr(redis_key))
+            if current_count == 1:
                 client.expire(redis_key, window_seconds)
+            else:
+                ttl = int(client.ttl(redis_key))
+                if ttl < 0:
+                    client.expire(redis_key, window_seconds)
 
         if current_count > max_requests:
             return False, 0

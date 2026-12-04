@@ -151,6 +151,10 @@ def update_plan(
         session.rollback()
         raise
 
+    from services.quota_service import invalidate_plan_catalog_cache
+
+    invalidate_plan_catalog_cache(session)
+
     warnings: list[str] = []
     usd_price_changed = (
         plan.price_monthly_usd_cents != old_value["price_monthly_usd_cents"]

@@ -17,8 +17,8 @@ from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import func
-from sqlalchemy.orm import SessionTransaction
+from sqlalchemy import and_, func, literal, or_, tuple_
+from sqlalchemy.orm import SessionTransaction, defer
 from sqlmodel import Session, col, select
 
 from config.datetime_utils import advance_timestamp, normalize_datetime_to_utc, utcnow
@@ -103,7 +103,7 @@ def load_live_subtree_postorder(session: Session, root: File) -> list[File]:
             File.project_id == root.project_id, File.is_deleted.is_(False),
         )
     )
-    query = select(File).join(subtree, File.id == subtree.c.id).order_by(File.id)
+    query = select(File).options(defer(File.content)).join(subtree, File.id == subtree.c.id).order_by(File.id)
     if is_postgres:
         query = query.with_for_update(key_share=True, of=File)
     rows = session.exec(query.execution_options(populate_existing=True)).all()
@@ -152,24 +152,27 @@ def is_descendant_of(
     """
     if not candidate_parent_id:
         return False
+    if candidate_parent_id == file_id:
+        return True
 
-    visited: set[str] = set()
-    current_id: str | None = candidate_parent_id
-
-    while current_id:
-        if current_id in visited:
-            # 已有环：继续走下去也不会再遇到新节点
-            return False
-        if current_id == file_id:
-            return True
-        visited.add(current_id)
-
-        current = session.get(File, current_id, populate_existing=refresh_nodes)
-        if current is None:
-            return False
-        current_id = current.parent_id
-
-    return False
+    # Single recursive CTE reading only (id, parent_id) — always reads fresh DB state,
+    # avoiding N+1 full-row fetches (and File.content TOAST loads). UNION breaks cycles.
+    del refresh_nodes
+    ancestors = (
+        select(File.id.label("id"), File.parent_id.label("parent_id"))
+        .where(File.id == candidate_parent_id)
+        .cte("file_ancestors", recursive=True)
+    )
+    ancestors = ancestors.union(
+        select(File.id, File.parent_id).join(ancestors, File.id == ancestors.c.parent_id)
+    )
+    hit = session.exec(
+        select(literal(1))
+        .select_from(ancestors)
+        .where(or_(ancestors.c.id == file_id, ancestors.c.parent_id == file_id))
+        .limit(1)
+    ).first()
+    return hit is not None
 
 
 def validate_parent_assignment(
@@ -299,17 +302,22 @@ class FileRestoreConflictError(ValueError):
     """Restore cannot complete due to missing live parent or sibling title conflict."""
 
 
-def load_file_for_write(session: Session, file_id: str) -> File | None:
+def load_file_for_write(
+    session: Session,
+    file_id: str,
+    *,
+    defer_content: bool = False,
+) -> File | None:
     """读取待写入的文件行（PG 用 FOR NO KEY UPDATE 行锁，SQLite 强制重新 SELECT）。"""
     from database import is_postgres
 
-    if is_postgres:
-        return session.exec(
-            select(File)
-            .where(File.id == file_id)
-            .with_for_update(key_share=True)
-            .execution_options(populate_existing=True)
-        ).first()
+    if is_postgres or defer_content:
+        query = select(File).where(File.id == file_id)
+        if defer_content:
+            query = query.options(defer(File.content))
+        if is_postgres:
+            query = query.with_for_update(key_share=True)
+        return session.exec(query.execution_options(populate_existing=True)).first()
     return session.get(File, file_id, populate_existing=True)
 
 
@@ -325,10 +333,14 @@ def _collect_deleted_descendants(
     frontier = [root_id]
     seen = {root_id}
     while frontier:
-        query = select(File).where(
-            File.project_id == project_id,
-            col(File.parent_id).in_(frontier),
-            File.is_deleted.is_(True),
+        query = (
+            select(File)
+            .options(defer(File.content))
+            .where(
+                File.project_id == project_id,
+                col(File.parent_id).in_(frontier),
+                File.is_deleted.is_(True),
+            )
         )
         if is_postgres:
             query = query.with_for_update(key_share=True)
@@ -348,22 +360,37 @@ def _collect_deleted_descendants(
 
 
 def _ensure_no_live_title_conflicts(session: Session, project_id: str, items: list[File]) -> None:
-    for item in items:
-        parent_clause = (
-            File.parent_id.is_(None)
-            if item.parent_id is None
-            else File.parent_id == item.parent_id
+    if not items:
+        return
+
+    root_titles = sorted({item.title for item in items if item.parent_id is None})
+    nested_pairs = sorted({(item.parent_id, item.title) for item in items if item.parent_id is not None})
+
+    clauses = []
+    if root_titles:
+        clauses.append(and_(File.parent_id.is_(None), col(File.title).in_(root_titles)))
+    if nested_pairs:
+        clauses.append(tuple_(File.parent_id, File.title).in_(nested_pairs))
+    if not clauses:
+        return
+
+    live_rows = session.exec(
+        select(File.id, File.parent_id, File.title).where(
+            File.project_id == project_id,
+            File.is_deleted.is_(False),
+            or_(*clauses),
         )
-        clash = session.exec(
-            select(File.id).where(
-                File.project_id == project_id,
-                parent_clause,
-                File.title == item.title,
-                File.is_deleted.is_(False),
-                File.id != item.id,
-            )
-        ).first()
-        if clash is not None:
+    ).all()
+    if not live_rows:
+        return
+
+    live_by_key: dict[tuple[str | None, str], set[str]] = {}
+    for clash_id, clash_parent_id, clash_title in live_rows:
+        live_by_key.setdefault((clash_parent_id, clash_title), set()).add(clash_id)
+
+    for item in items:
+        clash_ids = live_by_key.get((item.parent_id, item.title))
+        if clash_ids and (len(clash_ids) > 1 or item.id not in clash_ids):
             raise FileRestoreConflictError(
                 f"原位置已存在同名文件《{item.title}》，请先改名后再恢复"
             )

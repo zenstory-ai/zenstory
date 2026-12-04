@@ -19,7 +19,7 @@ from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, case, func, or_, text
+from sqlalchemy import and_, case, exists, func, literal, or_, text
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
@@ -47,7 +47,7 @@ from services.usage.admin_metrics_common import (
     rate as _rate,
 )
 from services.usage.admin_usage_service import Period, trailing_period
-from services.usage.pricing import BEIJING_TZ_NAME, beijing_day_bucket_case, beijing_today
+from services.usage.pricing import BEIJING_TZ_NAME, beijing_today
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -293,118 +293,211 @@ def _compute_ai_draft_survival(
             "observation_hours": DRAFT_SURVIVAL_OBSERVATION_HOURS,
         }
 
-    candidate_files = (
-        select(
-            File.id.label("file_id"),
-            File.is_deleted.label("file_deleted"),
-            Project.is_deleted.label("project_deleted"),
-        )
-        .join(Project, Project.id == File.project_id)
-        .join(User, User.id == Project.owner_id)
-        .where(
-            User.is_superuser.is_(False),
-            File.file_type.in_((FILE_TYPE_DRAFT, FILE_TYPE_SCRIPT)),
-            File.created_at >= utc_start,
-            File.created_at < eligible_end,
-        )
-        .cte("candidate_draft_files")
-    )
-
-    # Single-pass window scan over file_version per candidate draft (replaces
-    # 4 separate joins against file_version that read ~42k buffers / ~15s on 30d).
-    version_ranked = (
-        select(
-            candidate_files.c.file_id.label("file_id"),
-            candidate_files.c.file_deleted.label("file_deleted"),
-            candidate_files.c.project_deleted.label("project_deleted"),
-            FileVersion.change_source.label("change_source"),
-            FileVersion.change_type.label("change_type"),
-            func.coalesce(FileVersion.word_count, 0).label("word_count"),
-            func.row_number()
-            .over(
-                partition_by=FileVersion.file_id,
-                order_by=FileVersion.version_number.asc(),
-            )
-            .label("rn_asc"),
-            func.row_number()
-            .over(
-                partition_by=FileVersion.file_id,
-                order_by=FileVersion.version_number.desc(),
-            )
-            .label("rn_desc"),
-        )
-        .select_from(candidate_files)
-        .join(FileVersion, FileVersion.file_id == candidate_files.c.file_id)
-        .cte("draft_version_ranked")
-    )
-
-    per_file = (
-        select(
-            version_ranked.c.file_id.label("file_id"),
-            func.max(case((version_ranked.c.file_deleted.is_(True), 1), else_=0)).label("file_deleted"),
-            func.max(case((version_ranked.c.project_deleted.is_(True), 1), else_=0)).label(
-                "project_deleted"
-            ),
-            func.max(
-                case((version_ranked.c.rn_asc == 1, version_ranked.c.change_source))
-            ).label("first_source"),
-            func.max(
-                case((version_ranked.c.rn_asc == 1, version_ranked.c.word_count))
-            ).label("first_words"),
-            func.max(
-                case((version_ranked.c.rn_desc == 1, version_ranked.c.change_type))
-            ).label("latest_change_type"),
-            func.max(
-                case((version_ranked.c.rn_desc == 1, version_ranked.c.word_count))
-            ).label("latest_words"),
-            func.max(
-                case(
-                    (
-                        and_(
-                            version_ranked.c.rn_asc > 1,
-                            version_ranked.c.change_source == CHANGE_SOURCE_USER,
-                            version_ranked.c.change_type != CHANGE_TYPE_RESTORE,
-                        ),
-                        1,
-                    ),
-                    else_=0,
-                )
-            ).label("has_user_coedit"),
-        )
-        .group_by(version_ranked.c.file_id)
-        .cte("draft_per_file_summary")
-    )
-
-    is_deleted_or_reverted = or_(
-        per_file.c.file_deleted == 1,
-        per_file.c.project_deleted == 1,
-        per_file.c.latest_change_type == CHANGE_TYPE_RESTORE,
-        and_(
-            func.coalesce(per_file.c.latest_words, 0) == 0,
-            func.coalesce(per_file.c.first_words, 0) > 0,
-        ),
-    )
-
-    row = session.exec(
-        select(
-            func.count(per_file.c.file_id).label("eligible"),
-            func.coalesce(
-                func.sum(case((is_deleted_or_reverted, 1), else_=0)),
-                0,
-            ).label("deleted_or_reverted"),
-            func.coalesce(
-                func.sum(
-                    case(
-                        (and_(~is_deleted_or_reverted, per_file.c.has_user_coedit == 1), 1),
-                        else_=0,
-                    )
+    if _is_postgres(session):
+        row = session.execute(
+            text(
+                """
+                WITH candidate_draft_files AS (
+                    SELECT
+                        f.id AS file_id,
+                        f.is_deleted AS file_deleted,
+                        p.is_deleted AS project_deleted
+                    FROM file f
+                    JOIN project p ON p.id = f.project_id
+                    JOIN "user" u ON u.id = p.owner_id
+                    WHERE u.is_superuser IS FALSE
+                      AND f.file_type IN (:draft_type, :script_type)
+                      AND f.created_at >= :utc_start
+                      AND f.created_at < :eligible_end
                 ),
-                0,
-            ).label("co_edited"),
+                ai_drafts AS (
+                    SELECT
+                        c.file_id,
+                        c.file_deleted,
+                        c.project_deleted,
+                        first_v.version_number AS first_version_number,
+                        COALESCE(first_v.word_count, 0) AS first_words,
+                        latest_v.change_type AS latest_change_type,
+                        COALESCE(latest_v.word_count, 0) AS latest_words,
+                        EXISTS (
+                            SELECT 1
+                            FROM file_version fv
+                            WHERE fv.file_id = c.file_id
+                              AND fv.version_number > first_v.version_number
+                              AND fv.change_source = :user_source
+                              AND fv.change_type <> :restore_type
+                        ) AS has_user_coedit
+                    FROM candidate_draft_files c
+                    CROSS JOIN LATERAL (
+                        SELECT fv.version_number, fv.change_source, fv.word_count
+                        FROM file_version fv
+                        WHERE fv.file_id = c.file_id
+                        ORDER BY fv.version_number ASC
+                        LIMIT 1
+                    ) first_v
+                    CROSS JOIN LATERAL (
+                        SELECT fv.change_type, fv.word_count
+                        FROM file_version fv
+                        WHERE fv.file_id = c.file_id
+                        ORDER BY fv.version_number DESC
+                        LIMIT 1
+                    ) latest_v
+                    WHERE first_v.change_source = :ai_source
+                )
+                SELECT
+                    COUNT(*) AS eligible,
+                    COALESCE(
+                        SUM(
+                            CASE
+                                WHEN file_deleted IS TRUE
+                                  OR project_deleted IS TRUE
+                                  OR latest_change_type = :restore_type
+                                  OR (latest_words = 0 AND first_words > 0)
+                                THEN 1
+                                ELSE 0
+                            END
+                        ),
+                        0
+                    ) AS deleted_or_reverted,
+                    COALESCE(
+                        SUM(
+                            CASE
+                                WHEN NOT (
+                                    file_deleted IS TRUE
+                                    OR project_deleted IS TRUE
+                                    OR latest_change_type = :restore_type
+                                    OR (latest_words = 0 AND first_words > 0)
+                                )
+                                AND has_user_coedit IS TRUE
+                                THEN 1
+                                ELSE 0
+                            END
+                        ),
+                        0
+                    ) AS co_edited
+                FROM ai_drafts
+                """
+            ),
+            {
+                "draft_type": FILE_TYPE_DRAFT,
+                "script_type": FILE_TYPE_SCRIPT,
+                "utc_start": utc_start,
+                "eligible_end": eligible_end,
+                "ai_source": CHANGE_SOURCE_AI,
+                "user_source": CHANGE_SOURCE_USER,
+                "restore_type": CHANGE_TYPE_RESTORE,
+            },
+        ).one()
+    else:
+        candidate_files = (
+            select(
+                File.id.label("file_id"),
+                File.is_deleted.label("file_deleted"),
+                Project.is_deleted.label("project_deleted"),
+            )
+            .join(Project, Project.id == File.project_id)
+            .join(User, User.id == Project.owner_id)
+            .where(
+                User.is_superuser.is_(False),
+                File.file_type.in_((FILE_TYPE_DRAFT, FILE_TYPE_SCRIPT)),
+                File.created_at >= utc_start,
+                File.created_at < eligible_end,
+            )
+            .cte("candidate_draft_files")
         )
-        .select_from(per_file)
-        .where(per_file.c.first_source == CHANGE_SOURCE_AI)
-    ).one()
+
+        # Seek MIN(version_number) first and filter change_source == 'ai' before
+        # touching latest versions or co-edits (eliminates opposite window sorts).
+        first_ver_num = (
+            select(
+                FileVersion.file_id.label("file_id"),
+                func.min(FileVersion.version_number).label("min_ver"),
+            )
+            .join(candidate_files, candidate_files.c.file_id == FileVersion.file_id)
+            .group_by(FileVersion.file_id)
+            .cte("draft_first_ver_num")
+        )
+
+        first_fv = FileVersion.__table__.alias("first_fv")
+        ai_first = (
+            select(
+                candidate_files.c.file_id.label("file_id"),
+                candidate_files.c.file_deleted.label("file_deleted"),
+                candidate_files.c.project_deleted.label("project_deleted"),
+                first_fv.c.version_number.label("first_ver"),
+                func.coalesce(first_fv.c.word_count, 0).label("first_words"),
+            )
+            .select_from(candidate_files)
+            .join(first_ver_num, first_ver_num.c.file_id == candidate_files.c.file_id)
+            .join(
+                first_fv,
+                and_(
+                    first_fv.c.file_id == first_ver_num.c.file_id,
+                    first_fv.c.version_number == first_ver_num.c.min_ver,
+                ),
+            )
+            .where(first_fv.c.change_source == CHANGE_SOURCE_AI)
+            .cte("draft_ai_first")
+        )
+
+        latest_ver_num = (
+            select(
+                FileVersion.file_id.label("file_id"),
+                func.max(FileVersion.version_number).label("max_ver"),
+            )
+            .join(ai_first, ai_first.c.file_id == FileVersion.file_id)
+            .group_by(FileVersion.file_id)
+            .cte("draft_latest_ver_num")
+        )
+
+        latest_fv = FileVersion.__table__.alias("latest_fv")
+        coedit_fv = FileVersion.__table__.alias("coedit_fv")
+        has_user_coedit = exists(
+            select(literal(1)).where(
+                coedit_fv.c.file_id == ai_first.c.file_id,
+                coedit_fv.c.version_number > ai_first.c.first_ver,
+                coedit_fv.c.change_source == CHANGE_SOURCE_USER,
+                coedit_fv.c.change_type != CHANGE_TYPE_RESTORE,
+            )
+        )
+
+        is_deleted_or_reverted = or_(
+            ai_first.c.file_deleted.is_(True),
+            ai_first.c.project_deleted.is_(True),
+            latest_fv.c.change_type == CHANGE_TYPE_RESTORE,
+            and_(
+                func.coalesce(latest_fv.c.word_count, 0) == 0,
+                ai_first.c.first_words > 0,
+            ),
+        )
+
+        row = session.exec(
+            select(
+                func.count(ai_first.c.file_id).label("eligible"),
+                func.coalesce(
+                    func.sum(case((is_deleted_or_reverted, 1), else_=0)),
+                    0,
+                ).label("deleted_or_reverted"),
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (and_(~is_deleted_or_reverted, has_user_coedit), 1),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                ).label("co_edited"),
+            )
+            .select_from(ai_first)
+            .join(latest_ver_num, latest_ver_num.c.file_id == ai_first.c.file_id)
+            .join(
+                latest_fv,
+                and_(
+                    latest_fv.c.file_id == latest_ver_num.c.file_id,
+                    latest_fv.c.version_number == latest_ver_num.c.max_ver,
+                ),
+            )
+        ).one()
 
     eligible = int(row.eligible or 0)
     deleted_or_reverted = int(row.deleted_or_reverted or 0)
@@ -426,63 +519,70 @@ def _int_or_none(value: Any) -> int | None:
     return int(value) if value is not None else None
 
 
+def _arr_int_or_none(values: Any, index: int) -> int | None:
+    if values is None or index >= len(values) or values[index] is None:
+        return None
+    return int(values[index])
+
+
 def _get_stage_latency_metrics_postgres(
     session: Session,
     period: Period,
 ) -> dict[str, Any]:
     utc_start, utc_end = period.utc_bounds
 
-    # 1. Overall + desktop/mobile/unknown split in one SQL scan using GROUPING SETS.
+    # Overall + desktop/mobile/unknown + daily breakdown in a SINGLE scan using
+    # GROUPING SETS and array percentile_disc (4 array sorts per grouping set
+    # instead of 23 separate scalar sorts across 2 full scans).
     summary_rows = session.execute(
         text(
             """
             SELECT
-                GROUPING(device_key) AS is_total,
+                GROUPING(device_key, day_bucket) AS grp_id,
                 device_key,
+                day_bucket,
                 COUNT(*) AS rounds,
                 COUNT(m.prepare_context_ms) AS prep_samples,
-                percentile_disc(0.50) WITHIN GROUP (ORDER BY m.prepare_context_ms)
-                    FILTER (WHERE m.prepare_context_ms IS NOT NULL) AS prep_p50,
-                percentile_disc(0.95) WITHIN GROUP (ORDER BY m.prepare_context_ms)
-                    FILTER (WHERE m.prepare_context_ms IS NOT NULL) AS prep_p95,
+                percentile_disc(ARRAY[0.50, 0.95]) WITHIN GROUP (ORDER BY m.prepare_context_ms)
+                    FILTER (WHERE m.prepare_context_ms IS NOT NULL) AS prep_pcts,
                 COUNT(m.first_output_ms) AS fo_samples,
                 COUNT(*) FILTER (WHERE m.first_output_ms >= :slow_ms) AS fo_slow,
-                percentile_disc(0.50) WITHIN GROUP (ORDER BY m.first_output_ms)
-                    FILTER (WHERE m.first_output_ms IS NOT NULL) AS fo_p50,
-                percentile_disc(0.95) WITHIN GROUP (ORDER BY m.first_output_ms)
-                    FILTER (WHERE m.first_output_ms IS NOT NULL) AS fo_p95,
+                percentile_disc(ARRAY[0.50, 0.95]) WITHIN GROUP (ORDER BY m.first_output_ms)
+                    FILTER (WHERE m.first_output_ms IS NOT NULL) AS fo_pcts,
                 COUNT(m.chapter_first_prose_ms) AS cp_samples,
                 COUNT(*) FILTER (WHERE m.chapter_first_prose_ms >= :slow_ms) AS cp_slow,
-                percentile_disc(0.50) WITHIN GROUP (ORDER BY m.chapter_first_prose_ms)
-                    FILTER (WHERE m.chapter_first_prose_ms IS NOT NULL) AS cp_p50,
-                percentile_disc(0.90) WITHIN GROUP (ORDER BY m.chapter_first_prose_ms)
-                    FILTER (WHERE m.chapter_first_prose_ms IS NOT NULL) AS cp_p90,
-                percentile_disc(0.95) WITHIN GROUP (ORDER BY m.chapter_first_prose_ms)
-                    FILTER (WHERE m.chapter_first_prose_ms IS NOT NULL) AS cp_p95,
+                percentile_disc(ARRAY[0.50, 0.90, 0.95]) WITHIN GROUP (ORDER BY m.chapter_first_prose_ms)
+                    FILTER (WHERE m.chapter_first_prose_ms IS NOT NULL) AS cp_pcts,
                 COUNT(m.first_body_persisted_ms) AS bp_samples,
-                percentile_disc(0.50) WITHIN GROUP (ORDER BY m.first_body_persisted_ms)
-                    FILTER (WHERE m.first_body_persisted_ms IS NOT NULL) AS bp_p50,
-                percentile_disc(0.95) WITHIN GROUP (ORDER BY m.first_body_persisted_ms)
-                    FILTER (WHERE m.first_body_persisted_ms IS NOT NULL) AS bp_p95,
+                percentile_disc(ARRAY[0.50, 0.95]) WITHIN GROUP (ORDER BY m.first_body_persisted_ms)
+                    FILTER (WHERE m.first_body_persisted_ms IS NOT NULL) AS bp_pcts,
                 COUNT(*) FILTER (WHERE m.file_body_pending_count > 0) AS pending_rounds,
                 COUNT(*) FILTER (WHERE m.leaked_tool_call_count > 0) AS leaked_rounds,
                 COUNT(*) FILTER (WHERE m.user_stopped IS TRUE) AS stopped_rounds,
                 COUNT(*) FILTER (WHERE m.client_disconnected IS TRUE) AS disconnected_rounds
             FROM (
                 SELECT
-                    arm.*,
+                    arm.prepare_context_ms,
+                    arm.first_output_ms,
+                    arm.chapter_first_prose_ms,
+                    arm.first_body_persisted_ms,
+                    arm.file_body_pending_count,
+                    arm.leaked_tool_call_count,
+                    arm.user_stopped,
+                    arm.client_disconnected,
                     CASE
                         WHEN arm.is_mobile IS TRUE THEN 'mobile'
                         WHEN arm.is_mobile IS FALSE THEN 'desktop'
                         ELSE 'unknown'
-                    END AS device_key
+                    END AS device_key,
+                    to_char((arm.occurred_at + interval '8 hours')::date, 'YYYY-MM-DD') AS day_bucket
                 FROM agent_round_metric arm
                 JOIN "user" u ON u.id = arm.user_id
                 WHERE u.is_superuser IS FALSE
                   AND arm.occurred_at >= :utc_start
                   AND arm.occurred_at < :utc_end
             ) m
-            GROUP BY GROUPING SETS ((), (device_key))
+            GROUP BY GROUPING SETS ((), (device_key), (day_bucket))
             """
         ),
         {"utc_start": utc_start, "utc_end": utc_end, "slow_ms": SLOW_TAIL_THRESHOLD_MS},
@@ -494,10 +594,11 @@ def _get_stage_latency_metrics_postgres(
         "mobile": _empty_device_slice(),
         "unknown": _empty_device_slice(),
     }
+    by_day: dict[str, Any] = {}
     for row in summary_rows:
-        if row.is_total == 1:
+        if row.grp_id == 3:
             overall = row
-        elif row.device_key in devices:
+        elif row.grp_id == 1 and row.device_key in devices:
             rounds_count = int(row.rounds or 0)
             fo_samples = int(row.fo_samples or 0)
             fo_slow = int(row.fo_slow or 0)
@@ -507,16 +608,16 @@ def _get_stage_latency_metrics_postgres(
             devices[row.device_key] = {
                 "rounds": rounds_count,
                 "first_output_ms": {
-                    "p50": _int_or_none(row.fo_p50),
-                    "p95": _int_or_none(row.fo_p95),
+                    "p50": _arr_int_or_none(row.fo_pcts, 0),
+                    "p95": _arr_int_or_none(row.fo_pcts, 1),
                     "samples": fo_samples,
                     "slow_count": fo_slow,
                     "slow_rate": _rate(fo_slow, fo_samples),
                 },
                 "chapter_first_prose_ms": {
-                    "p50": _int_or_none(row.cp_p50),
-                    "p90": _int_or_none(row.cp_p90),
-                    "p95": _int_or_none(row.cp_p95),
+                    "p50": _arr_int_or_none(row.cp_pcts, 0),
+                    "p90": _arr_int_or_none(row.cp_pcts, 1),
+                    "p95": _arr_int_or_none(row.cp_pcts, 2),
                     "samples": cp_samples,
                     "slow_count": cp_slow,
                     "slow_rate": _rate(cp_slow, cp_samples),
@@ -524,63 +625,8 @@ def _get_stage_latency_metrics_postgres(
                 "client_disconnected_rounds": disconnected,
                 "client_disconnected_rate": _rate(disconnected, rounds_count),
             }
-
-    # 2. Daily breakdown in one SQL query.
-    day_expr = beijing_day_bucket_case(AgentRoundMetric.occurred_at, period.days)
-    daily_rows = session.exec(
-        select(
-            day_expr.label("day"),
-            func.count(AgentRoundMetric.id).label("rounds"),
-            func.percentile_disc(0.50)
-            .within_group(AgentRoundMetric.prepare_context_ms)
-            .filter(AgentRoundMetric.prepare_context_ms.is_not(None))
-            .label("prep_p50"),
-            func.percentile_disc(0.50)
-            .within_group(AgentRoundMetric.first_output_ms)
-            .filter(AgentRoundMetric.first_output_ms.is_not(None))
-            .label("fo_p50"),
-            func.percentile_disc(0.95)
-            .within_group(AgentRoundMetric.first_output_ms)
-            .filter(AgentRoundMetric.first_output_ms.is_not(None))
-            .label("fo_p95"),
-            func.count(AgentRoundMetric.first_output_ms).label("fo_samples"),
-            func.count(AgentRoundMetric.id)
-            .filter(AgentRoundMetric.first_output_ms >= SLOW_TAIL_THRESHOLD_MS)
-            .label("fo_slow"),
-            func.percentile_disc(0.50)
-            .within_group(AgentRoundMetric.chapter_first_prose_ms)
-            .filter(AgentRoundMetric.chapter_first_prose_ms.is_not(None))
-            .label("cp_p50"),
-            func.percentile_disc(0.95)
-            .within_group(AgentRoundMetric.chapter_first_prose_ms)
-            .filter(AgentRoundMetric.chapter_first_prose_ms.is_not(None))
-            .label("cp_p95"),
-            func.count(AgentRoundMetric.chapter_first_prose_ms).label("cp_samples"),
-            func.count(AgentRoundMetric.id)
-            .filter(AgentRoundMetric.chapter_first_prose_ms >= SLOW_TAIL_THRESHOLD_MS)
-            .label("cp_slow"),
-            func.count(AgentRoundMetric.id)
-            .filter(AgentRoundMetric.file_body_pending_count > 0)
-            .label("pending_rounds"),
-            func.count(AgentRoundMetric.id)
-            .filter(AgentRoundMetric.leaked_tool_call_count > 0)
-            .label("leaked_rounds"),
-            func.count(AgentRoundMetric.id)
-            .filter(AgentRoundMetric.user_stopped.is_(True))
-            .label("stopped_rounds"),
-            func.count(AgentRoundMetric.id)
-            .filter(AgentRoundMetric.client_disconnected.is_(True))
-            .label("disconnected_rounds"),
-        )
-        .join(User, User.id == AgentRoundMetric.user_id)
-        .where(
-            User.is_superuser.is_(False),
-            AgentRoundMetric.occurred_at >= utc_start,
-            AgentRoundMetric.occurred_at < utc_end,
-        )
-        .group_by(day_expr)
-    ).all()
-    by_day = {row.day: row for row in daily_rows}
+        elif row.grp_id == 2 and row.day_bucket is not None:
+            by_day[row.day_bucket] = row
 
     daily: list[dict[str, Any]] = []
     for day in period.days:
@@ -610,12 +656,12 @@ def _get_stage_latency_metrics_postgres(
             {
                 "date": day_key,
                 "rounds": day_total,
-                "prepare_context_p50_ms": _int_or_none(row.prep_p50),
-                "first_output_p50_ms": _int_or_none(row.fo_p50),
-                "first_output_p95_ms": _int_or_none(row.fo_p95),
+                "prepare_context_p50_ms": _arr_int_or_none(row.prep_pcts, 0),
+                "first_output_p50_ms": _arr_int_or_none(row.fo_pcts, 0),
+                "first_output_p95_ms": _arr_int_or_none(row.fo_pcts, 1),
                 "first_output_slow_rate": _rate(int(row.fo_slow or 0), int(row.fo_samples or 0)),
-                "chapter_first_prose_p50_ms": _int_or_none(row.cp_p50),
-                "chapter_first_prose_p95_ms": _int_or_none(row.cp_p95),
+                "chapter_first_prose_p50_ms": _arr_int_or_none(row.cp_pcts, 0),
+                "chapter_first_prose_p95_ms": _arr_int_or_none(row.cp_pcts, 2),
                 "chapter_first_prose_slow_rate": _rate(int(row.cp_slow or 0), int(row.cp_samples or 0)),
                 "file_body_pending_rate": _rate(int(row.pending_rounds or 0), day_total),
                 "leaked_tool_call_rate": _rate(int(row.leaked_rounds or 0), day_total),
@@ -637,28 +683,28 @@ def _get_stage_latency_metrics_postgres(
     return {
         "total_rounds": total_rounds,
         "prepare_context_ms": {
-            "p50": _int_or_none(overall.prep_p50) if overall else None,
-            "p95": _int_or_none(overall.prep_p95) if overall else None,
+            "p50": _arr_int_or_none(overall.prep_pcts, 0) if overall else None,
+            "p95": _arr_int_or_none(overall.prep_pcts, 1) if overall else None,
             "samples": int(overall.prep_samples or 0) if overall else 0,
         },
         "first_output_ms": {
-            "p50": _int_or_none(overall.fo_p50) if overall else None,
-            "p95": _int_or_none(overall.fo_p95) if overall else None,
+            "p50": _arr_int_or_none(overall.fo_pcts, 0) if overall else None,
+            "p95": _arr_int_or_none(overall.fo_pcts, 1) if overall else None,
             "samples": fo_samples,
             "slow_count": fo_slow,
             "slow_rate": _rate(fo_slow, fo_samples),
         },
         "chapter_first_prose_ms": {
-            "p50": _int_or_none(overall.cp_p50) if overall else None,
-            "p90": _int_or_none(overall.cp_p90) if overall else None,
-            "p95": _int_or_none(overall.cp_p95) if overall else None,
+            "p50": _arr_int_or_none(overall.cp_pcts, 0) if overall else None,
+            "p90": _arr_int_or_none(overall.cp_pcts, 1) if overall else None,
+            "p95": _arr_int_or_none(overall.cp_pcts, 2) if overall else None,
             "samples": cp_samples,
             "slow_count": cp_slow,
             "slow_rate": _rate(cp_slow, cp_samples),
         },
         "first_body_persisted_ms": {
-            "p50": _int_or_none(overall.bp_p50) if overall else None,
-            "p95": _int_or_none(overall.bp_p95) if overall else None,
+            "p50": _arr_int_or_none(overall.bp_pcts, 0) if overall else None,
+            "p95": _arr_int_or_none(overall.bp_pcts, 1) if overall else None,
             "samples": int(overall.bp_samples or 0) if overall else 0,
         },
         "file_body_pending_rounds": pending_rounds,

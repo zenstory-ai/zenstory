@@ -44,7 +44,7 @@ from services.material.job_errors import public_job_error
 from services.material.stories_service import story_in_novel
 from utils.logger import get_logger
 
-from .helpers import _get_novel_or_404, _resolve_lang
+from .helpers import _get_novel_or_404, _query_novels_with_latest_jobs, _resolve_lang
 from .schemas import (
     MaterialDetailResponse,
     MaterialListItem,
@@ -74,14 +74,10 @@ def get_materials(
 
     Returns all novels uploaded by the current user with their latest job status.
     """
-    # Single query to get all novels with their latest job status
-    novels_with_jobs = session.exec(
-        select(Novel, IngestionJob)
-        .outerjoin(IngestionJob, IngestionJob.novel_id == Novel.id)
-        .where(Novel.user_id == current_user.id)
-        .where(Novel.deleted_at.is_(None))
-        .order_by(Novel.created_at.desc(), IngestionJob.created_at.desc())
-    ).all()
+    # Single query to get all novels with only their latest job (plus any unsettled failed refunds)
+    novels_with_jobs = _query_novels_with_latest_jobs(
+        session, current_user.id, include_unsettled_failed=True
+    )
 
     # Group by novel and get latest job per novel
     novel_map: dict[int, tuple[Novel, IngestionJob | None]] = {}

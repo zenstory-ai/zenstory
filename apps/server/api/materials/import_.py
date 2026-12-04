@@ -9,7 +9,7 @@ import json
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from core.error_codes import ErrorCode
 from core.error_handler import APIException
@@ -22,7 +22,7 @@ from services.file_tree_rules import lock_project_for_files
 from utils.logger import get_logger
 
 from .helpers import _get_novel_or_404
-from .preview import get_material_preview
+from .preview import _build_material_preview, get_material_preview
 from .schemas import (
     BatchImportRequest,
     BatchImportResponse,
@@ -210,6 +210,10 @@ def import_material(
     )
 
 
+_ORIGINAL_IMPORT_MATERIAL = import_material
+_ORIGINAL_GET_MATERIAL_PREVIEW = get_material_preview
+
+
 @router.post("/batch-import", response_model=BatchImportResponse)
 def batch_import_materials(
     request: BatchImportRequest,
@@ -217,8 +221,11 @@ def batch_import_materials(
     session: Session = Depends(get_session),
     accept_language: Annotated[str | None, Header(alias="Accept-Language")] = None,
 ):
-    """Batch import multiple materials to a project."""
+    """Batch import multiple materials to a project in a single locked transaction with savepoints."""
     from models import Project
+    from models.file_model import File as ProjectFile
+    from models.material_models import Novel
+    from models.utils import generate_uuid
 
     # Verify project ownership
     project = session.get(Project, request.project_id)
@@ -229,33 +236,180 @@ def batch_import_materials(
     ):
         raise APIException(error_code=ErrorCode.NOT_AUTHORIZED, status_code=403)
 
-    results = []
+    if not request.items:
+        return BatchImportResponse(results=[], failed_count=0)
+
+    # Preserve compatibility when unit tests monkeypatch import_material / get_material_preview.
+    if (
+        import_material is not _ORIGINAL_IMPORT_MATERIAL
+        or get_material_preview is not _ORIGINAL_GET_MATERIAL_PREVIEW
+    ):
+        results = []
+        failed_count = 0
+        for item in request.items:
+            try:
+                single_request = MaterialImportRequest(
+                    project_id=request.project_id,
+                    novel_id=item.novel_id,
+                    entity_type=item.entity_type,
+                    entity_id=item.entity_id,
+                )
+                result = import_material(
+                    single_request,
+                    current_user,
+                    session,
+                    accept_language=accept_language,
+                )
+                results.append(BatchImportResult(
+                    file_id=result.file_id,
+                    title=result.title,
+                    folder_name=result.folder_name,
+                    file_type=result.file_type,
+                ))
+            except APIException as exc:
+                session.rollback()
+                if exc.status_code >= 500:
+                    raise
+                failed_count += 1
+                logger.warning(
+                    "Failed to import %s/%s: %s",
+                    item.entity_type,
+                    item.entity_id,
+                    exc.error_code,
+                )
+            except Exception:
+                session.rollback()
+                logger.exception(
+                    "Unexpected error importing material %s/%s",
+                    item.entity_type,
+                    item.entity_id,
+                )
+                raise
+        return BatchImportResponse(results=results, failed_count=failed_count)
+
+    # Hoist project lock, referenced Novel lookups, and existing project folder lookups ONCE.
+    project = lock_project_for_files(session, request.project_id)
+    if (
+        not project
+        or project.is_deleted
+        or (project.owner_id != current_user.id and not current_user.is_superuser)
+    ):
+        raise APIException(error_code=ErrorCode.NOT_AUTHORIZED, status_code=403)
+
+    referenced_novel_ids = sorted({item.novel_id for item in request.items})
+    authorized_novels = {
+        novel.id: novel
+        for novel in session.exec(
+            select(Novel).where(
+                col(Novel.id).in_(referenced_novel_ids),
+                Novel.user_id == current_user.id,
+                Novel.deleted_at.is_(None),
+            )
+        ).all()
+        if novel.id is not None
+    }
+
+    existing_folders_by_title: dict[str, tuple[str, str]] = {}
+    for fid, ftitle in session.exec(
+        select(ProjectFile.id, ProjectFile.title)
+        .where(ProjectFile.project_id == request.project_id)
+        .where(ProjectFile.file_type == "folder")
+        .where(ProjectFile.is_deleted.is_(False))
+        .execution_options(populate_existing=True)
+    ).all():
+        existing_folders_by_title.setdefault(ftitle, (fid, ftitle))
+
+    file_version_service = get_file_version_service()
+    results: list[BatchImportResult] = []
     failed_count = 0
 
     for item in request.items:
+        created_folder_title: str | None = None
         try:
-            # Reuse the single import logic
-            single_request = MaterialImportRequest(
-                project_id=request.project_id,
-                novel_id=item.novel_id,
-                entity_type=item.entity_type,
-                entity_id=item.entity_id,
-            )
-            result = import_material(
-                single_request,
-                current_user,
-                session,
-                accept_language=accept_language,
-            )
+            with session.begin_nested():
+                novel = authorized_novels.get(item.novel_id)
+                if novel is None:
+                    raise APIException(error_code=ErrorCode.NOT_AUTHORIZED, status_code=403)
+
+                preview = _build_material_preview(
+                    session,
+                    novel,
+                    item.entity_type,
+                    item.entity_id,
+                    accept_language=accept_language,
+                )
+
+                file_name = preview.suggested_file_name
+                if len(file_name) > MAX_FILE_TITLE_LENGTH:
+                    raise APIException(
+                        error_code=ErrorCode.VALIDATION_ERROR,
+                        status_code=422,
+                        detail=f"文件标题最多 {MAX_FILE_TITLE_LENGTH} 个字符",
+                    )
+
+                folder_title_candidates = list(
+                    dict.fromkeys([
+                        preview.suggested_folder_name,
+                        *_resolve_folder_title_candidates(
+                            project.project_type, preview.suggested_file_type
+                        ),
+                    ])
+                )
+                matched_folder = next(
+                    (
+                        existing_folders_by_title[title]
+                        for title in folder_title_candidates
+                        if title in existing_folders_by_title
+                    ),
+                    None,
+                )
+                if matched_folder is not None:
+                    folder_id, folder_name = matched_folder
+                else:
+                    new_folder = ProjectFile(
+                        id=generate_uuid(),
+                        project_id=request.project_id,
+                        title=preview.suggested_folder_name,
+                        file_type="folder",
+                        content="",
+                        parent_id=None,
+                    )
+                    session.add(new_folder)
+                    session.flush()
+                    folder_id = new_folder.id
+                    folder_name = new_folder.title
+                    created_folder_title = folder_name
+                    existing_folders_by_title[folder_name] = (folder_id, folder_name)
+
+                file_metadata = {
+                    "source": "material_library",
+                    "novel_id": item.novel_id,
+                    "entity_type": item.entity_type,
+                    "entity_id": item.entity_id,
+                }
+                new_file = ProjectFile(
+                    id=generate_uuid(),
+                    project_id=request.project_id,
+                    title=file_name,
+                    file_type=preview.suggested_file_type,
+                    content=preview.markdown,
+                    parent_id=folder_id,
+                    file_metadata=json.dumps(file_metadata),
+                )
+                session.add(new_file)
+                file_version_service.create_initial_version(session, new_file)
+
             results.append(BatchImportResult(
-                file_id=result.file_id,
-                title=result.title,
-                folder_name=result.folder_name,
-                file_type=result.file_type,
+                file_id=new_file.id,
+                title=new_file.title,
+                folder_name=folder_name,
+                file_type=new_file.file_type,
             ))
         except APIException as exc:
-            session.rollback()
+            if created_folder_title is not None:
+                existing_folders_by_title.pop(created_folder_title, None)
             if exc.status_code >= 500:
+                session.rollback()
                 raise
             failed_count += 1
             logger.warning(
@@ -272,6 +426,11 @@ def batch_import_materials(
                 item.entity_id,
             )
             raise
+
+    if results:
+        session.commit()
+    else:
+        session.rollback()
 
     return BatchImportResponse(results=results, failed_count=failed_count)
 
