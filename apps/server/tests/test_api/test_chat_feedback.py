@@ -6,8 +6,9 @@ import pytest
 from httpx import AsyncClient
 from sqlmodel import Session
 
-from models import ChatMessage, ChatSession, Project, User
+from models import ChatMessage, User
 from services.core.auth_service import hash_password
+from tests._factories import make_chat_session, make_project
 
 
 @pytest.mark.integration
@@ -39,24 +40,9 @@ class TestChatFeedbackAPI:
         db_session.add(user)
         db_session.commit()
 
-        project = Project(
-            id="proj-feedback-1",
-            owner_id=user.id,
-            name="Feedback Project",
-            description="Feedback test project",
-        )
-        db_session.add(project)
-        db_session.commit()
+        project = make_project(db_session, user.id, name="Feedback Project", description="Feedback test project", id="proj-feedback-1")
 
-        chat_session = ChatSession(
-            user_id=user.id,
-            project_id=project.id,
-            title="Feedback Session",
-            is_active=True,
-            message_count=1,
-        )
-        db_session.add(chat_session)
-        db_session.commit()
+        chat_session = make_chat_session(db_session, user.id, project.id, title="Feedback Session", is_active=True, message_count=1)
 
         message = ChatMessage(
             session_id=chat_session.id,
@@ -125,24 +111,9 @@ class TestChatFeedbackAPI:
         db_session.add(intruder)
         db_session.commit()
 
-        project = Project(
-            id="proj-feedback-2",
-            owner_id=owner.id,
-            name="Owner Project",
-            description="Owner project",
-        )
-        db_session.add(project)
-        db_session.commit()
+        project = make_project(db_session, owner.id, name="Owner Project", description="Owner project", id="proj-feedback-2")
 
-        chat_session = ChatSession(
-            user_id=owner.id,
-            project_id=project.id,
-            title="Owner Session",
-            is_active=True,
-            message_count=1,
-        )
-        db_session.add(chat_session)
-        db_session.commit()
+        chat_session = make_chat_session(db_session, owner.id, project.id, title="Owner Session", is_active=True, message_count=1)
 
         message = ChatMessage(
             session_id=chat_session.id,
@@ -211,24 +182,9 @@ class TestChatFeedbackAPI:
         db_session.add(user)
         db_session.commit()
 
-        project = Project(
-            id="proj-feedback-4",
-            owner_id=user.id,
-            name="Feedback Project 4",
-            description="Feedback test project 4",
-        )
-        db_session.add(project)
-        db_session.commit()
+        project = make_project(db_session, user.id, name="Feedback Project 4", description="Feedback test project 4", id="proj-feedback-4")
 
-        chat_session = ChatSession(
-            user_id=user.id,
-            project_id=project.id,
-            title="Feedback Session 4",
-            is_active=True,
-            message_count=1,
-        )
-        db_session.add(chat_session)
-        db_session.commit()
+        chat_session = make_chat_session(db_session, user.id, project.id, title="Feedback Session 4", is_active=True, message_count=1)
 
         user_message = ChatMessage(
             session_id=chat_session.id,
@@ -295,24 +251,9 @@ class TestChatFeedbackAPI:
         db_session.add(user)
         db_session.commit()
 
-        project = Project(
-            id="proj-feedback-6",
-            owner_id=user.id,
-            name="Feedback Project 6",
-            description="Feedback test project 6",
-        )
-        db_session.add(project)
-        db_session.commit()
+        project = make_project(db_session, user.id, name="Feedback Project 6", description="Feedback test project 6", id="proj-feedback-6")
 
-        chat_session = ChatSession(
-            user_id=user.id,
-            project_id=project.id,
-            title="Feedback Session 6",
-            is_active=True,
-            message_count=1,
-        )
-        db_session.add(chat_session)
-        db_session.commit()
+        chat_session = make_chat_session(db_session, user.id, project.id, title="Feedback Session 6", is_active=True, message_count=1)
 
         message = ChatMessage(
             session_id=chat_session.id,

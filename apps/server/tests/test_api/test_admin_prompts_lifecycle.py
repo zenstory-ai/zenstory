@@ -6,21 +6,11 @@ from sqlmodel import Session, select
 
 from models import SystemPromptConfig, User
 from models.subscription import AdminAuditLog
-from services.core.auth_service import hash_password
+from tests._factories import make_user
 
 
 async def _create_admin(db_session: Session) -> User:
-    user = User(
-        username="prompt_lifecycle_admin",
-        email="prompt-lifecycle-admin@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
-        is_superuser=True,
-    )
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
+    user = make_user(db_session, "prompt_lifecycle_admin", email="prompt-lifecycle-admin@example.com", is_superuser=True)
     return user
 
 

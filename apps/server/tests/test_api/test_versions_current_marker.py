@@ -8,20 +8,12 @@ import pytest
 from httpx import AsyncClient
 from sqlmodel import Session
 
-from models import File, User
-from services.core.auth_service import hash_password
+from models import File
+from tests._factories import make_user
 
 
 async def _setup(client: AsyncClient, db_session: Session, username: str) -> tuple[dict, str]:
-    user = User(
-        username=username,
-        email=f"{username}@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
-    )
-    db_session.add(user)
-    db_session.commit()
+    make_user(db_session, username, email=f"{username}@example.com")
     login = await client.post("/api/auth/login", data={"username": username, "password": "password123"})
     headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
     project = await client.post("/api/v1/projects", json={"name": "当前内容"}, headers=headers)

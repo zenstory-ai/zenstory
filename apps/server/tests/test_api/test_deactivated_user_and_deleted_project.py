@@ -18,10 +18,10 @@ import pytest
 from httpx import AsyncClient
 from sqlmodel import Session
 
-from models import ChatSession, File, Project, User
+from models import ChatSession, File, Project
 from models.agent_api_key import AgentApiKey
 from services.agent_auth_service import generate_api_key, hash_api_key
-from services.core.auth_service import hash_password
+from tests._factories import make_project, make_user
 
 
 def _seed_user_project_file_key(
@@ -33,26 +33,9 @@ def _seed_user_project_file_key(
     suffix = uuid4().hex[:8]
     email = f"{prefix}_{suffix}@example.com"
     password = "StrongPassword123!"
-    user = User(
-        username=f"{prefix}_{suffix}",
-        email=email,
-        hashed_password=hash_password(password),
-        email_verified=True,
-        is_active=True,
-        is_superuser=is_superuser,
-    )
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
+    user = make_user(db_session, f"{prefix}_{suffix}", email=email, password=password, is_superuser=is_superuser)
 
-    project = Project(
-        name=f"Project {suffix}",
-        owner_id=user.id,
-        project_type="novel",
-    )
-    db_session.add(project)
-    db_session.commit()
-    db_session.refresh(project)
+    project = make_project(db_session, user.id, name=f"Project {suffix}", project_type="novel")
 
     draft = File(
         project_id=project.id,

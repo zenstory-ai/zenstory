@@ -10,7 +10,7 @@ from sqlmodel import Session
 
 from config.datetime_utils import utcnow
 from models import PublicSkill, User, UserSkill
-from services.core.auth_service import hash_password
+from tests._factories import make_user
 
 
 async def create_user(
@@ -21,17 +21,7 @@ async def create_user(
     is_superuser: bool = False,
 ) -> User:
     """Create and persist a user for tests."""
-    user = User(
-        username=username,
-        email=email,
-        hashed_password=hash_password(password),
-        email_verified=True,
-        is_active=True,
-        is_superuser=is_superuser,
-    )
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
+    user = make_user(db_session, username, email=email, password=password, is_superuser=is_superuser)
     return user
 
 

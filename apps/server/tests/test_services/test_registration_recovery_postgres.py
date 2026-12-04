@@ -19,6 +19,7 @@ from main import app
 from models import RefreshTokenRecord, User
 from services.core.auth_service import hash_password
 from services.features import verification_service
+from tests._factories import make_user
 
 pytestmark = pytest.mark.skipif(not os.getenv("ZENSTORY_TEST_POSTGRES_URL"), reason="owned PostgreSQL URL required")
 
@@ -32,10 +33,7 @@ def test_old_email_operations_share_a_real_account_gate(monkeypatch, first, seco
     engine = create_engine(url, connect_args={"options": "-c lock_timeout=12000 -c statement_timeout=15000"})
     SQLModel.metadata.create_all(engine, tables=[User.__table__, RefreshTokenRecord.__table__])
     with Session(engine) as session:
-        user = User(username="recovery-lock-writer", email="old@example.com", email_verified=False,
-                    hashed_password=hash_password("OwnedPassword1!"))
-        session.add(user)
-        session.commit()
+        user = make_user(session, "recovery-lock-writer", email="old@example.com", password="OwnedPassword1!", email_verified=False)
         user_id = user.id
     locked, release, second_started = threading.Event(), threading.Event(), threading.Event()
     pids = {}
@@ -233,14 +231,7 @@ def test_get_ui_language_failure_under_row_lock_preserves_for_update_lock():
     SQLModel.metadata.create_all(engine, tables=[User.__table__])
     try:
         with Session(engine) as seed:
-            user = User(
-                username="pref-lock-writer",
-                email="pref-lock@example.com",
-                email_verified=False,
-                hashed_password=hash_password("OwnedPassword1!"),
-            )
-            seed.add(user)
-            seed.commit()
+            user = make_user(seed, "pref-lock-writer", email="pref-lock@example.com", password="OwnedPassword1!", email_verified=False)
             user_id = user.id
 
         with Session(engine) as holder, Session(engine) as contender:

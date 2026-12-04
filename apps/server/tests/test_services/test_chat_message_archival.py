@@ -42,8 +42,8 @@ from services.chat_tool_cards import (
     record_delete_card_restored,
     record_edit_card_undone,
 )
-from services.core.auth_service import hash_password
 from services.features.file_version_service import content_sha256
+from tests._factories import make_chat_session, make_project, make_user
 
 SERVER_DIR = Path(__file__).resolve().parents[2]
 ARCHIVE_REVISION = "20261126_000000"
@@ -57,34 +57,9 @@ def _seed_user_project_session(
     password: str = "password123",
 ) -> tuple[User, Project, ChatSession]:
     suffix = uuid4().hex[:8]
-    user = User(
-        username=f"arch_{suffix}",
-        email=f"arch-{suffix}@example.com",
-        hashed_password=hash_password(password),
-        email_verified=True,
-        is_active=True,
-    )
-    db_session.add(user)
-    db_session.flush()
-    project = Project(
-        name=f"Archive Project {suffix}",
-        owner_id=user.id,
-        project_type="novel",
-    )
-    db_session.add(project)
-    db_session.flush()
-    chat = ChatSession(
-        user_id=user.id,
-        project_id=project.id,
-        title="归档测试会话",
-        is_active=True,
-        message_count=0,
-    )
-    db_session.add(chat)
-    db_session.commit()
-    db_session.refresh(user)
-    db_session.refresh(project)
-    db_session.refresh(chat)
+    user = make_user(db_session, f"arch_{suffix}", email=f"arch-{suffix}@example.com", password=password)
+    project = make_project(db_session, user.id, name=f"Archive Project {suffix}", project_type="novel")
+    chat = make_chat_session(db_session, user.id, project.id, title="归档测试会话", is_active=True, message_count=0)
     return user, project, chat
 
 

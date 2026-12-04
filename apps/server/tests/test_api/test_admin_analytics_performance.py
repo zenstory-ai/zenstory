@@ -15,13 +15,13 @@ from sqlalchemy import create_engine, event, inspect, text
 from sqlmodel import Session, SQLModel
 
 import models  # noqa: F401
-from models import ChatMessage, ChatSession, File, FileVersion, Project, User, UserFeedback
+from models import ChatMessage, File, FileVersion, User, UserFeedback
 from models.points import PointsTransaction
-from services.core.auth_service import hash_password
 from services.infra import admin_analytics_cache
 from services.usage.admin_growth_service import get_growth_dashboard
 from services.usage.admin_stage_latency_service import get_stage_latency_metrics
 from services.usage.admin_ux_metrics_service import get_ux_health_dashboard
+from tests._factories import make_chat_session, make_project, make_user
 
 NOW = datetime(2026, 10, 7, 8, 0, tzinfo=UTC)
 SERVER_DIR = Path(__file__).resolve().parents[2]
@@ -31,19 +31,7 @@ UX_SUMMARY_REVISION = "20261124_000000"
 
 
 def _create_user(session: Session, name: str, *, admin: bool = False) -> User:
-    user = User(
-        username=name,
-        email=f"{name}@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
-        is_superuser=admin,
-        created_at=(NOW - timedelta(days=2)).replace(tzinfo=None),
-        updated_at=(NOW - timedelta(days=2)).replace(tzinfo=None),
-    )
-    session.add(user)
-    session.commit()
-    session.refresh(user)
+    user = make_user(session, name, email=f"{name}@example.com", is_superuser=admin, created_at=(NOW - timedelta(days=2)).replace(tzinfo=None), updated_at=(NOW - timedelta(days=2)).replace(tzinfo=None))
     return user
 
 
@@ -142,14 +130,8 @@ def test_admin_analytics_cache_disabled_without_redis_url(monkeypatch: pytest.Mo
 @pytest.mark.integration
 def test_ux_health_query_budget_and_tool_calls_decoupling(db_session: Session):
     writer = _create_user(db_session, "perf_ux_writer")
-    project = Project(name="Perf Novel", owner_id=writer.id)
-    db_session.add(project)
-    db_session.commit()
-    db_session.refresh(project)
-    chat_session = ChatSession(user_id=writer.id, project_id=project.id, title="S")
-    db_session.add(chat_session)
-    db_session.commit()
-    db_session.refresh(chat_session)
+    project = make_project(db_session, writer.id, name="Perf Novel")
+    chat_session = make_chat_session(db_session, writer.id, project.id, title="S")
     db_session.add(
         ChatMessage(
             session_id=chat_session.id,
@@ -182,10 +164,7 @@ def test_ux_health_query_budget_and_tool_calls_decoupling(db_session: Session):
 @pytest.mark.integration
 def test_growth_and_stage_latency_reduced_query_counts(db_session: Session):
     writer = _create_user(db_session, "perf_growth_writer")
-    project = Project(name="Draft Proj", owner_id=writer.id)
-    db_session.add(project)
-    db_session.commit()
-    db_session.refresh(project)
+    project = make_project(db_session, writer.id, name="Draft Proj")
     f = File(
         project_id=project.id,
         title="Ch1",
@@ -451,10 +430,7 @@ def test_chat_message_ux_summary_alembic_round_trip(tmp_path: Path):
 def test_stage_latency_ai_draft_survival_single_pass_cases(db_session: Session):
     """Single-pass ROW_NUMBER() AI draft survival handles survived, co-edited, deleted, reverted, and user-authored drafts."""
     writer = _create_user(db_session, "perf_survival_writer")
-    project = Project(name="Survival Proj", owner_id=writer.id)
-    db_session.add(project)
-    db_session.commit()
-    db_session.refresh(project)
+    project = make_project(db_session, writer.id, name="Survival Proj")
 
     def _add_draft(title: str, versions: list[tuple[str, str, int]], *, deleted: bool = False):
         f = File(

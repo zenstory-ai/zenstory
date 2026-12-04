@@ -6,28 +6,18 @@ from uuid import uuid4
 import pytest
 from httpx import AsyncClient
 
-from models import File, Project, User
-from services.core.auth_service import hash_password
+from models import File, Project
 from services.features.export_service import export_drafts_to_txt
+from tests._factories import make_project, make_user
 
 
 async def _drama(client: AsyncClient, db_session) -> tuple[dict[str, str], Project]:
     suffix = uuid4().hex[:8]
-    user = User(
-        username=f"export_{suffix}",
-        email=f"export_{suffix}@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
-    )
-    db_session.add(user)
-    db_session.commit()
+    user = make_user(db_session, f"export_{suffix}", email=f"export_{suffix}@example.com")
     login = await client.post("/api/auth/login", data={"username": user.username, "password": "password123"})
     headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
 
-    project = Project(name="晚风知我意", owner_id=user.id, project_type="screenplay")
-    db_session.add(project)
-    db_session.commit()
+    project = make_project(db_session, user.id, name="晚风知我意", project_type="screenplay")
     files = [
         ("第2集 离婚协议", "script", "【场1】律所。", 2),
         ("第1集 三周年", "script", "【场1】客厅，蛋糕。", 1),

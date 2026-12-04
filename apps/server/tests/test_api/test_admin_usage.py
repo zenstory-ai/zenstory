@@ -7,9 +7,9 @@ from httpx import AsyncClient
 from sqlmodel import Session, select
 
 from models import LLMUsageEvent, User
-from services.core.auth_service import hash_password
 from services.usage import admin_usage_service
 from services.usage.llm_usage_service import UsageTokens, build_usage_event
+from tests._factories import make_user
 
 # Wednesday 2026-10-07 10:00 Beijing.
 NOW = datetime(2026, 10, 7, 2, 0, tzinfo=UTC)
@@ -21,16 +21,7 @@ def frozen_now(monkeypatch):
 
 
 def _user(db_session: Session, name: str, *, admin: bool = False) -> User:
-    user = User(
-        username=name,
-        email=f"{name}@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_superuser=admin,
-    )
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
+    user = make_user(db_session, name, email=f"{name}@example.com", is_superuser=admin)
     return user
 
 

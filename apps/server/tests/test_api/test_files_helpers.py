@@ -19,6 +19,7 @@ from api.files import (
 from core.error_codes import ErrorCode
 from core.error_handler import APIException
 from models import File, Project
+from tests._factories import make_file, make_project
 
 
 @pytest.mark.parametrize(
@@ -85,10 +86,7 @@ def test_resolve_change_type_raises_validation_errors():
 
 
 def _create_project(db_session: Session, name: str = "Files helper project") -> Project:
-    project = Project(name=name, owner_id="owner-1")
-    db_session.add(project)
-    db_session.commit()
-    db_session.refresh(project)
+    project = make_project(db_session, "owner-1", name=name)
     return project
 
 
@@ -116,14 +114,7 @@ def test_validate_parent_assignment_rejects_invalid_targets(db_session: Session)
     # 成环检测：用真实的父子链断言，不再 monkeypatch 已被删除的 _is_descendant。
     # （校验规则现在唯一实现在 services/file_tree_rules，打桩本模块的私有函数
     # 已经影响不到它，也验证不出任何东西。）
-    child_folder = File(
-        project_id=project.id,
-        title="Child",
-        file_type="folder",
-        parent_id=valid_folder.id,
-    )
-    db_session.add(child_folder)
-    db_session.commit()
+    child_folder = make_file(db_session, project.id, title="Child", file_type="folder", parent_id=valid_folder.id)
 
     with pytest.raises(APIException) as descendant_exc:
         _validate_parent_assignment(
@@ -141,15 +132,7 @@ def test_validate_parent_assignment_rejects_invalid_targets(db_session: Session)
 
 def test_ensure_material_folder_restores_deleted_and_uses_english_title(db_session: Session):
     deleted_project = _create_project(db_session, "Deleted material project")
-    deleted_folder = File(
-        id=f"{deleted_project.id}-material-folder",
-        project_id=deleted_project.id,
-        title="素材",
-        file_type="folder",
-        is_deleted=True,
-    )
-    db_session.add(deleted_folder)
-    db_session.commit()
+    deleted_folder = make_file(db_session, deleted_project.id, title="素材", file_type="folder", is_deleted=True, id=f"{deleted_project.id}-material-folder")
 
     restored = _ensure_material_folder(db_session, deleted_project.id)
     assert restored.id == deleted_folder.id

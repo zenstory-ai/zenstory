@@ -11,7 +11,7 @@ from sqlmodel import Session
 from config.datetime_utils import utcnow
 from models import Project, User
 from models.subscription import SubscriptionPlan, UserSubscription
-from services.core.auth_service import hash_password
+from tests._factories import make_user
 
 
 async def create_user(
@@ -25,19 +25,7 @@ async def create_user(
     created_at=None,
 ) -> User:
     """Create and persist a user for tests."""
-    user = User(
-        username=username,
-        email=email,
-        hashed_password=hash_password(password),
-        email_verified=True,
-        is_active=is_active,
-        is_superuser=is_superuser,
-        created_at=created_at or utcnow().replace(tzinfo=None),
-        updated_at=utcnow().replace(tzinfo=None),
-    )
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
+    user = make_user(db_session, username, email=email, password=password, is_superuser=is_superuser, is_active=is_active, created_at=created_at or utcnow().replace(tzinfo=None), updated_at=utcnow().replace(tzinfo=None))
     return user
 
 

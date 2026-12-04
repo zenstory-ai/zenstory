@@ -17,8 +17,8 @@ from sqlmodel import Session, select
 
 from config.datetime_utils import utcnow
 from models import File, Project, User
-from services.core.auth_service import hash_password
 from services.infra import file_search_service as vss
+from tests._factories import make_project, make_user
 
 
 def _seed_project_with_files(
@@ -28,25 +28,9 @@ def _seed_project_with_files(
     query_token: str,
 ) -> tuple[User, Project]:
     suffix = uuid4().hex[:8]
-    user = User(
-        email=f"file-search-guardrails-{suffix}@example.com",
-        username=f"file_search_guardrails_{suffix}",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
-    )
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
+    user = make_user(db_session, f"file_search_guardrails_{suffix}", email=f"file-search-guardrails-{suffix}@example.com")
 
-    project = Project(
-        name=f"File Search Guardrails {suffix}",
-        owner_id=user.id,
-        project_type="novel",
-    )
-    db_session.add(project)
-    db_session.commit()
-    db_session.refresh(project)
+    project = make_project(db_session, user.id, name=f"File Search Guardrails {suffix}", project_type="novel")
 
     base_time = utcnow() - timedelta(minutes=10)
     files: list[File] = []

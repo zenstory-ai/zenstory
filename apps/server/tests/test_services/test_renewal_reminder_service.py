@@ -10,12 +10,12 @@ from models import User
 from models.payment import PaymentOrder
 from models.subscription import SubscriptionHistory, SubscriptionPlan, UsageQuota, UserSubscription
 from models.user_preference import UserPreference
-from services.core.auth_service import hash_password
 from services.infra import email_client
 from services.subscription.renewal_reminder_service import (
     RENEWAL_REMINDER_ACTION,
     send_due_renewal_reminders,
 )
+from tests._factories import make_user
 
 # 11:00 on 2026-11-04 in Beijing: reminders go to Pro ending on 11-07 and Pro
 # that ended on 11-03 (Beijing dates).
@@ -52,15 +52,7 @@ def author(
     lifetime_used: int | None = None,
     email: str | None = None,
 ) -> User:
-    user = User(
-        username=name,
-        email=email or f"{name}@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_superuser=superuser,
-    )
-    db_session.add(user)
-    db_session.commit()
+    user = make_user(db_session, name, email=email or f"{name}@example.com", is_superuser=superuser)
     db_session.add(
         UserSubscription(
             user_id=user.id,

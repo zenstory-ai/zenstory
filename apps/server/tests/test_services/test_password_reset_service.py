@@ -10,9 +10,10 @@ from sqlmodel import select
 
 from core.error_handler import APIException
 from models import User
-from services.core.auth_service import hash_password, verify_password
+from services.core.auth_service import verify_password
 from services.features import password_reset_service as service
 from services.infra import redis_client as storage
+from tests._factories import make_user
 from tests.test_services.test_verification_consumption import owned_redis  # noqa: F401
 
 
@@ -29,14 +30,7 @@ def reset_user(owned_redis, db_session, monkeypatch):  # noqa: F811
 
     monkeypatch.setattr(service, "send_verification_email", fake_send)
     email = f"reset-{uuid4().hex}@example.com"
-    user = User(
-        username=f"u{uuid4().hex[:12]}",
-        email=email,
-        hashed_password=hash_password("old-secret-1"),
-        email_verified=True,
-    )
-    db_session.add(user)
-    db_session.commit()
+    make_user(db_session, f"u{uuid4().hex[:12]}", email=email, password="old-secret-1")
     yield email, sent, owned_redis
     owned_redis.delete(
         *(storage.password_reset_key(kind, email) for kind in ("code", "attempts", "cooldown", "fails")),

@@ -9,20 +9,11 @@ from sqlmodel import Session
 import api.auth as auth_module
 from config.datetime_utils import utcnow
 from models import RefreshTokenRecord, User
-from services.core.auth_service import hash_password
+from tests._factories import make_user
 
 
 def _create_user(db_session: Session, suffix: str) -> User:
-    user = User(
-        email=f"auth-helper-{suffix}@example.com",
-        username=f"auth-helper-{suffix}",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
-    )
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
+    user = make_user(db_session, f"auth-helper-{suffix}", email=f"auth-helper-{suffix}@example.com")
     return user
 
 
