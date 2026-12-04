@@ -7,12 +7,7 @@ import AdminUserDetail from "../AdminUserDetail";
 import { adminApi } from "../../../lib/adminApi";
 import { ApiError } from "../../../lib/apiClient";
 
-vi.mock("react-i18next", () => ({
-  useTranslation: () => ({
-    t: (key: string) => key,
-    i18n: { language: "zh-CN" },
-  }),
-}));
+vi.mock('react-i18next', async () => (await import('../../../test/mocks')).i18nKeyMock)
 
 vi.mock("../../../lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 

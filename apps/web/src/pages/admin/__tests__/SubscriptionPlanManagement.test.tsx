@@ -8,11 +8,7 @@ const useMutationMock = vi.fn();
 const invalidateQueriesMock = vi.fn();
 const mutateMock = vi.fn();
 
-vi.mock("react-i18next", () => ({
-  useTranslation: () => ({
-    t: (key: string) => key,
-  }),
-}));
+vi.mock('react-i18next', async () => (await import('../../../test/mocks')).i18nKeyMock)
 
 vi.mock("@tanstack/react-query", () => ({
   useQuery: (...args: unknown[]) => useQueryMock(...args),

@@ -2,11 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 import { DiffReviewEditPreview } from "../DiffReviewEditPreview";
 
-vi.mock("react-i18next", () => ({
-  useTranslation: () => ({
-    t: (key: string) => key,
-  }),
-}));
+vi.mock('react-i18next', async () => (await import('../../test/mocks')).i18nKeyMock)
 
 describe("DiffReviewEditPreview", () => {
   it("shows both old + new text for replace operations", () => {

@@ -8,16 +8,7 @@ const mockGetActivationFunnel = vi.fn();
 const mockGetUpgradeFunnelStats = vi.fn();
 const mockGetUpgradeConversionStats = vi.fn();
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string, options?: string | { defaultValue?: string }) => {
-      if (typeof options === 'string') {
-        return options;
-      }
-      return options?.defaultValue ?? key;
-    },
-  }),
-}));
+vi.mock('react-i18next', async () => (await import('../../../test/mocks')).i18nFallbackMock)
 
 vi.mock('@/lib/adminApi', () => ({
   adminApi: {

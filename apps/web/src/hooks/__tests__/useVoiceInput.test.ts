@@ -14,14 +14,7 @@ vi.mock('@/lib/voiceApi', () => ({
 }))
 
 // Mock react-i18next
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string) => key,
-    i18n: {
-      language: 'zh',
-    },
-  }),
-}))
+vi.mock('react-i18next', async () => (await import('../../test/mocks')).i18nKeyMock)
 
 describe('useVoiceInput', () => {
   // Store callbacks and mock functions at module scope

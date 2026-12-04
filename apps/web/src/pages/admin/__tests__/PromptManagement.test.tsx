@@ -11,11 +11,7 @@ const navigateMock = vi.fn();
 const reloadMutateMock = vi.fn();
 const deleteMutateMock = vi.fn();
 
-vi.mock("react-i18next", () => ({
-  useTranslation: () => ({
-    t: (key: string) => key,
-  }),
-}));
+vi.mock('react-i18next', async () => (await import('../../../test/mocks')).i18nKeyMock)
 
 vi.mock("react-router-dom", () => ({
   useNavigate: () => navigateMock,
