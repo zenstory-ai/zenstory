@@ -57,7 +57,18 @@ export function parseChatDisplayEvents(
           break;
         }
         case 'iteration_exhausted':
-          items.push({ ...base, type: 'iteration_exhausted', layer: data.layer, iterationsUsed: data.iterations_used, maxIterations: data.max_iterations, reason: data.reason, lastAgent: data.last_agent, limit: data.limit, ...parseIterationExhaustedFiles(data.unfinished_files, data.rolled_back_files) });
+          items.push({
+            ...base,
+            type: 'iteration_exhausted',
+            layer: data.layer,
+            iterationsUsed: data.iterations_used,
+            maxIterations: data.max_iterations,
+            reason: data.reason,
+            lastAgent: data.last_agent,
+            limit: data.limit,
+            ...parseIterationExhaustedFiles(data.unfinished_files, data.rolled_back_files),
+            ...(typeof data.saved_files === 'boolean' ? { savedFiles: data.saved_files } : {}),
+          });
           break;
         case 'history_compacted': {
           // The summary lives once on the row's compaction record, not in the event.

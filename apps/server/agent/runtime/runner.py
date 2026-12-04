@@ -303,6 +303,33 @@ def _pending_empty_by_id(request_context: AgentRequestContext | None) -> dict[st
     return out
 
 
+def _has_saved_project_files(
+    read_guard: RepeatReadGuard | None,
+    request_context: AgentRequestContext | None,
+) -> bool:
+    """结构化判断本轮是否已有实际落盘/改动的项目文件（排除仅建空文件、未保存替换与纯 update_project）。"""
+    if read_guard is None and request_context is None:
+        return False
+    pending_by_id = _pending_empty_by_id(request_context)
+    unsaved_replacements = (
+        request_context.unsaved_chapter_replacement_ids() if request_context is not None else set()
+    )
+    saved_bodies = request_context.saved_bodies_this_request() if request_context is not None else {}
+    deleted_ids = set(read_guard.files_deleted) if read_guard is not None else set()
+    if read_guard is not None:
+        for fid in read_guard.files_written:
+            clean_id = str(fid or "").strip()
+            if clean_id and clean_id not in deleted_ids and clean_id not in pending_by_id and clean_id not in unsaved_replacements:
+                return True
+    for fid in saved_bodies:
+        clean_id = str(fid or "").strip()
+        if clean_id and clean_id not in deleted_ids and clean_id not in unsaved_replacements:
+            return True
+    if deleted_ids:
+        return True
+    return bool(read_guard is not None and read_guard.write_succeeded and not pending_by_id)
+
+
 def _landing_write_facts(
     read_guard: RepeatReadGuard | None,
     request_context: AgentRequestContext | None,
@@ -785,6 +812,7 @@ def _build_exhausted_payload(
     run_meter: AgentRunMeter,
     english: bool,
     summarized: bool = True,
+    has_saved_files: bool = True,
 ) -> tuple[str, dict[str, Any], dict[str, Any]]:
     if time_landed:
         log_msg = "Agent run soft-landed near the wall-clock limit"
@@ -804,13 +832,20 @@ def _build_exhausted_payload(
                 if english
                 else "这一轮的时间快用完了，AI 先写下了阶段总结。任务可能还没做完，回复「继续」就能接着做。"
             )
-        else:
+        elif has_saved_files:
             # 只在思考的调用在时限前被截断：模型没有写总结，只说明已写进文件的内容都保存了。
             reason = (
                 "This round ran out of time; everything already written to files is saved. "
                 'The task may not be finished; reply "continue" to pick it up.'
                 if english
                 else "这一轮的时间用完了，已经写进文件的内容都保存了。任务可能还没做完，回复「继续」就能接着做。"
+            )
+        else:
+            reason = (
+                "This round ran out of time and no files were written. "
+                'Reply "continue" or split the request into smaller steps.'
+                if english
+                else "这一轮的时间用完了，本轮尚未写入文件。可以回复「继续」，或拆成小步骤再试。"
             )
     elif budget_landed:
         log_msg = "Agent run soft-landed at the request model-call budget"
@@ -852,6 +887,7 @@ def _build_exhausted_payload(
             "max_iterations": max_iterations,
             "reason": reason,
             "limit": limit,
+            "saved_files": has_saved_files,
         },
     )
 
@@ -1483,6 +1519,7 @@ async def run_native_streaming_agent(
             time_landed and run_policy is not None and run_policy.defer_wall_clock_soft_landing
         )
         if turns_exhausted:
+            has_saved_files = _has_saved_project_files(read_guard, req_ctx)
             exhausted_log, limit_fields, exhausted_data = _build_exhausted_payload(
                 time_landed=time_landed,
                 budget_landed=budget_landed,
@@ -1490,6 +1527,7 @@ async def run_native_streaming_agent(
                 run_meter=run_meter,
                 english=english,
                 summarized=not reasoning_deadline_cut,
+                has_saved_files=has_saved_files,
             )
             log_with_context(
                 logger,
@@ -1565,6 +1603,21 @@ async def run_native_streaming_agent(
         )
         if not max_turns_exhausted:
             completed_items = list(transcript_items) if transcript_items else list(run_input)
+            if reasoning_deadline_cut and completed_items:
+                last_item = completed_items[-1]
+                if not (
+                    isinstance(last_item, dict)
+                    and last_item.get("role") == "assistant"
+                    and last_item.get("type") in (None, "message")
+                ):
+                    from agent.loop.history import _INTERRUPTED_ROUND_NOTES, _INTERRUPTED_ROUND_NOTES_EN
+
+                    closing_note = (
+                        _INTERRUPTED_ROUND_NOTES_EN[RUN_DEADLINE_STOP_REASON]
+                        if english
+                        else _INTERRUPTED_ROUND_NOTES[RUN_DEADLINE_STOP_REASON]
+                    )
+                    completed_items.append({"role": "assistant", "content": closing_note})
 
     except (asyncio.CancelledError, GeneratorExit):
         timing_outcome = "interrupted"

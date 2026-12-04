@@ -12,6 +12,7 @@ import type { EditProgress } from "../../hooks/useChatStreaming";
 import type { Message } from "../MessageList";
 import { Button } from "../ui/Button";
 import {
+  CHAT_CARD_PRIMARY_BUTTON,
   CHAT_CARD_SECONDARY_BUTTON,
   CHAT_CARD_SURFACE,
   CHAT_CARD_WARNING_SURFACE,
@@ -159,6 +160,7 @@ export const ChatStreamErrorCard: React.FC<{
   canRetry: boolean;
   isMobile: boolean;
   onRetry: () => void;
+  onQuickDraftAction?: (action: "continue" | "split") => void;
   onOpenUpgradeModal: () => void;
 }> = ({
   error,
@@ -170,6 +172,7 @@ export const ChatStreamErrorCard: React.FC<{
   canRetry,
   isMobile,
   onRetry,
+  onQuickDraftAction,
   onOpenUpgradeModal,
 }) => {
   const { t, i18n } = useTranslation(["chat", "common", "dashboard"]);
@@ -178,6 +181,17 @@ export const ChatStreamErrorCard: React.FC<{
     ? formatDailyResetLocalTime(activeLanguage)
     : null;
   const isLifetime = isAiLifetimeQuotaLimit || errorCode === "ERR_QUOTA_AI_LIFETIME_EXCEEDED";
+  const isOutputTruncated =
+    errorCode === "ERR_AGENT_OUTPUT_TRUNCATED" ||
+    errorCode === "ERR_AGENT_OUTPUT_REPEATEDLY_TRUNCATED";
+  const isRepeatedlyTruncated = errorCode === "ERR_AGENT_OUTPUT_REPEATEDLY_TRUNCATED";
+  const showTruncatedQuickActions =
+    isOutputTruncated &&
+    !isLifetime &&
+    !isAiQuotaLimit &&
+    !isNetworkQuotaLimit &&
+    !aiSendBlocked &&
+    Boolean(onQuickDraftAction);
   return (
     <div role="alert" className={`mt-2.5 p-3 ${CHAT_CARD_WARNING_SURFACE}`}>
       <div className="flex items-start gap-2.5">
@@ -213,6 +227,24 @@ export const ChatStreamErrorCard: React.FC<{
             >
               {t("common:retry")}
             </button>
+          )}
+          {showTruncatedQuickActions && (
+            <div className={`mt-2.5 flex flex-wrap items-center ${isMobile ? "gap-1.5" : "gap-2"}`}>
+              <button
+                type="button"
+                onClick={() => onQuickDraftAction?.(isRepeatedlyTruncated ? "split" : "continue")}
+                className={CHAT_CARD_PRIMARY_BUTTON}
+              >
+                {t(isRepeatedlyTruncated ? "chat:workflow.actionSplit" : "chat:workflow.actionContinue")}
+              </button>
+              <button
+                type="button"
+                onClick={() => onQuickDraftAction?.(isRepeatedlyTruncated ? "continue" : "split")}
+                className={CHAT_CARD_SECONDARY_BUTTON}
+              >
+                {t(isRepeatedlyTruncated ? "chat:workflow.actionContinue" : "chat:workflow.actionSplit")}
+              </button>
+            </div>
           )}
           {(isLifetime || isAiQuotaLimit || isNetworkQuotaLimit) && (
             <div className="mt-1 space-y-2.5">

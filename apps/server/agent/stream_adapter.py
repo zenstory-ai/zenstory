@@ -683,6 +683,7 @@ class StreamAdapter:
                 limit=data.get("limit"),
                 unfinished_files=_card_files(data.get("unfinished_files")),
                 rolled_back_files=_card_files(data.get("rolled_back_files")),
+                saved_files=data.get("saved_files") if isinstance(data.get("saved_files"), bool) else None,
             )
 
         elif event_type_value == StreamEventType.STEERING_RECEIVED.value:

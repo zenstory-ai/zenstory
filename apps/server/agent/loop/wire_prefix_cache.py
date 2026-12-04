@@ -166,7 +166,8 @@ def is_well_formed_wire_prefix(items: Any) -> bool:
             return False
     if pending_call_ids:
         return False
-    return items[-1].get("type") not in ("function_call", "reasoning", "function_call_output")
+    last = items[-1]
+    return last.get("role") == "assistant" and last.get("type") in (None, "message")
 
 
 def _encode_wire_prefix_payload(envelope: dict[str, Any]) -> tuple[str, int, int]:

@@ -406,6 +406,7 @@ def iteration_exhausted_event(
     limit: str | None = None,
     unfinished_files: list[dict[str, str]] | None = None,
     rolled_back_files: list[dict[str, str]] | None = None,
+    saved_files: bool | None = None,
 ) -> StreamEvent:
     """Create an iteration_exhausted event when iteration limit is reached."""
     data: dict[str, Any] = {
@@ -421,6 +422,8 @@ def iteration_exhausted_event(
         data["unfinished_files"] = _exhausted_file_items(unfinished_files)
     if rolled_back_files is not None:
         data["rolled_back_files"] = _exhausted_file_items(rolled_back_files)
+    if isinstance(saved_files, bool):
+        data["saved_files"] = saved_files
     return StreamEvent(type=EventType.ITERATION_EXHAUSTED, data=data)
 
 
@@ -445,6 +448,8 @@ def iteration_exhausted_status_card(data: dict[str, Any]) -> dict[str, Any]:
     }
     if data.get("last_agent"):
         card["lastAgent"] = data["last_agent"]
+    if isinstance(data.get("saved_files"), bool):
+        card["savedFiles"] = data["saved_files"]
     return card
 
 
