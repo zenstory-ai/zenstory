@@ -759,8 +759,10 @@ export function streamAgentRequest(
           case "iteration_exhausted": {
             const data = event.data as SSEIterationExhaustedData;
             const parsed = parseIterationExhaustedFiles(data.unfinished_files, data.rolled_back_files);
-            const files = data.layer === "empty_file_correction" || Object.keys(parsed).length > 0
-              ? parsed
+            const savedMeta = typeof data.saved_files === "boolean" ? { savedFiles: data.saved_files } : {};
+            const meta = { ...parsed, ...savedMeta };
+            const files = data.layer === "empty_file_correction" || Object.keys(meta).length > 0
+              ? meta
               : undefined;
             callbacks.onIterationExhausted?.(
               data.layer,

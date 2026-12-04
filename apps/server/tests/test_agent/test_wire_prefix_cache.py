@@ -970,6 +970,17 @@ def test_is_well_formed_wire_prefix_rejects_dangling_calls_and_malformed_tails(f
             {"role": "user", "content": "写"},
             {"type": "reasoning", "summary": [{"type": "summary_text", "text": "只想到一半"}]},
         ],
+        # Dangling user message at tail (unanswered user/synthetic continuation prompt — #548)
+        [
+            {"role": "user", "content": "写"},
+            {"role": "assistant", "content": "<file>\n大纲\n</file>"},
+            {"role": "user", "content": "[系统提醒] 正文已保存"},
+        ],
+        # Empty dict / unknown tail item
+        [
+            {"role": "user", "content": "写"},
+            {},
+        ],
     ]
     for bad_items in malformed_cases:
         assert wire_prefix_cache.is_well_formed_wire_prefix(bad_items) is False

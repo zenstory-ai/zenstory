@@ -261,6 +261,7 @@ export type IterationExhaustedLayer = "collaboration" | "tool_call" | "empty_fil
 export interface IterationExhaustedFiles {
   unfinishedFiles?: string[];
   rolledBackFiles?: string[];
+  savedFiles?: boolean;
 }
 
 export interface SSEIterationExhaustedData {
@@ -273,6 +274,7 @@ export interface SSEIterationExhaustedData {
   limit?: string;
   unfinished_files?: { id?: string; title?: string }[];
   rolled_back_files?: { id?: string; title?: string }[];
+  saved_files?: boolean;
 }
 
 export interface SSEWorkflowStoppedData {

@@ -91,7 +91,13 @@ export const contextItemTitle = (item: AgentContextItem): string => {
  */
 export function iterationExhaustedText(
   t: TFunction,
-  card: { layer?: IterationExhaustedLayer; limit?: string; unfinishedFiles?: string[]; rolledBackFiles?: string[] },
+  card: {
+    layer?: IterationExhaustedLayer;
+    limit?: string;
+    unfinishedFiles?: string[];
+    rolledBackFiles?: string[];
+    savedFiles?: boolean;
+  },
   nextStepsBlocked: boolean,
 ): { title: string; lines: string[] } {
   // A step only written out as text: say it did not run; nothing to resume, so no continue wording.
@@ -119,7 +125,12 @@ export function iterationExhaustedText(
     };
   }
   const summary = card.limit === 'wall_clock'
-    ? t(`workflow.timeLimitSummary${paused}`, { ns: 'chat' })
+    ? t(
+        card.savedFiles === false
+          ? `workflow.timeLimitSummaryNoWrites${paused}`
+          : `workflow.timeLimitSummary${paused}`,
+        { ns: 'chat' },
+      )
     : nextStepsBlocked
       ? t('workflow.stepLimitSummaryPaused', { ns: 'chat' })
       : card.layer === 'collaboration'

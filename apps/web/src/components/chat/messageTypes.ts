@@ -46,6 +46,7 @@ export type MessageStatusCard =
       limit?: string;
       unfinishedFiles?: string[];
       rolledBackFiles?: string[];
+      savedFiles?: boolean;
     };
 
 export interface Message {

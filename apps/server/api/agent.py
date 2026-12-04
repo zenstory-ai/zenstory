@@ -809,6 +809,7 @@ class _AgentStreamSettlement:
                     max_iterations=AGENT_COLLABORATION_MAX_ITERATIONS,
                     reason=DEADLINE_PAUSE_REASON_EN if english else DEADLINE_PAUSE_REASON,
                     limit=WALL_CLOCK_LIMIT,
+                    saved_files=True,
                 )
                 self.deadline_pause_card = dict(card.data)
                 frames.append(card.to_sse())

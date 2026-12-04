@@ -182,6 +182,8 @@ export interface StreamRenderItem {
   /** Stop with a file still waiting for its text: titles of files left unfinished / removed again */
   unfinishedFiles?: string[];
   rolledBackFiles?: string[];
+  /** Whether this round actually saved/modified project files (false when 0 writes happened) */
+  savedFiles?: boolean;
   /** Number of iterations actually used */
   iterationsUsed?: number;
   /** Reason for stopping or completing the workflow */
