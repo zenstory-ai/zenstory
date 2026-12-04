@@ -6,10 +6,8 @@ Run these commands from the repository root. Use Node.js 20.19+ or 22.12+ and pn
 
 | Directory | Purpose |
 | --- | --- |
-| `dev/` | Start local Compose or deliberately remove its containers and volumes |
 | `ci/` | Local lint/test/browser orchestration and release-control checks |
 | `quality/` | Selected static and translation checks |
-| `github/` | Inspect GitHub Actions and create PRs with `gh` |
 | `wait-for-services.sh` | Check local test-service readiness |
 
 ## Local checks
@@ -32,29 +30,8 @@ The local runner and GitHub workflows cover different scopes. Before using the r
 
 ## Docker Compose
 
-```bash
-./scripts/dev/docker-up.sh     # build and start local Compose
-docker compose down           # stop, retaining named volumes
-```
-
-`scripts/dev/docker-down.sh` runs `docker compose down -v`: it also deletes named volumes. Use it only for an intended data reset with any needed backup. Deployment setup and data locations are described in [Docker Compose](../docs/docker-compose.md).
+Deployment setup and data locations are described in [Docker Compose](../docs/docker-compose.md).
 
 ## Quality checks
 
-```bash
-./scripts/quality/check-quality.sh backend
-./scripts/quality/check-quality.sh frontend
-./scripts/quality/check-quality.sh security
-./scripts/quality/check-quality.sh i18n
-```
-
-The quality helper skips missing optional backend tools with warnings; its success alone does not prove all CI checks ran. See [quality commands](quality/README.md) for exact coverage.
-
-## GitHub helpers
-
-```bash
-./scripts/github/gh-utils.sh logs <run-id>
-./scripts/github/gh-utils.sh watch
-```
-
-The PR helper creates a PR with a generic body. For a reviewable change description, use `gh pr create --body-file <file>` or edit the PR body afterwards. See [GitHub helpers](github/README.md) and [optional act usage](ci/README-LOCAL-CI.md).
+See [quality commands](quality/README.md) for CSS-token and i18n checks, and [optional act usage](ci/README-LOCAL-CI.md) for local workflow execution.
