@@ -23,4 +23,4 @@ pnpm --dir apps/web build:typecheck
 
 ## 历史批次
 
-[批次历史](batch-history.md)保留当时的范围、数量、PR 和验证说明；同目录 CSV 保留逐项台账。它们不代表今天的目录数或当前部署状态。工作台操作文档另由 [apps/web/docs](../../apps/web/docs/README.md) 维护。
+[批次历史](batch-history.md)保留当时的范围、数量、PR 和验证说明。它不代表今天的目录数或当前部署状态。工作台操作文档另由 [apps/web/docs](../../apps/web/docs/README.md) 维护。

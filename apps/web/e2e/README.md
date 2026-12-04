@@ -47,7 +47,7 @@ The local script and GitHub workflow use some of the same names for different se
 
 The current `.github/workflows/e2e.yml` has push, schedule and manual triggers; it has no PR trigger. `CI / ci-summary` and `E2E Tests / e2e-summary` on the exact main commit are the production promotion gates. Shards divide test counts, not measured duration. Fixture prerequisites and feature flags may still skip individual tests, so inspect the report before claiming a scenario was exercised.
 
-Historical 7/14-day promotion targets belong to the [April lane design](../../../docs/archive/design/e2e-lane-governance-2026-04.md). No automatic gate implements those targets. Current execution changes require an explicit script/workflow change and review.
+Current execution scope changes require an explicit script/workflow change and review.
 
 ## Fixtures and configuration
 

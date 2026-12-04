@@ -107,6 +107,7 @@ tasks/
 .kiro/
 .shared/
 .playwright-mcp/
+apps/web/playwright/.auth/
 static/
 *.timestamp_*/
 playwright-report/
