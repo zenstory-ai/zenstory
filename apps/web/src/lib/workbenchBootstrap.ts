@@ -1,6 +1,9 @@
 import type { QueryClient } from "@tanstack/react-query";
 import * as apiModule from "./api";
 import type { ProjectBootstrapResponse } from "./api";
+import { ApiError } from "./apiClient";
+import { getRecentMessages } from "./chatApi";
+import { logger } from "./logger";
 import { readWorkbenchSwr, writeWorkbenchSwr } from "./workbenchSwrCache";
 import type { File } from "../types";
 
@@ -50,6 +53,14 @@ export interface BootstrapHandoffEntry {
 
 export function workbenchBootstrapQueryKey(userId: string, projectId: string) {
   return ["workbench-bootstrap", userId, projectId] as const;
+}
+
+export function isBootstrapEndpointMissingError(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return false;
+  if (error.status === 405) return true;
+  // Distinguish an old backend missing `/bootstrap` (plain FastAPI 404) from a
+  // new backend definitively reporting ERR_PROJECT_NOT_FOUND.
+  return error.status === 404 && error.errorCode !== "ERR_PROJECT_NOT_FOUND";
 }
 
 export function dispatchWorkbenchFreshFile(detail: WorkbenchFreshFileDetail): void {
@@ -134,22 +145,90 @@ export function isValidProjectBootstrapResponse(
   return true;
 }
 
-export async function fetchProjectBootstrap(
+export async function fetchProjectBootstrapWithFallback(
   projectId: string,
   options: { fileId?: string | null; chatLimit?: number } = {},
 ): Promise<ProjectBootstrapResult> {
   const chatLimit = options.chatLimit ?? BOOTSTRAP_DEFAULT_CHAT_LIMIT;
   const fileId = options.fileId ?? null;
-  const data = await apiModule.projectApi.getBootstrap(projectId, { fileId, chatLimit });
-  if (!isValidProjectBootstrapResponse(data, projectId)) {
-    throw new Error(`[Bootstrap] Invalid /bootstrap payload for project ${projectId}`);
+
+  try {
+    const data = await apiModule.projectApi.getBootstrap(projectId, {
+      fileId,
+      chatLimit,
+    });
+    if (isValidProjectBootstrapResponse(data, projectId)) {
+      return {
+        data,
+        usedFallback: false,
+        fileTreeReady: true,
+        chatReady: true,
+        initialFileStatus: data.initial_file ? "resolved" : "missing",
+      };
+    }
+
+    logger.warn(
+      "[Bootstrap] /bootstrap returned invalid payload shape, falling back to parallel legacy endpoints",
+      { projectId },
+    );
+  } catch (error) {
+    if (!isBootstrapEndpointMissingError(error)) {
+      throw error;
+    }
+
+    logger.log("[Bootstrap] /bootstrap unavailable (404/405), falling back to parallel legacy endpoints", {
+      projectId,
+    });
   }
+
+  const [project, treeResult, chatResult, fileResult] = await Promise.all([
+    apiModule.projectApi.get(projectId),
+    apiModule.fileApi
+      .getTree(projectId)
+      .then((res) => ({ ok: true as const, files: res.tree || [] }))
+      .catch(() => ({ ok: false as const, files: [] })),
+    getRecentMessages(projectId, chatLimit + 1)
+      .then((messages) => {
+        const hasMore = messages.length > chatLimit;
+        return {
+          ok: true as const,
+          messages: hasMore ? messages.slice(messages.length - chatLimit) : messages,
+          hasMore,
+        };
+      })
+      .catch(() => ({ ok: false as const, messages: [], hasMore: false })),
+    fileId
+      ? apiModule.fileApi
+          .get(fileId)
+          .then((file): { status: "resolved" | "missing"; file: File | null } => {
+            const isDeleted = (file as { is_deleted?: boolean }).is_deleted === true;
+            if (file.project_id !== projectId || isDeleted || (file.file_type as string) === "folder") {
+              return { status: "missing", file: null };
+            }
+            return { status: "resolved", file };
+          })
+          .catch((fileErr): { status: "missing" | "transient_error"; file: null } => {
+            if (fileErr instanceof ApiError && fileErr.status >= 400 && fileErr.status < 500) {
+              return { status: "missing", file: null };
+            }
+            return { status: "transient_error", file: null };
+          })
+      : Promise.resolve<{ status: "missing"; file: null }>({ status: "missing", file: null }),
+  ]);
+
   return {
-    data,
-    usedFallback: false,
-    fileTreeReady: true,
-    chatReady: true,
-    initialFileStatus: data.initial_file ? "resolved" : "missing",
+    data: {
+      project,
+      files: treeResult.files,
+      initial_file: fileResult.file,
+      chat_session: null,
+      recent_messages: chatResult.messages,
+      has_more_messages: chatResult.hasMore,
+    },
+    usedFallback: true,
+    fileTreeReady: treeResult.ok,
+    chatReady: chatResult.ok,
+    initialFileStatus: fileResult.status,
   };
 }
 
@@ -195,7 +274,7 @@ export function startProjectBootstrap(
   clearWorkbenchSwrSyncRequired(queryClient, userId, projectId, fileId);
 
   let entry: BootstrapHandoffEntry | null = null;
-  const settledPromise = fetchProjectBootstrap(projectId, { fileId, chatLimit })
+  const settledPromise = fetchProjectBootstrapWithFallback(projectId, { fileId, chatLimit })
     .then((result) => {
       if (entry) entry.settled = true;
       let effectiveResult = result;
