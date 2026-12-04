@@ -12,20 +12,13 @@ from services.core.auth_service import (
     create_access_token,
     hash_password,
 )
+from tests._factories import make_user
 
 PASSWORD = "old-secret-1"
 
 
 def _make_user(db_session) -> User:
-    user = User(
-        username=f"u{uuid4().hex[:12]}",
-        email=f"pwf-{uuid4().hex}@example.com",
-        hashed_password=hash_password(PASSWORD),
-        email_verified=True,
-    )
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
+    user = make_user(db_session, f"u{uuid4().hex[:12]}", email=f"pwf-{uuid4().hex}@example.com", password=PASSWORD)
     return user
 
 

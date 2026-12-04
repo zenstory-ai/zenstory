@@ -16,9 +16,10 @@ from agent.tools.file_ops.edit import FileEditor
 from api import agent_api, files, versions
 from config.datetime_utils import normalize_datetime_to_utc
 from main import app
-from models import ChatMessage, ChatSession, File, FileVersion, Project, User
+from models import ChatMessage, File, FileVersion, Project, User
 from models.agent_api_key import AgentApiKey
 from services.features.file_version_service import FileVersionService, content_sha256, get_file_version_service
+from tests._factories import make_chat_session, make_file
 
 STAMP = datetime(2035, 1, 1, 12, 0, 0, 123456, tzinfo=UTC)
 
@@ -101,9 +102,7 @@ def test_unversioned_live_content_is_backed_up_and_anchors_undo(db_session, undo
 @pytest.fixture
 def blank_file(db_session, undo_file):
     _, project, *_ = undo_file
-    blank = File(project_id=project.id, title="Blank", file_type="draft", content="", updated_at=STAMP)
-    db_session.add(blank)
-    db_session.commit()
+    blank = make_file(db_session, project.id, title="Blank", file_type="draft", content="", updated_at=STAMP)
     return blank
 
 
@@ -128,9 +127,7 @@ async def test_first_ai_edit_of_blank_file_undoes_to_blank_through_real_rollback
     assert service.get_version_by_number(db_session, blank_file.id, 1).change_summary == "Before AI edit"
     assert service.get_content_at_version(db_session, blank_file.id, 2) == "AI\n"
 
-    chat = ChatSession(project_id=project.id, user_id=user.id)
-    db_session.add(chat)
-    db_session.commit()
+    chat = make_chat_session(db_session, user.id, project.id)
     message_id = MessageManager(project.id, user.id)._save_messages_with_session(
         db_session, session_id=chat.id, user_message="Edit", assistant_message="Edited",
         tool_calls=[{"id": "blank-edit", "name": "edit_file", "arguments": {"id": blank_file.id}, "status": "success", "result": {"id": blank_file.id, "undo": result["undo"]}}],
@@ -150,9 +147,7 @@ async def test_first_ai_edit_of_blank_file_undoes_to_blank_through_real_rollback
 
 async def test_whitespace_only_file_without_history_undoes_to_its_exact_text(client, db_session, undo_file):
     user, project, *_ = undo_file
-    blank = File(project_id=project.id, title="Spaces", file_type="draft", content=" \n", updated_at=STAMP)
-    db_session.add(blank)
-    db_session.commit()
+    blank = make_file(db_session, project.id, title="Spaces", file_type="draft", content=" \n", updated_at=STAMP)
     result = _edit(db_session, user, blank)
     response = await client.post(
         f"/api/v1/files/{blank.id}/versions/{result['undo']['before_version_number']}/rollback",
@@ -415,9 +410,7 @@ async def test_edit_descriptor_survives_actual_mcp_sse_and_chat_persistence(db_s
     undo = tool_result.data["data"]["undo"]
     assert undo["before_version_number"] == 1
     assert undo["expected_after_updated_at"] == normalize_datetime_to_utc(file.updated_at).isoformat()
-    chat = ChatSession(project_id=project.id, user_id=user.id)
-    db_session.add(chat)
-    db_session.commit()
+    chat = make_chat_session(db_session, user.id, project.id)
     manager = MessageManager(project.id, user.id)
     message_id = manager._save_messages_with_session(
         db_session, session_id=chat.id, user_message="Edit", assistant_message="Edited",
@@ -486,9 +479,7 @@ async def test_earlier_replace_undoes_after_the_later_edit_was_undone(client, db
     assert file.content == "Replaced\n"
     assert normalize_datetime_to_utc(file.updated_at).isoformat() != replace_anchor["expected_after_updated_at"]
 
-    chat = ChatSession(project_id=project.id, user_id=user.id)
-    db_session.add(chat)
-    db_session.commit()
+    chat = make_chat_session(db_session, user.id, project.id)
     message_id = MessageManager(project.id, user.id)._save_messages_with_session(
         db_session, session_id=chat.id, user_message="Rewrite", assistant_message="Done",
         tool_calls=[{

@@ -9,7 +9,7 @@ from sqlmodel import Session
 from config.datetime_utils import utcnow
 from models import User
 from models.subscription import SubscriptionHistory, SubscriptionPlan, UserSubscription
-from services.core.auth_service import hash_password
+from tests._factories import make_user
 
 # Production pro features before the 20261005_180100 backfill.
 PRODUCTION_PRO_FEATURES = {
@@ -26,17 +26,7 @@ PRODUCTION_PRO_FEATURES = {
 
 
 def _user(db_session: Session, name: str, *, admin: bool = False) -> User:
-    user = User(
-        username=name,
-        email=f"{name}@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
-        is_superuser=admin,
-    )
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
+    user = make_user(db_session, name, email=f"{name}@example.com", is_superuser=admin)
     return user
 
 

@@ -10,8 +10,8 @@ from sqlmodel import Session, select
 from models import User
 from models.payment import PaymentOrder
 from models.subscription import SubscriptionPlan, UserSubscription
-from services.core.auth_service import hash_password
 from services.subscription.zpay_service import sign_params
+from tests._factories import make_user as _make_user
 
 
 @pytest.fixture(autouse=True)
@@ -28,18 +28,7 @@ def zpay_env(monkeypatch: pytest.MonkeyPatch):
 
 
 def make_user(db_session: Session, name: str, *, admin: bool = False) -> User:
-    user = User(
-        username=name,
-        email=f"{name}@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
-        is_superuser=admin,
-    )
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
-    return user
+    return _make_user(db_session, name, email=f"{name}@example.com", is_superuser=admin)
 
 
 async def login(client: AsyncClient, username: str) -> dict[str, str]:

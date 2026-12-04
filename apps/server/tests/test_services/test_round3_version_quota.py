@@ -11,7 +11,7 @@ import pytest
 from sqlmodel import Session, select
 
 from core.error_handler import APIException
-from models import File, FileVersion, Project, User
+from models import File, FileVersion, User
 from models.file_version import (
     CHANGE_SOURCE_AI,
     CHANGE_SOURCE_SYSTEM,
@@ -19,21 +19,12 @@ from models.file_version import (
     CHANGE_TYPE_AI_EDIT,
 )
 from models.subscription import SubscriptionPlan, UserSubscription
-from services.core.auth_service import hash_password
 from services.features.file_version_service import FileVersionService
+from tests._factories import make_file, make_project, make_user
 
 
 def _make_user(db_session: Session, username: str) -> User:
-    user = User(
-        username=username,
-        email=f"{username}@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
-    )
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
+    user = make_user(db_session, username, email=f"{username}@example.com")
     return user
 
 
@@ -100,20 +91,9 @@ def _bind_expired_plan(
 
 
 def _make_file(db_session: Session, user: User, content: str = "原始正文。") -> File:
-    project = Project(name="Round3 Quota Project", owner_id=user.id)
-    db_session.add(project)
-    db_session.commit()
-    db_session.refresh(project)
+    project = make_project(db_session, user.id, name="Round3 Quota Project")
 
-    file = File(
-        project_id=project.id,
-        title="第一章",
-        file_type="draft",
-        content=content,
-    )
-    db_session.add(file)
-    db_session.commit()
-    db_session.refresh(file)
+    file = make_file(db_session, project.id, title="第一章", file_type="draft", content=content)
     return file
 
 

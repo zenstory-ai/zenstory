@@ -6,28 +6,18 @@ import pytest
 from httpx import AsyncClient
 
 from models import File, Project, User
-from services.core.auth_service import hash_password
+from tests._factories import make_project, make_user
 
 
 async def _login(client: AsyncClient, db_session) -> tuple[str, User]:
     suffix = uuid4().hex[:8]
-    user = User(
-        username=f"progress_{suffix}",
-        email=f"progress_{suffix}@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
-    )
-    db_session.add(user)
-    db_session.commit()
+    user = make_user(db_session, f"progress_{suffix}", email=f"progress_{suffix}@example.com")
     login = await client.post("/api/auth/login", data={"username": user.username, "password": "password123"})
     return login.json()["access_token"], user
 
 
 def _project(db_session, owner: User, name: str, files: list[tuple[str, str]]) -> Project:
-    project = Project(name=name, owner_id=owner.id)
-    db_session.add(project)
-    db_session.commit()
+    project = make_project(db_session, owner.id, name=name)
     for file_type, content in files:
         file = File(project_id=project.id, title=file_type, file_type=file_type, content=content)
         if file_type == "draft":

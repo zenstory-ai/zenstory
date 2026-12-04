@@ -11,21 +11,12 @@ from models import (
     UpgradeFunnelEvent,
     User,
 )
-from services.core.auth_service import hash_password
 from services.features.upgrade_funnel_event_service import upgrade_funnel_event_service
+from tests._factories import make_user
 
 
 def _create_user(db_session: Session) -> User:
-    user = User(
-        email="funnel@example.com",
-        username="funnel-user",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
-    )
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
+    user = make_user(db_session, "funnel-user", email="funnel@example.com")
     return user
 
 

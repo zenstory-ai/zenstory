@@ -4,11 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import AdminSidebar from "../AdminSidebar";
 
-vi.mock("react-i18next", () => ({
-  useTranslation: () => ({
-    t: (_key: string, fallback: string) => fallback,
-  }),
-}));
+vi.mock('react-i18next', async () => (await import('../../../test/mocks')).i18nFallbackMock)
 
 describe("AdminSidebar", () => {
   it("renders the 6 flat top-level items without group headers or redundant desktop header", () => {

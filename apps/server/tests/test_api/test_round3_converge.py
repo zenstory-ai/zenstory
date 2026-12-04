@@ -9,8 +9,8 @@
 import pytest
 from sqlmodel import Session
 
-from models import File, Project, User
-
+from models import File, User
+from tests._factories import make_project
 
 # ---------------------------------------------------------------------------
 # crud #1：REST 与 agent 共用同一份 parent 校验
@@ -50,10 +50,7 @@ def test_rest_and_agent_agree_on_non_folder_parent(db_session: Session):
     db_session.commit()
     db_session.refresh(owner)
 
-    project = Project(name="parent-rules", owner_id=owner.id)
-    db_session.add(project)
-    db_session.commit()
-    db_session.refresh(project)
+    project = make_project(db_session, owner.id, name="parent-rules")
 
     draft = File(
         project_id=project.id, title="第1章", file_type="draft", content="正文"
@@ -96,10 +93,7 @@ def test_rest_maps_missing_parent_to_file_not_found(db_session: Session):
     db_session.commit()
     db_session.refresh(owner)
 
-    project = Project(name="missing-parent", owner_id=owner.id)
-    db_session.add(project)
-    db_session.commit()
-    db_session.refresh(project)
+    project = make_project(db_session, owner.id, name="missing-parent")
 
     with pytest.raises(APIException) as exc:
         rest_validate(db_session, project.id, "does-not-exist")

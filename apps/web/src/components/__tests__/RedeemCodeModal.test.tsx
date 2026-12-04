@@ -22,11 +22,7 @@ vi.mock('../../lib/errorHandler', () => ({
   ),
 }))
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (_key: string, defaultValue: string) => defaultValue,
-  }),
-}))
+vi.mock('react-i18next', async () => (await import('../../test/mocks')).i18nFallbackMock)
 
 function createWrapper() {
   const queryClient = new QueryClient({

@@ -12,8 +12,8 @@ from config.datetime_utils import utcnow
 from models import UpgradeFunnelEvent, User
 from models.skill import UserSkill
 from models.subscription import SubscriptionHistory, SubscriptionPlan, UsageQuota, UserSubscription
-from services.core.auth_service import hash_password
 from services.quota_service import quota_service
+from tests._factories import make_user
 
 
 async def create_user(
@@ -24,17 +24,7 @@ async def create_user(
     *,
     is_superuser: bool = False,
 ) -> User:
-    user = User(
-        username=username,
-        email=email,
-        hashed_password=hash_password(password),
-        email_verified=True,
-        is_active=True,
-        is_superuser=is_superuser,
-    )
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
+    user = make_user(db_session, username, email=email, password=password, is_superuser=is_superuser)
     return user
 
 

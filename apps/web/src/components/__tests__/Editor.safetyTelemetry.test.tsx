@@ -159,11 +159,7 @@ vi.mock("../../lib/activationEvents", () => ({
   rearmAiFileOpened: vi.fn(),
 }));
 
-vi.mock("react-i18next", () => ({
-  useTranslation: () => ({
-    t: (key: string) => key,
-  }),
-}));
+vi.mock('react-i18next', async () => (await import('../../test/mocks')).i18nKeyMock)
 
 const createProjectContext = (overrides = {}) => ({
   currentProjectId: "project-1",

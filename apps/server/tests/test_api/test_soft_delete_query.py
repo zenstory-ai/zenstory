@@ -9,8 +9,8 @@ import pytest
 from httpx import AsyncClient
 from sqlmodel import Session
 
-from models import Project, User
-from services.core.auth_service import hash_password
+from models import Project
+from tests._factories import make_user
 
 
 @pytest.mark.integration
@@ -21,16 +21,7 @@ async def test_get_projects_excludes_soft_deleted(client: AsyncClient, db_sessio
     queries would generate incorrect SQL, causing the query to return no results.
     """
     # Create user
-    user = User(
-        username="testuser",
-        email="test@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True
-    )
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
+    user = make_user(db_session, "testuser", email="test@example.com")
 
     # Login
     login_response = await client.post(

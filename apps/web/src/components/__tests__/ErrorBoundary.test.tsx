@@ -7,11 +7,7 @@ vi.mock("../../lib/analytics", () => ({
   captureException: captureExceptionMock,
 }));
 
-vi.mock("react-i18next", () => ({
-  useTranslation: () => ({
-    t: (key: string, fallback?: string) => fallback ?? key,
-  }),
-}));
+vi.mock('react-i18next', async () => (await import('../../test/mocks')).i18nFallbackMock)
 
 import { ErrorBoundary } from "../ErrorBoundary";
 

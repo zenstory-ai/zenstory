@@ -8,9 +8,9 @@ from sqlmodel import select
 
 from models import User
 from models.subscription import UsageQuota, UserSubscription
-from services.core.auth_service import hash_password
 from services.features import verification_service
 from services.infra import email_client
+from tests._factories import make_user
 
 
 @pytest.fixture(autouse=True)
@@ -98,10 +98,7 @@ async def test_resend_recipient_rejection_explains_address_without_deleting_exis
 
 
 def seed_stuck_user(session, *, verified=False, active=True):
-    user = User(username="stuck-writer", email="writer@example.c0m", hashed_password=hash_password("OwnedPassword1!"),
-                email_verified=verified, is_active=active)
-    session.add(user)
-    session.commit()
+    user = make_user(session, "stuck-writer", email="writer@example.c0m", password="OwnedPassword1!", is_active=active, email_verified=verified)
     return user.id
 
 
@@ -274,16 +271,7 @@ async def test_resend_verification_email_language_priority(
     from api import verification as verification_api
     from services.features.user_preference_service import set_ui_language
 
-    user = User(
-        username=f"resend-lang-{expected_lang}-{abs(hash((account_lang, body_lang, accept_language))) % 10000}",
-        email=f"resend-lang-{abs(hash((account_lang, body_lang, accept_language))) % 10000}@example.com",
-        hashed_password=hash_password("OwnedPassword1!"),
-        email_verified=False,
-        is_active=True,
-    )
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
+    user = make_user(db_session, f"resend-lang-{expected_lang}-{abs(hash((account_lang, body_lang, accept_language))) % 10000}", email=f"resend-lang-{abs(hash((account_lang, body_lang, accept_language))) % 10000}@example.com", password="OwnedPassword1!", email_verified=False)
     if account_lang:
         set_ui_language(db_session, user.id, account_lang)
         db_session.commit()

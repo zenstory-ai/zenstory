@@ -7,12 +7,7 @@ const mockGetCatalog = vi.fn();
 const mockNavigate = vi.fn();
 const mockTrackEvent = vi.fn();
 
-vi.mock("react-i18next", () => ({
-  useTranslation: () => ({
-    t: (key: string, defaultValue?: string) => defaultValue ?? key,
-    i18n: { language: "zh-CN" },
-  }),
-}));
+vi.mock('react-i18next', async () => (await import('../../test/mocks')).i18nFallbackMock)
 
 vi.mock("../../contexts/AuthContext", () => ({
   useAuth: () => ({

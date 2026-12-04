@@ -12,8 +12,8 @@ from sqlmodel import select
 
 from core.error_codes import ERROR_MESSAGES, ErrorCode
 from models import User
-from services.core.auth_service import hash_password
 from services.core.registration_email_policy import DISPOSABLE_DOMAINS_FILE, is_registration_email_blocked
+from tests._factories import make_user
 
 CODE = "ERR_AUTH_EMAIL_DOMAIN_NOT_ALLOWED"
 BLOCKED = "blocked-mail.com"
@@ -36,13 +36,7 @@ def mailer(monkeypatch):
 
 
 def _user(db_session, email: str, *, verified: bool, password: str = "password123") -> User:
-    user = User(
-        username=f"denylist_{uuid4().hex[:8]}", email=email, hashed_password=hash_password(password),
-        email_verified=verified, is_active=True,
-    )
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
+    user = make_user(db_session, f"denylist_{uuid4().hex[:8]}", email=email, password=password, email_verified=verified)
     return user
 
 

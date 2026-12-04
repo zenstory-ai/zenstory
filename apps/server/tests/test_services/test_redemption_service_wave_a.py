@@ -12,23 +12,14 @@ from core.error_codes import ErrorCode
 from core.error_handler import APIException
 from models import User
 from models.subscription import RedemptionCode, SubscriptionPlan
-from services.core.auth_service import hash_password
 from services.subscription.redemption_service import redemption_service
+from tests._factories import make_user
 
 SECRET = "test-secret-key-must-be-at-least-32-characters-long"
 
 
 def _create_user(db_session: Session, suffix: str) -> User:
-    user = User(
-        email=f"redeem-{suffix}@example.com",
-        username=f"redeem-{suffix}",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
-    )
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
+    user = make_user(db_session, f"redeem-{suffix}", email=f"redeem-{suffix}@example.com")
     return user
 
 

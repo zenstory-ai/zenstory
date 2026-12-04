@@ -14,8 +14,8 @@ from api.feedback import submit_feedback
 from core.error_codes import ErrorCode
 from core.error_handler import APIException
 from models import User, UserFeedback
-from services.core.auth_service import hash_password
 from services.infra.upload_storage import StoredObject
+from tests._factories import make_user
 
 VALID_PNG_BYTES = (
     b"\x89PNG\r\n\x1a\n"
@@ -173,16 +173,7 @@ async def create_test_user(
     username: str = "feedback_user",
 ) -> tuple[User, str]:
     """Create a verified test user and return (user, access_token)."""
-    user = User(
-        username=username,
-        email=f"{username}@example.com",
-        hashed_password=hash_password("password123"),
-        email_verified=True,
-        is_active=True,
-    )
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
+    user = make_user(db_session, username, email=f"{username}@example.com")
 
     login_response = await client.post(
         "/api/auth/login",

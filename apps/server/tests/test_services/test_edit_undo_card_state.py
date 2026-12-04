@@ -10,7 +10,8 @@ import pytest
 from sqlmodel import select
 
 from api import files as files_api
-from models import ChatMessage, ChatSession, File, FileVersion, Project, User
+from models import ChatMessage, File, FileVersion, User
+from tests._factories import make_chat_session, make_project
 from tests.test_services.test_edit_undo import _edit, undo_file  # noqa: F401 - pytest fixture
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
@@ -20,9 +21,7 @@ REPLY = "第三场结尾的钩子已收紧，改动都在最后一段。"
 
 
 def _card_message(db_session, user, project, file_id, undo, *, tool_use_id=TOOL_USE_ID, owner=None):
-    chat = ChatSession(user_id=(owner or user).id, project_id=project.id)
-    db_session.add(chat)
-    db_session.commit()
+    chat = make_chat_session(db_session, (owner or user).id, project.id)
     message = ChatMessage(
         session_id=chat.id,
         role="assistant",
@@ -130,9 +129,7 @@ async def test_undo_never_marks_a_card_it_cannot_prove_it_came_from(client, db_s
 async def test_card_in_another_project_is_not_marked(client, db_session, undo_file):  # noqa: F811
     user, _project, file, *_ = undo_file
     undo = _edit(db_session, user, file)["undo"]
-    other = Project(name="Other work", owner_id=user.id)
-    db_session.add(other)
-    db_session.commit()
+    other = make_project(db_session, user.id, name="Other work")
     message_id = _card_message(db_session, user, other, file.id, undo)
 
     response = await _undo(client, file.id, undo, chat_message_id=message_id, tool_use_id=TOOL_USE_ID)
