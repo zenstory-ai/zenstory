@@ -1,4 +1,3 @@
-import { Modal } from "../../components/ui/Modal";
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -7,12 +6,19 @@ import {
   Copy,
   ToggleLeft,
   ToggleRight,
-  X,
   Layers,
   RotateCcw,
   Download,
 } from "lucide-react";
-import { AdminPageState, AdminSelect } from "../../components/admin";
+import {
+  ADMIN_INPUT_CLASS,
+  AdminDataTable,
+  AdminModal,
+  AdminPageState,
+  AdminPagination,
+  AdminSelect,
+  AdminStatusBadge,
+} from "../../components/admin";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { adminApi, type RedemptionCode } from "../../lib/adminApi";
 import { formatAdminDateTime } from "../../lib/dateUtils";
@@ -95,15 +101,9 @@ const CodeCard: React.FC<{
         </div>
       </div>
       <div className="flex items-center justify-between pt-2 border-t border-[hsl(var(--separator-color))]">
-        <span
-          className={`px-2 py-1 rounded text-xs font-medium ${
-            code.is_active
-              ? "bg-[hsl(var(--success)/0.15)] text-[hsl(var(--success-text))]"
-              : "bg-[hsl(var(--bg-tertiary))] text-[hsl(var(--text-secondary))]"
-          }`}
-        >
+        <AdminStatusBadge tone={code.is_active ? "success" : "neutral"}>
           {code.is_active ? t("codes.active") : t("codes.inactive")}
-        </span>
+        </AdminStatusBadge>
         <button
           onClick={() => onToggle(code)}
           disabled={pending}
@@ -412,158 +412,102 @@ export const CodeManagement: React.FC = () => {
           void refetch();
         }}
       >
-        <>
-          {/* Mobile card view */}
-          <div className="space-y-3 lg:hidden">
-            {codes.map((code) => (
-              <CodeCard
-                key={code.id}
-                code={code}
-                onToggle={handleToggleStatus}
-                onCopy={handleCopyCode}
-                t={t}
-                pending={Boolean(updateMutation.isPending && updateMutation.variables?.id === code.id)}
-                tierLabel={tierLabel}
-              />
-            ))}
-          </div>
-
-          {/* Desktop table view */}
-          <div className="hidden lg:block admin-table-shell">
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead>
-                  <tr className="border-b border-[hsl(var(--separator-color))]">
-                    <th className="px-4 py-3 text-left text-sm font-semibold text-[hsl(var(--text-primary))]">
-                      {t("codes.code")}
-                    </th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold text-[hsl(var(--text-primary))]">
-                      {t("codes.tier")}
-                    </th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold text-[hsl(var(--text-primary))]">
-                      {t("codes.duration")}
-                    </th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold text-[hsl(var(--text-primary))]">
-                      {t("codes.type")}
-                    </th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold text-[hsl(var(--text-primary))]">
-                      {t("codes.uses")}
-                    </th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold text-[hsl(var(--text-primary))]">
-                      {t("codes.status")}
-                    </th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold text-[hsl(var(--text-primary))]">
-                      {t("codes.createdAt")}
-                    </th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold text-[hsl(var(--text-primary))]">
-                      {t("codes.actions")}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {codes.map((code) => (
-                    <tr
-                      key={code.id}
-                      className="border-b border-[hsl(var(--separator-color))] hover:bg-[hsl(var(--bg-tertiary))]"
-                    >
-                      <td className="px-4 py-3 text-sm">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-[hsl(var(--text-primary))] bg-[hsl(var(--bg-tertiary))] px-2 py-0.5 rounded">
-                            {code.code}
-                          </span>
-                          <button
-                            onClick={() => handleCopyCode(code.code)}
-                            className="p-1 hover:bg-[hsl(var(--bg-tertiary))] rounded transition-colors"
-                            title={t("codes.copyCode")}
-                          >
-                            <Copy size={14} className="text-[hsl(var(--text-secondary))]" />
-                          </button>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 text-sm text-[hsl(var(--text-primary))] font-medium">
-                        {tierLabel(code.tier)}
-                      </td>
-                      <td className="px-4 py-3 text-sm text-[hsl(var(--text-primary))]">
-                        {code.duration_days}{t("codes.days")}
-                      </td>
-                      <td className="px-4 py-3 text-sm text-[hsl(var(--text-primary))]">
-                        {code.code_type === "multi_use" ? t("codes.typeMulti") : t("codes.typeSingle")}
-                      </td>
-                      <td className="px-4 py-3 text-sm text-[hsl(var(--text-primary))]">
-                        {code.current_uses}/{code.max_uses ?? "∞"}
-                      </td>
-                      <td className="px-4 py-3 text-sm">
-                        <span
-                          className={`px-2 py-1 rounded text-xs font-medium ${
-                            code.is_active
-                              ? "bg-[hsl(var(--success)/0.15)] text-[hsl(var(--success-text))]"
-                              : "bg-[hsl(var(--bg-tertiary))] text-[hsl(var(--text-secondary))]"
-                          }`}
-                        >
-                          {code.is_active ? t("codes.active") : t("codes.inactive")}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-sm text-[hsl(var(--text-secondary))]">
-                        {formatDate(code.created_at)}
-                      </td>
-                      <td className="px-4 py-3 text-sm">
-                        <button
-                          onClick={() => handleToggleStatus(code)}
-                          disabled={Boolean(updateMutation.isPending && updateMutation.variables?.id === code.id)}
-                          className={`p-1.5 rounded transition-colors ${
-                            code.is_active
-                              ? "hover:bg-[hsl(var(--error)/0.1)]"
-                              : "hover:bg-[hsl(var(--success)/0.1)]"
-                          } disabled:opacity-50`}
-                          title={code.is_active ? t("codes.deactivate") : t("codes.activate")}
-                        >
-                          {code.is_active ? (
-                            <ToggleRight size={18} className="text-[hsl(var(--error-text))]" />
-                          ) : (
-                            <ToggleLeft size={18} className="text-[hsl(var(--success-text))]" />
-                          )}
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </>
+        <AdminDataTable
+          rows={codes}
+          rowKey={(code) => code.id}
+          renderMobileCard={(code) => (
+            <CodeCard
+              code={code}
+              onToggle={handleToggleStatus}
+              onCopy={handleCopyCode}
+              t={t}
+              pending={Boolean(updateMutation.isPending && updateMutation.variables?.id === code.id)}
+              tierLabel={tierLabel}
+            />
+          )}
+          columns={[
+            {
+              key: "code",
+              header: t("codes.code"),
+              render: (code) => (
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-[hsl(var(--text-primary))] bg-[hsl(var(--bg-tertiary))] px-2 py-0.5 rounded">
+                    {code.code}
+                  </span>
+                  <button
+                    onClick={() => handleCopyCode(code.code)}
+                    className="p-1 hover:bg-[hsl(var(--bg-tertiary))] rounded transition-colors"
+                    title={t("codes.copyCode")}
+                  >
+                    <Copy size={14} className="text-[hsl(var(--text-secondary))]" />
+                  </button>
+                </div>
+              ),
+            },
+            {
+              key: "tier",
+              header: t("codes.tier"),
+              cellClassName: "px-4 py-3 text-sm text-[hsl(var(--text-primary))] font-medium",
+              render: (code) => tierLabel(code.tier),
+            },
+            {
+              key: "duration",
+              header: t("codes.duration"),
+              cellClassName: "px-4 py-3 text-sm text-[hsl(var(--text-primary))]",
+              render: (code) => `${code.duration_days}${t("codes.days")}`,
+            },
+            {
+              key: "type",
+              header: t("codes.type"),
+              cellClassName: "px-4 py-3 text-sm text-[hsl(var(--text-primary))]",
+              render: (code) => (code.code_type === "multi_use" ? t("codes.typeMulti") : t("codes.typeSingle")),
+            },
+            {
+              key: "uses",
+              header: t("codes.uses"),
+              cellClassName: "px-4 py-3 text-sm text-[hsl(var(--text-primary))]",
+              render: (code) => `${code.current_uses}/${code.max_uses ?? "∞"}`,
+            },
+            {
+              key: "status",
+              header: t("codes.status"),
+              render: (code) => (
+                <AdminStatusBadge tone={code.is_active ? "success" : "neutral"}>
+                  {code.is_active ? t("codes.active") : t("codes.inactive")}
+                </AdminStatusBadge>
+              ),
+            },
+            {
+              key: "createdAt",
+              header: t("codes.createdAt"),
+              cellClassName: "px-4 py-3 text-sm text-[hsl(var(--text-secondary))]",
+              render: (code) => formatDate(code.created_at),
+            },
+            {
+              key: "actions",
+              header: t("codes.actions"),
+              render: (code) => (
+                <button
+                  onClick={() => handleToggleStatus(code)}
+                  disabled={Boolean(updateMutation.isPending && updateMutation.variables?.id === code.id)}
+                  className={`p-1.5 rounded transition-colors ${
+                    code.is_active ? "hover:bg-[hsl(var(--error)/0.1)]" : "hover:bg-[hsl(var(--success)/0.1)]"
+                  } disabled:opacity-50`}
+                  title={code.is_active ? t("codes.deactivate") : t("codes.activate")}
+                >
+                  {code.is_active ? (
+                    <ToggleRight size={18} className="text-[hsl(var(--error-text))]" />
+                  ) : (
+                    <ToggleLeft size={18} className="text-[hsl(var(--success-text))]" />
+                  )}
+                </button>
+              ),
+            },
+          ]}
+        />
       </AdminPageState>
 
-      {/* Pagination */}
-      {totalPages > 1 && (
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="text-sm text-[hsl(var(--text-secondary))] text-center sm:text-left">
-            {t("common:showing", {
-              from: (page - 1) * pageSize + 1,
-              to: Math.min(page * pageSize, total),
-              total,
-            })}
-          </div>
-          <div className="flex items-center gap-2 w-full sm:w-auto">
-            <button
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              disabled={page === 1}
-              className="flex-1 sm:flex-none px-4 py-2.5 min-h-11 bg-[hsl(var(--bg-secondary))] border border-[hsl(var(--separator-color))] rounded-lg hover:bg-[hsl(var(--bg-tertiary))] active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed transition-all text-sm"
-            >
-              {t("common:previous")}
-            </button>
-            <span className="text-sm text-[hsl(var(--text-primary))] hidden sm:inline">
-              {page} / {totalPages}
-            </span>
-            <button
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              disabled={page >= totalPages}
-              className="flex-1 sm:flex-none px-4 py-2.5 min-h-11 bg-[hsl(var(--bg-secondary))] border border-[hsl(var(--separator-color))] rounded-lg hover:bg-[hsl(var(--bg-tertiary))] active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed transition-all text-sm"
-            >
-              {t("common:next")}
-            </button>
-          </div>
-        </div>
-      )}
+      <AdminPagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} />
 
       <ConfirmDialog
         open={Boolean(codeToDeactivate)}
@@ -580,327 +524,154 @@ export const CodeManagement: React.FC = () => {
         loading={Boolean(updateMutation.isPending && updateMutation.variables?.id === codeToDeactivate?.id)}
       />
 
-      {/* Create Single Code Modal */}
-      {showCreateModal && (
-        <Modal
-          open
-          ariaLabel={t("codes.createTitle")}
-          onClose={() => setShowCreateModal(false)}
-          closeOnEscape={!(createMutation.isPending)}
-          closeOnBackdropClick={false}
-          showCloseButton={false}
-          bodyClassName="p-0"
-          className="admin-shell rounded-xl!"
-          size="md"
-        >
-          <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-[hsl(var(--separator-color))]">
-            <h2 className="text-lg font-semibold text-[hsl(var(--text-primary))]">
-              {t("codes.createTitle")}
-            </h2>
-            <button
-              onClick={() => setShowCreateModal(false)}
-              disabled={createMutation.isPending}
-              aria-label={t("common:close")}
-              className="p-2.5 hover:bg-[hsl(var(--bg-tertiary))] rounded transition-colors"
-            >
-              <X size={20} className="text-[hsl(var(--text-secondary))]" />
-            </button>
-          </div>
-
-          <div className="px-4 sm:px-6 py-4 space-y-4 max-h-[60vh] overflow-y-auto">
+      {/* Shared Single / Batch Code Creation Modal */}
+      {(showCreateModal || showBatchModal) && (() => {
+        const isBatch = showBatchModal;
+        const form = isBatch ? batchFormData : createFormData;
+        const updateField = <K extends keyof typeof createFormData>(key: K, value: (typeof createFormData)[K]) => {
+          if (isBatch) setBatchFormData({ ...batchFormData, [key]: value });
+          else setCreateFormData({ ...createFormData, [key]: value });
+        };
+        return (
+          <AdminModal
+            title={isBatch ? t("codes.batchCreateTitle") : t("codes.createTitle")}
+            onClose={() => (isBatch ? setShowBatchModal(false) : setShowCreateModal(false))}
+            busy={isBatch ? batchCreateMutation.isPending : createMutation.isPending}
+            submitLabel={isBatch ? t("codes.batchCreate") : t("codes.create")}
+            onSubmit={isBatch ? handleCreateBatch : handleCreateSingle}
+          >
             <div>
               <label htmlFor="admin-codes-tier" className="block text-sm font-medium text-[hsl(var(--text-primary))] mb-1">
                 {t("codes.tier")}
               </label>
-              <AdminSelect id="admin-codes-tier"
+              <AdminSelect
+                id="admin-codes-tier"
                 fullWidth
-                value={createFormData.tier}
-                onChange={(e) => setCreateFormData({ ...createFormData, tier: e.target.value })}
+                value={form.tier}
+                onChange={(e) => updateField("tier", e.target.value)}
                 className="text-[hsl(var(--text-primary))]"
               >
-                {renderTierOptions(createFormData.tier)}
+                {renderTierOptions(form.tier)}
               </AdminSelect>
             </div>
-
             <div>
               <label htmlFor="admin-codes-duration" className="block text-sm font-medium text-[hsl(var(--text-primary))] mb-1">
                 {t("codes.duration")}
               </label>
-              <input id="admin-codes-duration"
+              <input
+                id="admin-codes-duration"
                 type="number"
                 min={1}
-                value={createFormData.duration_days}
-                onChange={(e) => setCreateFormData({ ...createFormData, duration_days: parseInt(e.target.value) || 30 })}
-                className="w-full px-3 py-2.5 min-h-11 bg-[hsl(var(--bg-secondary))] border border-[hsl(var(--separator-color))] rounded-lg focus:outline-none focus:ring-2 focus:ring-[hsl(var(--accent-primary))] text-[hsl(var(--text-primary))]"
+                value={form.duration_days}
+                onChange={(e) => updateField("duration_days", parseInt(e.target.value) || 30)}
+                className={ADMIN_INPUT_CLASS}
               />
             </div>
-
+            {isBatch && (
+              <div>
+                <label htmlFor="admin-codes-batchCount" className="block text-sm font-medium text-[hsl(var(--text-primary))] mb-1">
+                  {t("codes.batchCount")}
+                </label>
+                <input
+                  id="admin-codes-batchCount"
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={batchFormData.count}
+                  onChange={(e) => setBatchFormData({ ...batchFormData, count: parseInt(e.target.value) || 10 })}
+                  className={ADMIN_INPUT_CLASS}
+                />
+              </div>
+            )}
             <div>
               <label htmlFor="admin-codes-type" className="block text-sm font-medium text-[hsl(var(--text-primary))] mb-1">
                 {t("codes.type")}
               </label>
-              <AdminSelect id="admin-codes-type"
+              <AdminSelect
+                id="admin-codes-type"
                 fullWidth
-                value={createFormData.code_type}
-                onChange={(e) =>
-                  setCreateFormData({
-                    ...createFormData,
-                    code_type: e.target.value as CodeType,
-                  })
-                }
+                value={form.code_type}
+                onChange={(e) => updateField("code_type", e.target.value as CodeType)}
                 className="text-[hsl(var(--text-primary))]"
               >
                 <option value="single_use">{t("codes.typeSingle")}</option>
                 <option value="multi_use">{t("codes.typeMulti")}</option>
               </AdminSelect>
             </div>
-
-            {createFormData.code_type === "multi_use" && (
+            {form.code_type === "multi_use" && (
               <div>
-                <label htmlFor="code-max-uses" className="block text-sm font-medium text-[hsl(var(--text-primary))] mb-1">
-                  {t("codes.maxUses")}
+                <label htmlFor={isBatch ? "batch-max-uses" : "code-max-uses"} className="block text-sm font-medium text-[hsl(var(--text-primary))] mb-1">
+                  {isBatch ? t("codes.maxUsesPerCode") : t("codes.maxUses")}
                 </label>
                 <input
-                  id="code-max-uses"
+                  id={isBatch ? "batch-max-uses" : "code-max-uses"}
                   type="number"
                   min={1}
-                  value={createFormData.max_uses}
-                  onChange={(e) => setCreateFormData({ ...createFormData, max_uses: Math.max(1, parseInt(e.target.value) || 1) })}
-                  className="w-full px-3 py-2.5 min-h-11 bg-[hsl(var(--bg-secondary))] border border-[hsl(var(--separator-color))] rounded-lg focus:outline-none focus:ring-2 focus:ring-[hsl(var(--accent-primary))] text-[hsl(var(--text-primary))]"
+                  value={form.max_uses}
+                  onChange={(e) => updateField("max_uses", Math.max(1, parseInt(e.target.value) || 1))}
+                  className={ADMIN_INPUT_CLASS}
                 />
                 <p className="mt-1 text-xs text-[hsl(var(--text-secondary))]">{t("codes.maxUsesHint")}</p>
               </div>
             )}
-
             <div>
               <label htmlFor="admin-codes-notes" className="block text-sm font-medium text-[hsl(var(--text-primary))] mb-1">
                 {t("codes.notes")}
               </label>
-              <textarea id="admin-codes-notes"
-                value={createFormData.notes}
-                onChange={(e) => setCreateFormData({ ...createFormData, notes: e.target.value })}
+              <textarea
+                id="admin-codes-notes"
+                value={form.notes}
+                onChange={(e) => updateField("notes", e.target.value)}
                 rows={2}
                 className="w-full px-3 py-2.5 bg-[hsl(var(--bg-secondary))] border border-[hsl(var(--separator-color))] rounded-lg focus:outline-none focus:ring-2 focus:ring-[hsl(var(--accent-primary))] text-[hsl(var(--text-primary))] resize-none"
                 placeholder={t("codes.notesPlaceholder")}
               />
             </div>
-          </div>
-
-          <div className="flex flex-col-reverse sm:flex-row items-center justify-end gap-2 px-4 sm:px-6 py-4 border-t border-[hsl(var(--separator-color))]">
-            <button
-              onClick={() => setShowCreateModal(false)}
-              disabled={createMutation.isPending}
-              className="w-full sm:w-auto px-4 py-2.5 min-h-11 bg-[hsl(var(--bg-secondary))] border border-[hsl(var(--separator-color))] rounded-lg hover:bg-[hsl(var(--bg-tertiary))] active:scale-95 transition-all text-sm text-[hsl(var(--text-primary))] disabled:opacity-50"
-            >
-              {t("common:cancel")}
-            </button>
-            <button
-              onClick={handleCreateSingle}
-              disabled={createMutation.isPending}
-              className="w-full sm:w-auto px-4 py-2.5 min-h-11 bg-[hsl(var(--accent-primary))] text-white rounded-lg hover:opacity-90 active:scale-95 transition-all text-sm disabled:opacity-50"
-            >
-              {createMutation.isPending ? t("common:loading") : t("codes.create")}
-            </button>
-          </div>
-        </Modal>
-      )}
-
-      {/* Batch Create Modal */}
-      {showBatchModal && (
-        <Modal
-          open
-          ariaLabel={t("codes.batchCreateTitle")}
-          onClose={() => setShowBatchModal(false)}
-          closeOnEscape={!(batchCreateMutation.isPending)}
-          closeOnBackdropClick={false}
-          showCloseButton={false}
-          bodyClassName="p-0"
-          className="admin-shell rounded-xl!"
-          size="md"
-        >
-          <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-[hsl(var(--separator-color))]">
-            <h2 className="text-lg font-semibold text-[hsl(var(--text-primary))]">
-              {t("codes.batchCreateTitle")}
-            </h2>
-            <button
-              onClick={() => setShowBatchModal(false)}
-              disabled={batchCreateMutation.isPending}
-              aria-label={t("common:close")}
-              className="p-2.5 hover:bg-[hsl(var(--bg-tertiary))] rounded transition-colors"
-            >
-              <X size={20} className="text-[hsl(var(--text-secondary))]" />
-            </button>
-          </div>
-
-          <div className="px-4 sm:px-6 py-4 space-y-4 max-h-[60vh] overflow-y-auto">
-            <div>
-              <label htmlFor="admin-codes-tier" className="block text-sm font-medium text-[hsl(var(--text-primary))] mb-1">
-                {t("codes.tier")}
-              </label>
-              <AdminSelect id="admin-codes-tier"
-                fullWidth
-                value={batchFormData.tier}
-                onChange={(e) => setBatchFormData({ ...batchFormData, tier: e.target.value })}
-                className="text-[hsl(var(--text-primary))]"
-              >
-                {renderTierOptions(batchFormData.tier)}
-              </AdminSelect>
-            </div>
-
-            <div>
-              <label htmlFor="admin-codes-duration" className="block text-sm font-medium text-[hsl(var(--text-primary))] mb-1">
-                {t("codes.duration")}
-              </label>
-              <input id="admin-codes-duration"
-                type="number"
-                min={1}
-                value={batchFormData.duration_days}
-                onChange={(e) => setBatchFormData({ ...batchFormData, duration_days: parseInt(e.target.value) || 30 })}
-                className="w-full px-3 py-2.5 min-h-11 bg-[hsl(var(--bg-secondary))] border border-[hsl(var(--separator-color))] rounded-lg focus:outline-none focus:ring-2 focus:ring-[hsl(var(--accent-primary))] text-[hsl(var(--text-primary))]"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="admin-codes-batchCount" className="block text-sm font-medium text-[hsl(var(--text-primary))] mb-1">
-                {t("codes.batchCount")}
-              </label>
-              <input id="admin-codes-batchCount"
-                type="number"
-                min={1}
-                max={100}
-                value={batchFormData.count}
-                onChange={(e) => setBatchFormData({ ...batchFormData, count: parseInt(e.target.value) || 10 })}
-                className="w-full px-3 py-2.5 min-h-11 bg-[hsl(var(--bg-secondary))] border border-[hsl(var(--separator-color))] rounded-lg focus:outline-none focus:ring-2 focus:ring-[hsl(var(--accent-primary))] text-[hsl(var(--text-primary))]"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="admin-codes-type" className="block text-sm font-medium text-[hsl(var(--text-primary))] mb-1">
-                {t("codes.type")}
-              </label>
-              <AdminSelect id="admin-codes-type"
-                fullWidth
-                value={batchFormData.code_type}
-                onChange={(e) =>
-                  setBatchFormData({
-                    ...batchFormData,
-                    code_type: e.target.value as CodeType,
-                  })
-                }
-                className="text-[hsl(var(--text-primary))]"
-              >
-                <option value="single_use">{t("codes.typeSingle")}</option>
-                <option value="multi_use">{t("codes.typeMulti")}</option>
-              </AdminSelect>
-            </div>
-
-            {batchFormData.code_type === "multi_use" && (
-              <div>
-                <label htmlFor="batch-max-uses" className="block text-sm font-medium text-[hsl(var(--text-primary))] mb-1">
-                  {t("codes.maxUsesPerCode")}
-                </label>
-                <input
-                  id="batch-max-uses"
-                  type="number"
-                  min={1}
-                  value={batchFormData.max_uses}
-                  onChange={(e) => setBatchFormData({ ...batchFormData, max_uses: Math.max(1, parseInt(e.target.value) || 1) })}
-                  className="w-full px-3 py-2.5 min-h-11 bg-[hsl(var(--bg-secondary))] border border-[hsl(var(--separator-color))] rounded-lg focus:outline-none focus:ring-2 focus:ring-[hsl(var(--accent-primary))] text-[hsl(var(--text-primary))]"
-                />
-                <p className="mt-1 text-xs text-[hsl(var(--text-secondary))]">{t("codes.maxUsesHint")}</p>
-              </div>
-            )}
-
-            <div>
-              <label htmlFor="admin-codes-notes" className="block text-sm font-medium text-[hsl(var(--text-primary))] mb-1">
-                {t("codes.notes")}
-              </label>
-              <textarea id="admin-codes-notes"
-                value={batchFormData.notes}
-                onChange={(e) => setBatchFormData({ ...batchFormData, notes: e.target.value })}
-                rows={2}
-                className="w-full px-3 py-2.5 bg-[hsl(var(--bg-secondary))] border border-[hsl(var(--separator-color))] rounded-lg focus:outline-none focus:ring-2 focus:ring-[hsl(var(--accent-primary))] text-[hsl(var(--text-primary))] resize-none"
-                placeholder={t("codes.notesPlaceholder")}
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-col-reverse sm:flex-row items-center justify-end gap-2 px-4 sm:px-6 py-4 border-t border-[hsl(var(--separator-color))]">
-            <button
-              onClick={() => setShowBatchModal(false)}
-              disabled={batchCreateMutation.isPending}
-              className="w-full sm:w-auto px-4 py-2.5 min-h-11 bg-[hsl(var(--bg-secondary))] border border-[hsl(var(--separator-color))] rounded-lg hover:bg-[hsl(var(--bg-tertiary))] active:scale-95 transition-all text-sm text-[hsl(var(--text-primary))] disabled:opacity-50"
-            >
-              {t("common:cancel")}
-            </button>
-            <button
-              onClick={handleCreateBatch}
-              disabled={batchCreateMutation.isPending}
-              className="w-full sm:w-auto px-4 py-2.5 min-h-11 bg-[hsl(var(--accent-primary))] text-white rounded-lg hover:opacity-90 active:scale-95 transition-all text-sm disabled:opacity-50"
-            >
-              {batchCreateMutation.isPending ? t("common:loading") : t("codes.batchCreate")}
-            </button>
-          </div>
-        </Modal>
-      )}
+          </AdminModal>
+        );
+      })()}
 
       {/* Batch result: the only place the new codes are shown in full */}
       {batchResult && (
-        <Modal
-          open
-          ariaLabel={t("codes.batchResultTitle", { count: batchResult.codes.length })}
+        <AdminModal
+          title={t("codes.batchResultTitle", { count: batchResult.codes.length })}
+          titleId="batch-result-title"
           onClose={() => setBatchResult(null)}
-          closeOnEscape={true}
-          closeOnBackdropClick={false}
-          showCloseButton={false}
-          bodyClassName="p-0"
-          className="admin-shell rounded-xl!"
           size="lg"
+          bodyClassName="px-4 sm:px-6 py-4 space-y-2"
+          footer={
+            <>
+              <button
+                onClick={handleDownloadCsv}
+                className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2.5 min-h-11 bg-[hsl(var(--bg-secondary))] border border-[hsl(var(--separator-color))] rounded-lg hover:bg-[hsl(var(--bg-tertiary))] transition-all text-sm text-[hsl(var(--text-primary))]"
+              >
+                <Download size={16} />
+                {t("codes.downloadCsv")}
+              </button>
+              <button
+                onClick={handleCopyAll}
+                className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2.5 min-h-11 bg-[hsl(var(--accent-primary))] text-white rounded-lg hover:opacity-90 transition-all text-sm"
+              >
+                <Copy size={16} />
+                {t("codes.copyAll")}
+              </button>
+            </>
+          }
         >
-          <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-[hsl(var(--separator-color))]">
-            <h2 id="batch-result-title" className="text-lg font-semibold text-[hsl(var(--text-primary))]">
-              {t("codes.batchResultTitle", { count: batchResult.codes.length })}
-            </h2>
-            <button
-              onClick={() => setBatchResult(null)}
-              aria-label={t("common:close")}
-              className="p-2.5 hover:bg-[hsl(var(--bg-tertiary))] rounded transition-colors"
-            >
-              <X size={20} className="text-[hsl(var(--text-secondary))]" />
-            </button>
-          </div>
-          <div className="px-4 sm:px-6 py-4 space-y-2">
-            <p className="text-sm text-[hsl(var(--text-secondary))]">
-              {tierLabel(batchResult.tier)} · {batchResult.duration_days}{t("codes.days")} ·{" "}
-              {batchResult.code_type === "multi_use"
-                ? t("codes.multiUseSummary", { count: batchResult.max_uses })
-                : t("codes.typeSingle")}
-            </p>
-            <textarea
-              readOnly
-              aria-label={t("codes.batchResultTitle", { count: batchResult.codes.length })}
-              value={batchResult.codes.join("\n")}
-              rows={Math.min(12, Math.max(4, batchResult.codes.length))}
-              className="w-full px-3 py-2 font-mono text-sm bg-[hsl(var(--bg-secondary))] border border-[hsl(var(--separator-color))] rounded-lg text-[hsl(var(--text-primary))] resize-none"
-            />
-          </div>
-          <div className="flex flex-col-reverse sm:flex-row items-center justify-end gap-2 px-4 sm:px-6 py-4 border-t border-[hsl(var(--separator-color))]">
-            <button
-              onClick={handleDownloadCsv}
-              className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2.5 min-h-11 bg-[hsl(var(--bg-secondary))] border border-[hsl(var(--separator-color))] rounded-lg hover:bg-[hsl(var(--bg-tertiary))] transition-all text-sm text-[hsl(var(--text-primary))]"
-            >
-              <Download size={16} />
-              {t("codes.downloadCsv")}
-            </button>
-            <button
-              onClick={handleCopyAll}
-              className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2.5 min-h-11 bg-[hsl(var(--accent-primary))] text-white rounded-lg hover:opacity-90 transition-all text-sm"
-            >
-              <Copy size={16} />
-              {t("codes.copyAll")}
-            </button>
-          </div>
-        </Modal>
+          <p className="text-sm text-[hsl(var(--text-secondary))]">
+            {tierLabel(batchResult.tier)} · {batchResult.duration_days}{t("codes.days")} ·{" "}
+            {batchResult.code_type === "multi_use"
+              ? t("codes.multiUseSummary", { count: batchResult.max_uses })
+              : t("codes.typeSingle")}
+          </p>
+          <textarea
+            readOnly
+            aria-label={t("codes.batchResultTitle", { count: batchResult.codes.length })}
+            value={batchResult.codes.join("\n")}
+            rows={Math.min(12, Math.max(4, batchResult.codes.length))}
+            className="w-full px-3 py-2 font-mono text-sm bg-[hsl(var(--bg-secondary))] border border-[hsl(var(--separator-color))] rounded-lg text-[hsl(var(--text-primary))] resize-none"
+          />
+        </AdminModal>
       )}
 
     </div>

@@ -38,7 +38,5 @@ export const LAZY_LOCALE_NAMESPACES = [
 
 export type CoreLocaleNamespace = (typeof CORE_LOCALE_NAMESPACES)[number];
 export type LazyLocaleNamespace = (typeof LAZY_LOCALE_NAMESPACES)[number];
-export type LocaleNamespace = CoreLocaleNamespace | LazyLocaleNamespace;
 
 export const LAZY_LOCALE_NAMESPACE_SET: ReadonlySet<string> = new Set(LAZY_LOCALE_NAMESPACES);
-export const CORE_LOCALE_NAMESPACE_SET: ReadonlySet<string> = new Set(CORE_LOCALE_NAMESPACES);

@@ -1,16 +1,24 @@
-import { Modal } from "../../components/ui/Modal";
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Search, Edit, UserX, X, AlertTriangle, RotateCcw } from "lucide-react";
+import { Search, Edit, UserX, RotateCcw } from "lucide-react";
 import { adminApi } from "../../lib/adminApi";
 import type { User, UserUpdateRequest } from "../../types/admin";
-import { AdminPageState, UserCard, TouchCheckbox } from "../../components/admin";
+import {
+  ADMIN_INPUT_CLASS,
+  AdminDangerConfirmModal,
+  AdminDataTable,
+  AdminModal,
+  AdminPageState,
+  AdminPagination,
+  AdminStatusBadge,
+  UserCard,
+  TouchCheckbox,
+} from "../../components/admin";
 import { AdminUserLink } from "../../components/admin/AdminUserLink";
 import { formatAdminDateTime } from "../../lib/dateUtils";
 import { toast } from "../../lib/toast";
 import { useAuth } from "../../contexts/AuthContext";
-import { Button } from "../../components/ui/Button";
 import { IconButton } from "../../components/ui/IconButton";
 
 export const UserManagement: React.FC = () => {
@@ -80,8 +88,6 @@ export const UserManagement: React.FC = () => {
   const totalPages = reportedTotal !== null
     ? Math.max(1, Math.ceil(reportedTotal / pageSize))
     : users.length === pageSize ? page + 2 : page + 1;
-  const showingFrom = users.length === 0 ? 0 : page * pageSize + 1;
-  const showingTo = users.length === 0 ? 0 : Math.min((page + 1) * pageSize, total);
 
   const handleSearch = () => {
     setSearch(searchInput);
@@ -177,279 +183,149 @@ export const UserManagement: React.FC = () => {
           void refetch();
         }}
       >
-        <>
-          {/* 移动端卡片视图 */}
-          <div className="space-y-3 lg:hidden">
-            {users.map((user) => (
-              <UserCard
-                key={user.id}
-                user={user}
-                onEdit={handleEditClick}
-                onDeactivate={canDeactivate(user) ? handleDeactivateClick : undefined}
-                t={t}
-              />
-            ))}
-          </div>
-
-          {/* 桌面端表格视图 */}
-          <div className="hidden lg:block admin-table-shell">
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[880px]">
-                <thead>
-                  <tr className="border-b border-[hsl(var(--separator-color))]">
-                    <th className="px-4 py-3 text-left text-sm font-semibold text-[hsl(var(--text-primary))]">
-                      {t("users.username")}
-                    </th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold text-[hsl(var(--text-primary))]">
-                      {t("users.email")}
-                    </th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold text-[hsl(var(--text-primary))]">
-                      {t("users.isActive")}
-                    </th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold text-[hsl(var(--text-primary))]">
-                      {t("users.isSuperuser")}
-                    </th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold text-[hsl(var(--text-primary))]">
-                      {t("users.createdAt")}
-                    </th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold text-[hsl(var(--text-primary))]">
-                      {t("users.actions")}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {users.map((user) => (
-                    <tr
-                      key={user.id}
-                      className="border-b border-[hsl(var(--separator-color))] hover:bg-[hsl(var(--bg-tertiary))]"
-                    >
-                      <td className="min-w-44 max-w-60 break-words px-4 py-3 text-sm text-[hsl(var(--text-primary))]">
-                        <AdminUserLink userId={user.id}>{user.username}</AdminUserLink>
-                      </td>
-                      <td className="min-w-60 max-w-80 break-words px-4 py-3 text-sm text-[hsl(var(--text-primary))]">
-                        {user.email}
-                      </td>
-                      <td className="px-4 py-3 text-sm">
-                        <span
-                          className={`px-2 py-1 rounded text-xs font-medium ${
-                            user.is_active
-                              ? "bg-[hsl(var(--success)/0.15)] text-[hsl(var(--success-text))]"
-                              : "bg-[hsl(var(--bg-tertiary))] text-[hsl(var(--text-secondary))]"
-                          }`}
-                        >
-                          {user.is_active ? t("users.active") : t("users.inactive")}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-sm text-[hsl(var(--text-primary))]">
-                        {user.is_superuser ? t("users.yes") : t("users.no")}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-sm text-[hsl(var(--text-secondary))]">
-                        {formatDate(user.created_at)}
-                      </td>
-                      <td className="px-4 py-3 text-sm">
-                        <div className="flex items-center gap-2">
-                          <IconButton
-                            onClick={() => handleEditClick(user)}
-                            label={t("users.edit")}
-                            icon={<Edit size={16} />}
-                          />
-                          {canDeactivate(user) && (
-                            <IconButton
-                              onClick={() => handleDeactivateClick(user)}
-                              label={t("users.deactivate")}
-                              tone="danger"
-                              icon={<UserX size={16} />}
-                            />
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </>
+        <AdminDataTable
+          rows={users}
+          rowKey={(user) => user.id}
+          tableClassName="w-full min-w-[880px]"
+          renderMobileCard={(user) => (
+            <UserCard
+              user={user}
+              onEdit={handleEditClick}
+              onDeactivate={canDeactivate(user) ? handleDeactivateClick : undefined}
+              t={t}
+            />
+          )}
+          columns={[
+            {
+              key: "username",
+              header: t("users.username"),
+              cellClassName: "min-w-44 max-w-60 break-words px-4 py-3 text-sm text-[hsl(var(--text-primary))]",
+              render: (user) => <AdminUserLink userId={user.id}>{user.username}</AdminUserLink>,
+            },
+            {
+              key: "email",
+              header: t("users.email"),
+              cellClassName: "min-w-60 max-w-80 break-words px-4 py-3 text-sm text-[hsl(var(--text-primary))]",
+              render: (user) => user.email,
+            },
+            {
+              key: "isActive",
+              header: t("users.isActive"),
+              render: (user) => (
+                <AdminStatusBadge tone={user.is_active ? "success" : "neutral"}>
+                  {user.is_active ? t("users.active") : t("users.inactive")}
+                </AdminStatusBadge>
+              ),
+            },
+            {
+              key: "isSuperuser",
+              header: t("users.isSuperuser"),
+              cellClassName: "px-4 py-3 text-sm text-[hsl(var(--text-primary))]",
+              render: (user) => (user.is_superuser ? t("users.yes") : t("users.no")),
+            },
+            {
+              key: "createdAt",
+              header: t("users.createdAt"),
+              cellClassName: "whitespace-nowrap px-4 py-3 text-sm text-[hsl(var(--text-secondary))]",
+              render: (user) => formatDate(user.created_at),
+            },
+            {
+              key: "actions",
+              header: t("users.actions"),
+              render: (user) => (
+                <div className="flex items-center gap-2">
+                  <IconButton
+                    onClick={() => handleEditClick(user)}
+                    label={t("users.edit")}
+                    icon={<Edit size={16} />}
+                  />
+                  {canDeactivate(user) && (
+                    <IconButton
+                      onClick={() => handleDeactivateClick(user)}
+                      label={t("users.deactivate")}
+                      tone="danger"
+                      icon={<UserX size={16} />}
+                    />
+                  )}
+                </div>
+              ),
+            },
+          ]}
+        />
       </AdminPageState>
 
       {/* 分页 */}
-      {totalPages > 1 && (
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="text-sm text-[hsl(var(--text-secondary))] text-center sm:text-left">
-            {t("common:showing", {
-              from: showingFrom,
-              to: showingTo,
-              total,
-            })}
-          </div>
-          <div className="flex items-center gap-2 w-full sm:w-auto">
-            <button
-              onClick={() => setPage((p) => Math.max(0, p - 1))}
-              disabled={page === 0}
-              className="flex-1 sm:flex-none px-4 py-2.5 min-h-11 bg-[hsl(var(--bg-secondary))] border border-[hsl(var(--separator-color))] rounded-lg hover:bg-[hsl(var(--bg-tertiary))] active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed transition-all text-sm"
-            >
-              {t("common:previous")}
-            </button>
-            <span className="text-sm text-[hsl(var(--text-primary))] hidden sm:inline">
-              {page + 1} / {totalPages}
-            </span>
-            <button
-              onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
-              disabled={page >= totalPages - 1}
-              className="flex-1 sm:flex-none px-4 py-2.5 min-h-11 bg-[hsl(var(--bg-secondary))] border border-[hsl(var(--separator-color))] rounded-lg hover:bg-[hsl(var(--bg-tertiary))] active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed transition-all text-sm"
-            >
-              {t("common:next")}
-            </button>
-          </div>
-        </div>
-      )}
+      <AdminPagination
+        page={page}
+        totalPages={totalPages}
+        total={total}
+        pageSize={pageSize}
+        zeroIndexed
+        onPageChange={setPage}
+      />
 
       {/* 编辑对话框 */}
       {editingUser && (
-        <Modal
-          open
-          ariaLabel={t("users.editUser")}
+        <AdminModal
+          title={t("users.editUser")}
           onClose={() => setEditingUser(null)}
-          closeOnEscape={!(updateMutation.isPending)}
-          closeOnBackdropClick={false}
-          showCloseButton={false}
-          bodyClassName="p-0"
-          className="admin-shell rounded-xl!"
-          size="md"
+          busy={updateMutation.isPending}
+          onSubmit={handleSave}
         >
-          {/* 对话框头部 */}
-          <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-[hsl(var(--separator-color))]">
-            <h2 className="text-lg font-semibold text-[hsl(var(--text-primary))]">
-              {t("users.editUser")}
-            </h2>
-            <button
-              onClick={() => setEditingUser(null)}
-              disabled={updateMutation.isPending}
-              aria-label={t("common:close")}
-              className="p-2.5 touch-target hover:bg-[hsl(var(--bg-tertiary))] rounded transition-colors"
-            >
-              <X size={20} className="text-[hsl(var(--text-secondary))]" />
-            </button>
+          <div>
+            <label htmlFor="admin-users-username" className="block text-sm font-medium text-[hsl(var(--text-primary))] mb-1">
+              {t("users.username")}
+            </label>
+            <input
+              id="admin-users-username"
+              type="text"
+              value={formData.username}
+              onChange={(e) => setFormData({ ...formData, username: e.target.value })}
+              className={ADMIN_INPUT_CLASS}
+            />
           </div>
 
-          {/* 表单 */}
-          <div className="px-4 sm:px-6 py-4 space-y-4 max-h-[60vh] overflow-y-auto">
-            <div>
-              <label htmlFor="admin-users-username" className="block text-sm font-medium text-[hsl(var(--text-primary))] mb-1">
-                {t("users.username")}
-              </label>
-              <input id="admin-users-username"
-                type="text"
-                value={formData.username}
-                onChange={(e) => setFormData({ ...formData, username: e.target.value })}
-                className="w-full px-3 py-2.5 min-h-11 bg-[hsl(var(--bg-secondary))] border border-[hsl(var(--separator-color))] rounded-lg focus:outline-none focus:ring-2 focus:ring-[hsl(var(--accent-primary))] text-[hsl(var(--text-primary))]"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="admin-users-email" className="block text-sm font-medium text-[hsl(var(--text-primary))] mb-1">
-                {t("users.email")}
-              </label>
-              <input id="admin-users-email"
-                type="email"
-                value={formData.email}
-                onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                className="w-full px-3 py-2.5 min-h-11 bg-[hsl(var(--bg-secondary))] border border-[hsl(var(--separator-color))] rounded-lg focus:outline-none focus:ring-2 focus:ring-[hsl(var(--accent-primary))] text-[hsl(var(--text-primary))]"
-              />
-            </div>
-
-            <div className="space-y-3">
-              <TouchCheckbox
-                checked={formData.is_active ?? false}
-                disabled={editingUser.id === currentUser?.id || updateMutation.isPending}
-                onChange={(checked) => setFormData({ ...formData, is_active: checked })}
-                label={t("users.isActive")}
-              />
-              <TouchCheckbox
-                checked={formData.is_superuser ?? false}
-                disabled={editingUser.id === currentUser?.id || updateMutation.isPending}
-                onChange={(checked) => setFormData({ ...formData, is_superuser: checked })}
-                label={t("users.isSuperuser")}
-              />
-            </div>
+          <div>
+            <label htmlFor="admin-users-email" className="block text-sm font-medium text-[hsl(var(--text-primary))] mb-1">
+              {t("users.email")}
+            </label>
+            <input
+              id="admin-users-email"
+              type="email"
+              value={formData.email}
+              onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+              className={ADMIN_INPUT_CLASS}
+            />
           </div>
 
-          {/* 对话框底部 */}
-          <div className="flex flex-col-reverse sm:flex-row items-center justify-end gap-2 px-4 sm:px-6 py-4 border-t border-[hsl(var(--separator-color))]">
-            <button
-              onClick={() => setEditingUser(null)}
-              disabled={updateMutation.isPending}
-              className="w-full sm:w-auto px-4 py-2.5 min-h-11 bg-[hsl(var(--bg-secondary))] border border-[hsl(var(--separator-color))] rounded-lg hover:bg-[hsl(var(--bg-tertiary))] active:scale-95 transition-all text-sm text-[hsl(var(--text-primary))] disabled:opacity-50"
-            >
-              {t("common:cancel")}
-            </button>
-            <button
-              onClick={handleSave}
-              disabled={updateMutation.isPending}
-              className="w-full sm:w-auto px-4 py-2.5 min-h-11 bg-[hsl(var(--accent-primary))] text-white rounded-lg hover:opacity-90 active:scale-95 transition-all text-sm disabled:opacity-50"
-            >
-              {updateMutation.isPending ? t("common:loading") : t("common:save")}
-            </button>
+          <div className="space-y-3">
+            <TouchCheckbox
+              checked={formData.is_active ?? false}
+              disabled={editingUser.id === currentUser?.id || updateMutation.isPending}
+              onChange={(checked) => setFormData({ ...formData, is_active: checked })}
+              label={t("users.isActive")}
+            />
+            <TouchCheckbox
+              checked={formData.is_superuser ?? false}
+              disabled={editingUser.id === currentUser?.id || updateMutation.isPending}
+              onChange={(checked) => setFormData({ ...formData, is_superuser: checked })}
+              label={t("users.isSuperuser")}
+            />
           </div>
-        </Modal>
+        </AdminModal>
       )}
 
       {/* 停用确认对话框 */}
-      {deactivatingUser && (
-        <Modal
-          open
-          ariaLabel={t("users.deactivate")}
-          onClose={() => setDeactivatingUser(null)}
-          closeOnEscape={!(deactivateMutation.isPending)}
-          closeOnBackdropClick={false}
-          showCloseButton={false}
-          bodyClassName="p-0"
-          className="admin-shell rounded-xl!"
-          size="md"
-        >
-          {/* 对话框头部 */}
-          <div className="flex items-center gap-3 px-4 sm:px-6 py-4 border-b border-[hsl(var(--separator-color))]">
-            <AlertTriangle size={24} className="text-[hsl(var(--error-text))]" />
-            <h2 className="text-lg font-semibold text-[hsl(var(--text-primary))]">
-              {t("users.deactivate")}
-            </h2>
-          </div>
-
-          {/* 确认信息 */}
-          <div className="px-4 sm:px-6 py-4">
-            <p className="text-[hsl(var(--text-secondary))]">
-              {t("users.deactivateConfirm")}
-            </p>
-            <p className="mt-2 text-sm text-[hsl(var(--text-primary))] font-medium">
-              {deactivatingUser.username} ({deactivatingUser.email})
-            </p>
-          </div>
-
-          {/* 对话框底部 */}
-          <div className="flex flex-col-reverse sm:flex-row items-center justify-end gap-2 px-4 sm:px-6 py-4 border-t border-[hsl(var(--separator-color))]">
-            <Button
-              type="button"
-              variant="secondary"
-              size="touch"
-              onClick={() => setDeactivatingUser(null)}
-              disabled={deactivateMutation.isPending}
-              className="w-full sm:w-auto"
-            >
-              {t("common:cancel")}
-            </Button>
-            <Button
-              type="button"
-              variant="danger"
-              size="touch"
-              onClick={handleDeactivateConfirm}
-              disabled={deactivateMutation.isPending}
-              className="w-full sm:w-auto"
-            >
-              {deactivateMutation.isPending ? t("common:loading") : t("users.confirmDeactivate")}
-            </Button>
-          </div>
-        </Modal>
-      )}
+      <AdminDangerConfirmModal
+        open={Boolean(deactivatingUser)}
+        title={t("users.deactivate")}
+        message={t("users.deactivateConfirm")}
+        targetLabel={deactivatingUser ? `${deactivatingUser.username} (${deactivatingUser.email})` : undefined}
+        confirmLabel={t("users.confirmDeactivate")}
+        busy={deactivateMutation.isPending}
+        onClose={() => setDeactivatingUser(null)}
+        onConfirm={handleDeactivateConfirm}
+      />
 
     </div>
   );

@@ -139,8 +139,7 @@
     "contact": {
       "title": "11. Contact Us",
       "content": "If you have any questions about this privacy policy or our data practices, please contact us:",
-      "email": "Email: support@zenstory.ai",
-      "controller": "Data Controller: ZenStory"
+      "email": "Email: support@zenstory.ai"
     }
   },
   "terms": {

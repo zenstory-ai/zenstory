@@ -22,13 +22,6 @@ import i18next from 'i18next';
 export type SupportedLocale = 'zh' | 'en';
 
 /**
- * Array of all supported locale codes.
- *
- * Used for validation when reading user preferences from storage.
- */
-export const SUPPORTED_LOCALES: SupportedLocale[] = ['zh', 'en'];
-
-/**
  * Default locale used when no preference is stored or detected.
  *
  * Falls back to English so non-Chinese readers (en, id, pt, fr, es, etc.)

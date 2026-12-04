@@ -239,8 +239,7 @@ import {
   clearWorkbenchSwrSyncRequired,
   consumeWorkbenchSwrSyncRequired,
   evictProjectBootstrapHandoff,
-  fetchProjectBootstrapWithFallback,
-  isBootstrapEndpointMissingError,
+  fetchProjectBootstrap,
   isValidProjectBootstrapResponse,
   markBootstrappedChatConsumed,
   markBootstrappedFileTreeConsumed,
@@ -437,63 +436,6 @@ describe("Workbench /bootstrap single-call boot, 404 fallback, and SWR cache", (
     const swr = readWorkbenchSwr("user-1", "project-1");
     expect(swr?.project.id).toBe("project-1");
     expect(swr?.initial_file?.updated_at).toBe(sampleFile.updated_at);
-  });
-
-  it("gracefully falls back to parallel legacy endpoints when /bootstrap returns 404 (old Railway backend)", async () => {
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    setLastOpenedFile("user-1", "project-1", sampleFile.id);
-
-    mocks.getBootstrap.mockRejectedValue(new ApiError(404, "Not Found"));
-    mocks.projectGet.mockResolvedValue(sampleProject);
-    mocks.fileGetTree.mockResolvedValue({ tree: sampleTree });
-    mocks.fileGet.mockResolvedValue(sampleFile);
-    mocks.getRecentMessages.mockResolvedValue(sampleBootstrap.recent_messages);
-
-    mountEditor(queryClient);
-
-    await waitFor(() => {
-      expect(screen.getByTestId("workbench-layout")).toBeInTheDocument();
-      expect(screen.getByPlaceholderText("editor:placeholder.contentPlaceholder")).toHaveValue(
-        sampleFile.content,
-      );
-      expect(screen.getByText("正文")).toBeInTheDocument();
-      expect(screen.getByText("上次我们写到第七章转折点。")).toBeInTheDocument();
-    });
-
-    expect(mocks.getBootstrap).toHaveBeenCalledTimes(1);
-    expect(mocks.projectGet).toHaveBeenCalledWith("project-1");
-    expect(mocks.fileGetTree).toHaveBeenCalledWith("project-1");
-    expect(mocks.fileGet).toHaveBeenCalledWith(sampleFile.id);
-    expect(mocks.getRecentMessages).toHaveBeenCalledWith("project-1", 16);
-  });
-
-  it("gracefully falls back to parallel legacy endpoints when /bootstrap returns an invalid payload shape", async () => {
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    setLastOpenedFile("user-1", "project-1", sampleFile.id);
-
-    // Simulate a legacy proxy or catch-all route returning a raw project object without { project, files, recent_messages }.
-    mocks.getBootstrap.mockResolvedValue(sampleProject as unknown as ProjectBootstrapResponse);
-    mocks.projectGet.mockResolvedValue(sampleProject);
-    mocks.fileGetTree.mockResolvedValue({ tree: sampleTree });
-    mocks.fileGet.mockResolvedValue(sampleFile);
-    mocks.getRecentMessages.mockResolvedValue(sampleBootstrap.recent_messages);
-
-    mountEditor(queryClient);
-
-    await waitFor(() => {
-      expect(screen.getByTestId("workbench-layout")).toBeInTheDocument();
-      expect(screen.getByPlaceholderText("editor:placeholder.contentPlaceholder")).toHaveValue(
-        sampleFile.content,
-      );
-      expect(screen.getByText("正文")).toBeInTheDocument();
-      expect(screen.getByText("上次我们写到第七章转折点。")).toBeInTheDocument();
-    });
-
-    expect(mocks.getBootstrap).toHaveBeenCalledTimes(1);
-    expect(mocks.projectGet).toHaveBeenCalledWith("project-1");
-    expect(mocks.fileGetTree).toHaveBeenCalledWith("project-1");
-    expect(mocks.fileGet).toHaveBeenCalledWith(sampleFile.id);
-    expect(mocks.getRecentMessages).toHaveBeenCalledWith("project-1", 16);
   });
 
   it("paints cached SWR project/tree/file immediately and silently reconciles fresh server version without extra file GET", async () => {
@@ -1623,13 +1565,7 @@ describe("workbenchBootstrap and workbenchSwrCache edge branches", () => {
     sessionStorage.clear();
   });
 
-  it("classifies bootstrap missing errors and validates bootstrap payload shapes", () => {
-    expect(isBootstrapEndpointMissingError(new Error("plain"))).toBe(false);
-    expect(isBootstrapEndpointMissingError(new ApiError(405, "Method Not Allowed"))).toBe(true);
-    expect(isBootstrapEndpointMissingError(new ApiError(404, "Not Found"))).toBe(true);
-    expect(isBootstrapEndpointMissingError(new ApiError(404, "ERR_PROJECT_NOT_FOUND"))).toBe(false);
-    expect(isBootstrapEndpointMissingError(new ApiError(500, "Internal"))).toBe(false);
-
+  it("validates bootstrap payload shapes and rejects invalid or failing responses", async () => {
     expect(isValidProjectBootstrapResponse(null)).toBe(false);
     expect(isValidProjectBootstrapResponse({ project: { id: "" }, files: [], recent_messages: [] })).toBe(false);
     expect(isValidProjectBootstrapResponse({ project: { id: "p-1" }, files: [], recent_messages: [] }, "p-2")).toBe(false);
@@ -1644,61 +1580,12 @@ describe("workbenchBootstrap and workbenchSwrCache edge branches", () => {
       }),
     ).toBe(false);
     expect(isValidProjectBootstrapResponse(sampleBootstrap, "project-1")).toBe(true);
-  });
 
-  it("handles legacy fallback partial failures, pagination trim, invalid file types, and 5xx rethrow", async () => {
-    // 5xx from /bootstrap must rethrow rather than falling back
     mocks.getBootstrap.mockRejectedValueOnce(new ApiError(502, "Bad Gateway"));
-    await expect(fetchProjectBootstrapWithFallback("project-1")).rejects.toThrow("Bad Gateway");
+    await expect(fetchProjectBootstrap("project-1")).rejects.toThrow("Bad Gateway");
 
-    // 405 triggers fallback; test tree/chat failures, deleted/folder/cross-project/404/503 file cases, and chatLimit+1 trim
-    mocks.getBootstrap.mockRejectedValueOnce(new ApiError(405, "Method Not Allowed"));
-    mocks.projectGet.mockResolvedValueOnce(sampleProject);
-    mocks.fileGetTree.mockRejectedValueOnce(new Error("tree down"));
-    mocks.getRecentMessages.mockRejectedValueOnce(new Error("chat down"));
-    mocks.fileGet.mockResolvedValueOnce({ ...sampleFile, file_type: "folder" });
-
-    const res1 = await fetchProjectBootstrapWithFallback("project-1", { fileId: sampleFile.id, chatLimit: 2 });
-    expect(res1.usedFallback).toBe(true);
-    expect(res1.fileTreeReady).toBe(false);
-    expect(res1.chatReady).toBe(false);
-    expect(res1.initialFileStatus).toBe("missing");
-    expect(res1.data.initial_file).toBeNull();
-
-    // 404 file -> missing; 3 messages for chatLimit=2 -> trimmed to last 2 with has_more_messages=true
-    mocks.getBootstrap.mockRejectedValueOnce(new ApiError(404, "Not Found"));
-    mocks.projectGet.mockResolvedValueOnce(sampleProject);
-    mocks.fileGetTree.mockResolvedValueOnce({ tree: sampleTree });
-    mocks.getRecentMessages.mockResolvedValueOnce([
-      { ...sampleBootstrap.recent_messages[0], id: "m1", content: "1" },
-      { ...sampleBootstrap.recent_messages[0], id: "m2", content: "2" },
-      { ...sampleBootstrap.recent_messages[0], id: "m3", content: "3" },
-    ]);
-    mocks.fileGet.mockRejectedValueOnce(new ApiError(404, "ERR_FILE_NOT_FOUND"));
-
-    const res2 = await fetchProjectBootstrapWithFallback("project-1", { fileId: "gone-file", chatLimit: 2 });
-    expect(res2.data.has_more_messages).toBe(true);
-    expect(res2.data.recent_messages.map((m) => m.id)).toEqual(["m2", "m3"]);
-    expect(res2.initialFileStatus).toBe("missing");
-
-    // 503 file -> transient_error; omitted fileId -> missing without calling fileApi.get
-    mocks.getBootstrap.mockRejectedValueOnce(new ApiError(404, "Not Found"));
-    mocks.projectGet.mockResolvedValueOnce(sampleProject);
-    mocks.fileGetTree.mockResolvedValueOnce({ tree: sampleTree });
-    mocks.getRecentMessages.mockResolvedValueOnce([]);
-    mocks.fileGet.mockRejectedValueOnce(new ApiError(503, "Unavailable"));
-
-    const res3 = await fetchProjectBootstrapWithFallback("project-1", { fileId: "flaky-file" });
-    expect(res3.initialFileStatus).toBe("transient_error");
-
-    mocks.getBootstrap.mockRejectedValueOnce(new ApiError(404, "Not Found"));
-    mocks.projectGet.mockResolvedValueOnce(sampleProject);
-    mocks.fileGetTree.mockResolvedValueOnce({ tree: sampleTree });
-    mocks.getRecentMessages.mockResolvedValueOnce([]);
-
-    const res4 = await fetchProjectBootstrapWithFallback("project-1");
-    expect(res4.initialFileStatus).toBe("missing");
-    expect(res4.data.initial_file).toBeNull();
+    mocks.getBootstrap.mockResolvedValueOnce(sampleProject as unknown as ProjectBootstrapResponse);
+    await expect(fetchProjectBootstrap("project-1")).rejects.toThrow(/Invalid \/bootstrap payload/);
   });
 
   it("handles handoff expiry, sync-required flags, consumption guards, and fresher SWR propagation", async () => {

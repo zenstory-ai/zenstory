@@ -8,22 +8,16 @@ import { Card } from "../components/ui/Card";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { subscriptionApi, subscriptionQueryKeys } from "../lib/subscriptionApi";
-import { paymentApi, paymentQueryKeys } from "../lib/paymentApi";
 import { cn } from "../lib/utils";
 import {
-  filterAvailableMetrics,
-  formatUsd,
-  formatYuan,
-  getEntitlementMetricDefinitions,
   getLocalizedPlanDisplayName,
   getYearlySavings,
   toComparableMetricValue,
 } from "../lib/subscriptionEntitlements";
+import { useAttributionSource, usePlanCatalogPricing } from "../hooks/usePlanCatalogPricing";
 import { buildUpgradeUrl } from "../config/upgradeExperience";
-import { PRO_USD_PRICE_CENTS, usesUsdPricing } from "../config/usdPricing";
 import { useAuth } from "../contexts/AuthContext";
 import { authConfig } from "../config/auth";
-import { trackUpgradeConversion } from "../lib/upgradeAnalytics";
 import { trackEvent } from "../lib/analytics";
 import { PaymentCheckoutModal } from "../components/subscription/PaymentCheckoutModal";
 import { parsePaymentCycleIntent } from "../lib/paymentCycleIntent";
@@ -34,7 +28,6 @@ export default function PricingPage() {
   const { t, i18n } = useTranslation(["home", "dashboard", "settings", "common"]);
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const trackedConversionSourceRef = useRef<string | null>(null);
   const trackedPageViewKeyRef = useRef<string | null>(null);
   const { user, loading } = useAuth();
   const userId = user?.id ?? null;
@@ -44,22 +37,9 @@ export default function PricingPage() {
   );
   const [showOnlyDifferences, setShowOnlyDifferences] = useState(false);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
-  const attributionSource = useMemo(() => {
-    const rawSource = searchParams.get("source");
-    if (!rawSource) {
-      return undefined;
-    }
-    const trimmedSource = rawSource.trim();
-    return trimmedSource.length > 0 ? trimmedSource : undefined;
-  }, [searchParams]);
+  const attributionSource = useAttributionSource(searchParams, "pricing");
   const withAttributionSource = (path: string): string =>
     attributionSource ? buildUpgradeUrl(path, attributionSource) : path;
-
-  useEffect(() => {
-    if (!attributionSource || trackedConversionSourceRef.current === attributionSource) return;
-    trackUpgradeConversion(attributionSource, "pricing");
-    trackedConversionSourceRef.current = attributionSource;
-  }, [attributionSource]);
 
   useEffect(() => {
     if (loading) return;
@@ -74,18 +54,15 @@ export default function PricingPage() {
     trackedPageViewKeyRef.current = trackingKey;
   }, [attributionSource, isAuthenticated, loading, userId]);
 
-  const { data: catalog, isLoading, isFetching, isError, refetch } = useQuery({
-    queryKey: ["public-subscription-catalog"],
-    queryFn: () => subscriptionApi.getCatalog(),
-    staleTime: 60 * 1000,
-  });
-
-  const sortedPlans = useMemo(
-    () => [...(catalog?.tiers ?? [])].sort((a, b) => a.price_monthly_cents - b.price_monthly_cents),
-    [catalog?.tiers]
-  );
+  const {
+    catalogQuery: { isLoading, isFetching, isError, refetch },
+    sortedPlans,
+    proPlan,
+    metricDefinitions,
+    getDisplayPrices,
+    formatCyclePrice,
+  } = usePlanCatalogPricing(t, i18n.language, { staleTime: 60 * 1000 });
   const isCatalogLoading = isLoading || (isFetching && sortedPlans.length === 0);
-  const proPlan = sortedPlans.find((plan) => plan.name === "pro");
 
   // Signed-in Pro users extend their plan here, so the actions say "renew".
   const { data: subscriptionStatus } = useQuery({
@@ -98,49 +75,10 @@ export default function PricingPage() {
     ? t("dashboard:billing.ctaRenewPro", "续费 Pro")
     : t("dashboard:billing.ctaUpgradePro", "开通 Pro");
 
-  const { data: paymentOptions, isLoading: isPaymentOptionsLoading } = useQuery({
-    queryKey: paymentQueryKeys.options(),
-    queryFn: () => paymentApi.getOptions(),
-    staleTime: 60 * 1000,
-    retry: false,
-  });
-
-  const availablePaymentMethods =
-    paymentOptions?.enabled === true ? paymentOptions.payment_methods : [];
-  const isCardAvailable = availablePaymentMethods.includes("card");
-  const isAlipayAvailable = availablePaymentMethods.includes("alipay");
-  const isUsdDefaultLocale = usesUsdPricing(i18n.language);
-  // While paymentOptions is loading, default non-Chinese locales to USD so English/international
-  // readers never see a ¥ CNY flash before switching to USD.
-  const showUsdPricing = isPaymentOptionsLoading
-    ? isUsdDefaultLocale
-    : isCardAvailable && (isUsdDefaultLocale || !isAlipayAvailable);
-  const getDisplayPrices = (plan: (typeof sortedPlans)[number]) =>
-    showUsdPricing && plan.name === "pro"
-      ? {
-          monthly: plan.price_monthly_usd_cents && plan.price_monthly_usd_cents > 0
-            ? plan.price_monthly_usd_cents
-            : PRO_USD_PRICE_CENTS.month,
-          yearly: plan.price_yearly_usd_cents && plan.price_yearly_usd_cents > 0
-            ? plan.price_yearly_usd_cents
-            : PRO_USD_PRICE_CENTS.year,
-          format: formatUsd,
-        }
-      : { monthly: plan.price_monthly_cents, yearly: plan.price_yearly_cents, format: formatYuan };
-
   const formatPrice = (plan: (typeof sortedPlans)[number], cycle: BillingCycle): string => {
     const prices = getDisplayPrices(plan);
-    const cents = cycle === "month" ? prices.monthly : prices.yearly;
-    if (cents === 0) return t("dashboard:billing.free", "免费");
-    return cycle === "month"
-      ? `${prices.format(cents, i18n.language)}${t("dashboard:billing.perMonth", "/月")}`
-      : `${prices.format(cents, i18n.language)}${t("dashboard:billing.perYear", "/年")}`;
+    return formatCyclePrice(cycle === "month" ? prices.monthly : prices.yearly, cycle, prices.format);
   };
-
-  const metricDefinitions = useMemo(
-    () => filterAvailableMetrics(getEntitlementMetricDefinitions(t, i18n.language), sortedPlans),
-    [i18n.language, t, sortedPlans]
-  );
 
   // Only Pro is paid, so the plan with the largest yearly saving is the offer.
   const bestYearlySavings = sortedPlans.reduce<ReturnType<typeof getYearlySavings>>((best, plan) => {

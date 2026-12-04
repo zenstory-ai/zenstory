@@ -13,20 +13,15 @@ import { useIsMobile } from "../hooks/useMediaQuery";
 import { RedeemCodeModal } from "../components/subscription/RedeemCodeModal";
 import { PaymentCheckoutModal } from "../components/subscription/PaymentCheckoutModal";
 import { subscriptionApi, subscriptionQueryKeys } from "../lib/subscriptionApi";
-import { paymentApi, paymentQueryKeys } from "../lib/paymentApi";
 import {
-  filterAvailableMetrics,
-  formatUsd,
-  formatYuan,
-  getEntitlementMetricDefinitions,
   getLocalizedPlanDisplayName,
   getSubscriptionStatusLine,
   getYearlySavings,
 } from "../lib/subscriptionEntitlements";
-import { PRO_USD_PRICE_CENTS, usesUsdPricing } from "../config/usdPricing";
+import { useAttributionSource, usePlanCatalogPricing } from "../hooks/usePlanCatalogPricing";
 import type { QuotaResponse, SubscriptionCatalogTier } from "../types/subscription";
 import { getUpgradePromptDefinition } from "../config/upgradeExperience";
-import { trackUpgradeClick, trackUpgradeConversion, trackUpgradeExpose } from "../lib/upgradeAnalytics";
+import { trackUpgradeClick, trackUpgradeExpose } from "../lib/upgradeAnalytics";
 import { trackEvent } from "../lib/analytics";
 import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "../config/support";
 import type { PaymentCycle } from "../types/payment";
@@ -74,7 +69,6 @@ function CardLoadError({
 export default function BillingPage() {
   const { t, i18n } = useTranslation(["dashboard", "settings", "common"]);
   const [searchParams] = useSearchParams();
-  const trackedConversionSourceRef = useRef<string | null>(null);
   // Page-header and retry actions: the standard 40px button, 44px touch target on phones.
   const headerActionSize = useIsMobile() ? "touch" : "md";
   const billingUpgradePrompt = getUpgradePromptDefinition("billing_header_upgrade");
@@ -90,21 +84,8 @@ export default function BillingPage() {
   }, []);
   const [isProPlanIntentHandled, setIsProPlanIntentHandled] = useState(() => searchParams.get("plan") !== "pro");
   const [showPaymentModal, setShowPaymentModal] = useState(false);
-  const attributionSource = useMemo(() => {
-    const rawSource = searchParams.get("source");
-    if (!rawSource) {
-      return undefined;
-    }
-    const trimmedSource = rawSource.trim();
-    return trimmedSource.length > 0 ? trimmedSource : undefined;
-  }, [searchParams]);
+  const attributionSource = useAttributionSource(searchParams, "billing");
   const effectiveUpgradeSource = attributionSource ?? billingUpgradePrompt.source;
-
-  useEffect(() => {
-    if (!attributionSource || trackedConversionSourceRef.current === attributionSource) return;
-    trackUpgradeConversion(attributionSource, "billing");
-    trackedConversionSourceRef.current = attributionSource;
-  }, [attributionSource]);
 
   useEffect(() => {
     trackEvent("billing_page_view", {
@@ -124,15 +105,23 @@ export default function BillingPage() {
   });
 
   const {
-    data: catalog,
-    isLoading: isCatalogLoading,
-    isFetching: isCatalogFetching,
-    isError: isCatalogError,
-    refetch: refetchCatalog,
-  } = useQuery({
-    queryKey: ["public-subscription-catalog"],
-    queryFn: () => subscriptionApi.getCatalog(),
-  });
+    catalogQuery: {
+      isLoading: isCatalogLoading,
+      isFetching: isCatalogFetching,
+      isError: isCatalogError,
+      refetch: refetchCatalog,
+    },
+    paymentOptionsQuery: {
+      data: paymentOptions,
+      isLoading: isPaymentOptionsLoading,
+      isError: isPaymentOptionsError,
+    },
+    sortedPlans,
+    proPlan,
+    metricDefinitions,
+    getDisplayPrices,
+    formatCyclePrice,
+  } = usePlanCatalogPricing(t, i18n.language);
 
   const {
     data: quota,
@@ -144,15 +133,6 @@ export default function BillingPage() {
     queryFn: () => subscriptionApi.getQuota(),
   });
 
-  const {
-    data: paymentOptions,
-    isLoading: isPaymentOptionsLoading,
-    isError: isPaymentOptionsError,
-  } = useQuery({
-    queryKey: paymentQueryKeys.options(),
-    queryFn: paymentApi.getOptions,
-    retry: false,
-  });
   const isCheckoutEnabled = paymentOptions?.enabled === true;
   // A failed options request is unknown, not explicitly off; let checkout check again.
   const isCheckoutKnownOff = paymentOptions?.enabled === false;
@@ -173,59 +153,16 @@ export default function BillingPage() {
     [t]
   );
 
-  const sortedPlans = useMemo(() => {
-    return [...(catalog?.tiers ?? [])].sort((a, b) => a.price_monthly_cents - b.price_monthly_cents);
-  }, [catalog?.tiers]);
-  const proPlan = sortedPlans.find((plan) => plan.name === "pro");
-
-  const metricDefinitions = useMemo(
-    () => filterAvailableMetrics(getEntitlementMetricDefinitions(t, i18n.language), sortedPlans),
-    [i18n.language, t, sortedPlans]
-  );
-
-  const availablePaymentMethods =
-    paymentOptions?.enabled === true ? paymentOptions.payment_methods : [];
-  const isCardAvailable = availablePaymentMethods.includes("card");
-  const isAlipayAvailable = availablePaymentMethods.includes("alipay");
-  const isUsdDefaultLocale = usesUsdPricing(i18n.language);
-  // While paymentOptions is loading, default non-Chinese locales to USD so English/international
-  // readers never see a ¥ CNY flash before switching to USD.
-  const showUsdPricing = isPaymentOptionsLoading
-    ? isUsdDefaultLocale
-    : isCardAvailable && (isUsdDefaultLocale || !isAlipayAvailable);
   const activeLanguage = (i18n?.resolvedLanguage || i18n?.language || "").trim().toLowerCase();
   const localDailyResetTime = Boolean(activeLanguage) && !activeLanguage.startsWith("zh")
     ? formatDailyResetLocalTime(activeLanguage)
     : null;
 
-  const getDisplayPrices = (plan: SubscriptionCatalogTier) =>
-    showUsdPricing && plan.name === "pro"
-      ? {
-          monthly: plan.price_monthly_usd_cents && plan.price_monthly_usd_cents > 0
-            ? plan.price_monthly_usd_cents
-            : PRO_USD_PRICE_CENTS.month,
-          yearly: plan.price_yearly_usd_cents && plan.price_yearly_usd_cents > 0
-            ? plan.price_yearly_usd_cents
-            : PRO_USD_PRICE_CENTS.year,
-          format: formatUsd,
-        }
-      : { monthly: plan.price_monthly_cents, yearly: plan.price_yearly_cents, format: formatYuan };
-
-  const formatPrice = (
-    cents: number,
-    cycle: "month" | "year",
-    formatter: (c: number, lang: string | undefined) => string = formatYuan,
-  ): string => {
-    if (cents === 0) return t("dashboard:billing.free", "免费");
-    const unit = cycle === "month" ? t("dashboard:billing.perMonth", "/月") : t("dashboard:billing.perYear", "/年");
-    return `${formatter(cents, i18n.language)}${unit}`;
-  };
-
   const formatPlanPrice = (plan: SubscriptionCatalogTier): string => {
     const prices = getDisplayPrices(plan);
-    const monthly = formatPrice(prices.monthly, "month", prices.format);
+    const monthly = formatCyclePrice(prices.monthly, "month", prices.format);
     if (prices.monthly === 0 && prices.yearly === 0) return monthly;
-    const yearly = formatPrice(prices.yearly, "year", prices.format);
+    const yearly = formatCyclePrice(prices.yearly, "year", prices.format);
     const savings = getYearlySavings(prices.monthly, prices.yearly);
     if (!savings) return `${monthly} · ${yearly}`;
     return t("dashboard:billing.priceWithYearlyOffer", "{{monthly}}，或 {{yearly}}（折合 {{equivalent}}/月，省 {{percent}}%）", {

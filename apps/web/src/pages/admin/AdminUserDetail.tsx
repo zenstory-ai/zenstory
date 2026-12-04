@@ -3,9 +3,8 @@ import { Link, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Activity, Edit } from "lucide-react";
-import { AdminPageState, AdminSelect } from "../../components/admin";
+import { AdminModal, AdminPageState, SubscriptionEditFormFields } from "../../components/admin";
 import { UserQuotaCards } from "../../components/admin/UserQuotaCards";
-import { Modal } from "../../components/ui/Modal";
 import { adminApi, type UserSubscriptionDetailResponse } from "../../lib/adminApi";
 import { buildSubscriptionUpdate, type SubscriptionChangeForm } from "../../lib/adminSubscription";
 import { ApiError } from "../../lib/apiClient";
@@ -163,9 +162,6 @@ export const AdminUserDetail: React.FC = () => {
     stateClassName: "admin-surface flex items-center justify-center py-8",
   };
 
-  const inputClass =
-    "w-full px-3 py-2.5 min-h-11 bg-[hsl(var(--bg-secondary))] border border-[hsl(var(--separator-color))] rounded-lg focus:outline-none focus:ring-2 focus:ring-[hsl(var(--accent-primary))] text-[hsl(var(--text-primary))]";
-
   return (
     <div className="admin-page">
       <div className="space-y-2">
@@ -319,79 +315,26 @@ export const AdminUserDetail: React.FC = () => {
         </AdminPageState>
       </Section>
 
-      <Modal
-        className="admin-shell"
-        open={editingSubscription}
-        onClose={() => setEditingSubscription(false)}
-        title={t("subscriptions.modifyTitle")}
-        footer={
-          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-            <button
-              type="button"
-              onClick={() => setEditingSubscription(false)}
-              disabled={subscriptionMutation.isPending}
-              className="min-h-11 rounded-lg border border-[hsl(var(--separator-color))] bg-[hsl(var(--bg-secondary))] px-4 text-sm text-[hsl(var(--text-primary))] disabled:opacity-50"
-            >
-              {t("common:cancel")}
-            </button>
-            <button
-              type="button"
-              onClick={submitSubscription}
-              disabled={subscriptionMutation.isPending}
-              className="min-h-11 rounded-lg bg-[hsl(var(--accent-primary))] px-4 text-sm text-white disabled:opacity-50"
-            >
-              {subscriptionMutation.isPending ? t("common:loading") : t("subscriptions.saveChanges")}
-            </button>
-          </div>
-        }
-      >
-        <div className="space-y-4">
-          <label className="block text-sm font-medium text-[hsl(var(--text-primary))]">
-            {t("subscriptions.plan")}
-            <AdminSelect
-              fullWidth
-              value={subscriptionForm.plan_name}
-              onChange={(e) => setSubscriptionForm({ ...subscriptionForm, plan_name: e.target.value })}
-              className="mt-1 text-[hsl(var(--text-primary))]"
-            >
-              {Array.from(new Set([currentPlanName, ...plans.map((plan) => plan.name as string)])).map((name) => (
-                <option key={name} value={name}>{planName(name)}</option>
-              ))}
-            </AdminSelect>
-          </label>
-          <label className="block text-sm font-medium text-[hsl(var(--text-primary))]">
-            {t("subscriptions.extendDuration")}
-            <input
-              type="number"
-              min={0}
-              value={subscriptionForm.duration_days}
-              onChange={(e) =>
-                setSubscriptionForm({
-                  ...subscriptionForm,
-                  duration_days: Math.max(0, Number.parseInt(e.target.value, 10) || 0),
-                })
-              }
-              className={`mt-1 ${inputClass}`}
-            />
-            <span className="mt-1 block text-xs font-normal text-[hsl(var(--text-secondary))]">
-              {t("subscriptions.extendHint")} {t("subscriptions.extendHintOptional")}
-            </span>
-          </label>
-          <label className="block text-sm font-medium text-[hsl(var(--text-primary))]">
-            {t("subscriptions.status")}
-            <AdminSelect
-              fullWidth
-              value={subscriptionForm.status}
-              onChange={(e) => setSubscriptionForm({ ...subscriptionForm, status: e.target.value })}
-              className="mt-1 text-[hsl(var(--text-primary))]"
-            >
-              <option value="active">{t("subscriptions.statusActive")}</option>
-              <option value="expired">{t("subscriptions.statusPastDue")}</option>
-              <option value="cancelled">{t("subscriptions.statusCanceled")}</option>
-            </AdminSelect>
-          </label>
-        </div>
-      </Modal>
+      {editingSubscription && (
+        <AdminModal
+          title={t("subscriptions.modifyTitle")}
+          onClose={() => setEditingSubscription(false)}
+          busy={subscriptionMutation.isPending}
+          bodyClassName="px-4 sm:px-6 py-4 space-y-4"
+          submitLabel={t("subscriptions.saveChanges")}
+          onSubmit={submitSubscription}
+        >
+          <SubscriptionEditFormFields
+            form={subscriptionForm}
+            onChange={setSubscriptionForm}
+            planOptions={Array.from(new Set([currentPlanName, ...plans.map((plan) => plan.name as string)])).map((name) => ({
+              value: name,
+              label: planName(name),
+            }))}
+            idPrefix="admin-user-detail-sub"
+          />
+        </AdminModal>
+      )}
     </div>
   );
 };

@@ -1,15 +1,15 @@
-import { Modal } from "../../components/ui/Modal";
 import React, { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { Edit, ArrowUpRight, Search } from "lucide-react";
 import {
-  X,
-  Edit,
-  Calendar,
-  ArrowUpRight,
-  Search,
-} from "lucide-react";
-import { AdminPageState, AdminSelect } from "../../components/admin";
+  AdminDataTable,
+  AdminModal,
+  AdminPageState,
+  AdminPagination,
+  AdminSelect,
+  SubscriptionEditFormFields,
+} from "../../components/admin";
 import { AdminUserLink } from "../../components/admin/AdminUserLink";
 import { adminApi, type Subscription } from "../../lib/adminApi";
 import { buildSubscriptionUpdate } from "../../lib/adminSubscription";
@@ -426,395 +426,168 @@ export const SubscriptionManagement: React.FC = () => {
           void refetch();
         }}
       >
-        <>
-          {/* Mobile card view */}
-          <div className="space-y-3 lg:hidden">
-            {subscriptions.map((sub) => (
-              <SubscriptionCard
-                key={sub.id}
-                subscription={sub}
-                onViewDetails={handleViewDetails}
-                onModify={handleModify}
-                t={translate}
-                getPeriodEndDisplay={getPeriodEndDisplay}
-                getPlanDisplayName={getPlanDisplayName}
-              />
-            ))}
-          </div>
-
-          {/* Desktop table view */}
-          <div className="hidden lg:block admin-table-shell">
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead>
-                  <tr className="border-b border-[hsl(var(--separator-color))]">
-                    <th className="px-4 py-3 text-left text-sm font-semibold text-[hsl(var(--text-primary))]">
-                      {t("subscriptions.user")}
-                    </th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold text-[hsl(var(--text-primary))]">
-                      {t("subscriptions.plan")}
-                    </th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold text-[hsl(var(--text-primary))]">
-                      {t("subscriptions.status")}
-                    </th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold text-[hsl(var(--text-primary))]">
-                      {t("subscriptions.periodEnd")}
-                    </th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold text-[hsl(var(--text-primary))]">
-                      {t("subscriptions.actions")}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {subscriptions.map((sub) => (
-                    <tr
-                      key={sub.id}
-                      className="border-b border-[hsl(var(--separator-color))] hover:bg-[hsl(var(--bg-tertiary))]"
-                    >
-                      <td className="px-4 py-3 text-sm">
-                        <div className="flex flex-col">
-                          <span className="text-[hsl(var(--text-primary))] font-medium">
-                            <AdminUserLink userId={sub.user_id}>{getUserPrimaryText(sub)}</AdminUserLink>
-                          </span>
-                          <span className="text-[hsl(var(--text-secondary))] text-xs">
-                            {getUserSecondaryText(sub)}
-                          </span>
-                          {sub.is_test_account && (
-                            <span className="mt-1 inline-flex w-fit px-2 py-0.5 rounded text-[10px] bg-[hsl(var(--warning)/0.15)] text-[hsl(var(--warning-text))]">
-                              {t("subscriptions.testAccount", "测试账号")}
-                            </span>
-                          )}
-                          {!sub.has_subscription_record && (
-                            <span className="mt-1 inline-flex w-fit px-2 py-0.5 rounded text-[10px] bg-[hsl(var(--accent-primary)/0.15)] text-[var(--admin-accent-text)]">
-                              {t("subscriptions.noRecord", "无订阅记录")}
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 text-sm text-[hsl(var(--text-primary))] font-medium">
-                        {getPlanDisplayName(sub)}
-                      </td>
-                      <td className="px-4 py-3 text-sm">
-                        <span
-                          className={`px-2 py-1 rounded text-xs font-medium ${getStatusColor(
-                            getEffectiveStatus(sub),
-                            sub.has_subscription_record ?? true,
-                          )}`}
-                        >
-                          {getStatusText(sub, translate)}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-sm text-[hsl(var(--text-secondary))]">
-                        {getPeriodEndDisplay(sub)}
-                      </td>
-                      <td className="px-4 py-3 text-sm">
-                        <div className="flex items-center gap-2">
-                          <button
-                            onClick={() => handleViewDetails(sub)}
-                            className="p-1.5 hover:bg-[hsl(var(--bg-tertiary))] rounded transition-colors"
-                            title={t("subscriptions.viewDetails")}
-                          >
-                            <ArrowUpRight size={16} className="text-[hsl(var(--text-primary))]" />
-                          </button>
-                          <button
-                            onClick={() => handleModify(sub)}
-                            className="p-1.5 hover:bg-[hsl(var(--bg-tertiary))] rounded transition-colors"
-                            title={t("subscriptions.modify")}
-                          >
-                            <Edit size={16} className="text-[hsl(var(--text-primary))]" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </>
+        <AdminDataTable
+          rows={subscriptions}
+          rowKey={(sub) => sub.id}
+          renderMobileCard={(sub) => (
+            <SubscriptionCard
+              subscription={sub}
+              onViewDetails={handleViewDetails}
+              onModify={handleModify}
+              t={translate}
+              getPeriodEndDisplay={getPeriodEndDisplay}
+              getPlanDisplayName={getPlanDisplayName}
+            />
+          )}
+          columns={[
+            {
+              key: "user",
+              header: t("subscriptions.user"),
+              render: (sub) => (
+                <div className="flex flex-col">
+                  <span className="text-[hsl(var(--text-primary))] font-medium">
+                    <AdminUserLink userId={sub.user_id}>{getUserPrimaryText(sub)}</AdminUserLink>
+                  </span>
+                  <span className="text-[hsl(var(--text-secondary))] text-xs">{getUserSecondaryText(sub)}</span>
+                  {sub.is_test_account && (
+                    <span className="mt-1 inline-flex w-fit px-2 py-0.5 rounded text-[10px] bg-[hsl(var(--warning)/0.15)] text-[hsl(var(--warning-text))]">
+                      {t("subscriptions.testAccount", "测试账号")}
+                    </span>
+                  )}
+                  {!sub.has_subscription_record && (
+                    <span className="mt-1 inline-flex w-fit px-2 py-0.5 rounded text-[10px] bg-[hsl(var(--accent-primary)/0.15)] text-[var(--admin-accent-text)]">
+                      {t("subscriptions.noRecord", "无订阅记录")}
+                    </span>
+                  )}
+                </div>
+              ),
+            },
+            {
+              key: "plan",
+              header: t("subscriptions.plan"),
+              cellClassName: "px-4 py-3 text-sm text-[hsl(var(--text-primary))] font-medium",
+              render: (sub) => getPlanDisplayName(sub),
+            },
+            {
+              key: "status",
+              header: t("subscriptions.status"),
+              render: (sub) => (
+                <span className={`px-2 py-1 rounded text-xs font-medium ${getStatusColor(getEffectiveStatus(sub), sub.has_subscription_record ?? true)}`}>
+                  {getStatusText(sub, translate)}
+                </span>
+              ),
+            },
+            {
+              key: "periodEnd",
+              header: t("subscriptions.periodEnd"),
+              cellClassName: "px-4 py-3 text-sm text-[hsl(var(--text-secondary))]",
+              render: (sub) => getPeriodEndDisplay(sub),
+            },
+            {
+              key: "actions",
+              header: t("subscriptions.actions"),
+              render: (sub) => (
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => handleViewDetails(sub)}
+                    className="p-1.5 hover:bg-[hsl(var(--bg-tertiary))] rounded transition-colors"
+                    title={t("subscriptions.viewDetails")}
+                  >
+                    <ArrowUpRight size={16} className="text-[hsl(var(--text-primary))]" />
+                  </button>
+                  <button
+                    onClick={() => handleModify(sub)}
+                    className="p-1.5 hover:bg-[hsl(var(--bg-tertiary))] rounded transition-colors"
+                    title={t("subscriptions.modify")}
+                  >
+                    <Edit size={16} className="text-[hsl(var(--text-primary))]" />
+                  </button>
+                </div>
+              ),
+            },
+          ]}
+        />
       </AdminPageState>
 
-      {/* Pagination */}
-      {totalPages > 1 && (
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="text-sm text-[hsl(var(--text-secondary))] text-center sm:text-left">
-            {t("common:showing", {
-              from: (page - 1) * pageSize + 1,
-              to: Math.min(page * pageSize, total),
-              total,
-            })}
-          </div>
-          <div className="flex items-center gap-2 w-full sm:w-auto">
-            <button
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              disabled={page === 1}
-              className="flex-1 sm:flex-none px-4 py-2.5 min-h-11 bg-[hsl(var(--bg-secondary))] border border-[hsl(var(--separator-color))] rounded-lg hover:bg-[hsl(var(--bg-tertiary))] active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed transition-all text-sm"
-            >
-              {t("common:previous")}
-            </button>
-            <span className="text-sm text-[hsl(var(--text-primary))] hidden sm:inline">
-              {page} / {totalPages}
-            </span>
-            <button
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              disabled={page >= totalPages}
-              className="flex-1 sm:flex-none px-4 py-2.5 min-h-11 bg-[hsl(var(--bg-secondary))] border border-[hsl(var(--separator-color))] rounded-lg hover:bg-[hsl(var(--bg-tertiary))] active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed transition-all text-sm"
-            >
-              {t("common:next")}
-            </button>
-          </div>
-        </div>
-      )}
+      <AdminPagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} />
 
-      {/* Subscription Details Modal */}
       {selectedSubscription && !showModifyModal && (
-        <Modal
-          open
-          ariaLabel={t("subscriptions.detailsTitle")}
+        <AdminModal
+          title={t("subscriptions.detailsTitle")}
           onClose={() => setSelectedSubscription(null)}
-          closeOnEscape={true}
-          closeOnBackdropClick={false}
-          showCloseButton={false}
-          bodyClassName="p-0"
-          className="admin-shell rounded-xl!"
           size="lg"
+          bodyClassName="px-4 sm:px-6 py-4 space-y-4"
+          cancelLabel={t("common:close")}
+          submitLabel={t("subscriptions.modify")}
+          onSubmit={() => {
+            setModifyFormData({
+              plan_name: getEffectivePlanName(selectedSubscription),
+              duration_days: 0,
+              status: getEffectiveStatus(selectedSubscription),
+            });
+            setShowModifyModal(true);
+          }}
         >
-          <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-[hsl(var(--separator-color))]">
-            <h2 className="text-lg font-semibold text-[hsl(var(--text-primary))]">
-              {t("subscriptions.detailsTitle")}
-            </h2>
-            <button aria-label={t("common:close")}
-              onClick={() => setSelectedSubscription(null)}
-              className="p-2.5 hover:bg-[hsl(var(--bg-tertiary))] rounded transition-colors"
-            >
-              <X size={20} className="text-[hsl(var(--text-secondary))]" />
-            </button>
-          </div>
-
-          <div className="px-4 sm:px-6 py-4 space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm text-[hsl(var(--text-secondary))] mb-1">
-                  {t("subscriptions.user")}
-                </label>
-                <p className="text-[hsl(var(--text-primary))] font-medium">
-                  {getUserPrimaryText(selectedSubscription)}
-                </p>
-                <p className="text-xs text-[hsl(var(--text-secondary))] mt-1">
-                  {getUserSecondaryText(selectedSubscription)}
-                </p>
-              </div>
-              <div>
-                <label className="block text-sm text-[hsl(var(--text-secondary))] mb-1">
-                  {t("subscriptions.email")}
-                </label>
-                <p className="text-[hsl(var(--text-primary))]">
-                  {selectedSubscription.email}
-                </p>
-              </div>
-              <div>
-                <label className="block text-sm text-[hsl(var(--text-secondary))] mb-1">
-                  {t("subscriptions.plan")}
-                </label>
-                <p className="text-[hsl(var(--text-primary))] font-medium">
-                  {getPlanDisplayName(selectedSubscription)}
-                </p>
-              </div>
-              <div>
-                <label className="block text-sm text-[hsl(var(--text-secondary))] mb-1">
-                  {t("subscriptions.status")}
-                </label>
-                <span
-                  className={`px-2 py-1 rounded text-xs font-medium ${getStatusColor(
-                    getEffectiveStatus(selectedSubscription),
-                    selectedSubscription.has_subscription_record ?? true,
-                  )}`}
-                >
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm text-[hsl(var(--text-secondary))] mb-1">{t("subscriptions.user")}</label>
+              <p className="text-[hsl(var(--text-primary))] font-medium">{getUserPrimaryText(selectedSubscription)}</p>
+              <p className="text-xs text-[hsl(var(--text-secondary))] mt-1">{getUserSecondaryText(selectedSubscription)}</p>
+            </div>
+            <div>
+              <label className="block text-sm text-[hsl(var(--text-secondary))] mb-1">{t("subscriptions.email")}</label>
+              <p className="text-[hsl(var(--text-primary))]">{selectedSubscription.email}</p>
+            </div>
+            <div>
+              <label className="block text-sm text-[hsl(var(--text-secondary))] mb-1">{t("subscriptions.plan")}</label>
+              <p className="text-[hsl(var(--text-primary))] font-medium">{getPlanDisplayName(selectedSubscription)}</p>
+            </div>
+            <div>
+              <label className="block text-sm text-[hsl(var(--text-secondary))] mb-1">{t("subscriptions.status")}</label>
+              <span className={`px-2 py-1 rounded text-xs font-medium ${getStatusColor(getEffectiveStatus(selectedSubscription), selectedSubscription.has_subscription_record ?? true)}`}>
                 {getStatusText(selectedSubscription, translate)}
-                </span>
-              </div>
-              <div>
-                <label className="block text-sm text-[hsl(var(--text-secondary))] mb-1">
-                  {t("subscriptions.periodStart")}
-                </label>
-                <p className="text-[hsl(var(--text-primary))]">
-                  {formatDate(selectedSubscription.current_period_start)}
-                </p>
-              </div>
-              <div>
-                <label className="block text-sm text-[hsl(var(--text-secondary))] mb-1">
-                  {t("subscriptions.periodEnd")}
-                </label>
-                <p className="text-[hsl(var(--text-primary))]">
-                  {getPeriodEndDisplay(selectedSubscription)}
-                </p>
-              </div>
-              <div className="col-span-2">
-                <label className="block text-sm text-[hsl(var(--text-secondary))] mb-1">
-                  {t("subscriptions.createdAt")}
-                </label>
-                <p className="text-[hsl(var(--text-primary))]">
-                  {formatDateTime(selectedSubscription.created_at)}
-                </p>
-              </div>
+              </span>
+            </div>
+            <div>
+              <label className="block text-sm text-[hsl(var(--text-secondary))] mb-1">{t("subscriptions.periodStart")}</label>
+              <p className="text-[hsl(var(--text-primary))]">{formatDate(selectedSubscription.current_period_start)}</p>
+            </div>
+            <div>
+              <label className="block text-sm text-[hsl(var(--text-secondary))] mb-1">{t("subscriptions.periodEnd")}</label>
+              <p className="text-[hsl(var(--text-primary))]">{getPeriodEndDisplay(selectedSubscription)}</p>
+            </div>
+            <div className="col-span-2">
+              <label className="block text-sm text-[hsl(var(--text-secondary))] mb-1">{t("subscriptions.createdAt")}</label>
+              <p className="text-[hsl(var(--text-primary))]">{formatDateTime(selectedSubscription.created_at)}</p>
             </div>
           </div>
-
-          <div className="flex flex-col-reverse sm:flex-row items-center justify-end gap-2 px-4 sm:px-6 py-4 border-t border-[hsl(var(--separator-color))]">
-            <button
-              onClick={() => setSelectedSubscription(null)}
-              className="w-full sm:w-auto px-4 py-2.5 min-h-11 bg-[hsl(var(--bg-secondary))] border border-[hsl(var(--separator-color))] rounded-lg hover:bg-[hsl(var(--bg-tertiary))] active:scale-95 transition-all text-sm text-[hsl(var(--text-primary))]"
-            >
-              {t("common:close")}
-            </button>
-            <button
-              onClick={() => {
-                setModifyFormData({
-                  plan_name: getEffectivePlanName(selectedSubscription),
-                  duration_days: 0,
-                  status: getEffectiveStatus(selectedSubscription),
-                });
-                setShowModifyModal(true);
-              }}
-              className="w-full sm:w-auto px-4 py-2.5 min-h-11 bg-[hsl(var(--accent-primary))] text-white rounded-lg hover:opacity-90 active:scale-95 transition-all text-sm"
-            >
-              {t("subscriptions.modify")}
-            </button>
-          </div>
-        </Modal>
+        </AdminModal>
       )}
 
-      {/* Modify Subscription Modal */}
       {showModifyModal && selectedSubscription && (
-        <Modal
-          open
-          ariaLabel={t("subscriptions.modifyTitle")}
+        <AdminModal
+          title={t("subscriptions.modifyTitle")}
           onClose={() => {
-                  setShowModifyModal(false);
-                  setSelectedSubscription(null);
-                }}
-          closeOnEscape={!(updateMutation.isPending)}
-          closeOnBackdropClick={false}
-          showCloseButton={false}
-          bodyClassName="p-0"
-          className="admin-shell rounded-xl!"
-          size="md"
+            setShowModifyModal(false);
+            setSelectedSubscription(null);
+          }}
+          busy={updateMutation.isPending}
+          bodyClassName="px-4 sm:px-6 py-4 space-y-4"
+          submitLabel={t("subscriptions.saveChanges")}
+          onSubmit={handleModifySubmit}
         >
-          <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-[hsl(var(--separator-color))]">
-            <h2 className="text-lg font-semibold text-[hsl(var(--text-primary))]">
-              {t("subscriptions.modifyTitle")}
-            </h2>
-            <button
-              onClick={() => {
-                setShowModifyModal(false);
-                setSelectedSubscription(null);
-              }}
-              disabled={updateMutation.isPending}
-              aria-label={t("common:close")}
-              className="p-2.5 hover:bg-[hsl(var(--bg-tertiary))] rounded transition-colors"
-            >
-              <X size={20} className="text-[hsl(var(--text-secondary))]" />
-            </button>
+          <div className="p-3 bg-[hsl(var(--bg-secondary))] rounded-lg">
+            <p className="text-sm text-[hsl(var(--text-secondary))]">{t("subscriptions.modifyingFor")}</p>
+            <p className="text-[hsl(var(--text-primary))] font-medium mt-1">{getUserPrimaryText(selectedSubscription)}</p>
+            <p className="text-xs text-[hsl(var(--text-secondary))] mt-1">{getUserSecondaryText(selectedSubscription)}</p>
           </div>
-
-          <div className="px-4 sm:px-6 py-4 space-y-4">
-            <div className="p-3 bg-[hsl(var(--bg-secondary))] rounded-lg">
-              <p className="text-sm text-[hsl(var(--text-secondary))]">
-                {t("subscriptions.modifyingFor")}
-              </p>
-              <p className="text-[hsl(var(--text-primary))] font-medium mt-1">
-                {getUserPrimaryText(selectedSubscription)}
-              </p>
-              <p className="text-xs text-[hsl(var(--text-secondary))] mt-1">
-                {getUserSecondaryText(selectedSubscription)}
-              </p>
-            </div>
-
-            <div>
-              <label htmlFor="admin-subscriptions-plan" className="block text-sm font-medium text-[hsl(var(--text-primary))] mb-1">
-                {t("subscriptions.plan")}
-              </label>
-              <AdminSelect id="admin-subscriptions-plan"
-                fullWidth
-                value={modifyFormData.plan_name}
-                onChange={(e) =>
-                  setModifyFormData({ ...modifyFormData, plan_name: e.target.value })
-                }
-                className="text-[hsl(var(--text-primary))]"
-              >
-                {selectablePlanOptions.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </AdminSelect>
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-[hsl(var(--text-primary))] mb-1">
-                <div className="flex items-center gap-2">
-                  <Calendar size={16} />
-                  {t("subscriptions.extendDuration")}
-                </div>
-              </label>
-              <input
-                type="number"
-                min={0}
-                value={modifyFormData.duration_days}
-                onChange={(e) =>
-                  setModifyFormData({
-                    ...modifyFormData,
-                    duration_days: Math.max(0, parseInt(e.target.value, 10) || 0),
-                  })
-                }
-                className="w-full px-3 py-2.5 min-h-11 bg-[hsl(var(--bg-secondary))] border border-[hsl(var(--separator-color))] rounded-lg focus:outline-none focus:ring-2 focus:ring-[hsl(var(--accent-primary))] text-[hsl(var(--text-primary))]"
-              />
-              <p className="text-xs text-[hsl(var(--text-secondary))] mt-1">
-                {t("subscriptions.extendHint")}
-                {" "}
-                {t("subscriptions.extendHintOptional", "只改状态时填 0。")}
-              </p>
-            </div>
-
-            <div>
-              <label htmlFor="admin-subscriptions-status" className="block text-sm font-medium text-[hsl(var(--text-primary))] mb-1">
-                {t("subscriptions.status")}
-              </label>
-              <AdminSelect id="admin-subscriptions-status"
-                fullWidth
-                value={modifyFormData.status}
-                onChange={(e) =>
-                  setModifyFormData({ ...modifyFormData, status: e.target.value })
-                }
-                className="text-[hsl(var(--text-primary))]"
-              >
-                <option value="active">{t("subscriptions.statusActive")}</option>
-                <option value="expired">{t("subscriptions.statusPastDue")}</option>
-                <option value="cancelled">{t("subscriptions.statusCanceled")}</option>
-              </AdminSelect>
-            </div>
-          </div>
-
-          <div className="flex flex-col-reverse sm:flex-row items-center justify-end gap-2 px-4 sm:px-6 py-4 border-t border-[hsl(var(--separator-color))]">
-            <button
-              onClick={() => {
-                setShowModifyModal(false);
-                setSelectedSubscription(null);
-              }}
-              disabled={updateMutation.isPending}
-              className="w-full sm:w-auto px-4 py-2.5 min-h-11 bg-[hsl(var(--bg-secondary))] border border-[hsl(var(--separator-color))] rounded-lg hover:bg-[hsl(var(--bg-tertiary))] active:scale-95 transition-all text-sm text-[hsl(var(--text-primary))] disabled:opacity-50"
-            >
-              {t("common:cancel")}
-            </button>
-            <button
-              onClick={handleModifySubmit}
-              disabled={updateMutation.isPending}
-              className="w-full sm:w-auto px-4 py-2.5 min-h-11 bg-[hsl(var(--accent-primary))] text-white rounded-lg hover:opacity-90 active:scale-95 transition-all text-sm disabled:opacity-50"
-            >
-              {updateMutation.isPending ? t("common:loading") : t("subscriptions.saveChanges")}
-            </button>
-          </div>
-        </Modal>
+          <SubscriptionEditFormFields
+            form={modifyFormData}
+            onChange={setModifyFormData}
+            planOptions={selectablePlanOptions}
+            showCalendarIcon
+          />
+        </AdminModal>
       )}
 
     </div>

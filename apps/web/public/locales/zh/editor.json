@@ -126,15 +126,10 @@
   "emptyStateTitle": "开始写作",
   "emptyStateDescription": "打开一个文件，或新建章节、大纲。",
   "emptyStateDescriptionScript": "打开一个文件，或新建剧本、大纲。",
-  "emptyStateAction": "创建新文件",
   "emptyStateHint": "让 AI 帮你写开头",
-  "emptyStateIcon": "file-plus",
   "reviewMode": "逐段审阅修改",
   "reviewModeHint": "接受或拒绝修改，支持快捷键。",
   "reviewModeHintMobile": "接受或拒绝修改。",
-  "totalChanges": "共 {{count}} 处",
-  "totalChanges_one": "共 {{count}} 处",
-  "totalChanges_other": "共 {{count}} 处",
   "paragraphBlocksCount": "共 {{count}} 个段落块",
   "paragraphBlocksCount_one": "共 {{count}} 个段落块",
   "paragraphBlocksCount_other": "共 {{count}} 个段落块",
@@ -151,9 +146,6 @@
   "filterPending": "待审",
   "filterAccepted": "已接受",
   "filterRejected": "已拒绝",
-  "typeFilterAll": "全部类型",
-  "typeFilterContent": "内容",
-  "typeFilterPunct": "标点/空白",
   "prevChange": "上一个更改 (↑/K)",
   "nextChange": "下一个更改 (↓/J)",
   "noChangesInFilter": "当前筛选条件下没有修改",
@@ -233,7 +225,6 @@
   "naturalPolishPromptSelectionFallback": "给选中的段落去AI味",
   "resetZoom": "重置缩放",
   "loading": "加载中…",
-  "chunks": "分块",
   "editor": {
     "aiWriting": "AI 正在创作中",
     "wordCount": "已生成 {{count}} 字",
@@ -270,10 +261,6 @@
     "skills": "技能",
     "materials": "参考小说",
     "menu": "菜单"
-  },
-  "projectMenu": {
-    "ariaLabel": "项目菜单",
-    "settings": "项目设置"
   },
   "projectSwitcher": {
     "searchPlaceholder": "搜索项目",
