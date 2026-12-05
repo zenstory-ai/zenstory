@@ -448,10 +448,20 @@ def is_in_stream_error(exc: BaseException) -> bool:
     )
 
 
-def ordered_providers(session_id: str | None = None, *, thinking_enabled: bool = True) -> list[ModelProvider]:
+def ordered_providers(
+    session_id: str | None = None,
+    *,
+    thinking_enabled: bool = True,
+    preferred_provider: str | None = None,
+) -> list[ModelProvider]:
     """Providers in the order this call should try them."""
     providers = llm_providers.configured_providers(routing_key=session_id, rotate_if_unkeyed=True)
-    return _order_configured_providers(providers, session_id, thinking_enabled=thinking_enabled)
+    return _order_configured_providers(
+        providers,
+        session_id,
+        thinking_enabled=thinking_enabled,
+        preferred_provider=preferred_provider,
+    )
 
 
 def _order_configured_providers(
@@ -459,6 +469,7 @@ def _order_configured_providers(
     session_id: str | None,
     *,
     thinking_enabled: bool,
+    preferred_provider: str | None = None,
 ) -> list[ModelProvider]:
     providers = _apply_key_cooldowns(providers)
     if len(providers) == 1:
@@ -471,6 +482,12 @@ def _order_configured_providers(
     open_slots = {slot for slot, value in zip((primary.slot, backup.slot), values[:2], strict=True) if value}
     pinned = values[2] if session_id else None
     first, second = primary, backup
+    if preferred_provider:
+        preferred_norm = preferred_provider.strip().lower()
+        if preferred_norm == second.name.lower() and preferred_norm != first.name.lower():
+            # Explicit session-level routing preference (e.g. minor-locale DeepSeek).
+            # Transient outage pins and open circuit breakers still take precedence below.
+            first, second = second, first
     if not thinking_enabled and not first.kind.can_disable_thinking and second.kind.can_disable_thinking:
         # Short no-reasoning calls (suggestions, polish) prefer a provider that can
         # turn reasoning off. Only a preference: a pin or an open circuit still wins.
@@ -531,12 +548,18 @@ def record_success(
     _with_store(lambda store: store.set(_pin_key(session_id), provider.slot, LLM_SESSION_PIN_TTL_S))
 
 
-async def aordered_providers(session_id: str | None = None, *, thinking_enabled: bool = True) -> list[ModelProvider]:
+async def aordered_providers(
+    session_id: str | None = None,
+    *,
+    thinking_enabled: bool = True,
+    preferred_provider: str | None = None,
+) -> list[ModelProvider]:
     """Async provider ordering offloaded from the event loop (Redis sticky routing + cooldowns)."""
     return await asyncio.to_thread(
         ordered_providers,
         session_id,
         thinking_enabled=thinking_enabled,
+        preferred_provider=preferred_provider,
     )
 
 
@@ -674,6 +697,7 @@ async def acreate_chat_completion(
     call_site: str,
     session_id: str | None = None,
     thinking_enabled: bool = True,
+    preferred_provider: str | None = None,
     reasoning_effort: str | None = None,
     usage_attribution: LLMUsageAttribution | None = None,
     attempt_sink: dict[str, Any] | None = None,
@@ -692,7 +716,15 @@ async def acreate_chat_completion(
     """
     if kwargs.get("stream"):
         usage_attribution = None
-    ordered = await aordered_providers(session_id, thinking_enabled=thinking_enabled)
+    ordered = (
+        await aordered_providers(
+            session_id,
+            thinking_enabled=thinking_enabled,
+            preferred_provider=preferred_provider,
+        )
+        if preferred_provider
+        else await aordered_providers(session_id, thinking_enabled=thinking_enabled)
+    )
     key_cooled = False
     for index, provider in enumerate(ordered):
         client = llm_providers.get_async_client(provider)
@@ -1025,6 +1057,7 @@ async def acreate_response(
     call_site: str,
     session_id: str | None = None,
     thinking_enabled: bool = True,
+    preferred_provider: str | None = None,
     reasoning_effort: str | None = None,
     usage_attribution: LLMUsageAttribution | None = None,
     attempt_sink: dict[str, Any] | None = None,
@@ -1044,7 +1077,15 @@ async def acreate_response(
     """
     if kwargs.get("stream") and not stream_collect:
         usage_attribution = None
-    ordered = await aordered_providers(session_id, thinking_enabled=thinking_enabled)
+    ordered = (
+        await aordered_providers(
+            session_id,
+            thinking_enabled=thinking_enabled,
+            preferred_provider=preferred_provider,
+        )
+        if preferred_provider
+        else await aordered_providers(session_id, thinking_enabled=thinking_enabled)
+    )
     key_cooled = False
     for index, provider in enumerate(ordered):
         client = llm_providers.get_async_client(provider)

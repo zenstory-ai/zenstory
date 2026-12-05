@@ -51,6 +51,7 @@ from .core.events import (
     thinking_event,
 )
 from .core.llm_providers import primary_model_name
+from .core.locale_routing import LLM_PROVIDER_ROUTE_METADATA_KEY, resolve_session_provider_route
 from .core.message_manager import (
     MessageManager,
     has_substantive_display_events,
@@ -1216,14 +1217,21 @@ class AgentService:
         # 重试时删掉的那条作者消息上的压缩记录：本轮历史照它重建，没有新记录时随本轮落库。
         retry_carried_compaction: dict[str, Any] = {}
 
+        # 本轮确定的会话级供应商路由（用于 minor-locale DeepSeek 粘性落库，不影响默认主路）。
+        preferred_provider: str | None = None
+        session_provider_route: str | None = None
+
         def _loop_extra_metadata() -> dict[str, Any] | None:
-            """单循环 agent 的 assistant 行：引擎标记、最后一次模型调用的输入 token、压缩点。"""
-            return {
+            """单循环 agent 的 assistant 行：引擎标记、最后一次模型调用的输入 token、压缩点、会话路由。"""
+            meta: dict[str, Any] = {
                 "engine": LOOP_ENGINE_METADATA_VALUE,
                 "prompt_tokens": run_meter.last_prompt_tokens or None,
                 "compaction": loop_compaction_record,
                 "compaction_skipped": loop_compaction_skipped,
             }
+            if session_provider_route:
+                meta[LLM_PROVIDER_ROUTE_METADATA_KEY] = session_provider_route
+            return meta
 
         def _loop_user_row_metadata() -> dict[str, Any] | None:
             """这一轮没有 assistant 行时，压缩点 / 没压缩成的记录写在作者那条消息上（history 两处都读）。"""
@@ -1670,12 +1678,64 @@ class AgentService:
             yield thinking_event(
                 "Assembling context..." if force_en else "正在组装上下文..."
             ).to_sse()
+            if user_id and session_id:
+                def _resolve_provider_route_sync() -> tuple[str | None, str | None]:
+                    with create_session() as route_session:
+                        return resolve_session_provider_route(
+                            route_session,
+                            session_id=session_id,
+                            user_id=user_id,
+                            language=lang,
+                        )
+
+                try:
+                    if should_offload_session_work(session):
+                        preferred_provider, session_provider_route = await asyncio.to_thread(
+                            _resolve_provider_route_sync
+                        )
+                    else:
+                        preferred_provider, session_provider_route = resolve_session_provider_route(
+                            session,
+                            session_id=session_id,
+                            user_id=user_id,
+                            language=lang,
+                        )
+                    if preferred_provider:
+                        log_with_context(
+                            logger,
+                            20,  # INFO
+                            "Resolved minor-locale preferred LLM provider",
+                            session_id=session_id,
+                            user_id=user_id,
+                            language=lang,
+                            preferred_provider=preferred_provider,
+                            session_provider_route=session_provider_route,
+                        )
+                except Exception as exc:  # noqa: BLE001 - fail open to default primary provider
+                    log_with_context(
+                        logger,
+                        30,  # WARNING
+                        "Failed to resolve minor-locale provider route; using default provider",
+                        session_id=session_id,
+                        user_id=user_id,
+                        language=lang,
+                        error=str(exc),
+                        error_type=type(exc).__name__,
+                    )
+                    preferred_provider, session_provider_route = None, None
             expected_provider_key: str | None = None
             expected_tools_sha = tools_schema_sha256()
             expected_reasoning_effort = effective_reasoning_effort()
             if user_id and session_id and not retry_carried_compaction:
                 try:
-                    ordered_providers = await llm_failover.aordered_providers(session_id)
+                    ordered_providers = (
+                        await llm_failover.aordered_providers(
+                            session_id,
+                            preferred_provider=preferred_provider,
+                        )
+                        if preferred_provider
+                        else await llm_failover.aordered_providers(session_id)
+                    )
                     if ordered_providers:
                         expected_provider_key = provider_cache_key(ordered_providers[0])
                         expected_reasoning_effort = effective_reasoning_effort(ordered_providers[0])
@@ -1808,6 +1868,7 @@ class AgentService:
                 session_id=session_id,
                 create_session_func=create_session,
                 language=language,
+                preferred_provider=preferred_provider,
                 # 作者原话标识应用内对话并提供上下文，不授予删除、整份覆盖或改名权限。
                 author_message=message,
                 author_steering=consumed_steering,
