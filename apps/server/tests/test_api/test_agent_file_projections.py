@@ -171,6 +171,7 @@ async def test_get_file_without_projection_keeps_complete_response(
         "parent_id",
         "order",
         "file_metadata",
+        "revision",
         "created_at",
         "updated_at",
     }
