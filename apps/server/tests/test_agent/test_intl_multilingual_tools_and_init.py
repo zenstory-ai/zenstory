@@ -549,14 +549,17 @@ async def test_write_chapter_empty_title_uses_project_language_and_preserves_mul
 
 @pytest.mark.asyncio
 @pytest.mark.integration
-async def test_load_skill_and_read_resource_reverse_map_all_15_official_english_names(
+async def test_load_skill_and_read_resource_reverse_map_all_official_english_names(
     db_session, monkeypatch
 ):
-    assert len(OFFICIAL_SKILL_EN) == 15
+    from config.official_skill_translations import OFFICIAL_SKILL_ZH_TW
+
+    assert len(OFFICIAL_SKILL_EN) == 20
+    assert set(OFFICIAL_SKILL_ZH_TW.keys()) == set(OFFICIAL_SKILL_EN.keys())
     owner, project = _seed_owner_project(db_session, monkeypatch, "skills-en")
     other, _ = _seed_owner_project(db_session, monkeypatch, "skills-other")
 
-    # Seed all 15 official skills enabled for owner.
+    # Seed all 20 official skills enabled for owner.
     for idx, (zh_name, (en_name, _en_desc)) in enumerate(OFFICIAL_SKILL_EN.items()):
         pub = PublicSkill(
             name=zh_name,
