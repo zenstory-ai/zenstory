@@ -540,9 +540,133 @@ def _fold_top_level_single_edit(data: Mapping[str, Any]) -> list[dict[str, Any]]
     return [folded]
 
 
+_EDIT_INSERT_OPS = frozenset({"insert_after", "insert_before", "append", "prepend"})
+# Keep full parity with FileEditor (edit.py:1510-1516 & _INSERT_TEXT_ALIASES / _REPLACE_NEW_ALIASES).
+_EDIT_INSERT_TEXT_ALIASES = ("content", "new", "new_text", "newText", "replacement")
+_EDIT_REPLACE_NEW_ALIASES = ("text", "content", "to", "new_text", "newText", "replacement")
+_TOP_LEVEL_NEW_KEYS = ("new", "new_text", "newText")
+
+
+def _edit_item_effective_op(item: Mapping[str, Any]) -> str:
+    """Resolve an edit item's normalized op (matching FileEditor inference rules)."""
+    op_raw = item.get("op")
+    if op_raw is None:
+        op_raw = item.get("operation") or item.get("action") or item.get("type")
+    norm_op = op_raw.strip().lower().replace("-", "_") if isinstance(op_raw, str) else ""
+    norm_op = _EDIT_OP_INSERT_ALIASES.get(norm_op, norm_op)
+    if norm_op == "replace_all":
+        norm_op = "replace"
+    if not norm_op and isinstance(item.get("old"), str) and item.get("anchor") is None:
+        return "replace"
+    return norm_op
+
+
+def _incomplete_edit_indices(edits: list[Any]) -> tuple[list[int], list[int]]:
+    """Return ``(missing_insert_text_indices, missing_replace_new_indices)``."""
+    missing_insert: list[int] = []
+    missing_replace: list[int] = []
+    for idx, item in enumerate(edits):
+        if not isinstance(item, Mapping):
+            continue
+        op = _edit_item_effective_op(item)
+        if op in _EDIT_INSERT_OPS:
+            has_text = isinstance(item.get("text"), str) and item["text"] != ""
+            has_alias = any(isinstance(item.get(k), str) and item[k] != "" for k in _EDIT_INSERT_TEXT_ALIASES)
+            if not has_text and not has_alias:
+                missing_insert.append(idx)
+        elif op == "replace":
+            has_new = item.get("new") is not None
+            has_alias = any(isinstance(item.get(k), str) for k in _EDIT_REPLACE_NEW_ALIASES)
+            if not has_new and not has_alias:
+                missing_replace.append(idx)
+    return missing_insert, missing_replace
+
+
+def _present_top_level_payload_keys(normalized: Mapping[str, Any]) -> list[str]:
+    """Return top-level misplaced payload keys (``text`` and ``new``/``new_text``/``newText``)."""
+    present: list[str] = []
+    if isinstance(normalized.get("text"), str) and normalized["text"] != "":
+        present.append("text")
+    for key in _TOP_LEVEL_NEW_KEYS:
+        if isinstance(normalized.get(key), str):
+            present.append(key)
+    return present
+
+
+def _fold_misplaced_top_level_payload(normalized: dict[str, Any]) -> None:
+    """Fold a single unambiguous top-level ``text``/``new`` into the sole incomplete edit item.
+
+    Only folds when ALL of the following hold:
+    - ``edits`` is a non-empty list,
+    - no top-level ``item`` key is present (which signals multi-item XML-bridge bleed),
+    - total incomplete items ``len(missing_insert) + len(missing_replace) == 1``, and
+    - exactly ONE top-level payload key (``text`` / ``new`` / ``new_text`` / ``newText``) is present.
+    When multiple incomplete items or multiple conflicting top-level keys exist, leaves keys
+    untouched so ``_check_misplaced_top_level_edit_keys`` raises a clear structural error.
+    """
+    edits = normalized.get("edits")
+    if not isinstance(edits, list) or not edits:
+        return
+    if normalized.get("item") is not None:
+        return
+
+    missing_insert, missing_replace = _incomplete_edit_indices(edits)
+    if len(missing_insert) + len(missing_replace) != 1:
+        return
+
+    top_keys = _present_top_level_payload_keys(normalized)
+    if len(top_keys) != 1:
+        return
+
+    top_key = top_keys[0]
+    top_val = normalized[top_key]
+    if len(missing_insert) == 1 and top_val != "":
+        target_idx = missing_insert[0]
+        edits[target_idx] = {**edits[target_idx], "text": top_val}
+        normalized.pop(top_key, None)
+    elif len(missing_replace) == 1 and top_key in _TOP_LEVEL_NEW_KEYS:
+        target_idx = missing_replace[0]
+        edits[target_idx] = {**edits[target_idx], "new": top_val}
+        normalized.pop(top_key, None)
+
+
+def _check_misplaced_top_level_edit_keys(normalized: Mapping[str, Any]) -> str | None:
+    """Return a clear Chinese error when unconsumed top-level ``item``/``text``/``new``
+    correlate with incomplete items in ``edits`` (or when top-level ``item`` is present)."""
+    edits = normalized.get("edits")
+    if not isinstance(edits, list):
+        return None
+    has_top_item = normalized.get("item") is not None
+    top_payload_keys = _present_top_level_payload_keys(normalized)
+
+    misplaced: list[str] = []
+    if has_top_item:
+        misplaced.append("item")
+    misplaced.extend(top_payload_keys)
+    if not misplaced:
+        return None
+
+    if has_top_item:
+        return (
+            f"edit_file 参数结构错位：检测到外层包含 {', '.join(misplaced)}，"
+            "请不要把 text/new/item 写在 edits 数组外层；"
+            "每条修改的完整字段（{op, old, new} 或 {op, anchor, text}）必须放在 edits 数组元素内部。"
+        )
+    if not edits:
+        return None
+    missing_insert, missing_replace = _incomplete_edit_indices(edits)
+    if missing_insert or missing_replace:
+        return (
+            f"edit_file 参数结构错位：检测到外层包含 {', '.join(misplaced)}，"
+            "请不要把 text/new/item 写在 edits 数组外层；"
+            "每条修改的完整字段（{op, old, new} 或 {op, anchor, text}）必须放在 edits 数组元素内部。"
+        )
+    return None
+
+
 def normalize_edit_file_args(data: Any) -> Any:
     """Pre-normalize structural ``edit_file`` argument shapes (id, JSON-stringified/dict edits,
-    top-level single-edit folding, and per-item camelCase/insert-anchor aliases)."""
+    top-level single-edit folding, unique misplaced top-level payload folding, and per-item aliases)."""
     if not isinstance(data, Mapping):
         return data
     normalized = dict(_resolve_id_aliases(data))
@@ -559,6 +683,8 @@ def normalize_edit_file_args(data: Any) -> Any:
         folded = _fold_top_level_single_edit(normalized)
         if folded is not None:
             normalized["edits"] = folded
+            for key in ("old", "old_text", "oldText", "new", "new_text", "newText"):
+                normalized.pop(key, None)
         elif not has_edits_key and not has_ops_key:
             normalized["edits"] = []
         else:
@@ -568,6 +694,7 @@ def normalize_edit_file_args(data: Any) -> Any:
 
     if isinstance(normalized.get("edits"), list):
         normalized["edits"] = [_normalize_edit_item(item) for item in normalized["edits"]]
+        _fold_misplaced_top_level_payload(normalized)
     return normalized
 
 
@@ -665,6 +792,9 @@ class EditFileInput(_ToolInputModel):
         if not isinstance(data, Mapping):
             return data
         normalized = normalize_edit_file_args(data)
+        misplaced_err = _check_misplaced_top_level_edit_keys(normalized)
+        if misplaced_err is not None:
+            raise ValueError(misplaced_err)
         if (
             ("continue_on_error" not in normalized or normalized.get("continue_on_error") is None)
             and isinstance(normalized.get("edits"), list)
