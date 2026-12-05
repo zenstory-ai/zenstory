@@ -420,6 +420,7 @@ async def test_shallow_raw_json_parity_and_headers(tree_probe, metadata, include
     expected_nodes = [{
         "id": row["id"], "title": row["title"], "file_type": row["file_type"],
         "parent_id": row["parent_id"], "order": row["order"],
+        "revision": row.get("revision", 1),
         "created_at": BASE_TIME.replace(tzinfo=None).isoformat(),
         "content": row["content"] if include_content else "",
         "metadata": json.loads(row["file_metadata"]) if row["file_metadata"] else None,

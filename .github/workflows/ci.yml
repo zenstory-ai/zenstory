@@ -354,7 +354,7 @@ jobs:
           exit 1
         fi
         alembic stamp head
-        alembic downgrade -7
+        alembic downgrade -8
         alembic upgrade head
         alembic upgrade head
         python - <<'PY'
@@ -385,6 +385,8 @@ jobs:
                 assert getattr(project_cols[col]["type"], "length", None) == 2000, (
                     f"Expected project.{col} length 2000, got {project_cols[col]['type']!r}"
                 )
+            file_cols = {col["name"] for col in inspector.get_columns("file")}
+            assert "revision" in file_cols, "Missing file.revision"
         finally:
             engine.dispose()
         PY
