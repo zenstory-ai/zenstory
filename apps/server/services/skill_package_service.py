@@ -261,7 +261,7 @@ def _get_approved_official_skills_cached(
     with _official_skills_cache_lock:
         cached = _official_skills_cache.get(bind_key)
         if cached is not None and cached[0] > now_mono:
-            return list(cached[1])
+            return [_detach_official_skill_meta(item) for item in cached[1]]
 
     rows = session.exec(
         select(PublicSkill)
@@ -278,7 +278,7 @@ def _get_approved_official_skills_cached(
             time.monotonic() + _OFFICIAL_SKILLS_CACHE_TTL_SECONDS,
             detached,
         )
-    return list(detached)
+    return [_detach_official_skill_meta(item) for item in detached]
 
 
 def list_active_official_skills(

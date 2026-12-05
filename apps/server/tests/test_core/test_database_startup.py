@@ -23,10 +23,23 @@ class _AsyncContext:
         return False
 
 
+class _FakeResult:
+    def __init__(self, rows=None):
+        self._rows = list(rows or [])
+
+    def all(self):
+        return list(self._rows)
+
+    def first(self):
+        return self._rows[0] if self._rows else None
+
+
 class _RecordingConnection:
-    def __init__(self):
+    def __init__(self, *, index_rows=None):
         self.executed: list[str] = []
         self.nested_transactions = 0
+        self.isolation_levels: list[str] = []
+        self._index_rows = list(index_rows or [])
 
     async def run_sync(self, _callable):
         return None
@@ -35,44 +48,86 @@ class _RecordingConnection:
         self.nested_transactions += 1
         return _AsyncContext(None)
 
-    async def execute(self, statement):
+    async def execution_options(self, **kwargs):
+        if "isolation_level" in kwargs:
+            self.isolation_levels.append(kwargs["isolation_level"])
+        return self
+
+    async def execute(self, statement, params=None):
         sql = str(statement)
+        if "FROM pg_class c" in sql:
+            if "NOT i.indisvalid" in sql:
+                target = (params or {}).get("name")
+                matches = [(1,) for name, valid in self._index_rows if name == target and not valid]
+                return _FakeResult(matches)
+            return _FakeResult(self._index_rows)
         self.executed.append(sql)
         if "broken_middle" in sql:
             raise RuntimeError("deliberate index failure")
+        return _FakeResult()
 
 
 class _RecordingEngine:
-    def __init__(self, connection: _RecordingConnection):
-        self.connection = connection
+    def __init__(
+        self,
+        schema_connection: _RecordingConnection,
+        index_connection: _RecordingConnection | None = None,
+    ):
+        self.schema_connection = schema_connection
+        self.index_connection = index_connection or _RecordingConnection()
 
     def begin(self):
-        return _AsyncContext(self.connection)
+        return _AsyncContext(self.schema_connection)
+
+    def connect(self):
+        return _AsyncContext(self.index_connection)
 
 
 @pytest.mark.asyncio
 async def test_init_db_isolates_each_optional_postgres_index(monkeypatch):
-    connection = _RecordingConnection()
+    schema_conn = _RecordingConnection()
+    index_conn = _RecordingConnection(
+        index_rows=[
+            ("already_valid_index", True),
+            ("invalid_prior_index", False),
+        ]
+    )
     monkeypatch.setattr(database, "is_postgres", True)
-    monkeypatch.setattr(database, "async_engine", _RecordingEngine(connection))
+    monkeypatch.setattr(database, "async_engine", _RecordingEngine(schema_conn, index_conn))
     monkeypatch.setattr(
         database,
         "COMMON_PERFORMANCE_INDEX_SQL",
-        ("CREATE INDEX prior_index", "CREATE INDEX broken_middle"),
+        (
+            "CREATE INDEX IF NOT EXISTS already_valid_index ON t (a)",
+            "CREATE INDEX IF NOT EXISTS invalid_prior_index ON t (a)",
+            "CREATE INDEX IF NOT EXISTS broken_middle ON t (a)",
+        ),
     )
-    monkeypatch.setattr(database, "POSTGRES_PERFORMANCE_INDEX_SQL", ("CREATE INDEX later_index",))
+    monkeypatch.setattr(
+        database,
+        "POSTGRES_PERFORMANCE_INDEX_SQL",
+        ("CREATE INDEX IF NOT EXISTS later_index ON t (b)",),
+    )
 
     await database.init_db()
 
-    assert connection.executed == [
-        # Bounded lock waits: schema creation first, then a shorter one for every optional index.
+    # Schema creation commits in its own short transaction with schema lock_timeout.
+    assert schema_conn.executed == [
         f"SET LOCAL lock_timeout = '{database.STARTUP_SCHEMA_LOCK_TIMEOUT_MS}ms'",
-        f"SET LOCAL lock_timeout = '{database.STARTUP_INDEX_LOCK_TIMEOUT_MS}ms'",
-        "CREATE INDEX prior_index",
-        "CREATE INDEX broken_middle",
-        "CREATE INDEX later_index",
     ]
-    assert connection.nested_transactions == 3
+    assert schema_conn.nested_transactions == 0
+
+    # Performance indexes run outside any transaction in AUTOCOMMIT with CONCURRENTLY,
+    # skipping already-valid indexes, dropping previously-INVALID stubs, and resetting lock_timeout.
+    assert index_conn.isolation_levels == ["AUTOCOMMIT"]
+    assert index_conn.executed == [
+        f"SET lock_timeout = '{database.STARTUP_INDEX_LOCK_TIMEOUT_MS}ms'",
+        "DROP INDEX CONCURRENTLY IF EXISTS invalid_prior_index",
+        "CREATE INDEX CONCURRENTLY IF NOT EXISTS invalid_prior_index ON t (a)",
+        "CREATE INDEX CONCURRENTLY IF NOT EXISTS broken_middle ON t (a)",
+        "CREATE INDEX CONCURRENTLY IF NOT EXISTS later_index ON t (b)",
+        "RESET lock_timeout",
+    ]
 
 
 @pytest.mark.asyncio
@@ -180,14 +235,46 @@ async def test_init_db_skips_an_index_whose_table_is_locked_instead_of_waiting(m
         await asyncio.wait_for(database.init_db(), timeout=15)
 
         async with engine.connect() as conn:
-            objects = {
-                name: await conn.scalar(text("SELECT to_regclass(:name)"), {"name": name})
-                for name in (locked_index, free_index)
-            }
-        assert objects == {locked_index: None, free_index: free_index}
-    finally:
+            valid_states = {}
+            for name in (locked_index, free_index):
+                valid_states[name] = bool(
+                    await conn.scalar(
+                        text(
+                            "SELECT i.indisvalid FROM pg_class c "
+                            "JOIN pg_index i ON i.indexrelid = c.oid "
+                            "WHERE c.relname = :name "
+                            "AND c.relnamespace = current_schema()::regnamespace"
+                        ),
+                        {"name": name},
+                    )
+                )
+        assert valid_states == {locked_index: False, free_index: True}
+
+        # Once the stuck transaction ends, the next init_db() self-heals any INVALID stub.
         await holder_tx.rollback()
         await holder.close()
+        holder_tx = None
+        holder = None
+
+        await asyncio.wait_for(database.init_db(), timeout=15)
+        async with engine.connect() as conn:
+            healed = bool(
+                await conn.scalar(
+                    text(
+                        "SELECT i.indisvalid FROM pg_class c "
+                        "JOIN pg_index i ON i.indexrelid = c.oid "
+                        "WHERE c.relname = :name "
+                        "AND c.relnamespace = current_schema()::regnamespace"
+                    ),
+                    {"name": locked_index},
+                )
+            )
+        assert healed is True
+    finally:
+        if holder_tx is not None:
+            await holder_tx.rollback()
+        if holder is not None:
+            await holder.close()
         async with engine.begin() as conn:
             for name in (locked_table, free_table):
                 await conn.execute(text(f"DROP TABLE IF EXISTS {name} CASCADE"))

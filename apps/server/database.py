@@ -1,5 +1,6 @@
 import logging
 import os
+import re
 from collections.abc import Generator
 
 from sqlalchemy import create_engine, text
@@ -200,16 +201,85 @@ POSTGRES_PERFORMANCE_INDEX_SQL: tuple[str, ...] = (
     # Growth & acquisition cohort-paid EXISTS semi-joins
     (
         "CREATE INDEX IF NOT EXISTS ix_payment_order_user_status_paid "
-        "ON payment_order (user_id, status, paid_at) "
+        "ON payment_order (user_id, paid_at) "
         "WHERE status = 'paid' AND paid_at IS NOT NULL"
     ),
 )
+
+_CREATE_INDEX_PREFIX_RE = re.compile(
+    r"^\s*CREATE\s+(UNIQUE\s+)?INDEX\s+(?!CONCURRENTLY\b)",
+    re.IGNORECASE,
+)
+_INDEX_NAME_RE = re.compile(
+    r"^\s*CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?([A-Za-z_][A-Za-z0-9_]*)\b",
+    re.IGNORECASE,
+)
+
+
+def _to_concurrent_postgres_index_sql(sql: str) -> str:
+    """Convert ``CREATE [UNIQUE] INDEX`` into ``CREATE [UNIQUE] INDEX CONCURRENTLY``."""
+    return _CREATE_INDEX_PREFIX_RE.sub(
+        lambda m: f"CREATE {m.group(1) or ''}INDEX CONCURRENTLY ",
+        sql,
+        count=1,
+    )
+
+
+def _extract_index_name(sql: str) -> str | None:
+    match = _INDEX_NAME_RE.match(sql)
+    return match.group(1) if match else None
+
+
+async def _load_postgres_index_states(conn) -> tuple[set[str], set[str]]:
+    """Return ``(valid_index_names, invalid_index_names)`` in ``current_schema()``."""
+    rows = (
+        await conn.execute(
+            text(
+                "SELECT c.relname, i.indisvalid "
+                "FROM pg_class c "
+                "JOIN pg_index i ON i.indexrelid = c.oid "
+                "WHERE c.relnamespace = current_schema()::regnamespace"
+            )
+        )
+    ).all()
+    valid: set[str] = set()
+    invalid: set[str] = set()
+    for relname, is_valid in rows:
+        if is_valid:
+            valid.add(relname)
+        else:
+            invalid.add(relname)
+    return valid, invalid
+
+
+async def _drop_invalid_postgres_index_best_effort(conn, index_name: str) -> None:
+    """Drop an ``INVALID`` index left behind by an interrupted concurrent build."""
+    try:
+        is_invalid = (
+            await conn.execute(
+                text(
+                    "SELECT 1 FROM pg_class c "
+                    "JOIN pg_index i ON i.indexrelid = c.oid "
+                    "WHERE c.relname = :name "
+                    "AND c.relnamespace = current_schema()::regnamespace "
+                    "AND NOT i.indisvalid"
+                ),
+                {"name": index_name},
+            )
+        ).first()
+        if is_invalid:
+            await conn.execute(text(f"DROP INDEX CONCURRENTLY IF EXISTS {index_name}"))
+    except Exception:
+        # Next startup retries cleanup once the blocking transaction finishes.
+        pass
 
 
 # Startup DDL never waits unboundedly behind a held table lock: a waiting statement also queues every
 # later write to that table and keeps startup from reaching the healthcheck (2026-10-20).
 # - New tables (create_all) lock the tables they reference: wait a while, then fail startup fast.
-# - Optional indexes: give up quickly and skip; the next start creates them.
+# - Optional indexes: run outside any transaction with CREATE INDEX CONCURRENTLY so they never hold
+#   SHARE write locks across production tables; give up quickly and skip on timeout so the next start
+#   cleans up any INVALID stub and retries.
 STARTUP_SCHEMA_LOCK_TIMEOUT_MS = 30000
 STARTUP_INDEX_LOCK_TIMEOUT_MS = 3000
 
@@ -230,22 +300,53 @@ async def init_db():
                     text(f"SET LOCAL lock_timeout = '{int(STARTUP_SCHEMA_LOCK_TIMEOUT_MS)}ms'")
                 )
                 await conn.run_sync(SQLModel.metadata.create_all)
-                await conn.execute(
-                    text(f"SET LOCAL lock_timeout = '{int(STARTUP_INDEX_LOCK_TIMEOUT_MS)}ms'")
-                )
-                for sql in (*COMMON_PERFORMANCE_INDEX_SQL, *POSTGRES_PERFORMANCE_INDEX_SQL):
+
+            all_index_sql = (*COMMON_PERFORMANCE_INDEX_SQL, *POSTGRES_PERFORMANCE_INDEX_SQL)
+            if all_index_sql:
+                async with async_engine.connect() as raw_conn:
+                    autocommit_conn = await raw_conn.execution_options(
+                        isolation_level="AUTOCOMMIT"
+                    )
+                    await autocommit_conn.execute(
+                        text(f"SET lock_timeout = '{int(STARTUP_INDEX_LOCK_TIMEOUT_MS)}ms'")
+                    )
                     try:
-                        async with conn.begin_nested():
-                            await conn.execute(text(sql))
-                    except Exception as index_error:
-                        log_with_context(
-                            logger,
-                            logging.WARNING,
-                            "Skipped creating performance index",
-                            sql=sql,
-                            error=str(index_error),
-                            error_type=type(index_error).__name__,
-                        )
+                        try:
+                            valid_indexes, invalid_indexes = await _load_postgres_index_states(
+                                autocommit_conn
+                            )
+                        except Exception:
+                            valid_indexes, invalid_indexes = set(), set()
+
+                        for sql in all_index_sql:
+                            index_name = _extract_index_name(sql)
+                            if index_name and index_name in valid_indexes:
+                                continue
+                            concurrent_sql = _to_concurrent_postgres_index_sql(sql)
+                            try:
+                                if index_name and index_name in invalid_indexes:
+                                    await autocommit_conn.execute(
+                                        text(f"DROP INDEX CONCURRENTLY IF EXISTS {index_name}")
+                                    )
+                                    invalid_indexes.discard(index_name)
+                                await autocommit_conn.execute(text(concurrent_sql))
+                                if index_name:
+                                    valid_indexes.add(index_name)
+                            except Exception as index_error:
+                                log_with_context(
+                                    logger,
+                                    logging.WARNING,
+                                    "Skipped creating performance index",
+                                    sql=concurrent_sql,
+                                    error=str(index_error),
+                                    error_type=type(index_error).__name__,
+                                )
+                                if index_name:
+                                    await _drop_invalid_postgres_index_best_effort(
+                                        autocommit_conn, index_name
+                                    )
+                    finally:
+                        await autocommit_conn.execute(text("RESET lock_timeout"))
             log_with_context(
                 logger,
                 logging.INFO,

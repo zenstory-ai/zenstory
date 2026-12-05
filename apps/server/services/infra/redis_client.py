@@ -2,6 +2,7 @@
 Redis client for verification code storage and caching.
 """
 import os
+import threading
 from typing import Any
 
 import redis
@@ -38,16 +39,26 @@ redis_pool = redis.ConnectionPool.from_url(
     REDIS_URL,
     **_REDIS_POOL_KWARGS,
 )
+_redis_client_lock = threading.Lock()
+_redis_client: redis.Redis | None = None
+_redis_client_pool: object | None = None
 
 
 def get_redis_client() -> redis.Redis:
     """
-    Get a Redis client from the connection pool.
+    Get a thread-safe shared Redis client bound to ``redis_pool``.
 
-    Returns:
-        redis.Redis: Redis client instance
+    Rebuilds automatically if ``redis_pool`` is replaced (e.g. in tests).
     """
-    return redis.Redis(connection_pool=redis_pool)
+    global _redis_client, _redis_client_pool
+    client = _redis_client
+    if client is not None and _redis_client_pool is redis_pool:
+        return client
+    with _redis_client_lock:
+        if _redis_client is None or _redis_client_pool is not redis_pool:
+            _redis_client = redis.Redis(connection_pool=redis_pool)
+            _redis_client_pool = redis_pool
+        return _redis_client
 
 
 def store_verification_code(email: str, code: str, ttl: int = 300) -> bool:

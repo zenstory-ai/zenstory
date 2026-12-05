@@ -329,3 +329,56 @@ def test_memory_rate_limit_per_bucket_pruning_and_hard_cap_reclaim(monkeypatch):
     assert check_rate_limit(overflow, "login", 2, 60) == (False, 0) and "login:198.51.100.100" not in _rate_limit_store
     clock.update(wall=2_061.0, monotonic=11.0)
     assert check_rate_limit(overflow, "login", 2, 60) == (True, 1) and set(_rate_limit_store) == {"login:198.51.100.100"}
+
+
+@pytest.mark.unit
+def test_redis_rate_limit_lua_script_has_zero_client_memory_leak(monkeypatch):
+    """Regression: stateless Script must never retain Redis clients via reference cycles."""
+    import gc
+    import weakref
+
+    import redis
+
+    import services.infra.redis_client as redis_client_mod
+
+    # 1. Verify get_redis_client() reuses a singleton for the same ConnectionPool
+    #    and rebuilds automatically if redis_pool is swapped.
+    pool_a = redis.ConnectionPool(host="127.0.0.1", port=6379)
+    pool_b = redis.ConnectionPool(host="127.0.0.1", port=6379)
+    monkeypatch.setattr(redis_client_mod, "redis_pool", pool_a)
+    c1 = redis_client_mod.get_redis_client()
+    c2 = redis_client_mod.get_redis_client()
+    assert c1 is c2
+    monkeypatch.setattr(redis_client_mod, "redis_pool", pool_b)
+    c3 = redis_client_mod.get_redis_client()
+    assert c3 is not c1 and c3.connection_pool is pool_b
+
+    # 2. Even if callers pass 500 distinct redis.Redis instances (e.g. non-singleton
+    #    clients), _check_rate_limit_redis must execute via the stateless Script with
+    #    zero retained references after GC.
+    monkeypatch.setenv("RATE_LIMIT_BACKEND", "redis")
+    monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
+    refs: list[weakref.ref] = []
+    evalsha_calls = 0
+    current: dict[str, object | None] = {"client": None}
+    monkeypatch.setattr(rate_limit_module, "get_redis_client", lambda: current["client"])
+
+    for idx in range(500):
+        client = redis.Redis(connection_pool=pool_a)
+
+        def _fake_evalsha(_sha, _numkeys, *_args):
+            nonlocal evalsha_calls
+            evalsha_calls += 1
+            return 1
+
+        client.evalsha = _fake_evalsha  # type: ignore[method-assign]
+        refs.append(weakref.ref(client))
+        current["client"] = client
+        assert rate_limit_module._check_rate_limit_redis(f"leak:{idx}", 10, 60) == (True, 9)
+        current["client"] = None
+        del client
+
+    gc.collect()
+    alive = sum(1 for r in refs if r() is not None)
+    assert evalsha_calls == 500
+    assert alive == 0

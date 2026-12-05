@@ -11,7 +11,6 @@ Provides FastAPI router for skill management:
 - GET/PUT/DELETE /skills/{id}/resources - Manage skill resource files
 """
 
-import asyncio
 import json
 from collections import Counter
 from collections.abc import Callable, Coroutine
@@ -19,6 +18,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, File, Query, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, BeforeValidator, Field
@@ -867,7 +867,7 @@ async def batch_update_skills(
     current_user: User = Depends(get_current_active_user),
 ) -> BatchUpdateResponse:
     """Batch update skills (enable/disable/delete), offloading sync DB work off the event loop."""
-    return await asyncio.to_thread(_batch_update_skills_sync, request, session, current_user)
+    return await run_in_threadpool(_batch_update_skills_sync, request, session, current_user)
 
 
 # ==================== Skill Package Endpoints ====================
@@ -954,7 +954,7 @@ async def import_skill(
     data = await file.read(skill_package_service.MAX_UPLOAD_READ_BYTES)
     # 解压、YAML 解析、校验都是纯 CPU 工作，放到线程池里跑，不阻塞事件循环；
     # 落库只有几条 INSERT，沿用本文件其他端点的做法留在请求 session 上。
-    parsed = await asyncio.to_thread(
+    parsed = await run_in_threadpool(
         skill_package_service.parse_skill_upload, file.filename, data
     )
     def _persist_import() -> ImportSkillResponse:
@@ -972,7 +972,7 @@ async def import_skill(
             warnings=warnings,
         )
 
-    return await asyncio.to_thread(_persist_import)
+    return await run_in_threadpool(_persist_import)
 
 
 router.add_api_route(
