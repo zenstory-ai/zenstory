@@ -820,8 +820,9 @@ async def test_service_emits_localized_skill_matched_language_fence_and_session_
     [
         ("en", DEFAULT_CHAT_SESSION_TITLE_EN),
         ("en-US", DEFAULT_CHAT_SESSION_TITLE_EN),
-        ("id", DEFAULT_CHAT_SESSION_TITLE_EN),
-        ("es", DEFAULT_CHAT_SESSION_TITLE_EN),
+        ("id", "Asisten AI"),
+        ("es", "Asistente de IA"),
+        ("fr", DEFAULT_CHAT_SESSION_TITLE_EN),
         ("zh", DEFAULT_CHAT_SESSION_TITLE_ZH),
         ("zh-CN", DEFAULT_CHAT_SESSION_TITLE_ZH),
         (None, DEFAULT_CHAT_SESSION_TITLE_ZH),
