@@ -277,6 +277,10 @@ async def test_stream_settlement_persists_round_metric_and_isolates_db_failures(
     assert "event: done" in resp.text
     run_id = resp.headers["X-Agent-Run-ID"]
 
+    from api.agent import wait_for_stream_cleanup
+
+    await wait_for_stream_cleanup(5.0)
+    db_session.expire_all()
     rows = list(db_session.exec(select(AgentRoundMetric).where(AgentRoundMetric.agent_run_id == run_id)).all())
     assert len(rows) == 1
     row = rows[0]
@@ -317,6 +321,7 @@ async def test_stream_settlement_persists_round_metric_and_isolates_db_failures(
         )
     assert resp_fault.status_code == 200
     assert "event: done" in resp_fault.text
+    await wait_for_stream_cleanup(5.0)
 
 
 def test_record_agent_round_metric_is_idempotent_on_duplicate_run_id(db_session: Session):
@@ -662,63 +667,72 @@ def _alembic(db_url: str, *args: str) -> None:
 
 @pytest.mark.integration
 @pytest.mark.slow
-def test_agent_round_metric_alembic_upgrade_and_downgrade_round_trip(tmp_path: Path):
-    db_url = f"sqlite:///{tmp_path / 'agent-round-metric-migration.db'}"
-    engine = create_engine(db_url)
-    SQLModel.metadata.create_all(engine)
-    engine.dispose()
+def test_agent_round_metric_alembic_upgrade_and_downgrade_round_trip():
+    from tests._pg_test_utils import isolated_pg_database_url, to_psycopg_sqlalchemy_url
 
-    _alembic(db_url, "stamp", REVISION)
-    _alembic(db_url, "downgrade", "-1")
+    with isolated_pg_database_url() as db_url:
+        sa_url = to_psycopg_sqlalchemy_url(db_url)
+        engine = create_engine(sa_url)
+        SQLModel.metadata.create_all(engine)
+        engine.dispose()
 
-    engine = create_engine(db_url)
-    inspector = inspect(engine)
-    assert "agent_round_metric" not in inspector.get_table_names()
-    chat_indexes = {idx["name"] for idx in inspector.get_indexes("chat_message")}
-    fv_indexes = {idx["name"] for idx in inspector.get_indexes("file_version")}
-    assert "ix_chat_message_created_at" not in chat_indexes
-    assert "ix_file_version_created_at" not in fv_indexes
-    with engine.connect() as conn:
-        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == DOWN_REVISION
-    engine.dispose()
+        _alembic(db_url, "stamp", REVISION)
+        _alembic(db_url, "downgrade", "-1")
 
-    _alembic(db_url, "upgrade", REVISION)
-    engine = create_engine(db_url)
-    inspector = inspect(engine)
-    assert "agent_round_metric" in inspector.get_table_names()
-    metric_indexes = {idx["name"]: idx for idx in inspector.get_indexes("agent_round_metric")}
-    assert metric_indexes["ix_agent_round_metric_occurred_at"]["column_names"] == ["occurred_at"]
-    assert metric_indexes["ix_agent_round_metric_user_id"]["column_names"] == ["user_id"]
-    assert metric_indexes["ix_agent_round_metric_user_id_occurred_at"]["column_names"] == [
-        "user_id",
-        "occurred_at",
-    ]
-    assert metric_indexes["ix_agent_round_metric_agent_run_id"]["column_names"] == ["agent_run_id"]
-    assert bool(metric_indexes["ix_agent_round_metric_agent_run_id"]["unique"]) is True
+        engine = create_engine(sa_url)
+        inspector = inspect(engine)
+        assert "agent_round_metric" not in inspector.get_table_names()
+        chat_indexes = {idx["name"] for idx in inspector.get_indexes("chat_message")}
+        fv_indexes = {idx["name"] for idx in inspector.get_indexes("file_version")}
+        assert "ix_chat_message_created_at" not in chat_indexes
+        assert "ix_file_version_created_at" not in fv_indexes
+        with engine.connect() as conn:
+            assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == DOWN_REVISION
+        engine.dispose()
 
-    chat_indexes = {idx["name"]: idx["column_names"] for idx in inspector.get_indexes("chat_message")}
-    fv_indexes = {idx["name"]: idx["column_names"] for idx in inspector.get_indexes("file_version")}
-    assert chat_indexes["ix_chat_message_created_at"] == ["created_at"]
-    assert fv_indexes["ix_file_version_created_at"] == ["created_at"]
+        _alembic(db_url, "upgrade", REVISION)
+        engine = create_engine(sa_url)
+        inspector = inspect(engine)
+        assert "agent_round_metric" in inspector.get_table_names()
+        metric_indexes = {idx["name"]: idx for idx in inspector.get_indexes("agent_round_metric")}
+        assert metric_indexes["ix_agent_round_metric_occurred_at"]["column_names"] == ["occurred_at"]
+        assert metric_indexes["ix_agent_round_metric_user_id"]["column_names"] == ["user_id"]
+        assert metric_indexes["ix_agent_round_metric_user_id_occurred_at"]["column_names"] == [
+            "user_id",
+            "occurred_at",
+        ]
+        assert metric_indexes["ix_agent_round_metric_agent_run_id"]["column_names"] == ["agent_run_id"]
+        assert bool(metric_indexes["ix_agent_round_metric_agent_run_id"]["unique"]) is True
 
-    with engine.connect() as conn:
-        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == REVISION
-        # Raw insert omitting defaulted boolean/int columns verifies server defaults work cleanly.
-        conn.execute(
-            text(
-                "INSERT INTO agent_round_metric (id, occurred_at, user_id, agent_run_id) "
-                "VALUES ('m1', '2026-10-07 02:00:00', 'u1', 'run-1')"
+        chat_indexes = {idx["name"]: idx["column_names"] for idx in inspector.get_indexes("chat_message")}
+        fv_indexes = {idx["name"]: idx["column_names"] for idx in inspector.get_indexes("file_version")}
+        assert chat_indexes["ix_chat_message_created_at"] == ["created_at"]
+        assert fv_indexes["ix_file_version_created_at"] == ["created_at"]
+
+        with engine.begin() as conn:
+            assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == REVISION
+            conn.execute(
+                text(
+                    'INSERT INTO "user" (id, username, email, email_verified, hashed_password, is_active, is_superuser, created_at, updated_at) '
+                    "VALUES ('u1', 'metric_mig_u1', 'metric_mig_u1@example.com', true, 'hash', true, false, '2026-10-07 00:00:00', '2026-10-07 00:00:00')"
+                )
             )
-        )
-        defaults_row = conn.execute(
-            text(
-                "SELECT user_stopped, client_disconnected, deadline_exceeded, write_succeeded, "
-                "runaway_stop, file_body_pending_count, leaked_tool_call_count, tool_calls_count, tool_failures_count "
-                "FROM agent_round_metric WHERE id = 'm1'"
+            # Raw insert omitting defaulted boolean/int columns verifies server defaults work cleanly.
+            conn.execute(
+                text(
+                    "INSERT INTO agent_round_metric (id, occurred_at, user_id, agent_run_id) "
+                    "VALUES ('m1', '2026-10-07 02:00:00', 'u1', 'run-1')"
+                )
             )
-        ).one()
-        assert tuple(defaults_row) == (0, 0, 0, 0, 0, 0, 0, 0, 0)
-    engine.dispose()
+            defaults_row = conn.execute(
+                text(
+                    "SELECT user_stopped, client_disconnected, deadline_exceeded, write_succeeded, "
+                    "runaway_stop, file_body_pending_count, leaked_tool_call_count, tool_calls_count, tool_failures_count "
+                    "FROM agent_round_metric WHERE id = 'm1'"
+                )
+            ).one()
+            assert tuple(defaults_row) == (False, False, False, False, False, 0, 0, 0, 0)
+        engine.dispose()
 
 
 # ---------------------------------------------------------------------------

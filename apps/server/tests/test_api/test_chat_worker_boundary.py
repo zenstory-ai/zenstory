@@ -7,13 +7,14 @@ from uuid import uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import create_engine, event
+from sqlalchemy import event
 from sqlmodel import Session, SQLModel, select
 
 from database import get_session
 from main import app
-from models import ChatMessage, ChatSession, Project, User
+from models import ChatMessage, ChatMessageUxSummary, ChatSession, Project, User
 from services.core.auth_service import create_access_token
+from tests._pg_test_utils import isolated_pg_schema_engine
 
 
 @pytest.mark.asyncio
@@ -29,8 +30,6 @@ async def test_chat_foreign_project_unchanged(tmp_path, monkeypatch, record_prop
 
 
 async def _exercise(tmp_path, monkeypatch, record_property, operation, *, foreign=False):
-    path = tmp_path / "chat-worker.db"
-    engine = create_engine(f"sqlite:///{path}", connect_args={"check_same_thread": False})
     loop_thread = threading.get_ident()
     operations = []
     lifecycles = []
@@ -44,18 +43,18 @@ async def _exercise(tmp_path, monkeypatch, record_property, operation, *, foreig
                                "frames": [{"file": f.filename, "name": f.name,
                                            "line": f.lineno} for f in frames]})
 
-    def request_session():
-        session = Session(engine)
-        lifecycle = {"cold": len(session.identity_map) == 0,
-                     "expire_on_commit": session.expire_on_commit, "closed": False}
-        lifecycles.append(lifecycle)
-        try:
-            yield session
-        finally:
-            session.close()
-            lifecycle["closed"] = True
+    with isolated_pg_schema_engine() as engine:
+        def request_session():
+            session = Session(engine)
+            lifecycle = {"cold": len(session.identity_map) == 0,
+                         "expire_on_commit": session.expire_on_commit, "closed": False}
+            lifecycles.append(lifecycle)
+            try:
+                yield session
+            finally:
+                session.close()
+                lifecycle["closed"] = True
 
-    try:
         SQLModel.metadata.create_all(engine)
         with Session(engine) as seed:
             seed.add(User(id=user_id, username="chat-" + user_id,
@@ -67,9 +66,12 @@ async def _exercise(tmp_path, monkeypatch, record_property, operation, *, foreig
                 seed.add(User(id=owner_id, username="owner-" + owner_id,
                               email=owner_id + "@example.test", hashed_password="unused-local-hash",
                               is_active=True, email_verified=True))
+            seed.flush()
             seed.add(Project(id=project_id, owner_id=owner_id, name="Chat worker fixture"))
+            seed.flush()
             seed.add(ChatSession(id=chat_id, user_id=owner_id, project_id=project_id,
                                  title="Existing conversation", message_count=1, is_active=True))
+            seed.flush()
             seed.add(ChatMessage(id=message_id, session_id=chat_id, role="assistant",
                                  content="Retained exact body", message_metadata='{"existing":"keep"}'))
             seed.commit()
@@ -135,27 +137,33 @@ async def _exercise(tmp_path, monkeypatch, record_property, operation, *, foreig
                     assert metadata["feedback"]["vote"] == "up"
         assert operations, facts
         assert all(row["thread"] != loop_thread for row in operations), facts
-    finally:
-        engine.dispose()
-        path.unlink(missing_ok=True)
-        assert not path.exists()
-        record_property("owned_cleanup", "listener/override restored; engine disposed; SQLite absent")
+        record_property("owned_cleanup", "listener/override restored; engine disposed; PG schema dropped")
 
 
-def test_dedicated_new_chat_helper_commits_archival_and_preserves_old_history(tmp_path, monkeypatch):
+def test_dedicated_new_chat_helper_commits_archival_and_preserves_old_history(monkeypatch):
     """Exercise the same owning helper against an actual isolated partial index."""
     import api.chat as chat_api
 
-    path = tmp_path / "new-chat-helper.db"
-    engine = create_engine(f"sqlite:///{path}")
     user_id, project_id, old_id, message_id = [uuid4().hex for _ in range(4)]
-    try:
+    with isolated_pg_schema_engine() as engine:
         # The model declares uq_chat_session_user_project_active, so create_all builds the partial index.
-        SQLModel.metadata.create_all(engine, tables=[User.__table__, Project.__table__, ChatSession.__table__, ChatMessage.__table__])
+        SQLModel.metadata.create_all(
+            engine,
+            tables=[
+                User.__table__,
+                Project.__table__,
+                ChatSession.__table__,
+                ChatMessage.__table__,
+                ChatMessageUxSummary.__table__,
+            ],
+        )
         with Session(engine) as seed:
             seed.add(User(id=user_id, username="helper-" + user_id, email=user_id + "@example.test", hashed_password="synthetic", is_active=True))
+            seed.flush()
             seed.add(Project(id=project_id, owner_id=user_id, name="Owned helper proof"))
+            seed.flush()
             seed.add(ChatSession(id=old_id, user_id=user_id, project_id=project_id, title="Retained chat", is_active=True, message_count=1))
+            seed.flush()
             seed.add(ChatMessage(id=message_id, session_id=old_id, role="assistant", content="Retained exact history"))
             seed.commit()
         monkeypatch.setattr(chat_api, "create_session", lambda: Session(engine))
@@ -169,6 +177,3 @@ def test_dedicated_new_chat_helper_commits_archival_and_preserves_old_history(tm
             active = reader.exec(select(ChatSession).where(ChatSession.project_id == project_id, ChatSession.is_active)).all()
             assert len(active) == 1 and active[0].id == created.id
             assert active[0].title == "Fresh chat" and active[0].message_count == 0
-    finally:
-        engine.dispose()
-        path.unlink(missing_ok=True)

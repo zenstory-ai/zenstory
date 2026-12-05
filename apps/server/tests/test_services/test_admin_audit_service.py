@@ -13,8 +13,32 @@ from unittest.mock import MagicMock
 import pytest
 from sqlmodel import Session
 
+from models.entities import User
 from models.subscription import AdminAuditLog
 from services.admin_audit_service import AdminAuditService
+
+
+@pytest.fixture(autouse=True)
+def _seed_admin_users(db_session: Session):
+    admin_ids = (
+        [f"admin-{i}" for i in range(65)]
+        + [f"admin-{i:02d}" for i in range(10)]
+        + ["admin-123", "admin-unknown-ip"]
+    )
+    for uid in admin_ids:
+        if db_session.get(User, uid) is None:
+            db_session.add(
+                User(
+                    id=uid,
+                    username=uid.replace("-", "_"),
+                    email=f"{uid}@example.com",
+                    hashed_password="unused",
+                    email_verified=True,
+                    is_active=True,
+                    is_superuser=True,
+                )
+            )
+    db_session.commit()
 
 
 def _create_mock_request(headers_dict: dict, client_host: str = "10.0.0.1", client_exists: bool = True):

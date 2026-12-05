@@ -25,7 +25,6 @@ from config.datetime_utils import (
 from models.entities import User
 from models.llm_usage import LLM_USAGE_SOURCE_SUGGEST, LLMUsageEvent, has_usage_tokens
 from models.payment import PaymentOrder
-from models.subscription import SubscriptionHistory
 from services.infra.admin_analytics_cache import admin_read_statement_timeout
 from services.usage.admin_metrics_common import (
     WindowPeriod as GrowthPeriod,
@@ -33,9 +32,6 @@ from services.usage.admin_metrics_common import (
 from services.usage.admin_metrics_common import (
     beijing_day_iso,
     beijing_window_days,
-)
-from services.usage.admin_metrics_common import (
-    is_postgres as _is_postgres,
 )
 from services.usage.admin_metrics_common import (
     rate as _rate,
@@ -202,262 +198,161 @@ def get_growth_dashboard(
                 entry["cohort_activated_users"] = int(row.activated or 0)
                 entry["cohort_paid_users"] = int(row.paid or 0)
 
-        if _is_postgres(session):
-            # 2. Combined AI active users (current daily + current/previous period) via GROUPING SETS.
-            active_rows = session.execute(
-                text(
-                    """
+        # 2. Combined AI active users (current daily + current/previous period) via GROUPING SETS.
+        active_rows = session.execute(
+            text(
+                """
+                SELECT
+                    GROUPING(period_key, day_bucket) AS grp_id,
+                    period_key,
+                    day_bucket,
+                    COUNT(DISTINCT user_id) AS users
+                FROM (
                     SELECT
-                        GROUPING(period_key, day_bucket) AS grp_id,
-                        period_key,
-                        day_bucket,
-                        COUNT(DISTINCT user_id) AS users
-                    FROM (
-                        SELECT
-                            e.user_id,
-                            CASE
-                                WHEN e.occurred_at >= :curr_start AND e.occurred_at < :curr_end
-                                THEN 'current'
-                                ELSE 'previous'
-                            END AS period_key,
-                            CASE
-                                WHEN e.occurred_at >= :curr_start AND e.occurred_at < :curr_end
-                                THEN to_char((e.occurred_at + interval '8 hours')::date, 'YYYY-MM-DD')
-                                ELSE NULL
-                            END AS day_bucket
-                        FROM llm_usage_event e
-                        JOIN "user" u ON u.id = e.user_id
-                        WHERE u.is_superuser IS FALSE
-                          AND e.source <> :suggest_source
-                          AND e.is_backfilled IS FALSE
-                          AND (
-                              COALESCE(e.cache_hit_tokens, 0)
-                              + COALESCE(e.cache_miss_tokens, 0)
-                              + COALESCE(e.output_tokens, 0)
-                          ) > 0
-                          AND (
-                              (e.occurred_at >= :curr_start AND e.occurred_at < :curr_end)
-                              OR (e.occurred_at >= :prev_start AND e.occurred_at < :prev_end)
-                          )
-                    ) scoped
-                    GROUP BY GROUPING SETS ((period_key), (day_bucket))
-                    """
-                ),
-                {
-                    "curr_start": curr_start,
-                    "curr_end": curr_end,
-                    "prev_start": prev_start,
-                    "prev_end": prev_end,
-                    "suggest_source": LLM_USAGE_SOURCE_SUGGEST,
-                },
-            ).all()
-            for row in active_rows:
-                if row.grp_id == 1:
-                    if row.period_key == "current":
-                        curr_ai_active_users = int(row.users or 0)
-                    elif row.period_key == "previous":
-                        prev_ai_active_users = int(row.users or 0)
-                elif row.grp_id == 2 and row.day_bucket in by_day:
-                    by_day[row.day_bucket]["ai_active_users"] = int(row.users or 0)
-
-            # 3. Combined paid orders, revenue, & distinct paid users (daily + period) via GROUPING SETS.
-            payment_rows = session.execute(
-                text(
-                    """
-                    SELECT
-                        GROUPING(period_key, day_bucket) AS grp_id,
-                        period_key,
-                        day_bucket,
-                        COUNT(order_id) AS orders,
-                        COALESCE(SUM(cny_cents), 0) AS revenue_cny_cents,
-                        COALESCE(SUM(usd_cents), 0) AS revenue_usd_cents,
-                        COUNT(DISTINCT user_id) AS users
-                    FROM (
-                        SELECT
-                            po.id AS order_id,
-                            po.user_id,
-                            CASE WHEN po.currency = 'CNY' THEN po.amount_cents ELSE 0 END AS cny_cents,
-                            CASE WHEN po.currency = 'USD' THEN po.amount_cents ELSE 0 END AS usd_cents,
-                            CASE
-                                WHEN po.paid_at >= :curr_start AND po.paid_at < :curr_end
-                                THEN 'current'
-                                ELSE 'previous'
-                            END AS period_key,
-                            CASE
-                                WHEN po.paid_at >= :curr_start AND po.paid_at < :curr_end
-                                THEN to_char((po.paid_at + interval '8 hours')::date, 'YYYY-MM-DD')
-                                ELSE NULL
-                            END AS day_bucket
-                        FROM payment_order po
-                        JOIN "user" u ON u.id = po.user_id
-                        WHERE u.is_superuser IS FALSE
-                          AND po.status = 'paid'
-                          AND po.paid_at IS NOT NULL
-                          AND (
-                              (po.paid_at >= :curr_start AND po.paid_at < :curr_end)
-                              OR (po.paid_at >= :prev_start AND po.paid_at < :prev_end)
-                          )
-                    ) scoped
-                    GROUP BY GROUPING SETS ((period_key), (day_bucket))
-                    """
-                ),
-                {
-                    "curr_start": curr_start,
-                    "curr_end": curr_end,
-                    "prev_start": prev_start,
-                    "prev_end": prev_end,
-                },
-            ).all()
-            for row in payment_rows:
-                cny_cents = int(row.revenue_cny_cents or 0)
-                usd_cents = int(row.revenue_usd_cents or 0)
-                if row.grp_id == 1:
-                    if row.period_key == "current":
-                        curr_paid_users = int(row.users or 0)
-                    elif row.period_key == "previous":
-                        prev_paid_orders = int(row.orders or 0)
-                        prev_revenue_cents = cny_cents
-                        prev_revenue_usd_cents = usd_cents
-                        prev_paid_users = int(row.users or 0)
-                elif row.grp_id == 2 and row.day_bucket in by_day:
-                    entry = by_day[row.day_bucket]
-                    entry["paid_orders"] = int(row.orders or 0)
-                    entry["revenue_cents"] = cny_cents
-                    entry["revenue_usd_cents"] = usd_cents
-                    entry["revenue_by_currency"] = _revenue_by_currency_map(cny_cents, usd_cents)
-                    entry["paid_users"] = int(row.users or 0)
-
-            # 4. Grant upgrades (extract source channel in PG SQL; filter paid sources early).
-            grant_pg_rows = session.execute(
-                text(
-                    """
-                    SELECT
-                        sh.created_at,
-                        sh.user_id,
-                        COALESCE(NULLIF(BTRIM(sh.event_metadata->>'source'), ''), 'other') AS channel
-                    FROM subscription_history sh
-                    JOIN "user" u ON u.id = sh.user_id
+                        e.user_id,
+                        CASE
+                            WHEN e.occurred_at >= :curr_start AND e.occurred_at < :curr_end
+                            THEN 'current'
+                            ELSE 'previous'
+                        END AS period_key,
+                        CASE
+                            WHEN e.occurred_at >= :curr_start AND e.occurred_at < :curr_end
+                            THEN to_char((e.occurred_at + interval '8 hours')::date, 'YYYY-MM-DD')
+                            ELSE NULL
+                        END AS day_bucket
+                    FROM llm_usage_event e
+                    JOIN "user" u ON u.id = e.user_id
                     WHERE u.is_superuser IS FALSE
+                      AND e.source <> :suggest_source
+                      AND e.is_backfilled IS FALSE
                       AND (
-                          (sh.created_at >= :curr_start AND sh.created_at < :curr_end)
-                          OR (sh.created_at >= :prev_start AND sh.created_at < :prev_end)
+                          COALESCE(e.cache_hit_tokens, 0)
+                          + COALESCE(e.cache_miss_tokens, 0)
+                          + COALESCE(e.output_tokens, 0)
+                      ) > 0
+                      AND (
+                          (e.occurred_at >= :curr_start AND e.occurred_at < :curr_end)
+                          OR (e.occurred_at >= :prev_start AND e.occurred_at < :prev_end)
                       )
-                      AND sh.action IN ('created', 'upgraded', 'renewed')
-                      AND sh.plan_name <> 'free'
-                      AND COALESCE(NULLIF(BTRIM(sh.event_metadata->>'source'), ''), 'other') NOT IN ('zpay', 'creem')
-                    """
-                ),
-                {
-                    "curr_start": curr_start,
-                    "curr_end": curr_end,
-                    "prev_start": prev_start,
-                    "prev_end": prev_end,
-                },
-            ).all()
-            grant_rows = [
-                (r.created_at, r.user_id, {"source": r.channel})
-                for r in grant_pg_rows
-            ]
-        else:
-            # 2. Combined AI active users (current daily + current/previous period) in 1 scan.
-            usage_bucket = _day_or_prev_bucket(
-                LLMUsageEvent.occurred_at, current, previous, day_list=day_list
-            )
-            active_pairs = session.exec(
-                select(
-                    usage_bucket.label("bucket"),
-                    LLMUsageEvent.user_id.label("user_id"),
-                )
-                .join(User, User.id == LLMUsageEvent.user_id)
-                .where(
-                    customer,
-                    author_initiated,
-                    LLMUsageEvent.is_backfilled.is_(False),
-                    has_usage_tokens(LLMUsageEvent),
-                    _two_period_condition(
-                        LLMUsageEvent.occurred_at, curr_start, curr_end, prev_start, prev_end
-                    ),
-                )
-                .group_by(usage_bucket, LLMUsageEvent.user_id)
-            ).all()
-            curr_active_user_ids: set[str] = set()
-            prev_active_user_ids: set[str] = set()
-            for bucket, uid in active_pairs:
-                if bucket == _PREV_BUCKET:
-                    prev_active_user_ids.add(uid)
-                elif bucket in by_day:
-                    by_day[bucket]["ai_active_users"] += 1
-                    curr_active_user_ids.add(uid)
-            curr_ai_active_users = len(curr_active_user_ids)
-            prev_ai_active_users = len(prev_active_user_ids)
+                ) scoped
+                GROUP BY GROUPING SETS ((period_key), (day_bucket))
+                """
+            ),
+            {
+                "curr_start": curr_start,
+                "curr_end": curr_end,
+                "prev_start": prev_start,
+                "prev_end": prev_end,
+                "suggest_source": LLM_USAGE_SOURCE_SUGGEST,
+            },
+        ).all()
+        for row in active_rows:
+            if row.grp_id == 1:
+                if row.period_key == "current":
+                    curr_ai_active_users = int(row.users or 0)
+                elif row.period_key == "previous":
+                    prev_ai_active_users = int(row.users or 0)
+            elif row.grp_id == 2 and row.day_bucket in by_day:
+                by_day[row.day_bucket]["ai_active_users"] = int(row.users or 0)
 
-            # 3. Combined paid orders, revenue, & distinct paid users (daily + period) in 1 scan.
-            paid_bucket = _day_or_prev_bucket(
-                PaymentOrder.paid_at, current, previous, day_list=day_list
-            )
-            cny_amount_expr = case((PaymentOrder.currency == "CNY", PaymentOrder.amount_cents), else_=0)
-            usd_amount_expr = case((PaymentOrder.currency == "USD", PaymentOrder.amount_cents), else_=0)
-            payment_user_rows = session.exec(
-                select(
-                    paid_bucket.label("bucket"),
-                    PaymentOrder.user_id.label("user_id"),
-                    func.count(PaymentOrder.id).label("orders"),
-                    func.coalesce(func.sum(cny_amount_expr), 0).label("revenue_cny_cents"),
-                    func.coalesce(func.sum(usd_amount_expr), 0).label("revenue_usd_cents"),
-                )
-                .join(User, User.id == PaymentOrder.user_id)
-                .where(
-                    customer,
-                    PaymentOrder.status == "paid",
-                    PaymentOrder.paid_at.is_not(None),
-                    _two_period_condition(
-                        PaymentOrder.paid_at, curr_start, curr_end, prev_start, prev_end
-                    ),
-                )
-                .group_by(paid_bucket, PaymentOrder.user_id)
-            ).all()
-            curr_paid_user_ids: set[str] = set()
-            prev_paid_user_ids: set[str] = set()
-            for row in payment_user_rows:
-                cny_cents = int(row.revenue_cny_cents or 0)
-                usd_cents = int(row.revenue_usd_cents or 0)
-                orders_count = int(row.orders or 0)
-                if row.bucket == _PREV_BUCKET:
-                    prev_paid_orders += orders_count
-                    prev_revenue_cents += cny_cents
-                    prev_revenue_usd_cents += usd_cents
-                    prev_paid_user_ids.add(row.user_id)
-                elif row.bucket in by_day:
-                    entry = by_day[row.bucket]
-                    entry["paid_orders"] += orders_count
-                    entry["revenue_cents"] += cny_cents
-                    entry["revenue_usd_cents"] += usd_cents
-                    entry["paid_users"] += 1
-                    curr_paid_user_ids.add(row.user_id)
-            for entry in entries:
-                entry["revenue_by_currency"] = _revenue_by_currency_map(
-                    entry["revenue_cents"], entry["revenue_usd_cents"]
-                )
-            curr_paid_users = len(curr_paid_user_ids)
-            prev_paid_users = len(prev_paid_user_ids)
+        # 3. Combined paid orders, revenue, & distinct paid users (daily + period) via GROUPING SETS.
+        payment_rows = session.execute(
+            text(
+                """
+                SELECT
+                    GROUPING(period_key, day_bucket) AS grp_id,
+                    period_key,
+                    day_bucket,
+                    COUNT(order_id) AS orders,
+                    COALESCE(SUM(cny_cents), 0) AS revenue_cny_cents,
+                    COALESCE(SUM(usd_cents), 0) AS revenue_usd_cents,
+                    COUNT(DISTINCT user_id) AS users
+                FROM (
+                    SELECT
+                        po.id AS order_id,
+                        po.user_id,
+                        CASE WHEN po.currency = 'CNY' THEN po.amount_cents ELSE 0 END AS cny_cents,
+                        CASE WHEN po.currency = 'USD' THEN po.amount_cents ELSE 0 END AS usd_cents,
+                        CASE
+                            WHEN po.paid_at >= :curr_start AND po.paid_at < :curr_end
+                            THEN 'current'
+                            ELSE 'previous'
+                        END AS period_key,
+                        CASE
+                            WHEN po.paid_at >= :curr_start AND po.paid_at < :curr_end
+                            THEN to_char((po.paid_at + interval '8 hours')::date, 'YYYY-MM-DD')
+                            ELSE NULL
+                        END AS day_bucket
+                    FROM payment_order po
+                    JOIN "user" u ON u.id = po.user_id
+                    WHERE u.is_superuser IS FALSE
+                      AND po.status = 'paid'
+                      AND po.paid_at IS NOT NULL
+                      AND (
+                          (po.paid_at >= :curr_start AND po.paid_at < :curr_end)
+                          OR (po.paid_at >= :prev_start AND po.paid_at < :prev_end)
+                      )
+                ) scoped
+                GROUP BY GROUPING SETS ((period_key), (day_bucket))
+                """
+            ),
+            {
+                "curr_start": curr_start,
+                "curr_end": curr_end,
+                "prev_start": prev_start,
+                "prev_end": prev_end,
+            },
+        ).all()
+        for row in payment_rows:
+            cny_cents = int(row.revenue_cny_cents or 0)
+            usd_cents = int(row.revenue_usd_cents or 0)
+            if row.grp_id == 1:
+                if row.period_key == "current":
+                    curr_paid_users = int(row.users or 0)
+                elif row.period_key == "previous":
+                    prev_paid_orders = int(row.orders or 0)
+                    prev_revenue_cents = cny_cents
+                    prev_revenue_usd_cents = usd_cents
+                    prev_paid_users = int(row.users or 0)
+            elif row.grp_id == 2 and row.day_bucket in by_day:
+                entry = by_day[row.day_bucket]
+                entry["paid_orders"] = int(row.orders or 0)
+                entry["revenue_cents"] = cny_cents
+                entry["revenue_usd_cents"] = usd_cents
+                entry["revenue_by_currency"] = _revenue_by_currency_map(cny_cents, usd_cents)
+                entry["paid_users"] = int(row.users or 0)
 
-            # 4. Grant upgrades (current + previous combined in one query)
-            grant_rows = session.exec(
-                select(
-                    SubscriptionHistory.created_at,
-                    SubscriptionHistory.user_id,
-                    SubscriptionHistory.event_metadata,
-                )
-                .join(User, User.id == SubscriptionHistory.user_id)
-                .where(
-                    customer,
-                    _two_period_condition(
-                        SubscriptionHistory.created_at, curr_start, curr_end, prev_start, prev_end
-                    ),
-                    SubscriptionHistory.action.in_(GRANT_ACTIONS),
-                    SubscriptionHistory.plan_name != "free",
-                )
-            ).all()
+        # 4. Grant upgrades (extract source channel in PG SQL; filter paid sources early).
+        grant_pg_rows = session.execute(
+            text(
+                """
+                SELECT
+                    sh.created_at,
+                    sh.user_id,
+                    COALESCE(NULLIF(BTRIM(sh.event_metadata->>'source'), ''), 'other') AS channel
+                FROM subscription_history sh
+                JOIN "user" u ON u.id = sh.user_id
+                WHERE u.is_superuser IS FALSE
+                  AND (
+                      (sh.created_at >= :curr_start AND sh.created_at < :curr_end)
+                      OR (sh.created_at >= :prev_start AND sh.created_at < :prev_end)
+                  )
+                  AND sh.action IN ('created', 'upgraded', 'renewed')
+                  AND sh.plan_name <> 'free'
+                  AND COALESCE(NULLIF(BTRIM(sh.event_metadata->>'source'), ''), 'other') NOT IN ('zpay', 'creem')
+                """
+            ),
+            {
+                "curr_start": curr_start,
+                "curr_end": curr_end,
+                "prev_start": prev_start,
+                "prev_end": prev_end,
+            },
+        ).all()
+        grant_rows = [
+            (r.created_at, r.user_id, {"source": r.channel})
+            for r in grant_pg_rows
+        ]
 
     curr_grant_events = 0
     curr_grant_users: set[str] = set()

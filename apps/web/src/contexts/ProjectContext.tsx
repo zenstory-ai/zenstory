@@ -263,9 +263,6 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
   // Trigger editor refresh (called when file is edited by AI)
   const triggerEditorRefresh = useCallback((fileId: string) => {
     const projectId = currentProjectIdRef.current;
-    if (projectId) {
-      editorDocStore.markMutationFloor(projectId, fileId);
-    }
     invalidatePreloadedFile(queryClient, authUserIdRef.current, projectId, fileId);
     rearmAiFileOpened(user?.id ?? null, fileId);
     setLastEditedFileId(fileId);
@@ -330,7 +327,6 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
     const projectId = currentProjectIdRef.current;
     if (projectId) {
       editorDocStore.endStreaming(projectId, fileId);
-      editorDocStore.markMutationFloor(projectId, fileId);
     }
     invalidatePreloadedFile(queryClient, authUserIdRef.current, projectId, fileId);
     const current = streamingFileIdRef.current;

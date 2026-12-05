@@ -17,8 +17,10 @@ def test_screenplay_progress_counts_scripts_and_refreshes_stale_word_count(db_se
         email=f"progress_{suffix}@example.com",
         hashed_password="unused",
     )
+    db_session.add(user)
+    db_session.flush()
     project = Project(name="晚风知我意", owner_id=user.id, project_type="screenplay")
-    db_session.add_all([user, project])
+    db_session.add(project)
     db_session.commit()
 
     db_session.add_all(

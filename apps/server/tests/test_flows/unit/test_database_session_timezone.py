@@ -28,17 +28,9 @@ def test_postgres_constructor_retains_options_and_forces_utc(monkeypatch, option
     assert observed["connect_args"]["options"] == " ".join([*options, "-c timezone=UTC"])
 
 
-def test_sqlite_wal_and_timeout_remain_unchanged(tmp_path):
-    path = tmp_path / "flow-engine.sqlite"
-    engine = dbs._build_engine(f"sqlite:///{path}")
-    try:
-        with engine.connect() as conn:
-            assert conn.exec_driver_sql("PRAGMA journal_mode").scalar_one() == "wal"
-            assert conn.exec_driver_sql("PRAGMA busy_timeout").scalar_one() == 30000
-        assert engine.pool._pre_ping is True
-    finally:
-        engine.dispose()
-        path.unlink(missing_ok=True)
+def test_sqlite_database_url_rejected():
+    with pytest.raises(ValueError, match="PostgreSQL"):
+        dbs._build_engine("sqlite:///./flow-engine.sqlite")
 
 
 @pytest.mark.parametrize("with_options", [False, True])

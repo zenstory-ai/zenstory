@@ -262,16 +262,11 @@ def _load_accessible_file(
 ) -> File:
     """Load a live file the key may use: another user's file is 404, a project outside the key's allowlist 403."""
     if for_write:
-        from database import is_postgres
-
-        if is_postgres:
-            file = session.exec(
-                select(File).where(File.id == file_id)
-                .with_for_update(key_share=True)
-                .execution_options(populate_existing=True)
-            ).first()
-        else:
-            file = session.get(File, file_id, populate_existing=True)
+        file = session.exec(
+            select(File).where(File.id == file_id)
+            .with_for_update(key_share=True)
+            .execution_options(populate_existing=True)
+        ).first()
     else:
         file = session.get(
             File, file_id,
@@ -850,13 +845,8 @@ def update_file(
     """
     session, user_id, api_key = context
 
-    from database import is_postgres
-    from utils.file_write_lock import file_write_lock
-
-    # Serialize with web/editor/tool writes and refresh after taking the lock.
-    # This sync endpoint keeps DB IO and SQLite lock waits off the event loop.
-    lock_ctx = contextlib.nullcontext() if is_postgres else file_write_lock(file_id)
-    with lock_ctx:
+    # Serialize with web/editor/tool writes via PostgreSQL FOR NO KEY UPDATE row lock.
+    with contextlib.nullcontext():
         file = _load_accessible_file(session, user_id, api_key, file_id, for_write=True)
         current_stamp = normalize_datetime_to_utc(file.updated_at)
         current_revision = file.revision if isinstance(file.revision, int) and file.revision >= 1 else 1
@@ -965,11 +955,7 @@ def delete_file(
 
     file = _load_accessible_file(session, user_id, api_key, file_id)
     lock_project_for_files(session, file.project_id, exclusive=True)
-    from database import is_postgres
-    from utils.file_write_lock import file_write_lock
-
-    lock_ctx = contextlib.nullcontext() if is_postgres else file_write_lock(file_id)
-    with lock_ctx:
+    with contextlib.nullcontext():
         file = _load_accessible_file(session, user_id, api_key, file_id, for_write=True)
 
         # Soft delete
@@ -1013,11 +999,7 @@ def move_file(
 
     file = _load_accessible_file(session, user_id, api_key, file_id)
     lock_project_for_files(session, file.project_id, exclusive=True)
-    from database import is_postgres
-    from utils.file_write_lock import file_write_lock
-
-    lock_ctx = contextlib.nullcontext() if is_postgres else file_write_lock(file_id)
-    with lock_ctx:
+    with contextlib.nullcontext():
         file = _load_accessible_file(session, user_id, api_key, file_id, for_write=True)
         prospective_parent_id = _validate_parent(
             session, file.project_id, move_data.parent_id,

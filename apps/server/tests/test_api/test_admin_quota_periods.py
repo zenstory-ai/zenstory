@@ -81,6 +81,23 @@ async def test_admin_monthly_aggregate_excludes_non_current_beijing_periods(
         is_superuser=True,
     )
     db_session.add(admin)
+    for uid in (
+        "current-month-user",
+        "expired-month-user",
+        "legacy-current-month-user",
+        "unknown-month-user",
+    ):
+        db_session.add(
+            User(
+                id=uid,
+                username=uid.replace("-", "_"),
+                email=f"{uid}@example.com",
+                hashed_password=hash_password("password123"),
+                email_verified=True,
+                is_active=True,
+            )
+        )
+    db_session.flush()
     db_session.add_all([
         UsageQuota(
             user_id="current-month-user",

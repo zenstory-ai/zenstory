@@ -13,9 +13,13 @@ from services.features.file_version_service import FileVersionService, get_file_
 
 def _seed(session, contents, *, bases=True):
     user = User(username="comparison-work", email="comparison-work@example.test", hashed_password="unused")
+    session.add(user)
+    session.flush()
     project = Project(name="Comparison work", owner_id=user.id)
+    session.add(project)
+    session.flush()
     file = File(project_id=project.id, title="Draft", file_type="draft", content=contents[-1])
-    session.add_all([user, project, file])
+    session.add(file)
     session.flush()
     service = FileVersionService()
     versions = []
@@ -97,8 +101,10 @@ def test_representative_comparison_measurement_without_latency_gate(db_session, 
 
 def _seed_replay_files(session, count, delta):
     user = User(username="version-replay", email="version-replay@example.test", hashed_password="unused")
+    session.add(user)
+    session.flush()
     project = Project(name="Version replay", owner_id=user.id)
-    session.add_all([user, project])
+    session.add(project)
     session.flush()
     service = get_file_version_service()
     files = []

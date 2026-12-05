@@ -462,7 +462,9 @@ def owner_project(db_session, monkeypatch):
 
     user = User(username="i10-owner", email="i10-owner@example.test", hashed_password="unused", email_verified=True)
     project = Project(name="编辑完整性", owner_id=user.id)
-    db_session.add_all([user, project])
+    db_session.add(user)
+    db_session.flush()
+    db_session.add(project)
     db_session.commit()
     engine = db_session.get_bind()
     monkeypatch.setattr(database, "create_session", lambda: Session(engine))

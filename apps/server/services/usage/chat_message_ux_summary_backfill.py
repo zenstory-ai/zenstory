@@ -15,7 +15,6 @@ from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import DataError
 
@@ -472,13 +471,7 @@ def _python_backfill_batch(connection: Connection, ids: list[str] | None, batch_
     if not payloads:
         return 0
 
-    dialect = connection.dialect.name
-    if dialect == "postgresql":
-        stmt = pg_insert(_SUMMARY_TABLE).values(payloads).on_conflict_do_nothing(index_elements=["message_id"])
-    elif dialect == "sqlite":
-        stmt = sqlite_insert(_SUMMARY_TABLE).values(payloads).on_conflict_do_nothing(index_elements=["message_id"])
-    else:
-        stmt = _SUMMARY_TABLE.insert().values(payloads)
+    stmt = pg_insert(_SUMMARY_TABLE).values(payloads).on_conflict_do_nothing(index_elements=["message_id"])
     connection.execute(stmt)
     return len(payloads)
 

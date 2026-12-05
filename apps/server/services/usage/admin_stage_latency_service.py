@@ -19,27 +19,19 @@ from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, case, exists, func, literal, or_, text
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session, select
+from sqlmodel import Session
 
 from config.datetime_utils import utcnow
 from models.agent_round_metric import AgentRoundMetric
-from models.entities import Project, User
-from models.file_model import FILE_TYPE_DRAFT, FILE_TYPE_SCRIPT, File
+from models.file_model import FILE_TYPE_DRAFT, FILE_TYPE_SCRIPT
 from models.file_version import (
     CHANGE_SOURCE_AI,
     CHANGE_SOURCE_USER,
     CHANGE_TYPE_RESTORE,
-    FileVersion,
 )
 from services.infra.admin_analytics_cache import admin_read_statement_timeout
-from services.usage.admin_metrics_common import (
-    basic_distribution as _basic_distribution,
-)
-from services.usage.admin_metrics_common import (
-    is_postgres as _is_postgres,
-)
 from services.usage.admin_metrics_common import (
     percentile as _percentile,
 )
@@ -47,7 +39,7 @@ from services.usage.admin_metrics_common import (
     rate as _rate,
 )
 from services.usage.admin_usage_service import Period, trailing_period
-from services.usage.pricing import BEIJING_TZ_NAME, beijing_today
+from services.usage.pricing import BEIJING_TZ_NAME
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -293,211 +285,100 @@ def _compute_ai_draft_survival(
             "observation_hours": DRAFT_SURVIVAL_OBSERVATION_HOURS,
         }
 
-    if _is_postgres(session):
-        row = session.execute(
-            text(
-                """
-                WITH candidate_draft_files AS (
-                    SELECT
-                        f.id AS file_id,
-                        f.is_deleted AS file_deleted,
-                        p.is_deleted AS project_deleted
-                    FROM file f
-                    JOIN project p ON p.id = f.project_id
-                    JOIN "user" u ON u.id = p.owner_id
-                    WHERE u.is_superuser IS FALSE
-                      AND f.file_type IN (:draft_type, :script_type)
-                      AND f.created_at >= :utc_start
-                      AND f.created_at < :eligible_end
-                ),
-                ai_drafts AS (
-                    SELECT
-                        c.file_id,
-                        c.file_deleted,
-                        c.project_deleted,
-                        first_v.version_number AS first_version_number,
-                        COALESCE(first_v.word_count, 0) AS first_words,
-                        latest_v.change_type AS latest_change_type,
-                        COALESCE(latest_v.word_count, 0) AS latest_words,
-                        EXISTS (
-                            SELECT 1
-                            FROM file_version fv
-                            WHERE fv.file_id = c.file_id
-                              AND fv.version_number > first_v.version_number
-                              AND fv.change_source = :user_source
-                              AND fv.change_type <> :restore_type
-                        ) AS has_user_coedit
-                    FROM candidate_draft_files c
-                    CROSS JOIN LATERAL (
-                        SELECT fv.version_number, fv.change_source, fv.word_count
-                        FROM file_version fv
-                        WHERE fv.file_id = c.file_id
-                        ORDER BY fv.version_number ASC
-                        LIMIT 1
-                    ) first_v
-                    CROSS JOIN LATERAL (
-                        SELECT fv.change_type, fv.word_count
-                        FROM file_version fv
-                        WHERE fv.file_id = c.file_id
-                        ORDER BY fv.version_number DESC
-                        LIMIT 1
-                    ) latest_v
-                    WHERE first_v.change_source = :ai_source
-                )
+    row = session.execute(
+        text(
+            """
+            WITH candidate_draft_files AS (
                 SELECT
-                    COUNT(*) AS eligible,
-                    COALESCE(
-                        SUM(
-                            CASE
-                                WHEN file_deleted IS TRUE
-                                  OR project_deleted IS TRUE
-                                  OR latest_change_type = :restore_type
-                                  OR (latest_words = 0 AND first_words > 0)
-                                THEN 1
-                                ELSE 0
-                            END
-                        ),
-                        0
-                    ) AS deleted_or_reverted,
-                    COALESCE(
-                        SUM(
-                            CASE
-                                WHEN NOT (
-                                    file_deleted IS TRUE
-                                    OR project_deleted IS TRUE
-                                    OR latest_change_type = :restore_type
-                                    OR (latest_words = 0 AND first_words > 0)
-                                )
-                                AND has_user_coedit IS TRUE
-                                THEN 1
-                                ELSE 0
-                            END
-                        ),
-                        0
-                    ) AS co_edited
-                FROM ai_drafts
-                """
+                    f.id AS file_id,
+                    f.is_deleted AS file_deleted,
+                    p.is_deleted AS project_deleted
+                FROM file f
+                JOIN project p ON p.id = f.project_id
+                JOIN "user" u ON u.id = p.owner_id
+                WHERE u.is_superuser IS FALSE
+                  AND f.file_type IN (:draft_type, :script_type)
+                  AND f.created_at >= :utc_start
+                  AND f.created_at < :eligible_end
             ),
-            {
-                "draft_type": FILE_TYPE_DRAFT,
-                "script_type": FILE_TYPE_SCRIPT,
-                "utc_start": utc_start,
-                "eligible_end": eligible_end,
-                "ai_source": CHANGE_SOURCE_AI,
-                "user_source": CHANGE_SOURCE_USER,
-                "restore_type": CHANGE_TYPE_RESTORE,
-            },
-        ).one()
-    else:
-        candidate_files = (
-            select(
-                File.id.label("file_id"),
-                File.is_deleted.label("file_deleted"),
-                Project.is_deleted.label("project_deleted"),
+            ai_drafts AS (
+                SELECT
+                    c.file_id,
+                    c.file_deleted,
+                    c.project_deleted,
+                    first_v.version_number AS first_version_number,
+                    COALESCE(first_v.word_count, 0) AS first_words,
+                    latest_v.change_type AS latest_change_type,
+                    COALESCE(latest_v.word_count, 0) AS latest_words,
+                    EXISTS (
+                        SELECT 1
+                        FROM file_version fv
+                        WHERE fv.file_id = c.file_id
+                          AND fv.version_number > first_v.version_number
+                          AND fv.change_source = :user_source
+                          AND fv.change_type <> :restore_type
+                    ) AS has_user_coedit
+                FROM candidate_draft_files c
+                CROSS JOIN LATERAL (
+                    SELECT fv.version_number, fv.change_source, fv.word_count
+                    FROM file_version fv
+                    WHERE fv.file_id = c.file_id
+                    ORDER BY fv.version_number ASC
+                    LIMIT 1
+                ) first_v
+                CROSS JOIN LATERAL (
+                    SELECT fv.change_type, fv.word_count
+                    FROM file_version fv
+                    WHERE fv.file_id = c.file_id
+                    ORDER BY fv.version_number DESC
+                    LIMIT 1
+                ) latest_v
+                WHERE first_v.change_source = :ai_source
             )
-            .join(Project, Project.id == File.project_id)
-            .join(User, User.id == Project.owner_id)
-            .where(
-                User.is_superuser.is_(False),
-                File.file_type.in_((FILE_TYPE_DRAFT, FILE_TYPE_SCRIPT)),
-                File.created_at >= utc_start,
-                File.created_at < eligible_end,
-            )
-            .cte("candidate_draft_files")
-        )
-
-        # Seek MIN(version_number) first and filter change_source == 'ai' before
-        # touching latest versions or co-edits (eliminates opposite window sorts).
-        first_ver_num = (
-            select(
-                FileVersion.file_id.label("file_id"),
-                func.min(FileVersion.version_number).label("min_ver"),
-            )
-            .join(candidate_files, candidate_files.c.file_id == FileVersion.file_id)
-            .group_by(FileVersion.file_id)
-            .cte("draft_first_ver_num")
-        )
-
-        first_fv = FileVersion.__table__.alias("first_fv")
-        ai_first = (
-            select(
-                candidate_files.c.file_id.label("file_id"),
-                candidate_files.c.file_deleted.label("file_deleted"),
-                candidate_files.c.project_deleted.label("project_deleted"),
-                first_fv.c.version_number.label("first_ver"),
-                func.coalesce(first_fv.c.word_count, 0).label("first_words"),
-            )
-            .select_from(candidate_files)
-            .join(first_ver_num, first_ver_num.c.file_id == candidate_files.c.file_id)
-            .join(
-                first_fv,
-                and_(
-                    first_fv.c.file_id == first_ver_num.c.file_id,
-                    first_fv.c.version_number == first_ver_num.c.min_ver,
-                ),
-            )
-            .where(first_fv.c.change_source == CHANGE_SOURCE_AI)
-            .cte("draft_ai_first")
-        )
-
-        latest_ver_num = (
-            select(
-                FileVersion.file_id.label("file_id"),
-                func.max(FileVersion.version_number).label("max_ver"),
-            )
-            .join(ai_first, ai_first.c.file_id == FileVersion.file_id)
-            .group_by(FileVersion.file_id)
-            .cte("draft_latest_ver_num")
-        )
-
-        latest_fv = FileVersion.__table__.alias("latest_fv")
-        coedit_fv = FileVersion.__table__.alias("coedit_fv")
-        has_user_coedit = exists(
-            select(literal(1)).where(
-                coedit_fv.c.file_id == ai_first.c.file_id,
-                coedit_fv.c.version_number > ai_first.c.first_ver,
-                coedit_fv.c.change_source == CHANGE_SOURCE_USER,
-                coedit_fv.c.change_type != CHANGE_TYPE_RESTORE,
-            )
-        )
-
-        is_deleted_or_reverted = or_(
-            ai_first.c.file_deleted.is_(True),
-            ai_first.c.project_deleted.is_(True),
-            latest_fv.c.change_type == CHANGE_TYPE_RESTORE,
-            and_(
-                func.coalesce(latest_fv.c.word_count, 0) == 0,
-                ai_first.c.first_words > 0,
-            ),
-        )
-
-        row = session.exec(
-            select(
-                func.count(ai_first.c.file_id).label("eligible"),
-                func.coalesce(
-                    func.sum(case((is_deleted_or_reverted, 1), else_=0)),
-                    0,
-                ).label("deleted_or_reverted"),
-                func.coalesce(
-                    func.sum(
-                        case(
-                            (and_(~is_deleted_or_reverted, has_user_coedit), 1),
-                            else_=0,
-                        )
+            SELECT
+                COUNT(*) AS eligible,
+                COALESCE(
+                    SUM(
+                        CASE
+                            WHEN file_deleted IS TRUE
+                              OR project_deleted IS TRUE
+                              OR latest_change_type = :restore_type
+                              OR (latest_words = 0 AND first_words > 0)
+                            THEN 1
+                            ELSE 0
+                        END
                     ),
-                    0,
-                ).label("co_edited"),
-            )
-            .select_from(ai_first)
-            .join(latest_ver_num, latest_ver_num.c.file_id == ai_first.c.file_id)
-            .join(
-                latest_fv,
-                and_(
-                    latest_fv.c.file_id == latest_ver_num.c.file_id,
-                    latest_fv.c.version_number == latest_ver_num.c.max_ver,
-                ),
-            )
-        ).one()
+                    0
+                ) AS deleted_or_reverted,
+                COALESCE(
+                    SUM(
+                        CASE
+                            WHEN NOT (
+                                file_deleted IS TRUE
+                                OR project_deleted IS TRUE
+                                OR latest_change_type = :restore_type
+                                OR (latest_words = 0 AND first_words > 0)
+                            )
+                            AND has_user_coedit IS TRUE
+                            THEN 1
+                            ELSE 0
+                        END
+                    ),
+                    0
+                ) AS co_edited
+            FROM ai_drafts
+            """
+        ),
+        {
+            "draft_type": FILE_TYPE_DRAFT,
+            "script_type": FILE_TYPE_SCRIPT,
+            "utc_start": utc_start,
+            "eligible_end": eligible_end,
+            "ai_source": CHANGE_SOURCE_AI,
+            "user_source": CHANGE_SOURCE_USER,
+            "restore_type": CHANGE_TYPE_RESTORE,
+        },
+    ).one()
 
     eligible = int(row.eligible or 0)
     deleted_or_reverted = int(row.deleted_or_reverted or 0)
@@ -734,121 +615,13 @@ def get_stage_latency_metrics(
 
     with admin_read_statement_timeout(session):
         survival = _compute_ai_draft_survival(session, period, now_naive_utc)
-
-        if _is_postgres(session):
-            agg = _get_stage_latency_metrics_postgres(session, period)
-            return {
-                "days": days,
-                "timezone": BEIJING_TZ_NAME,
-                "period_start": period.first_day.isoformat(),
-                "period_end": period.last_day.isoformat(),
-                "slow_threshold_ms": SLOW_TAIL_THRESHOLD_MS,
-                **agg,
-                "ai_draft_survival": survival,
-            }
-
-        # Lightweight column projection (avoid hydrating full AgentRoundMetric ORM entities).
-        rows = list(
-            session.exec(
-                select(
-                    AgentRoundMetric.occurred_at,
-                    AgentRoundMetric.is_mobile,
-                    AgentRoundMetric.prepare_context_ms,
-                    AgentRoundMetric.first_output_ms,
-                    AgentRoundMetric.chapter_first_prose_ms,
-                    AgentRoundMetric.first_body_persisted_ms,
-                    AgentRoundMetric.file_body_pending_count,
-                    AgentRoundMetric.leaked_tool_call_count,
-                    AgentRoundMetric.user_stopped,
-                    AgentRoundMetric.client_disconnected,
-                )
-                .join(User, User.id == AgentRoundMetric.user_id)
-                .where(
-                    User.is_superuser.is_(False),
-                    AgentRoundMetric.occurred_at >= utc_start,
-                    AgentRoundMetric.occurred_at < utc_end,
-                )
-            ).all()
-        )
-
-    total_rounds = len(rows)
-    prepare_context_values = [r.prepare_context_ms for r in rows if r.prepare_context_ms is not None]
-    first_output_values = [r.first_output_ms for r in rows if r.first_output_ms is not None]
-    chapter_first_prose_values = [r.chapter_first_prose_ms for r in rows if r.chapter_first_prose_ms is not None]
-    first_body_persisted_values = [r.first_body_persisted_ms for r in rows if r.first_body_persisted_ms is not None]
-
-    file_body_pending_rounds = sum(1 for r in rows if r.file_body_pending_count > 0)
-    leaked_tool_call_rounds = sum(1 for r in rows if r.leaked_tool_call_count > 0)
-    user_stopped_rounds = sum(1 for r in rows if r.user_stopped)
-    client_disconnected_rounds = sum(1 for r in rows if r.client_disconnected)
-
-    desktop_rows = [r for r in rows if r.is_mobile is False]
-    mobile_rows = [r for r in rows if r.is_mobile is True]
-    unknown_rows = [r for r in rows if r.is_mobile is None]
-
-    rows_by_day: dict[str, list[Any]] = {day.isoformat(): [] for day in period.days}
-    for row in rows:
-        day_key = beijing_today(row.occurred_at).isoformat()
-        if day_key in rows_by_day:
-            rows_by_day[day_key].append(row)
-
-    daily: list[dict[str, Any]] = []
-    for day in period.days:
-        day_key = day.isoformat()
-        day_rows = rows_by_day[day_key]
-        day_total = len(day_rows)
-        day_prepare = _basic_distribution([r.prepare_context_ms for r in day_rows if r.prepare_context_ms is not None])
-        day_first_out = _slow_tail_distribution([r.first_output_ms for r in day_rows if r.first_output_ms is not None])
-        day_chapter = _slow_tail_distribution(
-            [r.chapter_first_prose_ms for r in day_rows if r.chapter_first_prose_ms is not None],
-            include_p90=True,
-        )
-        day_pending = sum(1 for r in day_rows if r.file_body_pending_count > 0)
-        day_leaked = sum(1 for r in day_rows if r.leaked_tool_call_count > 0)
-        day_stopped = sum(1 for r in day_rows if r.user_stopped)
-        day_disconnected = sum(1 for r in day_rows if r.client_disconnected)
-        daily.append(
-            {
-                "date": day_key,
-                "rounds": day_total,
-                "prepare_context_p50_ms": day_prepare["p50"],
-                "first_output_p50_ms": day_first_out["p50"],
-                "first_output_p95_ms": day_first_out["p95"],
-                "first_output_slow_rate": day_first_out["slow_rate"],
-                "chapter_first_prose_p50_ms": day_chapter["p50"],
-                "chapter_first_prose_p95_ms": day_chapter["p95"],
-                "chapter_first_prose_slow_rate": day_chapter["slow_rate"],
-                "file_body_pending_rate": _rate(day_pending, day_total),
-                "leaked_tool_call_rate": _rate(day_leaked, day_total),
-                "user_stopped_rate": _rate(day_stopped, day_total),
-                "client_disconnected_rate": _rate(day_disconnected, day_total),
-            }
-        )
-
-    return {
-        "days": days,
-        "timezone": BEIJING_TZ_NAME,
-        "period_start": period.first_day.isoformat(),
-        "period_end": period.last_day.isoformat(),
-        "slow_threshold_ms": SLOW_TAIL_THRESHOLD_MS,
-        "total_rounds": total_rounds,
-        "prepare_context_ms": _basic_distribution(prepare_context_values),
-        "first_output_ms": _slow_tail_distribution(first_output_values),
-        "chapter_first_prose_ms": _slow_tail_distribution(chapter_first_prose_values, include_p90=True),
-        "first_body_persisted_ms": _basic_distribution(first_body_persisted_values),
-        "file_body_pending_rounds": file_body_pending_rounds,
-        "file_body_pending_rate": _rate(file_body_pending_rounds, total_rounds),
-        "leaked_tool_call_rounds": leaked_tool_call_rounds,
-        "leaked_tool_call_rate": _rate(leaked_tool_call_rounds, total_rounds),
-        "user_stopped_rounds": user_stopped_rounds,
-        "user_stopped_rate": _rate(user_stopped_rounds, total_rounds),
-        "client_disconnected_rounds": client_disconnected_rounds,
-        "client_disconnected_rate": _rate(client_disconnected_rounds, total_rounds),
-        "desktop_vs_mobile": {
-            "desktop": _device_slice(desktop_rows),
-            "mobile": _device_slice(mobile_rows),
-            "unknown": _device_slice(unknown_rows),
-        },
-        "ai_draft_survival": survival,
-        "daily": daily,
-    }
+        agg = _get_stage_latency_metrics_postgres(session, period)
+        return {
+            "days": days,
+            "timezone": BEIJING_TZ_NAME,
+            "period_start": period.first_day.isoformat(),
+            "period_end": period.last_day.isoformat(),
+            "slow_threshold_ms": SLOW_TAIL_THRESHOLD_MS,
+            **agg,
+            "ai_draft_survival": survival,
+        }

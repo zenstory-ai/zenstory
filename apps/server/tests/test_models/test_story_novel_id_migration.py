@@ -1,5 +1,5 @@
 """
-Alembic 迁移 c3d5e7f9a1b2（stories.novel_id + 回填）在 SQLite 上的升降级。
+Alembic 迁移 c3d5e7f9a1b2（stories.novel_id + 回填）在 PostgreSQL 上的升降级。
 
 与 test_skill_resource_migration 相同：先用当前模型建库、stamp 到本迁移、downgrade -1
 去掉 novel_id，写入历史形态的数据，再 upgrade 验证回填 a/b/c，最后 downgrade 验证删列。
@@ -16,6 +16,7 @@ from sqlalchemy import create_engine, inspect, text
 from sqlmodel import SQLModel
 
 import models  # noqa: F401  (register all tables)
+from tests._pg_test_utils import isolated_pg_database_url, to_psycopg_sqlalchemy_url
 
 SERVER_DIR = Path(__file__).resolve().parents[2]
 REVISION = "c3d5e7f9a1b2"
@@ -79,56 +80,57 @@ _FIXTURE_SQL = [
 
 @pytest.mark.integration
 @pytest.mark.slow
-def test_story_novel_id_migration_backfills_and_downgrades_on_sqlite(tmp_path: Path):
-    db_url = f"sqlite:///{tmp_path / 'migration.db'}"
-    engine = create_engine(db_url)
-    SQLModel.metadata.create_all(engine)
-    engine.dispose()
-
-    _alembic(db_url, "stamp", REVISION)
-    _alembic(db_url, "downgrade", "-1")
-
-    engine = create_engine(db_url)
-    try:
-        assert "novel_id" not in _story_columns(engine)
-        assert _version(engine) == DOWN_REVISION
-        with engine.begin() as conn:
-            for statement in _FIXTURE_SQL:
-                conn.execute(text(statement))
-    finally:
+def test_story_novel_id_migration_backfills_and_downgrades_on_postgres():
+    with isolated_pg_database_url() as db_url:
+        sa_url = to_psycopg_sqlalchemy_url(db_url)
+        engine = create_engine(sa_url)
+        SQLModel.metadata.create_all(engine)
         engine.dispose()
 
-    output = _alembic(db_url, "upgrade", REVISION)
-    assert (
-        "total=6 via_storyline=2 via_plots=2 multi_novel_plots=2 "
-        "(kept_storyline_novel=1, left_null=1) left_null_total=2"
-    ) in output
+        _alembic(db_url, "stamp", REVISION)
+        _alembic(db_url, "downgrade", "-1")
 
-    engine = create_engine(db_url)
-    try:
-        assert "novel_id" in _story_columns(engine)
-        inspector = inspect(engine)
-        assert "ix_stories_novel_id" in {index["name"] for index in inspector.get_indexes("stories")}
-        assert any(
-            fk["referred_table"] == "novels" and fk["constrained_columns"] == ["novel_id"]
-            for fk in inspector.get_foreign_keys("stories")
-        )
-        with engine.connect() as conn:
-            rows = dict(conn.execute(text("SELECT id, novel_id FROM stories ORDER BY id")).all())
-        assert rows == {1: 1, 2: 1, 3: None, 4: 1, 6: None, 7: 2}
-        assert _version(engine) == REVISION
-    finally:
-        engine.dispose()
+        engine = create_engine(sa_url)
+        try:
+            assert "novel_id" not in _story_columns(engine)
+            assert _version(engine) == DOWN_REVISION
+            with engine.begin() as conn:
+                for statement in _FIXTURE_SQL:
+                    conn.execute(text(statement))
+        finally:
+            engine.dispose()
 
-    _alembic(db_url, "downgrade", "-1")
+        output = _alembic(db_url, "upgrade", REVISION)
+        assert (
+            "total=6 via_storyline=2 via_plots=2 multi_novel_plots=2 "
+            "(kept_storyline_novel=1, left_null=1) left_null_total=2"
+        ) in output
 
-    engine = create_engine(db_url)
-    try:
-        assert "novel_id" not in _story_columns(engine)
-        assert "ix_stories_novel_id" not in {index["name"] for index in inspect(engine).get_indexes("stories")}
-        with engine.connect() as conn:
-            assert conn.execute(text("SELECT COUNT(*) FROM stories")).scalar_one() == 6
-            assert conn.execute(text("SELECT COUNT(*) FROM story_plot_links")).scalar_one() == 7
-        assert _version(engine) == DOWN_REVISION
-    finally:
-        engine.dispose()
+        engine = create_engine(sa_url)
+        try:
+            assert "novel_id" in _story_columns(engine)
+            inspector = inspect(engine)
+            assert "ix_stories_novel_id" in {index["name"] for index in inspector.get_indexes("stories")}
+            assert any(
+                fk["referred_table"] == "novels" and fk["constrained_columns"] == ["novel_id"]
+                for fk in inspector.get_foreign_keys("stories")
+            )
+            with engine.connect() as conn:
+                rows = dict(conn.execute(text("SELECT id, novel_id FROM stories ORDER BY id")).all())
+            assert rows == {1: 1, 2: 1, 3: None, 4: 1, 6: None, 7: 2}
+            assert _version(engine) == REVISION
+        finally:
+            engine.dispose()
+
+        _alembic(db_url, "downgrade", "-1")
+
+        engine = create_engine(sa_url)
+        try:
+            assert "novel_id" not in _story_columns(engine)
+            assert "ix_stories_novel_id" not in {index["name"] for index in inspect(engine).get_indexes("stories")}
+            with engine.connect() as conn:
+                assert conn.execute(text("SELECT COUNT(*) FROM stories")).scalar_one() == 6
+                assert conn.execute(text("SELECT COUNT(*) FROM story_plot_links")).scalar_one() == 7
+            assert _version(engine) == DOWN_REVISION
+        finally:
+            engine.dispose()

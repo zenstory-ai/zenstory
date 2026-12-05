@@ -872,7 +872,7 @@ def _user_response(session: Session, user: User) -> UserResponse:
 
 
 @router.get("/me", response_model=UserResponse)
-async def get_current_user_info(
+def get_current_user_info(
     current_user: User = Depends(get_current_active_user),
     session: Session = Depends(get_session),
 ):
@@ -882,7 +882,7 @@ async def get_current_user_info(
     - Requires authentication
     - Returns current user profile
     """
-    return await run_in_threadpool(_user_response, session, current_user)
+    return _user_response(session, current_user)
 
 
 @router.put("/me", response_model=UserResponse)

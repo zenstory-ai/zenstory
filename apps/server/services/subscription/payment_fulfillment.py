@@ -65,12 +65,8 @@ def new_out_trade_no() -> str:
 
 
 def begin_serialized_write(session: Session) -> None:
-    """Acquire SQLite's writer lock up front; PostgreSQL serializes via user-row lock."""
-    if session.in_transaction():
-        return
-    connection = session.connection()
-    if connection.dialect.name == "sqlite":
-        connection.exec_driver_sql("BEGIN IMMEDIATE")
+    """No-op on PostgreSQL: payment fulfillment serializes via user-row FOR UPDATE locks."""
+    del session
 
 
 def order_to_dict(order: PaymentOrder) -> dict[str, object]:

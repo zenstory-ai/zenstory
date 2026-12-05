@@ -90,7 +90,7 @@ export function useEditorPersistence({
   const latestContentRef = useRef(content);
   const latestTitleRef = useRef(title);
   const previousFileIdRef = useRef(fileId);
-  const pendingBaselineSyncRef = useRef(false);
+  const pendingBaselineSyncRef = useRef(true);
   const pendingHistoryRestoreTokenRef = useRef<string | undefined | null>(null);
   const handleSaveRef = useRef<(submission?: SaveSubmission) => Promise<SaveOutcome>>(
     async () => "failed"
@@ -231,38 +231,40 @@ export function useEditorPersistence({
     const didFileChange = previousFileIdRef.current !== fileId;
     previousFileIdRef.current = fileId;
 
-    if (didFileChange && dirtyRef.current) {
-      const previousDraft = draftRef.current;
-      void handleSaveRef.current({
-        ...previousDraft,
-        previousTitle: lastSavedTitleRef.current,
-      });
-    }
+    if (didFileChange) {
+      if (dirtyRef.current) {
+        const previousDraft = draftRef.current;
+        void handleSaveRef.current({
+          ...previousDraft,
+          previousTitle: lastSavedTitleRef.current,
+        });
+      }
 
-    draftRef.current = {
-      fileId,
-      title: latestTitleRef.current,
-      content: latestContentRef.current,
-      baseRevision: latestBaseRevisionRef.current,
-      baseUpdatedAt: latestBaseUpdatedAtRef.current,
-    };
+      draftRef.current = {
+        fileId,
+        title: latestTitleRef.current,
+        content: latestContentRef.current,
+        baseRevision: latestBaseRevisionRef.current,
+        baseUpdatedAt: latestBaseUpdatedAtRef.current,
+      };
 
-    persistedBaseRef.current = {
-      fileId,
-      revision: latestBaseRevisionRef.current,
-      updatedAt: latestBaseUpdatedAtRef.current,
-    };
-    // Reset save/dirty state for the new file and sync baseline on first content load.
-    setIsDirty(false);
-    dirtyRef.current = false;
-    setLastSaved(null);
-    lastSavedContentRef.current = latestContentRef.current;
-    lastSavedTitleRef.current = latestTitleRef.current;
-    pendingBaselineSyncRef.current = true;
-    pendingHistoryRestoreTokenRef.current = null;
-    if (saveTimeoutRef.current) {
-      clearTimeout(saveTimeoutRef.current);
-      saveTimeoutRef.current = null;
+      persistedBaseRef.current = {
+        fileId,
+        revision: latestBaseRevisionRef.current,
+        updatedAt: latestBaseUpdatedAtRef.current,
+      };
+      // Reset save/dirty state for the new file and sync baseline on first content load.
+      setIsDirty(false);
+      dirtyRef.current = false;
+      setLastSaved(null);
+      lastSavedContentRef.current = latestContentRef.current;
+      lastSavedTitleRef.current = latestTitleRef.current;
+      pendingBaselineSyncRef.current = true;
+      pendingHistoryRestoreTokenRef.current = null;
+      if (saveTimeoutRef.current) {
+        clearTimeout(saveTimeoutRef.current);
+        saveTimeoutRef.current = null;
+      }
     }
 
     onFileSwitch(didFileChange);
@@ -471,6 +473,13 @@ export function useEditorPersistence({
           fileId: submission.fileId,
           revision: result.revision ?? persistedBaseRef.current.revision,
           updatedAt: result.updatedAt,
+        };
+      }
+      if (draftRef.current.fileId === submission.fileId) {
+        draftRef.current = {
+          ...draftRef.current,
+          baseRevision: result.revision ?? draftRef.current.baseRevision,
+          baseUpdatedAt: result.updatedAt ?? draftRef.current.baseUpdatedAt,
         };
       }
       if (latestFileIdRef.current === submission.fileId) {

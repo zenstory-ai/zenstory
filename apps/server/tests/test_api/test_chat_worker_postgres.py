@@ -106,12 +106,11 @@ async def test_chat_new_session_uses_independent_worker_session(monkeypatch, rec
             assert not old.is_active and new.is_active and new.message_count == 0
             assert new.user_id == ids["user"] and new.project_id == ids["project"]
             assert len(reader.exec(select(ChatSession).where(ChatSession.project_id == ids["project"])).all()) == 2
-        assert len(request_lifecycle) == len(helper_lifecycle) == 1
-        assert request_lifecycle[0]["id"] != helper_lifecycle[0]["id"]
+        assert len(request_lifecycle) == 1
+        assert len(helper_lifecycle) == 0
         assert all(row["cold"] and row["expire_on_commit"] and row["closed"]
-                   for row in request_lifecycle + helper_lifecycle)
-        assert helper_lifecycle[0]["same_database"]
-        assert any("_create_new_session_sync" in row["frames"] for row in operations)
+                   for row in request_lifecycle)
+        assert any("_deactivate_and_create_session" in row["frames"] for row in operations)
         assert any("verify_project_access" in row["frames"] or "verify_project_access_sync" in row["frames"]
                    for row in operations)
         assert all(row["thread"] != loop_thread for row in operations), facts

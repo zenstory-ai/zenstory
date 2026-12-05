@@ -12,6 +12,11 @@ from sqlalchemy.schema import CreateIndex
 from sqlmodel import Session, SQLModel
 
 from models import ChatSession, Project, User
+from tests._pg_test_utils import (
+    isolated_pg_database_url,
+    isolated_pg_schema_engine,
+    to_psycopg_sqlalchemy_url,
+)
 from tests.test_models.test_payment_order_migration import _alembic
 
 REVISION = "20260307_230000_add_unique_active_chat_session_index"
@@ -32,26 +37,32 @@ def _normalize(sql: str) -> str:
 def _index_sql(engine) -> str | None:
     with engine.connect() as conn:
         return conn.execute(
-            text("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = :name"),
+            text("SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' AND indexname = :name"),
             {"name": INDEX_NAME},
         ).scalar()
 
 
 @pytest.mark.integration
-def test_create_all_builds_the_same_index_as_the_migration_on_sqlite(tmp_path):
-    from_model = create_engine(f"sqlite:///{tmp_path / 'model.db'}")
-    SQLModel.metadata.create_all(from_model)
-    model_sql = _index_sql(from_model)
-    assert model_sql is not None
+def test_create_all_builds_the_same_index_as_the_migration_on_postgres():
+    with isolated_pg_database_url() as model_url, isolated_pg_database_url() as migration_url:
+        from_model = create_engine(to_psycopg_sqlalchemy_url(model_url))
+        try:
+            SQLModel.metadata.create_all(from_model)
+            model_sql = _index_sql(from_model)
+            assert model_sql is not None
+        finally:
+            from_model.dispose()
 
-    migration_url = f"sqlite:///{tmp_path / 'migration.db'}"
-    from_migration = create_engine(migration_url)
-    SQLModel.metadata.create_all(from_migration)
-    with from_migration.begin() as conn:
-        conn.execute(text(f"DROP INDEX IF EXISTS {INDEX_NAME}"))
-    _alembic(migration_url, "stamp", *PREVIOUS_REVISIONS)
-    _alembic(migration_url, "upgrade", REVISION)
-    migration_sql = _index_sql(from_migration)
+        from_migration = create_engine(to_psycopg_sqlalchemy_url(migration_url))
+        try:
+            SQLModel.metadata.create_all(from_migration)
+            with from_migration.begin() as conn:
+                conn.execute(text(f"DROP INDEX IF EXISTS {INDEX_NAME}"))
+            _alembic(migration_url, "stamp", *PREVIOUS_REVISIONS)
+            _alembic(migration_url, "upgrade", REVISION)
+            migration_sql = _index_sql(from_migration)
+        finally:
+            from_migration.dispose()
 
     assert _normalize(model_sql) == _normalize(migration_sql)
 
@@ -69,17 +80,19 @@ def test_model_index_compiles_to_the_migration_statement_on_postgresql():
 
 
 @pytest.mark.unit
-def test_second_active_session_for_the_same_project_is_rejected(tmp_path):
-    engine = create_engine(f"sqlite:///{tmp_path / 'sessions.db'}")
-    SQLModel.metadata.create_all(engine)
-    with Session(engine) as session:
-        user = User(username="index-writer", email="index-writer@example.com", hashed_password="synthetic")
-        project = Project(name="雾港", owner_id=user.id)
-        session.add_all([user, project])
-        session.commit()
-        session.add(ChatSession(user_id=user.id, project_id=project.id, is_active=False))
-        session.add(ChatSession(user_id=user.id, project_id=project.id, is_active=True))
-        session.commit()
-        session.add(ChatSession(user_id=user.id, project_id=project.id, is_active=True))
-        with pytest.raises(IntegrityError):
+def test_second_active_session_for_the_same_project_is_rejected():
+    with isolated_pg_schema_engine() as engine:
+        SQLModel.metadata.create_all(engine)
+        with Session(engine) as session:
+            user = User(username="index-writer", email="index-writer@example.com", hashed_password="synthetic")
+            session.add(user)
+            session.flush()
+            project = Project(name="雾港", owner_id=user.id)
+            session.add(project)
             session.commit()
+            session.add(ChatSession(user_id=user.id, project_id=project.id, is_active=False))
+            session.add(ChatSession(user_id=user.id, project_id=project.id, is_active=True))
+            session.commit()
+            session.add(ChatSession(user_id=user.id, project_id=project.id, is_active=True))
+            with pytest.raises(IntegrityError):
+                session.commit()

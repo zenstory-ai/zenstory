@@ -14,12 +14,16 @@ from services.features.file_version_service import get_file_version_service
 
 def test_expired_subscription_precheck_keeps_content_and_snapshot_atomic(db_session, monkeypatch):
     user = User(username="expired-version", email="expired-version@example.test", hashed_password="unused", email_verified=True)
-    project = Project(name="Atomic expired save", owner_id=user.id)
-    file = File(project_id=project.id, title="Draft", file_type="draft", content="Original")
     plan = SubscriptionPlan(name="pro", display_name="Pro", features={"file_versions_per_file": 50})
+    db_session.add_all([user, plan])
+    db_session.flush()
+    project = Project(name="Atomic expired save", owner_id=user.id)
     expired_end = datetime(2026, 1, 1, tzinfo=UTC)
     subscription = UserSubscription(user_id=user.id, plan_id=plan.id, status="active", current_period_start=expired_end - timedelta(days=30), current_period_end=expired_end)
-    db_session.add_all([user, project, file, plan, subscription])
+    db_session.add_all([project, subscription])
+    db_session.flush()
+    file = File(project_id=project.id, title="Draft", file_type="draft", content="Original")
+    db_session.add(file)
     db_session.commit()
     db_session.refresh(subscription)
 

@@ -109,6 +109,7 @@ def test_deleted_first_work_is_never_recreated(db_session, hard_delete):
     if hard_delete:
         for file in db_session.exec(select(File)).all():
             db_session.delete(file)
+        db_session.flush()
         db_session.delete(project)
     else:
         project.is_deleted = True
@@ -146,6 +147,7 @@ def test_manual_creation_is_persistently_consumed_before_hard_delete(db_session)
     # Activation FK is independent of the durable initialization record.
     for event in db_session.exec(select(ActivationEvent)).all():
         db_session.delete(event)
+    db_session.flush()
     db_session.delete(manual)
     db_session.commit()
     assert service().initialize_first_work(db_session, user.id).status == "skipped_existing"

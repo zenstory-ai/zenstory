@@ -10,9 +10,13 @@ from models import File, Project, User
 
 async def test_export_handler_uses_fastapi_worker(client, db_session, monkeypatch):
     owner = User(username="export-worker", email="export-worker@example.test", hashed_password="unused", email_verified=True)
+    db_session.add(owner)
+    db_session.flush()
     project = Project(name="导出测试", owner_id=owner.id)
+    db_session.add(project)
+    db_session.flush()
     file = File(project_id=project.id, title="第一章", content="正文", file_type="draft")
-    db_session.add_all([owner, project, file])
+    db_session.add(file)
     db_session.commit()
     monkeypatch.setitem(app.dependency_overrides, get_current_active_user, lambda: owner)
     route = next(route for route in app.routes if getattr(route, "path", None) == "/api/v1/projects/{project_id}/export/drafts")

@@ -18,7 +18,6 @@ from typing import Any
 from sqlalchemy import Column, Index, String, event
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlmodel import Field, SQLModel
 
 from .chat_message_archive import ChatMessageArchive
@@ -314,22 +313,11 @@ def _upsert_summary_on_connection(connection: Any, target: ChatMessage | ChatMes
         raw_tool_calls=target.tool_calls,
     )
     update_cols = {k: v for k, v in row.items() if k != "message_id"}
-    dialect_name = getattr(getattr(connection, "dialect", None), "name", "")
-    if dialect_name == "postgresql":
-        stmt = (
-            pg_insert(_SUMMARY_TABLE)
-            .values(**row)
-            .on_conflict_do_update(index_elements=["message_id"], set_=update_cols)
-        )
-    elif dialect_name == "sqlite":
-        stmt = (
-            sqlite_insert(_SUMMARY_TABLE)
-            .values(**row)
-            .on_conflict_do_update(index_elements=["message_id"], set_=update_cols)
-        )
-    else:
-        connection.execute(_SUMMARY_TABLE.delete().where(_SUMMARY_TABLE.c.message_id == target.id))
-        stmt = _SUMMARY_TABLE.insert().values(**row)
+    stmt = (
+        pg_insert(_SUMMARY_TABLE)
+        .values(**row)
+        .on_conflict_do_update(index_elements=["message_id"], set_=update_cols)
+    )
     connection.execute(stmt)
 
 

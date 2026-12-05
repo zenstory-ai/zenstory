@@ -7,16 +7,20 @@ import os
 from contextlib import contextmanager
 
 from dotenv import load_dotenv
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine
 from sqlalchemy.engine import make_url
 from sqlmodel import Session
 
 # 加载 .env 文件（Prefect worker 不会自动加载）
 load_dotenv()
 
-# 创建专用于 Prefect flows 的数据库引擎
-DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./zenstory.db")
-is_postgres = DATABASE_URL.startswith("postgresql")
+# 创建专用于 Prefect flows 的数据库引擎（仅支持 PostgreSQL）
+DATABASE_URL = os.getenv("DATABASE_URL", "")
+if not DATABASE_URL.startswith("postgresql"):
+    raise RuntimeError(
+        "PostgreSQL DATABASE_URL is required for Prefect flows (SQLite is no longer supported)."
+    )
+is_postgres: bool = True
 
 # 拆解流程可运行数十分钟：取连接前探活，并在服务端/代理断开空闲连接之前
 # 主动回收（与 API 端 database.py 的 pool_recycle 一致）。
@@ -24,40 +28,26 @@ POSTGRES_POOL_RECYCLE_SECONDS = 1800
 
 
 def _build_engine(database_url: str):
-    if database_url.startswith("postgresql"):
-        # PostgreSQL - use psycopg3 (psycopg) driver
-        pg_url = database_url.replace("postgresql://", "postgresql+psycopg://", 1)
-        existing_options = make_url(pg_url).query.get("options", "")
-        if isinstance(existing_options, tuple):
-            existing_options = " ".join(existing_options)
-        sync_options = " ".join(part for part in (existing_options.strip(), "-c timezone=UTC") if part)
-        return create_engine(
-            pg_url,
-            connect_args={"options": sync_options},
-            pool_size=5,
-            max_overflow=0,
-            pool_pre_ping=True,
-            pool_recycle=POSTGRES_POOL_RECYCLE_SECONDS,
+    if not database_url.startswith("postgresql"):
+        raise ValueError(
+            "Prefect flows require a PostgreSQL DATABASE_URL (SQLite is no longer supported)."
         )
-
-    # SQLite with WAL mode and timeout for better concurrency
-    engine = create_engine(
-        database_url,
-        connect_args={
-            "check_same_thread": False,
-            "timeout": 30,
-        },
+    # PostgreSQL - use psycopg3 (psycopg) driver
+    pg_url = database_url.replace("postgresql://", "postgresql+psycopg://", 1)
+    if pg_url.startswith("postgresql+asyncpg://"):
+        pg_url = pg_url.replace("postgresql+asyncpg://", "postgresql+psycopg://", 1)
+    existing_options = make_url(pg_url).query.get("options", "")
+    if isinstance(existing_options, tuple):
+        existing_options = " ".join(existing_options)
+    sync_options = " ".join(part for part in (existing_options.strip(), "-c timezone=UTC") if part)
+    return create_engine(
+        pg_url,
+        connect_args={"options": sync_options},
+        pool_size=5,
+        max_overflow=0,
         pool_pre_ping=True,
+        pool_recycle=POSTGRES_POOL_RECYCLE_SECONDS,
     )
-
-    @event.listens_for(engine, "connect")
-    def set_sqlite_pragma(dbapi_connection, _connection_record):
-        cursor = dbapi_connection.cursor()
-        cursor.execute("PRAGMA journal_mode=WAL")
-        cursor.execute("PRAGMA busy_timeout=30000")
-        cursor.close()
-
-    return engine
 
 
 _prefect_engine = _build_engine(DATABASE_URL)

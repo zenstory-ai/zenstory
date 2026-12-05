@@ -56,8 +56,10 @@ def owner_project(db_session: Session, monkeypatch):
         email_verified=True,
         is_active=True,
     )
+    db_session.add(user)
+    db_session.flush()
     project = Project(name="冗余治理测试", owner_id=user.id, project_type="novel")
-    db_session.add_all([user, project])
+    db_session.add(project)
     db_session.commit()
     db_session.refresh(user)
     db_session.refresh(project)
@@ -774,56 +776,56 @@ def test_content_range_preserves_no_space_delimited_chapter_subtitles(
 
 
 @pytest.mark.unit
-def test_alembic_migration_widens_and_reverts_project_status_columns_on_sqlite(tmp_path):
+def test_alembic_migration_widens_and_reverts_project_status_columns_on_postgres():
     """Verify 20261201_000000_widen_project_status_fields upgrades and downgrades cleanly via real Alembic CLI."""
     import sqlalchemy as sa
 
+    from tests._pg_test_utils import isolated_pg_database_url, to_psycopg_sqlalchemy_url
     from tests.test_models.test_payment_order_migration import _alembic, _version
 
-    db_file = tmp_path / "widen_status.sqlite3"
-    db_url = f"sqlite:///{db_file}"
-    engine = sa.create_engine(db_url)
-    try:
-        with engine.begin() as conn:
-            conn.execute(
-                sa.text(
-                    "CREATE TABLE project ("
-                    "id VARCHAR(36) PRIMARY KEY, "
-                    "summary VARCHAR(4000), "
-                    "current_phase VARCHAR(1000), "
-                    "writing_style VARCHAR(1000), "
-                    "notes VARCHAR(4000)"
-                    ")"
+    with isolated_pg_database_url() as db_url:
+        engine = sa.create_engine(to_psycopg_sqlalchemy_url(db_url))
+        try:
+            with engine.begin() as conn:
+                conn.execute(
+                    sa.text(
+                        "CREATE TABLE project ("
+                        "id VARCHAR(36) PRIMARY KEY, "
+                        "summary VARCHAR(4000), "
+                        "current_phase VARCHAR(1000), "
+                        "writing_style VARCHAR(1000), "
+                        "notes VARCHAR(4000)"
+                        ")"
+                    )
                 )
-            )
-            conn.execute(
-                sa.text(
-                    "INSERT INTO project (id, current_phase, writing_style) "
-                    "VALUES ('p1', 'phase-old', 'style-old')"
+                conn.execute(
+                    sa.text(
+                        "INSERT INTO project (id, current_phase, writing_style) "
+                        "VALUES ('p1', 'phase-old', 'style-old')"
+                    )
                 )
-            )
 
-        _alembic(db_url, "stamp", "20261129_000000")
-        _alembic(db_url, "upgrade", "20261201_000000")
-        assert _version(engine) == "20261201_000000"
+            _alembic(db_url, "stamp", "20261129_000000")
+            _alembic(db_url, "upgrade", "20261201_000000")
+            assert _version(engine) == "20261201_000000"
 
-        with engine.connect() as conn:
-            cols = {c["name"]: c for c in sa.inspect(conn).get_columns("project")}
-            assert getattr(cols["current_phase"]["type"], "length", None) == 2000
-            assert getattr(cols["writing_style"]["type"], "length", None) == 2000
-            row = conn.execute(
-                sa.text("SELECT current_phase, writing_style FROM project WHERE id = 'p1'")
-            ).one()
-            assert row == ("phase-old", "style-old")
+            with engine.connect() as conn:
+                cols = {c["name"]: c for c in sa.inspect(conn).get_columns("project")}
+                assert getattr(cols["current_phase"]["type"], "length", None) == 2000
+                assert getattr(cols["writing_style"]["type"], "length", None) == 2000
+                row = conn.execute(
+                    sa.text("SELECT current_phase, writing_style FROM project WHERE id = 'p1'")
+                ).one()
+                assert row == ("phase-old", "style-old")
 
-        _alembic(db_url, "downgrade", "20261129_000000")
-        assert _version(engine) == "20261129_000000"
+            _alembic(db_url, "downgrade", "20261129_000000")
+            assert _version(engine) == "20261129_000000"
 
-        with engine.connect() as conn:
-            cols = {c["name"]: c for c in sa.inspect(conn).get_columns("project")}
-            assert getattr(cols["current_phase"]["type"], "length", None) == 1000
-            assert getattr(cols["writing_style"]["type"], "length", None) == 1000
-    finally:
-        engine.dispose()
+            with engine.connect() as conn:
+                cols = {c["name"]: c for c in sa.inspect(conn).get_columns("project")}
+                assert getattr(cols["current_phase"]["type"], "length", None) == 1000
+                assert getattr(cols["writing_style"]["type"], "length", None) == 1000
+        finally:
+            engine.dispose()
 
 

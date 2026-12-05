@@ -579,10 +579,9 @@ def create_new_session(
         title=effective_title,
     )
 
-    if _should_offload_session_work(session):
-        new_session = _create_new_session_sync(project_id, user_id, effective_title)
-    else:
-        new_session = _deactivate_and_create_session(session, project_id, user_id, effective_title)
+    # Route is sync `def` (already executed on AnyIO's worker threadpool), so reuse
+    # the request's DB session directly instead of opening a second PG connection.
+    new_session = _deactivate_and_create_session(session, project_id, user_id, effective_title)
 
     log_with_context(
         logger,

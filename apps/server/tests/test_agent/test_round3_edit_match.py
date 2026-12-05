@@ -536,8 +536,11 @@ async def test_event_loop_thread_does_not_block_on_held_write_lock():
         thread.join(5)
 
 
-async def test_edit_file_fails_fast_on_event_loop_when_lock_held():
-    """FileEditor.edit_file 走的就是这条获取路径（SQLite 分支）。"""
+async def test_edit_file_fails_fast_on_event_loop_when_lock_held(monkeypatch):
+    """FileEditor.edit_file 走非 PG 进程内锁路径时的事件循环快速失败保护。"""
+    import database
+
+    monkeypatch.setattr(database, "is_postgres", False)
     file_id = "round3-edit-match-lock-b"
     lock = file_write_lock(file_id)
     release = threading.Event()

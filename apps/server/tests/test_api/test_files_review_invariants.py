@@ -11,11 +11,17 @@ from models import File, Project, User
 @pytest.fixture
 def file_tree(db_session):
     user = User(username="review_files", email="review-files@example.test", hashed_password="unused", email_verified=True)
+    db_session.add(user)
+    db_session.flush()
     project = Project(name="Review files", owner_id=user.id)
+    db_session.add(project)
+    db_session.flush()
     folder = File(project_id=project.id, title="Folder", file_type="folder")
+    db_session.add(folder)
+    db_session.flush()
     root = File(project_id=project.id, title="Root", file_type="draft", order=5)
     nested = File(project_id=project.id, title="Nested", file_type="draft", parent_id=folder.id, order=7)
-    db_session.add_all([user, project, folder, root, nested])
+    db_session.add_all([root, nested])
     db_session.commit()
     return user, project, folder, root, nested
 

@@ -16,11 +16,15 @@ from services.agent_auth_service import generate_api_key, get_agent_user, hash_a
 @pytest.fixture
 def agent_owner(db_session):
     user = User(username="review_agent", email="review-agent@example.test", hashed_password="unused", email_verified=True)
+    db_session.add(user)
+    db_session.flush()
     project = Project(name="Review agent", owner_id=user.id)
     plain_key = generate_api_key()
     key = AgentApiKey(user_id=user.id, key_prefix=plain_key[:8], key_hash=hash_api_key(plain_key), name="Review", scopes=["read", "write"])
+    db_session.add_all([project, key])
+    db_session.flush()
     file = File(project_id=project.id, title="Draft", file_type="draft", content="Original")
-    db_session.add_all([user, project, key, file])
+    db_session.add(file)
     db_session.commit()
     return user, project, key, plain_key, file
 

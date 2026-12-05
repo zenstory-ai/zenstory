@@ -40,8 +40,18 @@ def _service(*frames: str):
 
 
 def _events(session, user_id: str) -> dict[str, ActivationEvent]:
+    session.expire_all()
     rows = session.exec(select(ActivationEvent).where(ActivationEvent.user_id == user_id)).all()
     return {row.event_name: row for row in rows}
+
+
+async def _flush_activation_tasks() -> None:
+    import asyncio
+
+    import api.agent as agent_api
+
+    if agent_api._detached_refund_tasks:
+        await asyncio.gather(*list(agent_api._detached_refund_tasks))
 
 
 @pytest.mark.integration
@@ -55,6 +65,7 @@ async def test_completed_first_round_records_message_and_reply(client, db_sessio
         json={"project_id": project.id, "message": "想写个重生复仇的都市文", "metadata": {"entry": "starter_example"}},
     )
     assert response.status_code == 200 and "event: done" in response.text
+    await _flush_activation_tasks()
 
     events = _events(db_session, user.id)
     assert events[ACTIVATION_EVENT_FIRST_AI_MESSAGE_SENT].event_metadata == {"entry": "starter_example"}
@@ -68,6 +79,7 @@ async def test_completed_first_round_records_message_and_reply(client, db_sessio
         json={"project_id": project.id, "message": "接着写"},
     )
     assert second.status_code == 200
+    await _flush_activation_tasks()
     assert _events(db_session, user.id)[ACTIVATION_EVENT_FIRST_AI_MESSAGE_SENT].event_metadata == {
         "entry": "starter_example"
     }
@@ -87,6 +99,7 @@ async def test_refunded_failure_records_the_message_but_not_a_reply(client, db_s
         json={"project_id": project.id, "message": "写个开头"},
     )
     assert response.status_code == 200
+    await _flush_activation_tasks()
 
     events = _events(db_session, user.id)
     assert events[ACTIVATION_EVENT_FIRST_AI_MESSAGE_SENT].event_metadata == {"entry": "typed"}
@@ -110,6 +123,7 @@ async def test_a_broken_activation_write_never_breaks_the_round(client, db_sessi
     )
     assert response.status_code == 200
     assert "event: done" in response.text
+    await _flush_activation_tasks()
 
 
 def test_the_offloaded_activation_write_swallows_its_own_failures(monkeypatch):

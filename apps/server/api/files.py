@@ -58,7 +58,6 @@ from services.file_tree_rules import (
     restore_deleted_file,
     validate_parent_assignment,
 )
-from utils.file_write_lock import file_write_lock
 from utils.logger import get_logger, log_with_context
 from utils.text_metrics import count_words
 from utils.title_sequence import (
@@ -907,14 +906,6 @@ def update_file(
     change_source = CHANGE_SOURCE_USER
     change_summary = file_data.change_summary or "File updated"
 
-    from database import is_postgres
-
-    # 用户保存必须和 agent 的 edit_file / update_file 走同一条串行化通道。
-    # 上一轮只把 agent↔agent 序列化了，agent↔用户这条更常见的路径没有任何互斥。
-    # SQLite 没有行锁，用同一组进程内条带锁；PG 上互斥由 _load_file_for_write
-    # 里的 FOR NO KEY UPDATE 行锁提供，不再叠加进程内锁（与 agent 侧一致）。
-    lock_ctx = contextlib.nullcontext() if is_postgres else file_write_lock(file_id)
-
     content_changed = False
     version_quota_exceeded = False
 
@@ -926,7 +917,8 @@ def update_file(
         verify_project_ownership(target.project_id, current_user, session)
         lock_project_for_files(session, target.project_id, exclusive=True)
 
-    with lock_ctx:
+    # PostgreSQL FOR NO KEY UPDATE row lock in _load_file_for_write serializes with agent edits.
+    with contextlib.nullcontext():
         file = _load_file_for_write(session, file_id)
         if not file or file.is_deleted:
             raise APIException(error_code=ErrorCode.FILE_NOT_FOUND, status_code=404)
@@ -1194,10 +1186,7 @@ def delete_file(
     verify_project_ownership(file.project_id, current_user, session)
 
     lock_project_for_files(session, file.project_id, exclusive=True)
-    from database import is_postgres
-
-    lock_ctx = contextlib.nullcontext() if is_postgres else file_write_lock(file_id)
-    with lock_ctx:
+    with contextlib.nullcontext():
         file = _load_file_for_write(session, file_id, defer_content=True)
         if not file:
             raise APIException(error_code=ErrorCode.FILE_NOT_FOUND, status_code=404)
@@ -1291,10 +1280,7 @@ def move_file(
     verify_project_ownership(file.project_id, current_user, session)
 
     lock_project_for_files(session, file.project_id, exclusive=True)
-    from database import is_postgres
-
-    lock_ctx = contextlib.nullcontext() if is_postgres else file_write_lock(file_id)
-    with lock_ctx:
+    with contextlib.nullcontext():
         file = _load_file_for_write(session, file_id)
         if not file or file.is_deleted:
             raise APIException(error_code=ErrorCode.FILE_NOT_FOUND, status_code=404)
@@ -1348,8 +1334,6 @@ def reorder_files(
     if len(set(request.ordered_ids)) != len(request.ordered_ids):
         raise APIException(error_code=ErrorCode.VALIDATION_ERROR, status_code=400)
 
-    from database import is_postgres
-
     lock_project_for_files(session, project_id)
     verify_project_ownership(project_id, current_user, session)
     # Lock order is independent of request order; omitted siblings stay untouched.
@@ -1358,9 +1342,8 @@ def reorder_files(
         .options(defer(File.content))
         .where(File.project_id == project_id, File.id.in_(request.ordered_ids))
         .order_by(File.id)
+        .with_for_update(key_share=True)
     )
-    if is_postgres:
-        query = query.with_for_update(key_share=True)
     requested_files = {
         file.id: file
         for file in session.exec(query.execution_options(populate_existing=True)).all()

@@ -24,11 +24,15 @@ STAMP = datetime(2026, 1, 2, 0, 0, 0, 123456, tzinfo=UTC)
 @pytest.fixture
 def conditional_file(db_session):
     user = User(username="conditional-owner", email="conditional-owner@example.test", hashed_password="unused", email_verified=True)
+    db_session.add(user)
+    db_session.flush()
     project = Project(name="Conditional writes", owner_id=user.id)
     plain_key = generate_api_key()
     key = AgentApiKey(user_id=user.id, key_prefix=plain_key[:8], key_hash=hash_api_key(plain_key), name="Conditional", scopes=["read", "write"])
+    db_session.add_all([project, key])
+    db_session.flush()
     file = File(project_id=project.id, title="Draft", file_type="draft", content="Original", updated_at=STAMP)
-    db_session.add_all([user, project, key, file])
+    db_session.add(file)
     db_session.commit()
     return file, {"X-Agent-API-Key": plain_key}
 
@@ -147,6 +151,7 @@ async def test_conditional_write_preserves_access_errors_before_conflict(client,
     if cross_owner:
         other = User(username="other-owner", email="other-owner@example.test", hashed_password="unused")
         db_session.add(other)
+        db_session.flush()
         project = db_session.get(Project, file.project_id)
         project.owner_id = other.id
         db_session.add(project)
