@@ -4,7 +4,7 @@
 
 ## Setup
 
-Install Docker and act using the [act installation guide](https://nektosact.com/installation/index.html). The checked-in `.actrc` maps `ubuntu-latest` to `node:20-bookworm`, loads root `.env.test`, and chooses `linux/amd64`.
+Install Docker and act using the [act installation guide](https://nektosact.com/installation/index.html). Pass `-P ubuntu-latest=node:20-bookworm --container-architecture linux/amd64 --env-file .env.test` (or put those defaults in a local `.actrc`).
 
 Create a dedicated `.env.test` containing synthetic test settings. Do not copy credentials or a production environment into it. The mapped container image and host must still support each job's actions and services.
 

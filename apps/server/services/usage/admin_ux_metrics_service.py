@@ -1135,7 +1135,7 @@ def _query_device_split(
                             ELSE 'previous'
                         END AS period_key,
                         ae.user_id,
-                        (ae.event_metadata::jsonb ->> 'is_mobile')::boolean AS is_mobile
+                        (ae.event_metadata ->> 'is_mobile')::boolean AS is_mobile
                     FROM activation_event ae
                     JOIN "user" u ON u.id = ae.user_id
                     WHERE u.is_superuser IS FALSE
@@ -1144,7 +1144,7 @@ def _query_device_split(
                           OR (ae.created_at >= :curr_start AND ae.created_at < :curr_end)
                       )
                       AND ae.event_metadata IS NOT NULL
-                      AND jsonb_typeof(ae.event_metadata::jsonb -> 'is_mobile') = 'boolean'
+                      AND json_typeof(ae.event_metadata -> 'is_mobile') = 'boolean'
                     ORDER BY period_key, ae.user_id, ae.created_at DESC, ae.id DESC
                 )
                 SELECT
@@ -1556,22 +1556,27 @@ def list_chat_feedback_votes(
         # Fast path: drive counts and voted message_ids from narrow chat_message_ux_summary
         # (zero TOAST scans of unvoted assistant messages), then hydrate ONLY the voted IDs
         # matching the filter plus any un-backfilled legacy rows.
-        summary_vote_rows = list(
-            session.exec(
-                select(
-                    ChatMessageUxSummary.message_id,
-                    ChatMessageUxSummary.feedback_vote,
-                    ChatMessageUxSummary.feedback_preset,
-                )
-                .join(ChatSession, ChatSession.id == ChatMessageUxSummary.session_id)
-                .join(User, User.id == ChatSession.user_id)
-                .where(
-                    User.is_superuser.is_(False),
-                    ChatMessageUxSummary.created_at >= start,
-                    ChatMessageUxSummary.created_at < end,
-                    ChatMessageUxSummary.feedback_vote.is_not(None),
-                )
-            ).all()
+        has_summary_table = has_chat_message_ux_summary_table(session.connection())
+        summary_vote_rows = (
+            list(
+                session.exec(
+                    select(
+                        ChatMessageUxSummary.message_id,
+                        ChatMessageUxSummary.feedback_vote,
+                        ChatMessageUxSummary.feedback_preset,
+                    )
+                    .join(ChatSession, ChatSession.id == ChatMessageUxSummary.session_id)
+                    .join(User, User.id == ChatSession.user_id)
+                    .where(
+                        User.is_superuser.is_(False),
+                        ChatMessageUxSummary.created_at >= start,
+                        ChatMessageUxSummary.created_at < end,
+                        ChatMessageUxSummary.feedback_vote.is_not(None),
+                    )
+                ).all()
+            )
+            if has_summary_table
+            else []
         )
 
         if summary_vote_rows:
@@ -1588,16 +1593,18 @@ def list_chat_feedback_votes(
                 if vote == "all" or fb_vote == vote:
                     filtered_summary_ids.append(msg_id)
 
-            # Hydrate only the filtered voted IDs via PK lookup (hot first, cold only for remainder).
+            # Hydrate only the filtered voted IDs via chunked PK lookup (hot first, cold for remainder).
             remaining_ids = list(filtered_summary_ids)
             for model in models_to_scan:
                 if not remaining_ids:
                     break
-                _, _, _, entries_part, batch_seen = _scan_model_votes(
-                    model, (col(model.id).in_(remaining_ids),)
-                )
-                entries.extend(entries_part)
-                seen_message_ids.update(batch_seen)
+                for offset in range(0, len(remaining_ids), _MISSING_ID_CHUNK_SIZE):
+                    id_chunk = remaining_ids[offset : offset + _MISSING_ID_CHUNK_SIZE]
+                    _, _, _, entries_part, batch_seen = _scan_model_votes(
+                        model, (col(model.id).in_(id_chunk),)
+                    )
+                    entries.extend(entries_part)
+                    seen_message_ids.update(batch_seen)
                 remaining_ids = [mid for mid in remaining_ids if mid not in seen_message_ids]
 
             # Record all summary IDs as seen so un-backfilled check below never double-counts.

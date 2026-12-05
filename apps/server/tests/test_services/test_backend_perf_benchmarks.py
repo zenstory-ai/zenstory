@@ -658,3 +658,209 @@ def test_12_postgres_performance_indexes_registered():
     ]
     for name in expected:
         assert f"CREATE INDEX IF NOT EXISTS {name}" in joined
+    assert "ON payment_order (user_id, paid_at)" in joined
+
+
+def test_13_process_table_cache_isolation_destructive_only_cte_and_gc():
+    """Hardening regressions for process_table_cache:
+    - activation_event INSERT never wipes the monotonic recorded-events cache
+    - DELETE FROM activation_event DOES invalidate it
+    - Unrelated begin_nested() savepoint rollback never wipes announcement/plan caches
+    - Writable CTEs (WITH ... UPDATE) invalidate affected caches
+    - Post-commit re-invalidation evicts stale values re-cached before COMMIT
+    - Engine GC evicts all cached entries via weakref.finalize
+    """
+    import gc
+
+    from services.features.activation_event_service import _recorded_events_cache
+
+    clear_recorded_events_cache()
+    engine = _fresh_engine()
+    with Session(engine) as s:
+        s.add(User(id="u1", username="u1", email="u1@e.com", hashed_password="x"))
+        s.add(User(id="u2", username="u2", email="u2@e.com", hashed_password="x"))
+        s.add(AnnouncementConfig(id=ANNOUNCEMENT_CONFIG_ID, enabled=True, title="Init", description="Body"))
+        s.commit()
+
+        # Populate monotonic cache for u1, then insert a NEW event for u2:
+        # u2's INSERT must NOT wipe u1 from _recorded_events_cache!
+        activation_event_service.record_once_best_effort(s, user_id="u1", event_name="signup_success")
+        activation_event_service.record_once_best_effort(s, user_id="u2", event_name="signup_success")
+        with _count_sql(engine) as q_hit:
+            activation_event_service.record_once_best_effort(s, user_id="u1", event_name="signup_success")
+            activation_event_service.record_once_best_effort(s, user_id="u2", event_name="signup_success")
+        assert q_hit["count"] == 0
+
+        # DELETE FROM activation_event MUST still invalidate the monotonic cache.
+        s.exec(text("DELETE FROM activation_event WHERE user_id = 'u1'"))
+        s.commit()
+        with _count_sql(engine) as q_after_del:
+            activation_event_service.record_once_best_effort(s, user_id="u1", event_name="signup_success")
+        assert q_after_del["count"] > 0
+
+        # Warm announcement cache, then roll back an UNRELATED savepoint -> cache stays hot!
+        assert get_enabled_announcement(s).title == "Init"
+        try:
+            with s.begin_nested():
+                s.exec(text("SELECT 1"))
+                raise RuntimeError("unrelated savepoint abort")
+        except RuntimeError:
+            pass
+        with _count_sql(engine) as q_sp:
+            assert get_enabled_announcement(s).title == "Init"
+        assert q_sp["count"] == 0
+
+        # Writable CTE must invalidate announcement cache.
+        s.exec(
+            text(
+                "WITH target AS (SELECT id FROM announcement_config) "
+                "UPDATE announcement_config SET title = 'ViaCTE' WHERE id IN (SELECT id FROM target)"
+            )
+        )
+        s.commit()
+        assert get_enabled_announcement(s).title == "ViaCTE"
+
+        # Simulate READ COMMITTED pre-commit stale re-cache: write uncommitted, re-warm cache
+        # with stale data before commit, then commit -> post-commit hook must evict it.
+        s.exec(text("UPDATE announcement_config SET title = 'PostCommit'"))
+        from services.features import announcement_service as ann_mod
+        from services.infra.process_table_cache import engine_cache_key
+
+        ekey = engine_cache_key(s)
+        stale = AnnouncementConfig(id=ANNOUNCEMENT_CONFIG_ID, enabled=True, title="StaleBeforeCommit", description="Body")
+        ann_mod._announcement_cache[ekey] = (1e18, stale)
+        s.commit()
+        assert ekey not in ann_mod._announcement_cache
+        assert get_enabled_announcement(s).title == "PostCommit"
+
+    # Engine GC must evict its entries via weakref.finalize.
+    def _populate_ephemeral_engine() -> int:
+        ephemeral_engine = _fresh_engine()
+        with Session(ephemeral_engine) as es:
+            es.add(User(id="egc", username="egc", email="egc@e.com", hashed_password="x"))
+            es.commit()
+            activation_event_service.record_once_best_effort(es, user_id="egc", event_name="signup_success")
+            key = engine_cache_key(es)
+        ephemeral_engine.dispose()
+        return key
+
+    ephemeral_key = _populate_ephemeral_engine()
+    gc.collect()
+    assert not any(k[0] == ephemeral_key for k in _recorded_events_cache)
+
+
+def test_14_official_skills_cache_returns_isolated_clones():
+    engine = _fresh_engine()
+    with Session(engine) as s:
+        s.add(User(id="u1", username="u1", email="u1@e.com", hashed_password="x"))
+        s.add(
+            PublicSkill(
+                id="os1",
+                name="Official One",
+                description="Desc",
+                instructions="Secret",
+                category="writing",
+                source="official",
+                status="approved",
+            )
+        )
+        s.commit()
+
+        first = list_active_official_skills(s, "u1")
+        assert first[0][0].name == "Official One"
+        first[0][0].name = "MUTATED_BY_CALLER"
+
+        second = list_active_official_skills(s, "u1")
+        assert second[0][0].name == "Official One"
+        assert second[0][0] is not first[0][0]
+
+
+def test_15_feedback_votes_missing_summary_table_and_chunked_ids():
+    engine = _fresh_engine()
+    now = datetime(2026, 12, 4, 12, 0, 0)
+    with Session(engine) as s:
+        s.add(User(id="u1", username="u1", email="u1@e.com", hashed_password="x", is_superuser=False))
+        s.add(Project(id="p1", name="P1", owner_id="u1", is_deleted=False))
+        s.add(ChatSession(id="cs1", project_id="p1", user_id="u1", title="S1"))
+        # 520 voted messages (> _MISSING_ID_CHUNK_SIZE=500) to exercise chunked PK hydration.
+        for i in range(520):
+            mid = f"m-{i:04d}"
+            t = now - timedelta(minutes=i + 1)
+            s.add(
+                ChatMessage(
+                    id=mid,
+                    session_id="cs1",
+                    role="assistant",
+                    content=f"reply {i}",
+                    message_metadata=json.dumps({"feedback": {"vote": "up", "comment": ""}}),
+                    created_at=t,
+                )
+            )
+            s.add(
+                ChatMessageUxSummary(
+                    message_id=mid,
+                    session_id="cs1",
+                    created_at=t,
+                    round_category="normal",
+                    feedback_vote="up",
+                    feedback_preset=None,
+                )
+            )
+        s.commit()
+
+        # Chunked summary fast path
+        res = list_chat_feedback_votes(s, days=7, vote="up", page=1, page_size=20, now=now)
+        assert res["summary"]["up"] == 520
+        assert res["total"] == 520
+        assert len(res["items"]) == 20
+
+        # Fallback when chat_message_ux_summary table is absent
+        with patch(
+            "services.usage.admin_ux_metrics_service.has_chat_message_ux_summary_table",
+            return_value=False,
+        ):
+            fallback = list_chat_feedback_votes(s, days=7, vote="up", page=1, page_size=10, now=now)
+            assert fallback["summary"]["up"] == 520
+            assert len(fallback["items"]) == 10
+
+
+def test_16_non_agent_async_routes_use_run_in_threadpool_not_asyncio_to_thread():
+    """Verify request-session offloads use run_in_threadpool (abandon_on_cancel=False)."""
+    for mod in (auth_api, verification_api, public_skills_api, skills_api):
+        source = inspect.getsource(mod)
+        assert "asyncio.to_thread" not in source, f"{mod.__name__} must use run_in_threadpool"
+
+
+def test_17_batch_import_sqlite_savepoint_rolls_back_auto_created_folder_on_error():
+    """Regression: batch_import_materials uses begin_file_creation_savepoint on SQLite
+    so an auto-created folder does not leak into DB when the item fails mid-import."""
+    from sqlmodel import select as sm_select
+
+    from core.error_codes import ErrorCode
+    from core.error_handler import APIException
+
+    engine = _fresh_engine()
+    now = datetime(2026, 12, 4, 12, 0, 0)
+    with Session(engine) as s:
+        u = User(id="u1", username="u1", email="u1@e.com", hashed_password="x")
+        p = Project(id="p1", name="P1", owner_id="u1", is_deleted=False)
+        nov = Novel(id=1, user_id="u1", title="Novel 1", author="Auth", created_at=now)
+        s.add_all([u, p, nov])
+        s.add(Character(id=11, novel_id=1, name="Hero", description="brave"))
+        s.commit()
+
+        req = BatchImportRequest(
+            project_id="p1",
+            items=[BatchImportItem(novel_id=1, entity_type="characters", entity_id=11)],
+        )
+        with patch.object(
+            FileVersionService,
+            "create_initial_version",
+            side_effect=APIException(error_code=ErrorCode.VALIDATION_ERROR, status_code=422),
+        ):
+            res = materials_import_api.batch_import_materials(request=req, current_user=u, session=s)
+
+        assert res.results == []
+        assert res.failed_count == 1
+        remaining_files = s.exec(sm_select(File).where(File.project_id == "p1")).all()
+        assert remaining_files == []

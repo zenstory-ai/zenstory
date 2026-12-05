@@ -112,7 +112,11 @@ def clear_recorded_events_cache() -> None:
         _recorded_events_cache.clear()
 
 
-register_table_cache_invalidator("activation_event", _invalidate_recorded_events_for_engine)
+register_table_cache_invalidator(
+    "activation_event",
+    _invalidate_recorded_events_for_engine,
+    destructive_only=True,
+)
 
 
 def _cache_key(session: Session, user_id: str, event_name: str) -> tuple[int, str, str]:

@@ -9,10 +9,10 @@ Provides FastAPI router for public skill discovery:
 - DELETE /public-skills/{id}/remove - Remove from user's collection
 """
 
-import asyncio
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, Query
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from sqlalchemy import case, delete, literal, update
 from sqlalchemy.exc import IntegrityError
@@ -478,7 +478,7 @@ async def add_skill_to_collection(
     current_user: User = Depends(get_current_active_user),
 ) -> AddSkillResponse:
     """Add a public skill to user's collection (offloads sync DB work off the event loop)."""
-    return await asyncio.to_thread(_add_skill_to_collection_sync, skill_id, session, current_user)
+    return await run_in_threadpool(_add_skill_to_collection_sync, skill_id, session, current_user)
 
 
 def _remove_skill_from_collection_sync(
@@ -566,4 +566,4 @@ async def remove_skill_from_collection(
     current_user: User = Depends(get_current_active_user),
 ) -> AddSkillResponse:
     """Remove a public skill from user's collection (offloads sync DB work off the event loop)."""
-    return await asyncio.to_thread(_remove_skill_from_collection_sync, skill_id, session, current_user)
+    return await run_in_threadpool(_remove_skill_from_collection_sync, skill_id, session, current_user)

@@ -1,13 +1,13 @@
 """
 Authentication API endpoints
 """
-import asyncio
 import logging
 import os
 from datetime import datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Request, status
+from fastapi.concurrency import run_in_threadpool
 from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_serializer, field_validator
 from sqlalchemy import delete, or_
@@ -385,11 +385,11 @@ async def register(
             )
         return resolved_username
 
-    username = await asyncio.to_thread(_validate_and_reserve_username)
+    username = await run_in_threadpool(_validate_and_reserve_username)
 
     # Create new user with email_verified=False
     # bcrypt is CPU-bound (~0.3s); keep it off the event loop.
-    hashed_password = await asyncio.to_thread(hash_password, request.password)
+    hashed_password = await run_in_threadpool(hash_password, request.password)
     new_user = User(
         username=username,
         email=normalized_email,
@@ -400,18 +400,18 @@ async def register(
     session.add(new_user)
     # Reserve uniqueness before sending, but keep a rejected recipient out of
     # the database and avoid committing any subscription side effects.
-    await asyncio.to_thread(session.flush)
+    await run_in_threadpool(session.flush)
     try:
         # An abandoned correction may have left code/cooldown under this address.
         # Keep the unique reservation until no former owner code can verify it.
         await clear_registration_verification(normalized_email)
     except Exception:
-        await asyncio.to_thread(session.rollback)
+        await run_in_threadpool(session.rollback)
         raise APIException(error_code=ErrorCode.AUTH_RESEND_FAILED, status_code=503) from None
     try:
         success, error = await send_verification_code(normalized_email, language=request.language or "zh")
     except InvalidRecipientError:
-        await asyncio.to_thread(session.rollback)
+        await run_in_threadpool(session.rollback)
         raise APIException(error_code=ErrorCode.AUTH_EMAIL_UNDELIVERABLE, status_code=400) from None
 
     def _finalize_registration() -> None:
@@ -441,7 +441,7 @@ async def register(
                 error_type=type(e).__name__,
             )
 
-    await asyncio.to_thread(_finalize_registration)
+    await run_in_threadpool(_finalize_registration)
 
     if not success:
         # Keep registration successful to avoid "account created but API failed" inconsistency.
@@ -456,7 +456,8 @@ async def register(
         )
 
     # Activation milestone: signup completed.
-    activation_event_service.record_once_best_effort(
+    await run_in_threadpool(
+        activation_event_service.record_once_best_effort,
         session,
         user_id=new_user.id,
         event_name=ACTIVATION_EVENT_SIGNUP_SUCCESS,
@@ -481,11 +482,11 @@ async def change_registration_email(
     session: Session = Depends(get_session),
 ):
     if _is_auth_rate_limit_enabled():
-        await asyncio.to_thread(
+        await run_in_threadpool(
             _enforce_auth_rate_limit, http_request=http_request, key="registration_email_ip",
             max_requests=10, window_seconds=600, endpoint="registration-email",
         )
-        await asyncio.to_thread(
+        await run_in_threadpool(
             _enforce_auth_rate_limit,
             http_request=http_request, key=f"registration_email:{normalize_email_identity(str(request.email))}",
             max_requests=5, window_seconds=600, endpoint="registration-email", include_client_ip=False,
@@ -881,7 +882,7 @@ async def get_current_user_info(
     - Requires authentication
     - Returns current user profile
     """
-    return await asyncio.to_thread(_user_response, session, current_user)
+    return await run_in_threadpool(_user_response, session, current_user)
 
 
 @router.put("/me", response_model=UserResponse)
@@ -1020,7 +1021,7 @@ async def request_password_reset(
                 error_code=ErrorCode.AUTH_PASSWORD_RESET_TOO_MANY_REQUESTS,
             )
 
-        await asyncio.to_thread(_enforce_reset_request_limits)
+        await run_in_threadpool(_enforce_reset_request_limits)
 
     await password_reset_service.request_reset(
         session,
@@ -1049,7 +1050,7 @@ async def confirm_password_reset(
     rejected); the user then logs in with the new password.
     """
     if _is_auth_rate_limit_enabled():
-        await asyncio.to_thread(
+        await run_in_threadpool(
             _enforce_auth_rate_limit,
             http_request=http_request,
             key="auth_password_reset_confirm_ip",

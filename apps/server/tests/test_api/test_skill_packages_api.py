@@ -518,13 +518,13 @@ async def test_import_parses_package_in_worker_thread(client: AsyncClient, db_se
 
     _user, headers = await _login(client, db_session, "pkg_to_thread")
     offloaded: list[object] = []
-    real_to_thread = skills_api.asyncio.to_thread
+    real_run_in_threadpool = skills_api.run_in_threadpool
 
-    async def spy_to_thread(func, /, *args, **kwargs):
+    async def spy_run_in_threadpool(func, /, *args, **kwargs):
         offloaded.append(func)
-        return await real_to_thread(func, *args, **kwargs)
+        return await real_run_in_threadpool(func, *args, **kwargs)
 
-    monkeypatch.setattr(skills_api.asyncio, "to_thread", spy_to_thread)
+    monkeypatch.setattr(skills_api, "run_in_threadpool", spy_run_in_threadpool)
 
     response = await _import(client, headers, "SKILL.md", SKILL_MD.encode())
 

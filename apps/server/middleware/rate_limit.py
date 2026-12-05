@@ -2,18 +2,18 @@
 Rate Limiting - Simple in-memory rate limiter with proxy support.
 """
 
-import contextlib
 import logging
 import math
 import os
 import time
-import weakref
 from collections import defaultdict
 from functools import lru_cache
 from ipaddress import IPv4Network, IPv6Network, ip_address, ip_network
 from threading import Lock
 
+import redis
 from fastapi import Depends, HTTPException, Request, status
+from redis.commands.core import Script as RedisScript
 
 from config.datetime_utils import (
     beijing_date,
@@ -256,25 +256,28 @@ else
 end
 return count
 """
-_redis_rate_limit_scripts_lock = Lock()
-_redis_rate_limit_scripts: weakref.WeakKeyDictionary[object, object] = weakref.WeakKeyDictionary()
+# Stateless module-level Lua script (pre-encoded bytes -> no client reference,
+# no WeakKeyDictionary reference cycle, 1-RTT EVALSHA with automatic SCRIPT LOAD).
+_RATE_LIMIT_LUA_SCRIPT = RedisScript(None, _RATE_LIMIT_LUA.encode("utf-8"))
 
 
-def _get_rate_limit_lua_script(client: object):
+def _eval_rate_limit_lua(client: object, redis_key: str, window_seconds: int) -> int | None:
+    if isinstance(client, redis.Redis):
+        raw_count = _RATE_LIMIT_LUA_SCRIPT(
+            keys=[redis_key],
+            args=[window_seconds],
+            client=client,
+        )
+        return int(raw_count[0] if isinstance(raw_count, (list, tuple)) else raw_count)
+
     register_script = getattr(client, "register_script", None)
-    if not callable(register_script):
-        return None
-    with _redis_rate_limit_scripts_lock:
-        try:
-            script = _redis_rate_limit_scripts.get(client)
-        except TypeError:
-            script = None
-        if script is not None:
-            return script
-        script = register_script(_RATE_LIMIT_LUA)
-        with contextlib.suppress(TypeError):
-            _redis_rate_limit_scripts[client] = script
-        return script
+    if callable(register_script):
+        raw_count = register_script(_RATE_LIMIT_LUA)(
+            keys=[redis_key],
+            args=[window_seconds],
+        )
+        return int(raw_count[0] if isinstance(raw_count, (list, tuple)) else raw_count)
+    return None
 
 
 def _check_rate_limit_redis(
@@ -294,11 +297,8 @@ def _check_rate_limit_redis(
         client = get_redis_client()
         redis_key = _build_redis_rate_key(rate_key)
 
-        script = _get_rate_limit_lua_script(client)
-        if script is not None:
-            raw_count = script(keys=[redis_key], args=[window_seconds])
-            current_count = int(raw_count[0] if isinstance(raw_count, (list, tuple)) else raw_count)
-        else:
+        current_count = _eval_rate_limit_lua(client, redis_key, window_seconds)
+        if current_count is None:
             current_count = int(client.incr(redis_key))
             if current_count == 1:
                 client.expire(redis_key, window_seconds)

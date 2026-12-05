@@ -18,7 +18,7 @@ from models import User
 from models.file_model import MAX_FILE_TITLE_LENGTH
 from services.core.auth_service import get_current_active_user
 from services.features.file_version_service import get_file_version_service
-from services.file_tree_rules import lock_project_for_files
+from services.file_tree_rules import begin_file_creation_savepoint, lock_project_for_files
 from utils.logger import get_logger
 
 from .helpers import _get_novel_or_404
@@ -326,7 +326,7 @@ def batch_import_materials(
     for item in request.items:
         created_folder_title: str | None = None
         try:
-            with session.begin_nested():
+            with begin_file_creation_savepoint(session):
                 novel = authorized_novels.get(item.novel_id)
                 if novel is None:
                     raise APIException(error_code=ErrorCode.NOT_AUTHORIZED, status_code=403)
