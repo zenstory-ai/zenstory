@@ -7,7 +7,11 @@ from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING, Any
 
 from agent.constants import CONTENT_FILE_TYPES
-from agent.core.author_facing_text import AgentTextShaper
+from agent.core.author_facing_text import (
+    AgentTextShaper,
+    format_localized_titles,
+    resolve_copy_language,
+)
 from agent.core.workflow_events import StreamEvent, StreamEventType
 from agent.runtime.guards.events import parse_mcp_tool_payload
 from utils.logger import get_logger
@@ -49,17 +53,107 @@ WRAP_UP_SELF_CHECK_SKIPPED_FALLBACK_EN = (
     "\n\nThe text is saved; this round ran short of time before an extra self-check pass."
 )
 
+_WRAP_UP_TEXT_BY_LANG: dict[str, str] = {
+    "zh": WRAP_UP_TEXT,
+    "zh-TW": "\n\n這一輪的時間快用完了，先停在這裡；回覆「繼續」我接著做。",
+    "en": WRAP_UP_TEXT_EN,
+    "id": '\n\nWaktu giliran ini hampir habis, jadi saya berhenti di sini dulu. Balas "lanjut" agar saya meneruskannya.',
+    "pt": '\n\nO tempo desta rodada está quase acabando, então vou parar por aqui. Responda "continuar" para eu prosseguir.',
+    "es": '\n\nSe está acabando el tiempo de esta ronda, así que me detengo aquí. Responde "continuar" y seguiré.',
+    "ja": "\n\nこのターンの制限時間が近づいたため、いったんここで止めます。「続けて」と返信いただければ再開します。",
+    "ko": '\n\n이번 턴의 시간이 거의 다 되어 여기서 멈춥니다. "계속"이라고 답장해 주시면 이어서 진행하겠습니다.',
+    "vi": '\n\nLượt này sắp hết thời gian nên tôi tạm dừng tại đây. Hãy nhắn "tiếp tục" để tôi làm tiếp.',
+}
+_WRAP_UP_NO_MESSAGES_BY_LANG: dict[str, str] = {
+    "zh": WRAP_UP_TEXT_NO_MESSAGES_LEFT,
+    "zh-TW": "\n\n這一輪的時間快用完了，先停在這裡，已經寫好的內容都保留了。",
+    "en": WRAP_UP_TEXT_NO_MESSAGES_LEFT_EN,
+    "id": "\n\nWaktu giliran ini hampir habis, jadi saya berhenti di sini; semua yang sudah ditulis tetap tersimpan.",
+    "pt": "\n\nO tempo desta rodada está quase acabando, então vou parar por aqui; tudo o que foi escrito até agora foi mantido.",
+    "es": "\n\nSe está acabando el tiempo de esta ronda, así que me detengo aquí; todo lo escrito hasta ahora se conserva.",
+    "ja": "\n\nこのターンの制限時間が近づいたため、いったんここで止めます。これまでに書いた内容はすべて保持されています。",
+    "ko": "\n\n이번 턴의 시간이 거의 다 되어 여기서 멈춥니다. 지금까지 작성한 내용은 모두 보존되었습니다.",
+    "vi": "\n\nLượt này sắp hết thời gian nên tôi tạm dừng tại đây; toàn bộ nội dung đã viết đều được giữ lại.",
+}
+_WRAP_UP_SELF_CHECK_SKIPPED_BY_LANG: dict[str, str] = {
+    "zh": WRAP_UP_SELF_CHECK_SKIPPED_TEXT,
+    "zh-TW": "\n\n{named}已儲存；這一輪時間快到了，沒有再做一輪自查。",
+    "en": WRAP_UP_SELF_CHECK_SKIPPED_TEXT_EN,
+    "id": "\n\n{named} telah disimpan; waktu giliran ini hampir habis sehingga pemeriksaan mandiri tambahan dilewati.",
+    "pt": "\n\n{named} salvo; o tempo desta rodada estava quase no fim antes de uma revisão extra.",
+    "es": "\n\n{named} guardado; el tiempo de esta ronda se agotó antes de hacer una autorrevisión adicional.",
+    "ja": "\n\n{named}を保存しました。このターンの制限時間が近づいたため、追加の自己チェックは省略しました。",
+    "ko": "\n\n{named}을(를) 저장했습니다. 이번 턴 시간이 부족해 추가 자체 점검은 생략했습니다.",
+    "vi": "\n\nĐã lưu {named}; lượt này sắp hết thời gian nên bỏ qua bước tự kiểm tra bổ sung.",
+}
+_WRAP_UP_SELF_CHECK_SKIPPED_FALLBACK_BY_LANG: dict[str, str] = {
+    "zh": WRAP_UP_SELF_CHECK_SKIPPED_FALLBACK,
+    "zh-TW": "\n\n正文已儲存；這一輪時間快到了，沒有再做一輪自查。",
+    "en": WRAP_UP_SELF_CHECK_SKIPPED_FALLBACK_EN,
+    "id": "\n\nTeks telah disimpan; waktu giliran ini hampir habis sehingga pemeriksaan mandiri tambahan dilewati.",
+    "pt": "\n\nO texto foi salvo; o tempo desta rodada estava quase no fim antes de uma revisão extra.",
+    "es": "\n\nEl texto se ha guardado; el tiempo de esta ronda se agotó antes de hacer una autorrevisión adicional.",
+    "ja": "\n\n本文を保存しました。このターンの制限時間が近づいたため、追加の自己チェックは省略しました。",
+    "ko": "\n\n본문을 저장했습니다. 이번 턴 시간이 부족해 추가 자체 점검은 생략했습니다.",
+    "vi": "\n\nNội dung đã được lưu; lượt này sắp hết thời gian nên bỏ qua bước tự kiểm tra bổ sung.",
+}
+_COLLAB_CAP_NAMED_CONTINUE: dict[str, str] = {
+    "zh": "\n\n本轮已保存{named}；已达到单轮连续运行上限（{max_runs} 次），先停在这里。回复「继续」我接着完成剩余部分。",
+    "zh-TW": "\n\n本輪已儲存{named}；已達到單輪連續執行上限（{max_runs} 次），先停在這裡。回覆「繼續」我接著完成剩餘部分。",
+    "en": '\n\nSaved {named}; reached the per-round run limit ({max_runs}), so I\'m stopping here. Reply "continue" and I\'ll finish the rest.',
+    "id": '\n\nMenyimpan {named}; batas eksekusi per giliran ({max_runs}) tercapai, jadi saya berhenti di sini. Balas "lanjut" untuk menyelesaikan sisanya.',
+    "pt": '\n\nSalvo {named}; o limite de execuções por rodada ({max_runs}) foi atingido, então vou parar por aqui. Responda "continuar" para eu concluir o restante.',
+    "es": '\n\nSe guardó {named}; se alcanzó el límite de ejecuciones por ronda ({max_runs}), así que me detengo aquí. Responde "continuar" para terminar el resto.',
+    "ja": "\n\n{named}を保存しました。1ターンの連続実行上限（{max_runs}回）に達したため、ここで止めます。「続けて」と返信いただければ残りを進めます。",
+    "ko": '\n\n{named}을(를) 저장했습니다. 한 턴 연속 실행 상한({max_runs}회)에 도달해 여기서 멈춥니다. "계속"이라고 답장해 주시면 나머지를 마무리하겠습니다.',
+    "vi": '\n\nĐã lưu {named}; đã đạt giới hạn số lần chạy mỗi lượt ({max_runs}) nên tôi tạm dừng tại đây. Hãy nhắn "tiếp tục" để tôi hoàn thành phần còn lại.',
+}
+_COLLAB_CAP_NAMED_NO_LEFT: dict[str, str] = {
+    "zh": "\n\n本轮已保存{named}；已达到单轮连续运行上限（{max_runs} 次），先停在这里。",
+    "zh-TW": "\n\n本輪已儲存{named}；已達到單輪連續執行上限（{max_runs} 次），先停在這裡。",
+    "en": "\n\nSaved {named}; reached the per-round run limit ({max_runs}), so I'm stopping here.",
+    "id": "\n\nMenyimpan {named}; batas eksekusi per giliran ({max_runs}) tercapai, jadi saya berhenti di sini.",
+    "pt": "\n\nSalvo {named}; o limite de execuções por rodada ({max_runs}) foi atingido, então vou parar por aqui.",
+    "es": "\n\nSe guardó {named}; se alcanzó el límite de ejecuciones por ronda ({max_runs}), así que me detengo aquí.",
+    "ja": "\n\n{named}を保存しました。1ターンの連続実行上限（{max_runs}回）に達したため、ここで止めます。",
+    "ko": "\n\n{named}을(를) 저장했습니다. 한 턴 연속 실행 상한({max_runs}회)에 도달해 여기서 멈춥니다.",
+    "vi": "\n\nĐã lưu {named}; đã đạt giới hạn số lần chạy mỗi lượt ({max_runs}) nên tôi tạm dừng tại đây.",
+}
+_COLLAB_CAP_EMPTY_CONTINUE: dict[str, str] = {
+    "zh": "\n\n本轮已达到单轮连续运行上限（{max_runs} 次），先停在这里。回复「继续」我接着完成剩余部分。",
+    "zh-TW": "\n\n本輪已達到單輪連續執行上限（{max_runs} 次），先停在這裡。回覆「繼續」我接著完成剩餘部分。",
+    "en": '\n\nReached the per-round run limit ({max_runs}), so I\'m stopping here. Reply "continue" and I\'ll finish the rest.',
+    "id": '\n\nBatas eksekusi per giliran ({max_runs}) tercapai, jadi saya berhenti di sini. Balas "lanjut" untuk menyelesaikan sisanya.',
+    "pt": '\n\nO limite de execuções por rodada ({max_runs}) foi atingido, então vou parar por aqui. Responda "continuar" para eu concluir o restante.',
+    "es": '\n\nSe alcanzó el límite de ejecuciones por ronda ({max_runs}), así que me detengo aquí. Responde "continuar" para terminar el resto.',
+    "ja": "\n\n1ターンの連続実行上限（{max_runs}回）に達したため、ここで止めます。「続けて」と返信いただければ残りを進めます。",
+    "ko": '\n\n한 턴 연속 실행 상한({max_runs}회)에 도달해 여기서 멈춥니다. "계속"이라고 답장해 주시면 나머지를 마무리하겠습니다.',
+    "vi": '\n\nĐã đạt giới hạn số lần chạy mỗi lượt ({max_runs}) nên tôi tạm dừng tại đây. Hãy nhắn "tiếp tục" để tôi hoàn thành phần còn lại.',
+}
+_COLLAB_CAP_EMPTY_NO_LEFT: dict[str, str] = {
+    "zh": "\n\n本轮已达到单轮连续运行上限（{max_runs} 次），先停在这里。",
+    "zh-TW": "\n\n本輪已達到單輪連續執行上限（{max_runs} 次），先停在這裡。",
+    "en": "\n\nReached the per-round run limit ({max_runs}), so I'm stopping here.",
+    "id": "\n\nBatas eksekusi per giliran ({max_runs}) tercapai, jadi saya berhenti di sini.",
+    "pt": "\n\nO limite de execuções por rodada ({max_runs}) foi atingido, então vou parar por aqui.",
+    "es": "\n\nSe alcanzó el límite de ejecuciones por ronda ({max_runs}), así que me detengo aquí.",
+    "ja": "\n\n1ターンの連続実行上限（{max_runs}回）に達したため、ここで止めます。",
+    "ko": "\n\n한 턴 연속 실행 상한({max_runs}회)에 도달해 여기서 멈춥니다.",
+    "vi": "\n\nĐã đạt giới hạn số lần chạy mỗi lượt ({max_runs}) nên tôi tạm dừng tại đây.",
+}
 
-def wrap_up_self_check_skipped_text(english: bool, titles: list[str]) -> str:
+
+def wrap_up_self_check_skipped_text(language_or_english: str | bool | None, titles: list[str]) -> str:
     """正文已落库、停在 </file> 上且待办仅剩常规自查时撞上收尾说明。"""
-    cleaned = [t.strip() for t in titles if isinstance(t, str) and t.strip()]
-    if not cleaned:
-        return WRAP_UP_SELF_CHECK_SKIPPED_FALLBACK_EN if english else WRAP_UP_SELF_CHECK_SKIPPED_FALLBACK
-    if english:
-        named = ", ".join(f'"{t}"' for t in cleaned)
-        return WRAP_UP_SELF_CHECK_SKIPPED_TEXT_EN.format(named=named)
-    named = "、".join(f"《{t}》" for t in cleaned)
-    return WRAP_UP_SELF_CHECK_SKIPPED_TEXT.format(named=named)
+    lang = resolve_copy_language(language_or_english)
+    named = format_localized_titles(lang, titles, max_items=10)
+    if not named:
+        return _WRAP_UP_SELF_CHECK_SKIPPED_FALLBACK_BY_LANG.get(
+            lang, WRAP_UP_SELF_CHECK_SKIPPED_FALLBACK_EN
+        )
+    return _WRAP_UP_SELF_CHECK_SKIPPED_BY_LANG.get(lang, WRAP_UP_SELF_CHECK_SKIPPED_TEXT_EN).format(
+        named=named
+    )
 
 
 # 轮与轮之间收尾的暂停卡（与 runner 时限收尾同一张卡：limit=wall_clock，前端给「继续完成」按钮）。
@@ -86,57 +180,36 @@ def _ai_messages_left_today(user_id: str) -> bool | None:
 
 
 async def wrap_up_text(
-    english: bool,
+    language_or_english: str | bool | None,
     *,
     request_context: AgentRequestContext | None = None,
 ) -> str:
     """收尾说明：确知今天的消息已用完时不叫作者回复「继续」；读不到额度时保持原说明。"""
+    lang = resolve_copy_language(language_or_english)
     user_id = request_context.user_id if request_context is not None else None
     messages_left = await asyncio.to_thread(_ai_messages_left_today, user_id) if user_id else None
     if messages_left is False:
-        return WRAP_UP_TEXT_NO_MESSAGES_LEFT_EN if english else WRAP_UP_TEXT_NO_MESSAGES_LEFT
-    return WRAP_UP_TEXT_EN if english else WRAP_UP_TEXT
+        return _WRAP_UP_NO_MESSAGES_BY_LANG.get(lang, WRAP_UP_TEXT_NO_MESSAGES_LEFT_EN)
+    return _WRAP_UP_TEXT_BY_LANG.get(lang, WRAP_UP_TEXT_EN)
 
 
 async def collaboration_cap_text(
-    english: bool,
+    language_or_english: str | bool | None,
     max_runs: int,
     titles: list[str],
     *,
     request_context: AgentRequestContext | None = None,
 ) -> str:
     """多文件/多轮协作触及单轮连续运行上限（max_runs）时的确定性收尾说明，避免聊天正文为空。"""
+    lang = resolve_copy_language(language_or_english)
     user_id = request_context.user_id if request_context is not None else None
     messages_left = await asyncio.to_thread(_ai_messages_left_today, user_id) if user_id else None
-    cleaned = list(dict.fromkeys(t.strip() for t in titles if isinstance(t, str) and t.strip()))
-    if english:
-        if cleaned:
-            named = ", ".join(f'"{t}"' for t in cleaned[:10])
-            if len(cleaned) > 10:
-                named += f" and {len(cleaned) - 10} more"
-            if messages_left is False:
-                return f"\n\nSaved {named}; reached the per-round run limit ({max_runs}), so I'm stopping here."
-            return (
-                f"\n\nSaved {named}; reached the per-round run limit ({max_runs}), so I'm stopping here. "
-                'Reply "continue" and I\'ll finish the rest.'
-            )
-        if messages_left is False:
-            return f"\n\nReached the per-round run limit ({max_runs}), so I'm stopping here."
-        return (
-            f"\n\nReached the per-round run limit ({max_runs}), so I'm stopping here. "
-            'Reply "continue" and I\'ll finish the rest.'
-        )
-
-    if cleaned:
-        named = "、".join(f"《{t}》" for t in cleaned[:10])
-        if len(cleaned) > 10:
-            named += f"等 {len(cleaned)} 份文件"
-        if messages_left is False:
-            return f"\n\n本轮已保存{named}；已达到单轮连续运行上限（{max_runs} 次），先停在这里。"
-        return f"\n\n本轮已保存{named}；已达到单轮连续运行上限（{max_runs} 次），先停在这里。回复「继续」我接着完成剩余部分。"
-    if messages_left is False:
-        return f"\n\n本轮已达到单轮连续运行上限（{max_runs} 次），先停在这里。"
-    return f"\n\n本轮已达到单轮连续运行上限（{max_runs} 次），先停在这里。回复「继续」我接着完成剩余部分。"
+    named = format_localized_titles(lang, titles, max_items=10)
+    if named:
+        table = _COLLAB_CAP_NAMED_NO_LEFT if messages_left is False else _COLLAB_CAP_NAMED_CONTINUE
+        return table.get(lang, table["en"]).format(named=named, max_runs=max_runs)
+    table = _COLLAB_CAP_EMPTY_NO_LEFT if messages_left is False else _COLLAB_CAP_EMPTY_CONTINUE
+    return table.get(lang, table["en"]).format(max_runs=max_runs)
 
 
 # 续跑说明里附上的实际字数是程序事实（编辑器统计）；文案逐字沿用。

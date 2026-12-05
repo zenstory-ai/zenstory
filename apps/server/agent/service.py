@@ -37,10 +37,18 @@ from .constants import should_offload_session_work
 from .context import ContextAssembler, get_context_assembler
 from .core import llm_failover
 from .core.account_run_limit import AccountRunSlot
+from .core.author_facing_text import (
+    compaction_status_text,
+    saved_files_empty_reply_fallback_text,
+    stream_status_text,
+)
 from .core.events import (
     HISTORY_COMPACTION_SKIPPED_STEP,
     HISTORY_COMPACTION_STEP,
     WALL_CLOCK_LIMIT,
+    content_end_event,
+    content_event,
+    content_start_event,
     context_event,
     done_event,
     error_event,
@@ -368,10 +376,142 @@ FIRST_MESSAGE_ENTRIES = frozenset(
 DEFAULT_CHAT_SESSION_TITLE_ZH = "AI 助手对话"
 DEFAULT_CHAT_SESSION_TITLE_EN = "AI Assistant"
 
+_CONFIRMED_WRITE_TOOL_NAMES = frozenset(
+    {
+        "create_file",
+        "write_chapter",
+        "edit_file",
+        "batch_replace_files",
+        "rename_file",
+        "delete_file",
+        "update_project",
+    }
+)
+
 
 def _default_session_title(language: str | None) -> str:
-    """Return the default chat session title for ``language`` (``"AI Assistant"`` for non-zh)."""
-    return DEFAULT_CHAT_SESSION_TITLE_EN if is_non_zh_language(language) else DEFAULT_CHAT_SESSION_TITLE_ZH
+    """Return the localized default chat session title across all 9 supported UI locales."""
+    from core.i18n import default_chat_session_title
+
+    return default_chat_session_title(language)
+
+
+def _collect_saved_write_summary(
+    request_context: Any | None,
+    stream_adapter: Any | None,
+    tool_calls: list[dict[str, Any]],
+) -> tuple[list[str], bool]:
+    """Collect deduplicated saved file titles and whether any confirmed write succeeded.
+
+    Purely inspects structured execution receipts (saved bodies + successful write tool calls
+    with ``mutation_applied != False`` and ``body_saved != False``); never inspects model prose.
+    """
+    unsaved_replacements: set[str] = (
+        set(request_context.unsaved_chapter_replacement_ids())
+        if request_context is not None and hasattr(request_context, "unsaved_chapter_replacement_ids")
+        else set()
+    )
+    titles: list[str] = []
+    seen_titles: set[str] = set()
+    has_confirmed_write = False
+
+    def _add_title(raw: Any) -> None:
+        if isinstance(raw, str):
+            clean = raw.strip()
+            if clean and clean not in seen_titles:
+                seen_titles.add(clean)
+                titles.append(clean)
+
+    if request_context is not None and hasattr(request_context, "saved_bodies_this_request"):
+        for fid, title in (request_context.saved_bodies_this_request() or {}).items():
+            if fid and fid not in unsaved_replacements:
+                has_confirmed_write = True
+                _add_title(title)
+
+    saved_counts = (
+        stream_adapter.get_saved_file_word_counts()
+        if stream_adapter is not None and hasattr(stream_adapter, "get_saved_file_word_counts")
+        else {}
+    )
+    confirmed_saved_ids: set[str] = set()
+    if isinstance(saved_counts, dict):
+        for fid, words in saved_counts.items():
+            # StreamAdapter._note_save_unconfirmed stores None on save failure/timeout;
+            # only integer word counts confirm an actual persisted body write.
+            if (
+                fid
+                and isinstance(words, int)
+                and not isinstance(words, bool)
+                and fid not in unsaved_replacements
+            ):
+                confirmed_saved_ids.add(fid)
+                has_confirmed_write = True
+
+    for tc in tool_calls:
+        if not isinstance(tc, dict):
+            continue
+        tname = str(tc.get("name") or "").strip()
+        if tname not in _CONFIRMED_WRITE_TOOL_NAMES:
+            continue
+        if str(tc.get("status") or "").lower() != "success":
+            continue
+        res = tc.get("result")
+        if isinstance(res, str):
+            with contextlib.suppress(Exception):
+                res = json.loads(res)
+        if not isinstance(res, dict):
+            continue
+        payload = res.get("data") if isinstance(res.get("data"), dict) else res
+        if (
+            res.get("mutation_applied") is False
+            or payload.get("mutation_applied") is False
+            or res.get("body_saved") is False
+            or payload.get("body_saved") is False
+            or res.get("all_failed") is True
+            or payload.get("all_failed") is True
+        ):
+            continue
+        if tname == "update_project":
+            updated_fields = payload.get("updated_fields")
+            has_project_update = (
+                (isinstance(updated_fields, list) and bool(updated_fields))
+                or payload.get("project_name_updated") is True
+                or res.get("project_name_updated") is True
+            )
+            if not has_project_update:
+                continue
+            has_confirmed_write = True
+            continue
+        if tname in ("create_file", "write_chapter") and (
+            res.get("awaiting_body") is True
+            or payload.get("awaiting_body") is True
+            or res.get("body_in_reply") is True
+            or payload.get("body_in_reply") is True
+        ):
+            # Armed placeholder only counts once its body actually saved above.
+            fid = str(payload.get("id") or payload.get("file_id") or res.get("id") or res.get("file_id") or "")
+            if not (fid and fid in confirmed_saved_ids):
+                continue
+        if tname == "batch_replace_files":
+            if res.get("dry_run") is True or payload.get("dry_run") is True:
+                continue
+            batch_entries = payload.get("files") if isinstance(payload.get("files"), list) else []
+            modified_count = payload.get("modified_files")
+            has_batch_writes = bool(batch_entries) or (
+                isinstance(modified_count, int) and not isinstance(modified_count, bool) and modified_count > 0
+            )
+            if not has_batch_writes:
+                continue
+            has_confirmed_write = True
+            for entry in batch_entries:
+                if isinstance(entry, dict):
+                    _add_title(entry.get("title"))
+            continue
+        has_confirmed_write = True
+        if tname != "delete_file":
+            _add_title(payload.get("title") or payload.get("new_title") or res.get("title") or res.get("new_title"))
+
+    return titles, has_confirmed_write
 
 
 _PROJECT_TYPE_LABELS_ZH = {"novel": "长篇小说", "short": "短篇小说", "screenplay": "短剧剧本"}
@@ -1668,7 +1808,7 @@ class AgentService:
 
             # Assemble intelligent context
             yield thinking_event(
-                "Assembling context..." if force_en else "正在组装上下文..."
+                stream_status_text(lang, "assembling_context")
             ).to_sse()
             expected_provider_key: str | None = None
             expected_tools_sha = tools_schema_sha256()
@@ -1773,7 +1913,7 @@ class AgentService:
             message_manager = MessageManager(project_id=project_id, user_id=user_id)
 
             yield thinking_event(
-                "Thinking..." if force_en else "正在思考..."
+                stream_status_text(lang, "thinking")
             ).to_sse()
 
             expected_sys_sha = system_prompt_sha256(system_prompt)
@@ -1970,7 +2110,7 @@ class AgentService:
                             # （记进 display_events，刷新后在同一位置回放，摘要读本轮的 compaction 记录）；
                             # 没压缩成时只发一条收起它的进度提示，不落库。
                             yield thinking_event(
-                                "Compacting conversation…" if force_en else "正在压缩对话…",
+                                compaction_status_text(lang, "compacting"),
                                 step=HISTORY_COMPACTION_STEP,
                             ).to_sse()
                             emitted_compaction_progress = True
@@ -2036,9 +2176,7 @@ class AgentService:
                                     if to_drop:
                                         request_context.drop_initial_read_snapshots(to_drop)
                                 yield thinking_event(
-                                    "Archived earlier read results to free context; continuing…"
-                                    if force_en
-                                    else "已归档较早的只读上下文以释放空间，继续生成…",
+                                    compaction_status_text(lang, "archived"),
                                     step=HISTORY_COMPACTION_SKIPPED_STEP if emitted_compaction_progress else None,
                                 ).to_sse()
                             else:
@@ -2059,9 +2197,7 @@ class AgentService:
                                     extra_tokens=cold_fixed_tokens,
                                 )
                             yield thinking_event(
-                                "Couldn't compact the conversation; continuing as is"
-                                if force_en
-                                else "未能压缩对话，按原样继续",
+                                compaction_status_text(lang, "skipped"),
                                 step=HISTORY_COMPACTION_SKIPPED_STEP,
                             ).to_sse()
                     # 重试接过来的记录：本轮历史照它重建，本轮没写新记录时随本轮的行落库；
@@ -2150,11 +2286,18 @@ class AgentService:
                         get_steering_messages=get_steering_messages,
                         leading_usage=compaction_usage,
                     )
+                    saw_content_start = False
+                    saw_content_end = False
+                    synthetic_empty_reply_fallback = False
                     async for event in stream_adapter.process_workflow_events(workflow_events):
                         event_type = event.type.value
                         if event_type == "done":
                             pending_done_payload = event.data if isinstance(event.data, dict) else {}
                             continue
+                        if event_type == "content_start":
+                            saw_content_start = True
+                        elif event_type == "content_end":
+                            saw_content_end = True
 
                         if event_type == "error":
                             # Record fatal error status & stop_reason before yielding so a
@@ -2331,6 +2474,43 @@ class AgentService:
                     assistant_stop_reason = model_metadata.get("stop_reason") or assistant_stop_reason
                     usage_candidate = model_metadata.get("usage")
                     assistant_usage = usage_candidate if isinstance(usage_candidate, dict) else None
+
+                    # If the turn completed cleanly with saved files/edits, yet zero visible
+                    # assistant prose reached the chat (e.g. final reply was stripped by
+                    # protocol_filter after leaked tool tags), emit a deterministic localized
+                    # receipt so the author never sees an empty assistant bubble.
+                    if (
+                        not assistant_response.strip()
+                        and not had_stream_error
+                        and not stream_cancelled
+                        and not (run_outcome is not None and run_outcome.stop_kind)
+                        and not assistant_status_cards
+                        and not request_context.has_pending_empty_file()
+                        and not request_context.unsaved_chapter_replacement_ids()
+                    ):
+                        saved_titles_for_fallback, has_confirmed_write = _collect_saved_write_summary(
+                            request_context,
+                            stream_adapter,
+                            all_tool_calls,
+                        )
+                        if has_confirmed_write:
+                            fallback_text = saved_files_empty_reply_fallback_text(
+                                lang, saved_titles_for_fallback
+                            )
+                            if not saw_content_start or saw_content_end:
+                                yield content_start_event().to_sse()
+                            yield content_event(fallback_text).to_sse()
+                            yield content_end_event().to_sse()
+                            _append_display_text("content", fallback_text)
+                            synthetic_empty_reply_fallback = True
+                            log_with_context(
+                                logger,
+                                20,  # INFO
+                                "Emitted deterministic saved-files fallback for empty assistant reply",
+                                project_id=project_id,
+                                session_id=session_id,
+                                saved_titles_count=len(saved_titles_for_fallback),
+                            )
                     if run_report is not None and assistant_stop_reason:
                         from models.chat_message_ux_summary import iteration_exhausted_abnormal_reason
 
@@ -2442,6 +2622,8 @@ class AgentService:
                             wire_prefix_skip_reason = "stop_kind"
                         elif assistant_stop_reason not in _WIRE_PREFIX_CACHEABLE_STOP_REASONS:
                             wire_prefix_skip_reason = "stop_reason"
+                        elif synthetic_empty_reply_fallback:
+                            wire_prefix_skip_reason = "empty_reply_fallback"
                         elif _has_blocking_wire_prefix_status_cards(assistant_status_cards):
                             wire_prefix_skip_reason = "blocking_status_card"
                         elif late_steering_before_save:
