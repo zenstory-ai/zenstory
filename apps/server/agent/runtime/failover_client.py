@@ -163,7 +163,14 @@ class FailoverStreamClient:
             else turn_input
         )
 
-        ordered = await llm_failover.aordered_providers(effective_session_id)
+        ordered = (
+            await llm_failover.aordered_providers(
+                effective_session_id,
+                preferred_provider=resolved_input.preferred_provider,
+            )
+            if resolved_input.preferred_provider
+            else await llm_failover.aordered_providers(effective_session_id)
+        )
         key_cooled = False
         self._call_timing = None
         self._thinking_before_answer = None

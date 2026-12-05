@@ -609,10 +609,15 @@ async def compact_history(
             source_items, instructions_chars=len(system_prompt)
         )
 
+    preferred_provider: str | None = getattr(request_context, "preferred_provider", None)
     target_model: str | None = None
     use_responses = False
     try:
-        ordered_providers = await llm_failover.aordered_providers(session_id)
+        ordered_providers = (
+            await llm_failover.aordered_providers(session_id, preferred_provider=preferred_provider)
+            if preferred_provider
+            else await llm_failover.aordered_providers(session_id)
+        )
         if ordered_providers:
             target_model = ordered_providers[0].model
             use_responses = bool(getattr(ordered_providers[0], "uses_responses_api", False))
@@ -663,21 +668,24 @@ async def compact_history(
                             "top_p": 0.95,
                         }
 
-                    response, _provider = await llm_failover.acreate_response(
-                        call_site=COMPACTION_CALL_SITE,
-                        session_id=session_id,
-                        reasoning_effort=None,
-                        usage_attribution=attribution,
-                        max_retries=0,
-                        chat_kwargs_builder=_build_chat_fallback,
-                        stream_collect=True,
-                        instructions=system_prompt,
-                        input=resp_input,
-                        tools=_responses_tools(),
-                        max_output_tokens=AGENT_LOOP_COMPACT_MAX_OUTPUT_TOKENS,
-                        temperature=1.0,
-                        top_p=0.95,
-                    )
+                    response_kwargs: dict[str, Any] = {
+                        "call_site": COMPACTION_CALL_SITE,
+                        "session_id": session_id,
+                        "reasoning_effort": None,
+                        "usage_attribution": attribution,
+                        "max_retries": 0,
+                        "chat_kwargs_builder": _build_chat_fallback,
+                        "stream_collect": True,
+                        "instructions": system_prompt,
+                        "input": resp_input,
+                        "tools": _responses_tools(),
+                        "max_output_tokens": AGENT_LOOP_COMPACT_MAX_OUTPUT_TOKENS,
+                        "temperature": 1.0,
+                        "top_p": 0.95,
+                    }
+                    if preferred_provider:
+                        response_kwargs["preferred_provider"] = preferred_provider
+                    response, _provider = await llm_failover.acreate_response(**response_kwargs)
                 else:
                     messages = _request_messages(
                         system_prompt,
@@ -686,18 +694,21 @@ async def compact_history(
                         model=target_model,
                         english=english,
                     )
-                    response, _provider = await llm_failover.acreate_chat_completion(
-                        call_site=COMPACTION_CALL_SITE,
-                        session_id=session_id,
-                        reasoning_effort=None,
-                        usage_attribution=attribution,
-                        max_retries=0,
-                        messages=messages,
-                        tools=_chat_tools(),
-                        max_tokens=AGENT_LOOP_COMPACT_MAX_OUTPUT_TOKENS,
-                        temperature=1.0,
-                        top_p=0.95,
-                    )
+                    chat_kwargs: dict[str, Any] = {
+                        "call_site": COMPACTION_CALL_SITE,
+                        "session_id": session_id,
+                        "reasoning_effort": None,
+                        "usage_attribution": attribution,
+                        "max_retries": 0,
+                        "messages": messages,
+                        "tools": _chat_tools(),
+                        "max_tokens": AGENT_LOOP_COMPACT_MAX_OUTPUT_TOKENS,
+                        "temperature": 1.0,
+                        "top_p": 0.95,
+                    }
+                    if preferred_provider:
+                        chat_kwargs["preferred_provider"] = preferred_provider
+                    response, _provider = await llm_failover.acreate_chat_completion(**chat_kwargs)
         except APIException:
             # 平台自身的配额/成本限制（如免费用户 ¥5 成本兜底 402）必须原样上抛，不降级成退避也不重撞主循环。
             raise

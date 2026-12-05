@@ -705,12 +705,21 @@ def _emit_terminal_error(
     )
 
 
-async def _preferred_model_name(session_id: str | None = None) -> str:
+async def _preferred_model_name(
+    session_id: str | None = None,
+    *,
+    preferred_provider: str | None = None,
+) -> str:
     """The model this run's first call will try (MESSAGE_START, ledger fallback)."""
     from agent.core import llm_failover, llm_providers
 
     try:
-        return (await llm_failover.aordered_providers(session_id))[0].model
+        ordered = (
+            await llm_failover.aordered_providers(session_id, preferred_provider=preferred_provider)
+            if preferred_provider
+            else await llm_failover.aordered_providers(session_id)
+        )
+        return ordered[0].model
     except Exception:  # noqa: BLE001 - missing key surfaces from the model call itself
         return llm_providers.primary_model_name()
 
@@ -965,7 +974,14 @@ async def run_native_streaming_agent(
         record_steering_delivered(state, len(delivered_steering) + len(initial_steering))
         transcript_items: list[dict[str, Any]] = list(run_input)
 
-        start_model = await _preferred_model_name(req_ctx.session_id)
+        start_model = (
+            await _preferred_model_name(
+                req_ctx.session_id,
+                preferred_provider=req_ctx.preferred_provider,
+            )
+            if req_ctx.preferred_provider
+            else await _preferred_model_name(req_ctx.session_id)
+        )
         yield StreamEvent(
             type=StreamEventType.MESSAGE_START,
             data={"model": start_model, "agent_type": agent_type},
@@ -1046,6 +1062,7 @@ async def run_native_streaming_agent(
                 max_output_tokens=AGENT_OPENAI_AGENTS_MAX_OUTPUT_TOKENS,
                 reasoning_effort=agent_runtime.AGENT_REASONING_EFFORT,
                 session_id=req_ctx.session_id,
+                preferred_provider=req_ctx.preferred_provider,
             )
             model_timer.start()
 

@@ -65,6 +65,7 @@ class ModelTurnInput:
     max_output_tokens: int | None = None
     reasoning_effort: str | None = None
     session_id: str | None = None
+    preferred_provider: str | None = None
 
 
 @dataclass(frozen=True)
