@@ -740,7 +740,10 @@ export function useEditorFileSync({
         syncSeq === serverSyncSeqRef.current &&
         currentFileRef.current?.id === fileId &&
         selectedIdRef.current === fileId &&
-        activeProjectIdRef.current === data.project_id;
+        activeProjectIdRef.current === data.project_id &&
+        editContentRef.current === localContent &&
+        !isFileRemoved(data.project_id, fileId) &&
+        currentReviewRef.current?.fileId !== fileId;
 
       const outcomeOrPromise = openConflictReview(
         fileId,
@@ -1012,14 +1015,18 @@ export function useEditorFileSync({
           setFile((prev) => (prev?.id === targetFileId ? nextFile(prev) : prev));
           if (currentContent !== localContent) {
             const generationAt409 = loadGenerationRef.current;
+            const syncSeqAt409 = serverSyncSeqRef.current;
             const projectIdAt409 = activeProjectIdRef.current;
+            const editContentAt409 = editContentRef.current;
             const isStillValidAt409 = () =>
               Boolean(openedFile) &&
               projectIdAt409 !== null &&
               generationAt409 === loadGenerationRef.current &&
+              syncSeqAt409 === serverSyncSeqRef.current &&
               activeProjectIdRef.current === projectIdAt409 &&
               currentFileRef.current?.id === targetFileId &&
               selectedIdRef.current === targetFileId &&
+              editContentRef.current === editContentAt409 &&
               !isFileRemoved(projectIdAt409, targetFileId);
 
             const outcomeOrPromise =

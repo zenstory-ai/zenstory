@@ -33,6 +33,7 @@ _all_invalidators: list[Callable[[int], None]] = []
 _tracked_engines: weakref.WeakSet[Engine] = weakref.WeakSet()
 
 _DIRTY_INFO_KEY = "_process_table_cache_dirty"
+_SESSION_DIRTY_INFO_KEY = "_process_table_cache_session_dirty"
 
 _LEADING_SQL_COMMENTS_RE = re.compile(
     r"^(?:\s+|--[^\n]*(?:\n|$)|/\*[\s\S]*?\*/)+",
@@ -101,11 +102,11 @@ def _classify_write_statement(statement: str) -> tuple[bool, bool, bool, str]:
         return False, False, False, ""
     verb = match.group(1)
     if verb == "with":
-        dml_match = _CTE_DML_RE.search(stmt_lower)
-        if not dml_match:
+        dml_matches = list(_CTE_DML_RE.finditer(stmt_lower))
+        if not dml_matches:
             return False, False, False, ""
-        cte_verb = dml_match.group(1)
-        return True, cte_verb in _DESTRUCTIVE_VERBS, False, stmt_lower
+        is_destructive = any(m.group(1) in _DESTRUCTIVE_VERBS for m in dml_matches)
+        return True, is_destructive, False, stmt_lower
     if verb not in _WRITE_VERBS:
         return False, False, False, ""
     is_global_ddl = verb in ("drop", "truncate")
@@ -156,8 +157,8 @@ def _flush_dirty_on_tx_end(conn, *, clear: bool) -> None:
 
 
 def _on_engine_commit(conn) -> None:
-    # Re-invalidate post-commit to evict any stale value cached by concurrent
-    # READ COMMITTED readers between the DML execute and this COMMIT.
+    # Flush raw Connection commits (Engine.commit runs right before DBAPI do_commit;
+    # Session.after_commit below provides the true post-DBAPI-commit flush for ORM sessions).
     _flush_dirty_on_tx_end(conn, clear=True)
 
 
@@ -171,7 +172,39 @@ def _on_engine_rollback_savepoint(conn, _name, _context) -> None:
     _flush_dirty_on_tx_end(conn, clear=False)
 
 
+def _on_session_before_commit(session) -> None:
+    # Snapshot dirty callbacks from the bound connection(s) before Engine.commit pops them,
+    # so Session.after_commit can re-invalidate strictly AFTER DBAPI do_commit() returns.
+    tx = session.get_transaction()
+    if tx is None:
+        return
+    collected: list[tuple[int, set[Callable[[int], None]]]] = []
+    for conn in getattr(tx, "_connections", {}).values():
+        real_conn = conn[0] if isinstance(conn, tuple) else conn
+        dirty = getattr(real_conn, "info", {}).get(_DIRTY_INFO_KEY)
+        if dirty:
+            collected.append((id(real_conn.engine), set(dirty)))
+    if collected:
+        session.info[_SESSION_DIRTY_INFO_KEY] = collected
+
+
+def _on_session_after_commit(session) -> None:
+    pending = session.info.pop(_SESSION_DIRTY_INFO_KEY, None)
+    if not pending:
+        return
+    for engine_id, callbacks in pending:
+        for cb in tuple(callbacks):
+            cb(engine_id)
+
+
+def _on_session_after_soft_rollback(session, _previous_transaction=None) -> None:
+    session.info.pop(_SESSION_DIRTY_INFO_KEY, None)
+
+
 sa_event.listen(Engine, "after_cursor_execute", _on_after_cursor_execute)
 sa_event.listen(Engine, "commit", _on_engine_commit)
 sa_event.listen(Engine, "rollback", _on_engine_rollback)
 sa_event.listen(Engine, "rollback_savepoint", _on_engine_rollback_savepoint)
+sa_event.listen(Session, "before_commit", _on_session_before_commit)
+sa_event.listen(Session, "after_commit", _on_session_after_commit)
+sa_event.listen(Session, "after_soft_rollback", _on_session_after_soft_rollback)
