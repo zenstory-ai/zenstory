@@ -87,7 +87,7 @@ export const LanguageSwitcher = ({ className = '', variant = 'icon' }: LanguageS
           role="menu"
           aria-label={selectLabel}
           data-testid="language-switcher-menu"
-          className="absolute right-0 top-full mt-1.5 w-48 max-h-80 overflow-y-auto rounded-xl border border-[hsl(var(--border-color))] bg-[hsl(var(--bg-secondary))] p-1 shadow-xl z-[1200]"
+          className="absolute right-0 top-full mt-1.5 w-48 max-h-96 overflow-y-auto rounded-xl border border-[hsl(var(--border-color))] bg-[hsl(var(--bg-secondary))] p-1 shadow-xl z-[1200]"
         >
           {LOCALE_LANGUAGES.map((code) => {
             const meta = LOCALE_METADATA[code];

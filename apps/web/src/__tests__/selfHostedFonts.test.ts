@@ -65,5 +65,6 @@ describe('self-hosted fonts contract', () => {
     expect(css).toMatch(/--font-body:\s*"Source Serif 4"[^;]*Songti SC[^;]*serif;/);
     expect(css).toMatch(/--font-sans:\s*"Plus Jakarta Sans"[^;]*PingFang SC[^;]*sans-serif;/);
     expect(css).toMatch(/--font-mono:\s*"JetBrains Mono"[^;]*monospace;/);
+    expect(css).toMatch(/:root:lang\(vi\)\s*\{[^}]*--font-sans:[^}]*-apple-system[^}]*sans-serif;/);
   });
 });

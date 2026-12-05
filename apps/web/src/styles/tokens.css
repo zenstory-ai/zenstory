@@ -260,3 +260,15 @@
     --message-ai-gradient-start: 210 20% 94%;
     --message-ai-gradient-end: 210 20% 90%;
 }
+
+/* Self-hosted Latin font subsets omit Vietnamese extended diacritics (U+1E00-1EFF);
+   use native system Latin fonts instead of falling back to PingFang SC. */
+:root:lang(vi) {
+    --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --font-display: Georgia, "Times New Roman", "Noto Serif", serif;
+    --font-body: Georgia, "Times New Roman", "Noto Serif", serif;
+}
+
+:not(:root):lang(vi) {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
