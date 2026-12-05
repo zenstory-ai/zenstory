@@ -234,15 +234,14 @@ export const AdminPagination: React.FC<AdminPaginationProps> = ({
   const canPrev = page > minPage && !disabledPrev;
   const canNext = (isBounded ? displayPage < totalPages : Boolean(hasMore)) && !disabledNext;
 
-  const resolvedSummary =
-    summaryText ??
-    (typeof total === "number" && typeof pageSize === "number"
-      ? t("common:showing", {
-          from: total === 0 ? 0 : (displayPage - 1) * pageSize + 1,
-          to: Math.min(displayPage * pageSize, total),
-          total,
-        })
-      : "");
+  const resolvedSummary = (() => {
+    if (summaryText !== undefined) return summaryText;
+    if (typeof total !== "number" || typeof pageSize !== "number") return "";
+    const rawFrom = (displayPage - 1) * pageSize + 1;
+    const from = total === 0 || rawFrom > total ? 0 : rawFrom;
+    const to = from === 0 ? 0 : Math.min(displayPage * pageSize, total);
+    return t("common:showing", { from, to, total });
+  })();
 
   const resolvedPageText = pageLabel ?? (isBounded ? `${displayPage} / ${totalPages}` : String(displayPage));
 
@@ -307,7 +306,7 @@ export function AdminDataTable<T>({
   columns,
   renderMobileCard,
   tableClassName = "w-full",
-  rowClassName = "cv-auto-table-row border-b border-[hsl(var(--separator-color))] hover:bg-[hsl(var(--bg-tertiary))]",
+  rowClassName = "border-b border-[hsl(var(--separator-color))] hover:bg-[hsl(var(--bg-tertiary))]",
   tableRegionLabel,
 }: {
   rows: T[];
@@ -325,13 +324,13 @@ export function AdminDataTable<T>({
           <React.Fragment key={rowKey(row)}>{renderMobileCard(row)}</React.Fragment>
         ))}
       </div>
-      <div
-        className="hidden lg:block admin-table-shell"
-        tabIndex={tableRegionLabel ? 0 : undefined}
-        role={tableRegionLabel ? "region" : undefined}
-        aria-label={tableRegionLabel}
-      >
-        <div className="overflow-x-auto">
+      <div className="hidden lg:block admin-table-shell">
+        <div
+          className="overflow-x-auto"
+          tabIndex={tableRegionLabel ? 0 : undefined}
+          role={tableRegionLabel ? "region" : undefined}
+          aria-label={tableRegionLabel}
+        >
           <table className={tableClassName}>
             <thead>
               <tr className="border-b border-[hsl(var(--separator-color))]">
@@ -400,10 +399,10 @@ export const SubscriptionEditFormFields: React.FC<{
       <div>
         <label htmlFor={`${idPrefix}-duration`} className="block text-sm font-medium text-[hsl(var(--text-primary))] mb-1">
           {showCalendarIcon ? (
-            <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-2">
               <Calendar size={16} />
               {t("subscriptions.extendDuration")}
-            </div>
+            </span>
           ) : (
             t("subscriptions.extendDuration")
           )}

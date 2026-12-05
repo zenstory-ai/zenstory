@@ -1,11 +1,16 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import type { ReactNode } from 'react';
+import { QueryClientContext } from '@tanstack/react-query';
 import type { Project, SelectedItem, ProjectType, DiffReviewState, DiffReviewOrigin, AgentUiAction, PendingEdit } from '../types';
 import { projectApi } from '../lib/api';
 import { useAuth } from './AuthContext';
 import { logger } from '../lib/logger';
 import { trackEvent } from '../lib/analytics';
 import { rearmAiFileOpened } from '../lib/activationEvents';
+import {
+  invalidatePreloadedFile,
+  invalidatePreloadedProjectFiles,
+} from '../lib/preloadedFileCache';
 import {
   getCachedDiffReviewModule,
   loadDiffReviewModule,
@@ -246,20 +251,25 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
     streamingStore.setContent('');
   }, [streamingStore]);
 
+  const queryClient = useContext(QueryClientContext);
+
   // Trigger file tree refresh (increment version to signal FileTree to reload)
   const triggerFileTreeRefresh = useCallback(() => {
+    invalidatePreloadedProjectFiles(queryClient, authUserIdRef.current, currentProjectIdRef.current);
     setFileTreeVersion(v => v + 1);
-  }, []);
+  }, [queryClient]);
 
   // Trigger editor refresh (called when file is edited by AI)
   const triggerEditorRefresh = useCallback((fileId: string) => {
+    invalidatePreloadedFile(queryClient, authUserIdRef.current, currentProjectIdRef.current, fileId);
     rearmAiFileOpened(user?.id ?? null, fileId);
     setLastEditedFileId(fileId);
     setEditorRefreshVersion(v => v + 1);
-  }, [user?.id]);
+  }, [queryClient, user?.id]);
 
   // Start file streaming (called when file_created event received)
   const startFileStreaming = useCallback((fileId: string) => {
+    invalidatePreloadedFile(queryClient, authUserIdRef.current, currentProjectIdRef.current, fileId);
     const current = streamingFileIdRef.current;
 
     // If we already started streaming for this file (e.g. content arrived first), don't reset.
@@ -277,7 +287,7 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
     logger.log(`[Stream] Starting stream for file ${fileId}`);
     setStreamingFileId(fileId);
     resetStreamingContent();
-  }, [resetStreamingContent]);
+  }, [queryClient, resetStreamingContent]);
 
   // Append content chunk to streaming file
   const appendFileContent = useCallback((fileId: string, chunk: string) => {
@@ -308,6 +318,7 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
 
   // Finish file streaming - clears streaming state
   const finishFileStreaming = useCallback((fileId: string): void => {
+    invalidatePreloadedFile(queryClient, authUserIdRef.current, currentProjectIdRef.current, fileId);
     const current = streamingFileIdRef.current;
     logger.log(`[Stream] Finishing stream for file ${fileId}`);
 
@@ -320,7 +331,7 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
     streamingFileIdRef.current = null;
     setStreamingFileId(null);
     resetStreamingContent();
-  }, [resetStreamingContent]);
+  }, [queryClient, resetStreamingContent]);
 
   // Enter diff review mode - lazily loads diffReview (diff-match-patch) on first use
   const enterDiffReview = useCallback((
@@ -446,6 +457,16 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
   const visibleCurrentProjectId = identityMatchesProjects ? currentProjectId : null;
   const currentProject = visibleProjects.find(p => p.id === visibleCurrentProjectId) || null;
 
+  const clearTransientWorkspaceState = useCallback(() => {
+    streamingFileIdRef.current = null;
+    setStreamingFileId(null);
+    resetStreamingContent();
+    exitDiffReview();
+    setAiEditingFileId(null);
+    setIsChatStreaming(false);
+    setPendingAgentUiAction(null);
+  }, [exitDiffReview, resetStreamingContent]);
+
   const setCurrentProjectId = useCallback((projectId: string | null) => {
     // 同步维护 ref：loadProjects 会在同一批更新里多次调用本函数，
     // 依赖 state 判断「项目是否真的变了」会读到过期值。
@@ -454,7 +475,7 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
 
     setCurrentProjectIdState(projectId);
 
-    // 真正切换项目时必须释放上一个项目遗留的流式写入态。
+    // 真正切换项目时必须释放上一个项目遗留的流式写入态与 diff 审查态。
     // 旧流已被 useAgentStream 的项目切换 effect 直接 abort，不会再有
     // file_content_end / done，也就不会再有人来调 finishFileStreaming；
     // 若不在这里兜底清掉，那个文件的编辑器会一直被锁成只读并显示半截缓冲。
@@ -463,15 +484,7 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
     // 再调一次本函数，无差别重置会把正在进行的流式写入误伤掉。
     if (previousProjectId !== projectId) {
       setSelectedItem(null);
-      streamingFileIdRef.current = null;
-      setStreamingFileId(null);
-      resetStreamingContent();
-      // The old stream is aborted on project change, so its file_edit_end
-      // callback will never arrive. Do not let that stale ID suspend saves in
-      // another project (or when the user later returns).
-      setAiEditingFileId(null);
-      setIsChatStreaming(false);
-      setPendingAgentUiAction(null);
+      clearTransientWorkspaceState();
     }
 
     const storageKey = getProjectStorageKey(authUserIdRef.current);
@@ -484,7 +497,7 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
       localStorage.removeItem(storageKey);
       localStorage.removeItem(STORAGE_KEY_PREFIX);
     }
-  }, [resetStreamingContent]);
+  }, [clearTransientWorkspaceState]);
 
   // Load projects when user is authenticated
   const loadProjects = useCallback(async () => {
@@ -518,6 +531,7 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
         setCurrentProjectIdState(null);
         currentProjectIdRef.current = null;
         setSelectedItem(null);
+        clearTransientWorkspaceState();
       }
     }
 
@@ -616,7 +630,7 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
     } finally {
       if (ownsRequest()) setLoading(false);
     }
-  }, [userId, isSuperuser, setCurrentProjectId]);
+  }, [userId, isSuperuser, setCurrentProjectId, clearTransientWorkspaceState]);
 
   // Load projects when user identity changes (ignore background /me object refreshes with the same id)
   useEffect(() => {
@@ -624,7 +638,7 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
       // User logged in or registered - load projects
       loadProjects();
     } else {
-      // User logged out - clear project data
+      // User logged out - clear project data and any transient streaming/review state
       loadGenerationRef.current += 1;
       projectsOwnerIdRef.current = null;
       setProjectsOwnerId(null);
@@ -632,12 +646,10 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
       setCurrentProjectIdState(null);
       currentProjectIdRef.current = null;
       setSelectedItem(null);
-      setAiEditingFileId(null);
-      setIsChatStreaming(false);
-      setPendingAgentUiAction(null);
+      clearTransientWorkspaceState();
       setLoading(false);
     }
-  }, [userId, loadProjects]);
+  }, [userId, loadProjects, clearTransientWorkspaceState]);
 
   const switchProject = useCallback((projectId: string) => {
     const projectExists = visibleProjects.some(p => p.id === projectId);

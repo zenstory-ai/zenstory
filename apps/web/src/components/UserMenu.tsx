@@ -23,8 +23,8 @@ interface UserAvatarProps {
 }
 
 export const UserAvatar: React.FC<UserAvatarProps> = ({ username, avatarUrl, size = 32 }) => {
-  const [imageError, setImageError] = useState(false);
-  const showImage = avatarUrl && !imageError;
+  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
+  const showImage = Boolean(avatarUrl) && failedAvatarUrl !== avatarUrl;
 
   return (
     <div
@@ -37,7 +37,12 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({ username, avatarUrl, siz
       }}
     >
       {showImage ? (
-        <img src={avatarUrl} alt={username} className="w-full h-full object-cover" onError={() => setImageError(true)} />
+        <img
+          src={avatarUrl}
+          alt={username}
+          className="w-full h-full object-cover"
+          onError={() => setFailedAvatarUrl(avatarUrl ?? null)}
+        />
       ) : (
         username.charAt(0).toUpperCase()
       )}

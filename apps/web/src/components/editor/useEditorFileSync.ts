@@ -95,7 +95,8 @@ export interface UseEditorFileSyncOptions {
     base: string,
     serverContent: string,
     localContent: string,
-  ) => ConflictReviewOutcome | Promise<ConflictReviewOutcome>;
+    isStillValid?: () => boolean,
+  ) => ConflictReviewOutcome | null | Promise<ConflictReviewOutcome | null>;
   onProjectChange?: () => void;
 }
 
@@ -734,17 +735,33 @@ export function useEditorFileSync({
         return;
       }
 
-      const outcomeOrPromise = openConflictReview(fileId, savedContent, serverContent, localContent);
-      const outcome =
-        typeof outcomeOrPromise === "string" ? outcomeOrPromise : await outcomeOrPromise;
-      if (
-        typeof outcomeOrPromise !== "string" &&
-        (generation !== loadGenerationRef.current ||
-          syncSeq !== serverSyncSeqRef.current ||
-          currentFileRef.current?.id !== fileId ||
-          selectedIdRef.current !== fileId ||
-          activeProjectIdRef.current !== data.project_id)
-      ) {
+      const isStillSyncValid = () =>
+        generation === loadGenerationRef.current &&
+        syncSeq === serverSyncSeqRef.current &&
+        currentFileRef.current?.id === fileId &&
+        selectedIdRef.current === fileId &&
+        activeProjectIdRef.current === data.project_id;
+
+      const outcomeOrPromise = openConflictReview(
+        fileId,
+        savedContent,
+        serverContent,
+        localContent,
+        isStillSyncValid,
+      );
+      let outcome: ConflictReviewOutcome | null;
+      try {
+        outcome =
+          outcomeOrPromise === null || typeof outcomeOrPromise === "string"
+            ? outcomeOrPromise
+            : await outcomeOrPromise;
+      } catch (rebaseErr) {
+        logger.error("[Editor] Failed to load conflict rebase module:", rebaseErr);
+        if (!isStillSyncValid()) return;
+        toast.error(translateRef.current("editor:aiEditedWhileDirty"));
+        return;
+      }
+      if (!outcome || (typeof outcomeOrPromise !== "string" && !isStillSyncValid())) {
         return;
       }
       if (outcome === "server") {
@@ -994,15 +1011,45 @@ export function useEditorFileSync({
           }
           setFile((prev) => (prev?.id === targetFileId ? nextFile(prev) : prev));
           if (currentContent !== localContent) {
+            const generationAt409 = loadGenerationRef.current;
+            const projectIdAt409 = activeProjectIdRef.current;
+            const isStillValidAt409 = () =>
+              Boolean(openedFile) &&
+              projectIdAt409 !== null &&
+              generationAt409 === loadGenerationRef.current &&
+              activeProjectIdRef.current === projectIdAt409 &&
+              currentFileRef.current?.id === targetFileId &&
+              selectedIdRef.current === targetFileId &&
+              !isFileRemoved(projectIdAt409, targetFileId);
+
             const outcomeOrPromise =
               isStillOpen && openedFile
-                ? openConflictReview(targetFileId, baseContent, currentContent, localContent)
+                ? openConflictReview(
+                    targetFileId,
+                    baseContent,
+                    currentContent,
+                    localContent,
+                    isStillValidAt409,
+                  )
                 : null;
-            const outcome =
-              outcomeOrPromise === null || typeof outcomeOrPromise === "string"
-                ? outcomeOrPromise
-                : await outcomeOrPromise;
+            let outcome: ConflictReviewOutcome | null;
+            try {
+              outcome =
+                outcomeOrPromise === null || typeof outcomeOrPromise === "string"
+                  ? outcomeOrPromise
+                  : await outcomeOrPromise;
+            } catch (rebaseErr) {
+              logger.error("[Editor] Failed to load conflict rebase module:", rebaseErr);
+              emitConflict409Telemetry();
+              if (isStillValidAt409()) {
+                toast.error(t("editor:saveStaleWriteConflict"));
+              }
+              return { outcome: "conflict" };
+            }
             emitConflict409Telemetry();
+            if (outcomeOrPromise !== null && (!outcome || !isStillValidAt409())) {
+              return { outcome: "conflict" };
+            }
             if (outcome === "server" && openedFile) {
               adoptServerCopy(nextFile(openedFile), editTitleRef.current);
               return { outcome: "conflict" };

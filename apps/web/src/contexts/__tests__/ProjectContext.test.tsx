@@ -409,5 +409,45 @@ describe('ProjectContext', () => {
       await waitFor(() => expect(result.current.diffReviewState?.fileId).toBe('file-1'))
       expect(result.current.diffReviewState?.pendingEdits[0]?.status).toBe('rejected')
     })
+
+    it('clears streamingFileId, streaming buffer, and diffReviewState on project switch, logout, and user switch', async () => {
+      const { result, rerender } = await mountLoaded()
+
+      // 1. Project switch clears diffReviewState + streaming state.
+      act(() => {
+        result.current.startFileStreaming('file-1')
+        result.current.appendFileContent('file-1', 'Secret draft A')
+        result.current.enterDiffReview('file-1', 'orig', 'mod', 'conflict')
+      })
+      await waitFor(() => expect(result.current.diffReviewState?.fileId).toBe('file-1'))
+      const otherProjectId = result.current.currentProjectId === 'project-1' ? 'project-2' : 'project-1'
+      act(() => result.current.setCurrentProjectId(otherProjectId))
+      expect(result.current.streamingFileId).toBeNull()
+      expect(result.current.streamingContent).toBe('')
+      expect(result.current.diffReviewState).toBeNull()
+
+      // 2. Logout clears streamingFileId, pending flush timer, and diffReviewState (not leaking on re-login).
+      act(() => {
+        result.current.startFileStreaming('file-2')
+        result.current.appendFileContent('file-2', 'Private user A text')
+        result.current.enterDiffReview('file-2', 'orig', 'mod', 'conflict')
+      })
+      await waitFor(() => expect(result.current.diffReviewState?.fileId).toBe('file-2'))
+      mockAuthUser(null)
+      rerender()
+      await waitFor(() => expect(result.current.currentProjectId).toBeNull())
+      expect(result.current.streamingFileId).toBeNull()
+      expect(result.current.streamingContent).toBe('')
+      expect(result.current.diffReviewState).toBeNull()
+
+      // Re-login as same user must NOT resurrect stale streaming/diff state!
+      vi.mocked(projectApi.getAll).mockResolvedValue(mockProjects)
+      mockAuthUser(mockUser)
+      rerender()
+      await waitFor(() => expect(result.current.projects).toHaveLength(2))
+      expect(result.current.streamingFileId).toBeNull()
+      expect(result.current.streamingContent).toBe('')
+      expect(result.current.diffReviewState).toBeNull()
+    })
   })
 })

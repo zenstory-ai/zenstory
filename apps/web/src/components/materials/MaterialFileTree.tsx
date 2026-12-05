@@ -85,7 +85,7 @@ const MaterialLeafRow = React.memo<MaterialLeafRowProps>(({
       onClick={() => onItemClick(item)}
       aria-current={isSelected ? "true" : undefined}
       title={item.title}
-      className={`w-full flex items-center gap-2 px-2 py-1.5 min-h-8 max-md:min-h-11 rounded-lg text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--accent-primary)/0.5)] ${
+      className={`w-full flex items-center gap-2 px-2 py-1.5 min-h-8 max-md:min-h-11 rounded-lg text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[hsl(var(--accent-primary)/0.5)] ${
         isSelected
           ? "bg-[hsl(var(--accent-primary)/0.12)] text-[hsl(var(--accent-primary))] font-medium"
           : "hover:bg-[hsl(var(--bg-tertiary))] text-[hsl(var(--text-primary))] active:bg-[hsl(var(--bg-hover))]"
@@ -150,7 +150,7 @@ export function MaterialFileTree({
               aria-expanded={isExpanded}
               aria-current={isSelected ? "true" : undefined}
               title={item.title}
-              className={`w-full flex items-center gap-2 px-2 py-1.5 min-h-8 max-md:min-h-11 rounded-lg text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--accent-primary)/0.5)] ${
+              className={`w-full flex items-center gap-2 px-2 py-1.5 min-h-8 max-md:min-h-11 rounded-lg text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[hsl(var(--accent-primary)/0.5)] ${
                 isSelected
                   ? "bg-[hsl(var(--accent-primary)/0.12)] text-[hsl(var(--accent-primary))] font-medium"
                   : "hover:bg-[hsl(var(--bg-tertiary))] text-[hsl(var(--text-primary))] active:bg-[hsl(var(--bg-hover))]"

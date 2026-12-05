@@ -24,7 +24,10 @@ function getClock(intervalMs: number): SharedClock {
 function subscribeClock(intervalMs: number, listener: () => void): () => void {
   const clock = getClock(intervalMs);
   if (clock.listeners.size === 0) {
-    clock.now = Date.now();
+    const current = Date.now();
+    if (current - clock.now >= intervalMs) {
+      clock.now = current;
+    }
     clock.timerId = window.setInterval(() => {
       clock.now = Date.now();
       for (const notify of clock.listeners) {
@@ -47,8 +50,7 @@ function subscribeClock(intervalMs: number, listener: () => void): () => void {
 }
 
 function getClockSnapshot(intervalMs: number): number {
-  const clock = clocks.get(intervalMs);
-  return clock ? clock.now : Date.now();
+  return getClock(intervalMs).now;
 }
 
 const getServerNow = () => Date.now();

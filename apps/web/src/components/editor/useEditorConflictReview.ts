@@ -98,12 +98,14 @@ export function useConflictReviewSession({
       base: string,
       serverContent: string,
       localContent: string,
-    ): ConflictReviewOutcome | Promise<ConflictReviewOutcome> => {
+      isStillValid?: () => boolean,
+    ): ConflictReviewOutcome | null | Promise<ConflictReviewOutcome | null> => {
       const runWithModule = (rebaseLocalEdits: (b: string, l: string, s: string) => {
         merged: string;
         proposal: string;
         conflictEditIds: string[];
-      }): ConflictReviewOutcome => {
+      }): ConflictReviewOutcome | null => {
+        if (isStillValid && !isStillValid()) return null;
         const { merged, proposal, conflictEditIds } = rebaseLocalEdits(
           base,
           localContent,
@@ -243,7 +245,8 @@ export interface UseReviewedFileCommitOptions {
     base: string,
     serverContent: string,
     localContent: string,
-  ) => ConflictReviewOutcome | Promise<ConflictReviewOutcome>;
+    isStillValid?: () => boolean,
+  ) => ConflictReviewOutcome | null | Promise<ConflictReviewOutcome | null>;
   conflictReviewRef: MutableRefObject<ConflictReview | null>;
   activeProjectIdRef: MutableRefObject<string | null>;
   selectedIdRef: MutableRefObject<string | undefined>;
@@ -404,10 +407,26 @@ export function useReviewedFileCommit({
           currentFileRef.current = latest;
           setFile(latest);
           consumePreloadedFile(queryClient, currentUserId, projectId, fileId);
-          const outcomeOrPromise = openConflictReview(fileId, conflictBase, serverContent, content);
-          const outcome =
-            typeof outcomeOrPromise === "string" ? outcomeOrPromise : await outcomeOrPromise;
-          if (!isStillCurrent()) return;
+          const outcomeOrPromise = openConflictReview(
+            fileId,
+            conflictBase,
+            serverContent,
+            content,
+            isStillCurrent,
+          );
+          let outcome: ConflictReviewOutcome | null;
+          try {
+            outcome =
+              outcomeOrPromise === null || typeof outcomeOrPromise === "string"
+                ? outcomeOrPromise
+                : await outcomeOrPromise;
+          } catch (rebaseErr) {
+            logger.error("[Editor] Failed to load conflict rebase module:", rebaseErr);
+            if (!isStillCurrent()) return;
+            toast.error(t("editor:saveStaleWriteConflict"));
+            return;
+          }
+          if (!outcome || !isStillCurrent()) return;
           onStaleWrite?.(latest, outcome);
           if (outcome === "server") {
             exitDiffReview();
