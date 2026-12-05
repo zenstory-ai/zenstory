@@ -7,6 +7,7 @@ import {
   type LocaleBundleLoaders,
 } from '../localeBundleBackend';
 import { CORE_LOCALE_NAMESPACES, LAZY_LOCALE_NAMESPACES } from '../localeNamespaces';
+import { languageOptions } from '../i18n';
 
 describe('translation locale bundle backend', () => {
   it('loads only core namespaces upfront and fetches lazy namespaces on demand for both zh and en without fetch', async () => {
@@ -206,5 +207,22 @@ describe('translation locale bundle backend', () => {
     await expect(new Promise((resolve, reject) => {
       backend.read('zh', 'missing', (error, data) => error ? reject(error) : resolve(data));
     })).rejects.toThrow('Unknown translation namespace: zh/missing');
+  });
+
+  it('safely falls back retired ru locale requests to en without network fetches or empty UI', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+    const instance = i18next.createInstance().use(new LocaleBundleBackend());
+
+    await instance.init({
+      ...languageOptions,
+      lng: 'ru',
+      ns: [...CORE_LOCALE_NAMESPACES],
+      defaultNS: 'common',
+    });
+
+    expect(instance.resolvedLanguage).toBe('en');
+    expect(instance.t('language.en')).toBe('EN');
+    expect(instance.hasResourceBundle('en', 'common')).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

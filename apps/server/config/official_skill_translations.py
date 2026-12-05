@@ -2,8 +2,8 @@
 
 Official skill rows live in the database in Chinese and are matched by name so ids, counters and
 user collections stay untouched. Only the name and description shown to English readers change;
-the instructions the model loads are not translated. The table follows the live catalog (15 skills
-after the 2026-11-29 chapter-review addition) and must change in the same batch as any catalog change (AGENTS.md);
+the instructions the model loads are not translated. The table follows the live catalog (20 published
+official skills) and must change in the same batch as any catalog change (AGENTS.md);
 an official skill missing here falls back to its stored text.
 """
 
@@ -118,6 +118,31 @@ OFFICIAL_SKILL_EN: dict[str, tuple[str, str]] = {
         "The first beat is the hook, what can be acted is not said, and runtime is estimated from speech and "
         "action. Use it when you ask for an episode script, the next episode, or tighter dialogue or pacing.",
     ),
+    "场景描写": (
+        "Scene Description",
+        "Make setting, sensory details and spatial layout serve the viewpoint character's goal, actions and "
+        "emotional shift instead of decorative scenery.",
+    ),
+    "代入感强化": (
+        "Deepen Immersion",
+        "Build emotional engagement through what characters value, their concrete predicament and active choices "
+        "rather than forcing reader sympathy.",
+    ),
+    "对话生成": (
+        "Write Dialogue",
+        "Craft action-driven dialogue shaped by character motives, relationships and information gaps while "
+        "keeping each character's voice distinct.",
+    ),
+    "反转设计": (
+        "Design Twists",
+        "Shift a character's plan or reframe earlier actions, relationships and facts using planted evidence "
+        "instead of sudden out-of-nowhere identity reveals.",
+    ),
+    "冲突设计": (
+        "Design Conflict",
+        "Build conflict from incompatible goals, information gaps and painful trade-offs that drive character "
+        "action rather than simply escalating stronger enemies.",
+    ),
 }
 
 OFFICIAL_SKILL_ZH_TW: dict[str, tuple[str, str]] = {
@@ -136,6 +161,11 @@ OFFICIAL_SKILL_ZH_TW: dict[str, tuple[str, str]] = {
     "短剧故事概要生成": ("短劇故事概要生成", "構思原創或改編短劇的衝突引擎、人物張力與整體故事概要。"),
     "短剧分集集纲生成": ("短劇分集集綱生成", "將短劇故事概要拆成逐集集綱，寫清每集的起手狀態、轉折、爽點與下集鉤子。"),
     "短剧剧本正文生成": ("短劇劇本正文生成", "將短劇分集集綱寫成可拍攝的劇本正文，或依意見精修台詞與節奏。"),
+    "场景描写": ("場景描寫", "讓環境、感官與空間關係服務視角人物的目標、行動和情緒變化。"),
+    "代入感强化": ("代入感強化", "用人物珍視的事物、具體處境和主動選擇建立情感參與，而非強迫讀者共情。"),
+    "对话生成": ("對話生成", "用人物目的、關係和知識差生成有行動效果的對白，保持可辨認聲線。"),
+    "反转设计": ("反轉設計", "用已有證據改變人物方案，或重釋已有行為、關係與事實，避免臨時身分翻牌。"),
+    "冲突设计": ("衝突設計", "從不相容目標、資訊落差與選擇代價設計衝突，推動人物行動而非單純升級敵人。"),
 }
 
 

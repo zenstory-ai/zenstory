@@ -915,6 +915,7 @@ async def run_native_streaming_agent(
             project_id=state.get("project_id") or None,
             user_id=state.get("user_id") or None,
             session_id=state.get("session_id"),
+            language=str(state.get("language") or "zh"),
         )
     )
     response_length = thinking_chars = tool_calls_count = 0

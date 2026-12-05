@@ -22,7 +22,7 @@ from services.project_service import resolve_template_lang
         ("ja", "ja"),
         ("id-ID,en;q=0.8", "id"),
         ("pt-BR,pt;q=0.9", "pt"),
-        ("ru-RU,ru;q=0.9", "ru"),
+        ("ru-RU,ru;q=0.9", "en"),
         ("ko-KR,ko;q=0.9", "ko"),
         ("vi-VN,vi;q=0.9", "vi"),
         ("de-DE,es;q=0.8", "es"),

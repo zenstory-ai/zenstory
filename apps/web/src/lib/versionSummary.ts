@@ -20,7 +20,9 @@ const REDUNDANT_SUMMARIES = new Set([
   'File updated', // api/files.py default
   'Initial version', // file_version_service first version
   '创建文件', // agent create_file
+  'AI 创建章节', // agent create chapter
   'AI 更新文件内容', // agent writes file content
+  'AI 整章替换', // agent write_chapter full replacement
   'AI 编辑', // agent edit_file without listed operations
 ]);
 
@@ -32,6 +34,7 @@ const RESTORED_FROM_SNAPSHOT = /^Restored from snapshot(?:\s+\S+)?$/;
 const AI_RUN_CHECKPOINT =
   /^(?:AI 对话完成 - 文件已修改|AI (?:chat|conversation) (?:finished|completed?) - files? (?:modified|changed))$/i;
 const AI_EDIT_WITH_OPS = /^AI 编辑[:：]\s*(.+?)(?:\s*等\s*(\d+)\s*处修改)?$/;
+const AI_BATCH_REPLACE = /^AI 批量替换[:：].*\((\d+)\s*处\)$/;
 
 /**
  * agent edit_file writes "AI 编辑: 替换、替换、替换 等 5 处修改". Listing the operation
@@ -87,6 +90,14 @@ export function describeVersionSummary(summary: string | null | undefined, t: Tr
 
   const aiEdit = AI_EDIT_WITH_OPS.exec(text);
   if (aiEdit) return describeAiEditCount(aiEdit[1], aiEdit[2], t);
+
+  const aiBatch = AI_BATCH_REPLACE.exec(text);
+  if (aiBatch) {
+    const count = Number(aiBatch[1]);
+    if (Number.isFinite(count) && count > 0) {
+      return t('versions:summary.aiEditCount', { count, defaultValue: 'AI 改了 {{count}} 处' });
+    }
+  }
 
   return text.replace(UUID_PATTERN, '…');
 }

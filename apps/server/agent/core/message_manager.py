@@ -743,7 +743,7 @@ class MessageManager:
         blocks: list[tuple[str, str, list[str], bool]] = []
         for selected in selected_skills:
             raw_name = str(selected.get("name") or "").strip()
-            display_name = str(selected.get("display_name") or raw_name).strip() if force_en else raw_name
+            display_name = str(selected.get("display_name") or raw_name).strip()
             instructions = str(selected.get("instructions") or "").strip()
             if not display_name or not instructions:
                 continue

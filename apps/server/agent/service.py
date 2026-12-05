@@ -793,11 +793,10 @@ class AgentService:
         if not user_id or not selected_skill_ids:
             return []
 
-        force_en = is_non_zh_language(language)
         selected: list[dict[str, Any]] = []
         skills = resolve_selected_skills(session, user_id, selected_skill_ids)
         for skill in skills:
-            display_name = skill.localized_display(language)[0] if force_en else skill.name
+            display_name = skill.localized_display(language)[0]
             selected.append({
                 "id": skill.id,
                 "name": skill.name,
@@ -1713,11 +1712,7 @@ class AgentService:
             for selected in selected_skills:
                 yield skill_matched_event(
                     skill_id=selected["id"],
-                    skill_name=(
-                        selected.get("display_name") or selected["name"]
-                        if force_en
-                        else selected["name"]
-                    ),
+                    skill_name=selected.get("display_name") or selected["name"],
                     matched_trigger="selected",
                 ).to_sse()
 
@@ -1812,6 +1807,7 @@ class AgentService:
                 project_id=project_id,
                 session_id=session_id,
                 create_session_func=create_session,
+                language=language,
                 # 作者原话标识应用内对话并提供上下文，不授予删除、整份覆盖或改名权限。
                 author_message=message,
                 author_steering=consumed_steering,

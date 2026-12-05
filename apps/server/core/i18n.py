@@ -19,7 +19,6 @@ SUPPORTED_LANGUAGES: list[str] = [
     'id',
     'pt',
     'es',
-    'ru',
     'ja',
     'ko',
     'vi',
@@ -41,7 +40,6 @@ _DEFAULT_CHAT_SESSION_TITLES: dict[str, str] = {
     "id": "Asisten AI",
     "pt": "Assistente de IA",
     "es": "Asistente de IA",
-    "ru": "ИИ-ассистент",
     "ja": "AI アシスタント",
     "ko": "AI 어시스턴트",
     "vi": "Trợ lý AI",
@@ -54,7 +52,6 @@ _NEW_CHAT_SESSION_TITLES: dict[str, str] = {
     "id": "Obrolan Baru",
     "pt": "Nova Conversa",
     "es": "Nuevo Chat",
-    "ru": "Новый чат",
     "ja": "新しいチャット",
     "ko": "새 대화",
     "vi": "Cuộc trò chuyện mới",
@@ -141,9 +138,13 @@ def resolve_user_language(
             normalize_ui_language,
         )
 
-        stored = normalize_ui_language(get_ui_language(session, user_id))
+        raw_stored = get_ui_language(session, user_id)
+        stored = normalize_ui_language(raw_stored)
         if stored is not None:
             return stored
+        if isinstance(raw_stored, str) and raw_stored.strip():
+            # Legacy unsupported account preference (e.g. retired locale): fall back safely to English.
+            return UNSUPPORTED_FALLBACK_LANGUAGE
 
     return DEFAULT_LANGUAGE
 

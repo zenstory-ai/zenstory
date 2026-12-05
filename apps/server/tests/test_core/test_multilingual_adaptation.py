@@ -1,4 +1,4 @@
-"""Regression tests for 10-locale backend support and foreign-language adaptation fixes."""
+"""Regression tests for 9-locale backend support and foreign-language adaptation fixes."""
 
 import pytest
 
@@ -9,6 +9,7 @@ from agent.tools.mcp_tools import _chapter_title, _suggest_auto_current_phase_fr
 from api.material_utils import _source_line, _text
 from api.materials.preview import _localized_import_hints
 from config.official_skill_translations import (
+    OFFICIAL_SKILL_EN,
     OFFICIAL_SKILL_ZH_TW,
     localized_skill_text,
     official_names_matching,
@@ -19,9 +20,16 @@ from core.i18n import (
     SUPPORTED_LANGUAGES,
     default_chat_session_title,
     new_chat_session_title,
+    resolve_accept_language,
+    resolve_user_language,
 )
 from core.messages import get_message
-from services.features.user_preference_service import normalize_ui_language
+from models.user_preference import SUPPORTED_UI_LANGUAGES, UserPreference
+from services.features.user_preference_service import (
+    get_ui_language,
+    normalize_ui_language,
+    set_ui_language,
+)
 from services.material.export_service import _chapter_label, enum_label
 from services.material.novel_text import split_novel_text
 from utils.title_sequence import (
@@ -32,7 +40,11 @@ from utils.title_sequence import (
 
 
 @pytest.mark.parametrize("lang", sorted(SUPPORTED_LANGUAGES))
-def test_all_10_locales_normalize_and_have_non_chinese_session_titles(lang: str):
+def test_all_9_locales_normalize_and_have_non_chinese_session_titles(lang: str):
+    assert "ru" not in SUPPORTED_LANGUAGES
+    assert "ru" not in SUPPORTED_UI_LANGUAGES
+    assert len(SUPPORTED_LANGUAGES) == 9
+    assert set(SUPPORTED_LANGUAGES) == set(SUPPORTED_UI_LANGUAGES)
     assert normalize_ui_language(lang) == lang
     default_title = default_chat_session_title(lang)
     new_title = new_chat_session_title(lang)
@@ -51,7 +63,7 @@ def test_zh_hant_variants_normalize_to_zh_tw():
 
 
 def test_error_messages_and_templates_and_skills_never_leak_simplified_chinese_to_foreign_locales():
-    for lang in ("en", "id", "pt", "es", "ru", "ja", "ko", "vi"):
+    for lang in ("en", "id", "pt", "es", "ja", "ko", "vi"):
         msg = get_error_message(ErrorCode.AUTH_INVALID_CREDENTIALS, lang)
         assert "用户名" not in msg
         api_msg = get_message("auth_login_success", lang)
@@ -223,3 +235,181 @@ def test_novel_text_splits_all_ui_advertised_multilingual_headings(h1: str, h2: 
     assert len(chapters) == 2
     assert chapters[0]["chapter_number"] == 1
     assert chapters[1]["chapter_number"] == 2
+
+
+def test_retired_ru_ui_locale_falls_back_safely_to_english_without_blocking_russian_writing(db_session):
+    from models import User
+    from services.core.auth_service import hash_password
+
+    assert normalize_ui_language("ru") is None
+    assert normalize_ui_language("ru-RU") is None
+    assert resolve_accept_language("ru-RU,ru;q=0.9") == "en"
+
+    # Legacy persisted ui_language="ru" must safely fall back to English (never crash or revert to zh).
+    user = User(
+        username="legacy_ru_user",
+        email="legacy_ru_user@example.com",
+        hashed_password=hash_password("testpassword123"),
+        email_verified=True,
+        is_active=True,
+    )
+    db_session.add(user)
+    db_session.commit()
+    db_session.add(UserPreference(user_id=user.id, ui_language="ru"))
+    db_session.commit()
+
+    assert get_ui_language(db_session, user.id) == "en"
+    assert resolve_user_language(db_session, user.id, None) == "en"
+    assert set_ui_language(db_session, user.id, "ru") is None
+    # Backfilling with only_if_unset migrates legacy unsupported preference cleanly.
+    assert set_ui_language(db_session, user.id, "en", only_if_unset=True) == "en"
+    db_session.commit()
+    assert db_session.get(UserPreference, user.id).ui_language == "en"
+
+    # Russian manuscript writing and chapter parsing remain fully supported.
+    body = "Это достаточно длинный абзац текста на русском языке для проверки корректного разбиения на главы. " * 3
+    ru_chapters = split_novel_text(f"Глава 1: Начало\n{body}\n\nГлава 2: Продолжение\n{body}")
+    assert len(ru_chapters) == 2
+    assert ru_chapters[0]["chapter_number"] == 1
+    assert ru_chapters[1]["chapter_number"] == 2
+
+
+def test_official_skill_translations_en_and_zh_tw_parity_including_all_20_skills():
+    assert set(OFFICIAL_SKILL_EN.keys()) == set(OFFICIAL_SKILL_ZH_TW.keys())
+    for stored_name in ("场景描写", "代入感强化", "对话生成", "反转设计", "冲突设计"):
+        en_name, en_desc = localized_skill_text(
+            source="official",
+            name=stored_name,
+            description="原始简介",
+            language="id",
+        )
+        assert en_name != stored_name
+        assert en_desc and en_desc != "原始简介"
+
+        tw_name, tw_desc = localized_skill_text(
+            source="official",
+            name=stored_name,
+            description="原始简介",
+            language="zh-TW",
+        )
+        assert tw_name == OFFICIAL_SKILL_ZH_TW[stored_name][0]
+        assert tw_desc == OFFICIAL_SKILL_ZH_TW[stored_name][1]
+
+
+@pytest.mark.asyncio
+async def test_agent_service_passes_language_to_request_context_for_load_skill(db_session, monkeypatch):
+    """Regression: AgentService must forward request language to AgentRequestContext so load_skill localizes skill_matched."""
+    import json
+    from unittest.mock import patch
+
+    from agent.core.workflow_events import StreamEvent, StreamEventType
+    from agent.service import AgentService
+    from agent.tools.mcp_tools import _load_skill_sync
+    from models import Project, PublicSkill, User
+    from services.core.auth_service import hash_password
+
+    user = User(
+        username="skill_lang_user",
+        email="skill_lang_user@example.com",
+        hashed_password=hash_password("testpassword123"),
+        email_verified=True,
+        is_active=True,
+    )
+    db_session.add(user)
+    db_session.commit()
+    project = Project(name="My Drama", owner_id=user.id, project_type="screenplay")
+    db_session.add(project)
+    skill = PublicSkill(
+        name="短剧剧本正文生成",
+        description="把短剧分集集纲写成能拍的剧本正文",
+        instructions="写短剧正文时先给钩子。",
+        source="official",
+        status="approved",
+        category="writing",
+    )
+    db_session.add(skill)
+    db_session.commit()
+
+    captured_languages: list[str] = []
+
+    async def fake_loop(writing_state, **_kwargs):
+        req_ctx = writing_state["request_context"]
+        captured_languages.append(req_ctx.language)
+        # Execute real _load_skill_sync against the forwarded request_context!
+        req_ctx.session = db_session
+        tool_out = _load_skill_sync({"name": "Write Short-Drama Episodes"}, req_ctx)
+        yield StreamEvent(
+            type=StreamEventType.TOOL_USE,
+            data={"id": "call-skill-1", "name": "load_skill", "status": "complete", "input": {"name": "Write Short-Drama Episodes"}},
+        )
+        yield StreamEvent(
+            type=StreamEventType.TOOL_RESULT,
+            data={"tool_use_id": "call-skill-1", "name": "load_skill", "result": tool_out},
+        )
+        yield StreamEvent(type=StreamEventType.TEXT, data={"text": "Done"})
+
+    monkeypatch.setattr("agent.service.run_loop_agent_streaming", fake_loop)
+    monkeypatch.setattr("agent.service.MessageManager.build_system_prompt", lambda self, **_kwargs: "System prompt")
+
+    service = AgentService()
+    events: list[str] = []
+    with patch("agent.service.should_offload_session_work", return_value=False):
+        async for chunk in service.process_stream(
+            session=db_session,
+            project_id=project.id,
+            message="Write episode 1",
+            user_id=user.id,
+            language="id",
+        ):
+            events.append(chunk)
+
+    assert captured_languages == ["id"]
+    matched = []
+    for raw in events:
+        if "event: skill_matched" in raw:
+            for line in raw.splitlines():
+                if line.startswith("data: "):
+                    matched.append(json.loads(line[6:]))
+    assert len(matched) == 1
+    assert matched[0]["skill_name"] == "Write Short-Drama Episodes"
+
+
+def test_zh_tw_skill_catalog_and_lookup_and_renewal_reminder_legacy_ru_fallback(db_session):
+    from agent.skills.active_skills import find_active_skill, load_active_skills
+    from agent.skills.context_injector import SkillContextInjector
+    from models import PublicSkill, User
+    from services.core.auth_service import hash_password
+    from services.subscription.renewal_reminder_service import _resolve_reminder_language
+
+    user = User(
+        username="zhtw_skill_user",
+        email="zhtw_skill_user@example.com",
+        hashed_password=hash_password("testpassword123"),
+        email_verified=True,
+        is_active=True,
+    )
+    db_session.add(user)
+    db_session.commit()
+
+    skill = PublicSkill(
+        name="反转设计",
+        description="用已有证据改变人物方案",
+        instructions="写反转前先埋证据。",
+        source="official",
+        status="approved",
+        category="plot",
+    )
+    db_session.add(skill)
+    db_session.commit()
+
+    active = load_active_skills(db_session, user.id)
+    assert find_active_skill(active, "反轉設計") is not None
+    assert find_active_skill(active, "Design Twists") is not None
+
+    catalog = SkillContextInjector().build_skill_catalog(db_session, user.id, language="zh-TW")
+    assert catalog is not None
+    assert "**反轉設計**" in catalog
+    assert "**反转设计**" not in catalog
+
+    # Legacy DB ui_language="ru" must fall back to English in renewal reminder emails too.
+    assert _resolve_reminder_language(db_session, user.id, "ru") == "en"

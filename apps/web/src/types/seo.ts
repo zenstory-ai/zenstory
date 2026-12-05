@@ -19,5 +19,6 @@ export interface SEOConfig {
 
 export interface SEOPageConfig {
   zh: SEOConfig;
+  'zh-TW'?: SEOConfig;
   en: SEOConfig;
 }

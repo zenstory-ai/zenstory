@@ -150,7 +150,7 @@ def _catalog_line(
     language: str | None = None,
 ) -> str:
     force_en = is_non_zh_language(language)
-    raw_name, raw_desc = skill.localized_display(language) if force_en else (skill.name, skill.description)
+    raw_name, raw_desc = skill.localized_display(language)
     name = " ".join(raw_name.split())
     # 同名技能只靠名称区分不了：标上 id，load_skill / read_skill_resource 传 id 才能取到指定的那个
     label = f"**{name}** (id: {skill.id})" if with_id else f"**{name}**"
@@ -211,7 +211,7 @@ class SkillContextInjector:
             return None
 
         force_en = is_non_zh_language(language)
-        duplicates = duplicate_name_keys(filtered_skills, language=language if force_en else None)
+        duplicates = duplicate_name_keys(filtered_skills, language=language)
         lines = list(CATALOG_HEADER_LINES_EN if force_en else CATALOG_HEADER_LINES)
         if duplicates:
             lines.extend([
@@ -225,7 +225,7 @@ class SkillContextInjector:
         used = sum(len(line) + 1 for line in lines)
         listed = 0
         for skill in filtered_skills:
-            display_name = skill.localized_display(language)[0] if force_en else skill.name
+            display_name = skill.localized_display(language)[0]
             line = _catalog_line(
                 skill,
                 with_id=skill_name_key(display_name) in duplicates,

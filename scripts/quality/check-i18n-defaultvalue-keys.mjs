@@ -10,7 +10,7 @@ const webRoot = path.join(repoRoot, "apps", "web");
 const srcRoot = path.join(webRoot, "src");
 const localeRoot = path.join(webRoot, "public", "locales");
 
-const LOCALES = ["zh", "zh-TW", "en", "id", "pt", "es", "ru", "ja", "ko", "vi"];
+const LOCALES = ["zh", "zh-TW", "en", "id", "pt", "es", "ja", "ko", "vi"];
 const KEY_REGEX = /t\(\s*["'`]([^"'`]+)["'`]\s*,\s*\{[\s\S]{0,320}?defaultValue\s*:/g;
 
 function walkFiles(dir) {

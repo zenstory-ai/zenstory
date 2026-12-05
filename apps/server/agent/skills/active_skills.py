@@ -195,12 +195,13 @@ def duplicate_name_keys(skills: list[ActiveSkill], *, language: str | None = Non
 
 
 def _skill_name_keys(skill: ActiveSkill) -> set[str]:
-    """Stored name key plus official English display alias (when not custom-renamed)."""
+    """Stored name key plus official EN and zh-TW display aliases (when not custom-renamed)."""
     keys = {skill_name_key(skill.name)}
     if skill.is_official and not skill.has_custom_name:
-        en_name, _ = skill.localized_display("en")
-        if en_name:
-            keys.add(skill_name_key(en_name))
+        for alias_lang in ("en", "zh-TW"):
+            localized_name, _ = skill.localized_display(alias_lang)
+            if localized_name:
+                keys.add(skill_name_key(localized_name))
     return keys
 
 
@@ -253,9 +254,10 @@ def find_active_skill(skills: list[ActiveSkill], name_or_id: str) -> ActiveSkill
 
     for skill in skills:
         if skill.is_official and not skill.has_custom_name:
-            en_name, _ = skill.localized_display("en")
-            if en_name and skill_name_key(en_name) == folded:
-                return skill
+            for alias_lang in ("en", "zh-TW"):
+                localized_name, _ = skill.localized_display(alias_lang)
+                if localized_name and skill_name_key(localized_name) == folded:
+                    return skill
 
     return None
 
