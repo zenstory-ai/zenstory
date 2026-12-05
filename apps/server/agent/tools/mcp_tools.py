@@ -3615,13 +3615,14 @@ def _load_skill_sync(
             payload_data: dict[str, Any] = {
                 "skill_id": skill.id,
                 "skill_name": skill.name,
-                "display_name": display_name,
                 "source": skill.source,
                 "instructions": segment.text,
                 "truncated": False,
                 "resources": resources,
                 **_same_name_payload(others),
             }
+            if display_name and display_name != skill.name:
+                payload_data["display_name"] = display_name
             if is_non_zh_language(req_ctx.language) and text_contains_cjk(segment.text):
                 payload_data["language_fence"] = (
                     "The reference skill instructions above are written in Chinese. "
@@ -3732,11 +3733,12 @@ def _read_skill_resource_sync(
             data: dict[str, Any] = {
                 "skill_id": skill.id,
                 "skill_name": skill.name,
-                "display_name": display_name,
                 "path": resolved_path,
                 "content": segment.text,
                 "truncated": False,
             }
+            if display_name and display_name != skill.name:
+                data["display_name"] = display_name
             if offset > 0:
                 data["offset"] = offset
             if is_non_zh_language(req_ctx.language) and text_contains_cjk(segment.text):
