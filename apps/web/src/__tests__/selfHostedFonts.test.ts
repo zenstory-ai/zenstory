@@ -14,14 +14,10 @@ function extractLocalFontUrls(css: string): string[] {
 }
 
 describe('self-hosted fonts contract', () => {
-  it('contains zero Google Fonts references across app HTML, org shell, and stylesheets', () => {
+  it('contains zero Google Fonts references across app HTML and stylesheets', () => {
     const files = [
       'index.html',
       'src/index.css',
-      'scripts/site-shell.mjs',
-      'scripts/org-pages.css',
-      'scripts/build-org-pages.mjs',
-      'scripts/build-docs-pages.mjs',
     ];
 
     for (const file of files) {
@@ -31,7 +27,7 @@ describe('self-hosted fonts contract', () => {
   });
 
   it('ships a valid WOFF2 file on disk with font-display: swap for every local /fonts/*.woff2 URL in CSS', () => {
-    const stylesheets = ['src/index.css', 'scripts/org-pages.css'];
+    const stylesheets = ['src/index.css'];
     const allFontUrls = new Set<string>();
 
     for (const stylesheet of stylesheets) {
@@ -51,7 +47,7 @@ describe('self-hosted fonts contract', () => {
       }
     }
 
-    expect(allFontUrls.size).toBeGreaterThanOrEqual(6);
+    expect(allFontUrls.size).toBeGreaterThanOrEqual(4);
 
     for (const url of allFontUrls) {
       const diskPath = join('public', url.replace(/^\//, ''));
@@ -69,21 +65,5 @@ describe('self-hosted fonts contract', () => {
     expect(css).toMatch(/--font-body:\s*"Source Serif 4"[^;]*Songti SC[^;]*serif;/);
     expect(css).toMatch(/--font-sans:\s*"Plus Jakarta Sans"[^;]*PingFang SC[^;]*sans-serif;/);
     expect(css).toMatch(/--font-mono:\s*"JetBrains Mono"[^;]*monospace;/);
-  });
-
-  it('renders static org pages without any Google Fonts links', async () => {
-    const shell = await import('../../scripts/site-shell.mjs');
-    const html = shell.page({
-      lang: 'zh',
-      route: '/zh',
-      alternates: { en: '/', zh: '/zh' },
-      title: 'ZenStory AI',
-      description: 'Test',
-      ld: [],
-      body: '<p>你好</p>',
-    });
-
-    expect(html).toContain('<link rel="stylesheet" href="/org/org.css">');
-    expect(html).not.toMatch(GOOGLE_FONTS_HOST_RE);
   });
 });

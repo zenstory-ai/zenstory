@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { readComposedStylesheet } from '../test/readStylesheet';
 
@@ -58,16 +57,5 @@ describe('reduced-motion stylesheet contract', () => {
     expect(resizeBlock).toContain('transition: none;');
     expect(resizeBlock).not.toContain('hover:w-1');
     expect(resizeBlock).not.toContain('@apply w-1');
-  });
-
-  it('applies unified motion tokens and global reduced-motion rules to org-pages.css', () => {
-    const orgCss = readFileSync('scripts/org-pages.css', 'utf8');
-
-    expect(orgCss).toContain('--ease-standard:');
-    expect(orgCss).toContain('--ease-out-expo:');
-    expect(orgCss).toContain('--duration-instant:');
-    expect(orgCss).toContain('--duration-fast:');
-    expect(orgCss).toContain('--duration-base:');
-    expect(orgCss).toContain('*, *::before, *::after { transition: none !important; animation: none !important; }');
   });
 });

@@ -58,7 +58,7 @@ export default defineConfig({
       // Vitest 4 removed `coverage.all` and only reports files loaded during the
       // run unless `include` is set. List the source roots so untested files
       // still count toward the thresholds, as they did under Vitest 3.
-      include: ['src/**/*.{ts,tsx}', 'scripts/**/*.{mjs,ts}', 'api/**/*.js'],
+      include: ['src/**/*.{ts,tsx}', 'scripts/**/*.{mjs,ts}'],
       exclude: [
         'node_modules/**',
         'dist/**',
