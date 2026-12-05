@@ -1,0 +1,195 @@
+{
+  "nav": {
+    "features": "Tính năng",
+    "pricing": "Bảng giá",
+    "login": "Đăng nhập",
+    "getStarted": "Tạo dự án miễn phí",
+    "goDashboard": "Vào trang quản lý"
+  },
+  "hero": {
+    "badge": "Nền tảng sáng tác tiểu thuyết & kịch bản cùng AI",
+    "titlePart1": "Từ ý tưởng đầu tiên đến chương cuối,",
+    "titlePart2": "Một không gian cho trọn bộ tác phẩm",
+    "description": "Lưu giữ dàn ý, hồ sơ nhân vật, thiết lập thế giới và các chương truyện trong cùng một dự án. Trò chuyện với AI để viết tiếp hoặc viết lại chương, và dễ dàng quay về phiên bản cũ bất cứ khi nào cần.",
+    "cta": "Tạo dự án miễn phí",
+    "secondaryCta": "Xem bản minh họa",
+    "ctaSubtext": "Sẵn sàng ngay sau khi đăng ký · Bắt đầu trong 3 phút"
+  },
+  "features": {
+    "cloudSave": "Tác phẩm tự động lưu liên tục",
+    "multiDevice": "Viết tiếp trên điện thoại hoặc máy tính",
+    "versionHistory": "Khôi phục nhanh bằng lịch sử phiên bản"
+  },
+  "demo": {
+    "pause": "Tạm dừng minh họa",
+    "resume": "Tiếp tục minh họa",
+    "projectName": "Dự án: Những bức thư đầm muối",
+    "autoSave": "Tự động lưu",
+    "versionHistory": "Lịch sử phiên bản",
+    "popular": "Đề xuất",
+    "pauseAutoplay": "Tạm dừng",
+    "resumeAutoplay": "Tiếp tục",
+    "scenes": {
+      "create": "Nạp ngữ cảnh dự án",
+      "suggest": "Viết theo ngữ cảnh",
+      "edit": "Duyệt sửa & khôi phục"
+    },
+    "badge": "Minh họa sản phẩm",
+    "progressLabel": "Tiến độ phát bản minh họa"
+  },
+  "whyChoose": {
+    "title": "Bộ công cụ sinh ra cho sáng tác dài kỳ",
+    "subtitle": "Từ ý tưởng đầu tiên đến lúc xuất bản thảo hoàn chỉnh, tất cả gói gọn trong một dự án",
+    "conversational": {
+      "title": "Sáng tác qua hội thoại",
+      "description": "Sáng tác tự nhiên như trò chuyện cùng đồng đội, AI nắm bắt đúng ý định và giúp bạn phát triển ý tưởng"
+    },
+    "context": {
+      "title": "Thấu hiểu ngữ cảnh sâu",
+      "description": "AI ghi nhớ hồ sơ nhân vật, thiết lập thế giới và cốt truyện để giữ mạch truyện nhất quán"
+    },
+    "multiType": {
+      "title": "Hỗ trợ đa thể loại",
+      "description": "Dù là tiểu thuyết dài kỳ, truyện ngắn hay kịch bản phim ngắn, mọi định dạng đều mượt mà"
+    },
+    "privacy": {
+      "title": "Riêng tư & Bảo mật",
+      "description": "Nội dung của bạn mặc định ở chế độ riêng tư và không bị dùng để huấn luyện mô hình trừ khi bạn chủ động đồng ý"
+    },
+    "voiceInput": {
+      "title": "Nhập liệu bằng giọng nói",
+      "description": "Nói ra ý tưởng và chuyển ngay thành văn bản gửi AI, không cần gõ phím."
+    },
+    "materialUpload": {
+      "title": "Kho tư liệu",
+      "description": "Pro: tải lên tiểu thuyết tham khảo để tự động trích xuất nhân vật, thiết lập và tóm tắt chương, đính kèm bất cứ lúc nào khi viết."
+    },
+    "contextAware": {
+      "title": "AI ghi nhớ câu chuyện của bạn",
+      "description": "AI đọc hồ sơ nhân vật, thiết lập thế giới và dàn ý ngay trong lúc viết, giúp hạn chế tối đa tình tiết mâu thuẫn."
+    },
+    "versionHistory": {
+      "title": "So sánh và khôi phục phiên bản",
+      "description": "Xem lịch sử phiên bản, đối chiếu từng thay đổi hoặc khôi phục lại bản thảo trước đó."
+    },
+    "cloudSync": {
+      "title": "Viết tiếp trên mọi thiết bị",
+      "description": "Tác phẩm được lưu trực tuyến. Đăng nhập trên thiết bị khác và tiếp tục sáng tác ngay."
+    },
+    "export": {
+      "title": "Xuất bản thảo trọn bộ",
+      "description": "Xuất toàn bộ các chương theo đúng thứ tự thành tệp TXT để nộp bản thảo hoặc sao lưu."
+    }
+  },
+  "projectTypes": {
+    "title": "Chọn thể loại dự án để bắt đầu",
+    "subtitle": "Mỗi thể loại đi kèm cấu trúc thư mục dựng sẵn và phong cách AI đồng hành phù hợp",
+    "novel": {
+      "name": "Tiểu thuyết dài kỳ",
+      "description": "Dành cho truyện dài kỳ trên 50 nghìn từ, gom gọn thiết lập thế giới và các chương trong một dự án",
+      "features": [
+        "Kéo thả để sắp xếp thứ tự chương",
+        "Tra cứu hồ sơ nhân vật và thiết lập thế giới",
+        "Khai thác Kho tư liệu (Pro)",
+        "So sánh và khôi phục phiên bản"
+      ]
+    },
+    "short": {
+      "name": "Truyện ngắn",
+      "description": "Dành cho truyện 5–20 nghìn từ, gộp lên ý tưởng, dàn ý và viết bản thảo trong một không gian tập trung",
+      "features": [
+        "Lên dàn ý xoay quanh xung đột chính",
+        "Viết nhanh các phân cảnh then chốt",
+        "Kiểm soát chặt dung lượng và nhịp truyện"
+      ]
+    },
+    "screenplay": {
+      "name": "Kịch bản phim ngắn & web drama",
+      "description": "Lập kế hoạch theo từng tập, theo dõi tuyến phát triển nhân vật và viết kịch bản theo từng phân cảnh",
+      "features": [
+        "Dàn ý từng tập",
+        "Tuyến phát triển nhân vật",
+        "Định dạng kịch bản theo từng cảnh"
+      ]
+    },
+    "opening": "Đang mở…"
+  },
+  "pricingTeaser": {
+    "title": "Bắt đầu miễn phí, nâng cấp khi cần",
+    "viewPricing": "Xem các gói",
+    "primaryCta": "Tạo dự án miễn phí",
+    "free": {
+      "badge": "Miễn phí",
+      "title": "3 tin nhắn AI/ngày · Tổng 12 lượt miễn phí",
+      "desc": "Lưu gọn dàn ý, hồ sơ nhân vật và bản thảo trong cùng một dự án."
+    },
+    "pro": {
+      "badge": "Pro",
+      "title": "Gói theo tháng hoặc theo năm",
+      "desc": "So sánh hạn mức tin nhắn AI, số dự án và lượt phân tích tư liệu."
+    }
+  },
+  "cta": {
+    "title": "Bắt đầu câu chuyện tiếp theo ngay hôm nay",
+    "subtitle": "Tạo dự án trong 3 phút và biến những ý tưởng rời rạc thành tác phẩm hoàn chỉnh",
+    "button": "Tạo dự án miễn phí"
+  },
+  "footer": {
+    "copyright": "© {{year}} ZenStory AI",
+    "tagline": "Đưa AI vào dây chuyền sáng tác của bạn"
+  },
+  "preview": {
+    "projectFiles": "Tệp dự án",
+    "worldBuilding": "Thiết lập thế giới",
+    "characters": "Hồ sơ nhân vật",
+    "outline": "Dàn ý",
+    "draft": "Bản thảo",
+    "currentFile": "Chương 1 · Thủy triều xuống",
+    "assistant": "Trợ lý AI",
+    "inputPlaceholder": "Nhập ý tưởng",
+    "sceneCreate": {
+      "content1": "Sương mù tràn qua những bậc đá dọc tường cảng. Wren Hale đứng sát mép đá, lặng lẽ nhìn con nước rút khỏi hàng cọc neo.",
+      "content2": "Chiếc chìa khóa đồng đã mòn nhẵn, nhưng vết xước ngang đầu khóa lại còn rất mới. Wren đưa tay ra. Chưa kịp chạm vào, Ada đã khép chặt bàn tay lại.",
+      "contextTitle": "Đang có trong cuộc trò chuyện này",
+      "ai": {
+        "input": "Đọc các tệp trong dự án rồi viết tiếp chương này",
+        "response": "Tôi đã nạp chương hiện tại cùng các tệp liên quan trong dự án.",
+        "created": "Ngữ cảnh đã sẵn sàng",
+        "desc": "Tệp hiện tại, dàn ý, hồ sơ nhân vật và thiết lập thế giới đều có sẵn trong cuộc trò chuyện này."
+      }
+    },
+    "sceneSuggest": {
+      "content1": "Sương mù tràn qua những bậc đá dọc tường cảng. Wren Hale đứng sát mép đá, lặng lẽ nhìn con nước rút khỏi hàng cọc neo.",
+      "content2": "Ba mùa đông trước, hội đồng cảng đã gạch tên cô khỏi danh sách hoa tiêu. Từ đó đến nay, cô chưa từng quay lại bến tàu.",
+      "content3": "Tiếng bước chân vang lên sau lưng. Ada bước ra từ màn sương và đặt trước mặt cô một chiếc chìa khóa đồng khắc gia huy cũ của nhà Hale.",
+      "ai": {
+        "input": "Viết tiếp đoạn Ada mang tới manh mối mới",
+        "response": "Tôi sẽ viết tiếp dựa trên chương hiện tại và thiết lập nhân vật.",
+        "writing": "Đang ghi vào tệp…",
+        "desc": "Đoạn viết tiếp được ghi trực tiếp vào chương hiện tại."
+      }
+    },
+    "sceneEdit": {
+      "version": "Phiên bản 12",
+      "original": "Đoạn gốc",
+      "originalText": "Ada bước ra khỏi sương mù và đưa chiếc chìa khóa đồng cho Wren.",
+      "suggestion": "Đề xuất chỉnh sửa",
+      "suggestionText": "Ada bước ra từ màn sương và đặt trước mặt cô một chiếc chìa khóa đồng khắc gia huy cũ của nhà Hale.",
+      "ai": {
+        "input": "Làm cảnh xuất hiện của Ada chi tiết hơn",
+        "response": "Tôi đã viết lại đoạn văn dựa trên mạch chương hiện tại.",
+        "updated": "Bản sửa sẵn sàng để duyệt",
+        "desc": "Chấp nhận để lưu thành phiên bản mới, hoặc quay về phiên bản trước lần sửa này."
+      }
+    }
+  },
+  "agentApi": {
+    "sectionLabel": "Kết nối trợ lý AI của bạn",
+    "badge": "Mới",
+    "title": "Viết tiểu thuyết ngay từ Claude Code và các trợ lý AI khác",
+    "subtitle": "Tạo khóa API trong Cài đặt, đăng nhập bằng ZenStory CLI trên terminal rồi cài đặt kỹ năng ZenStory cho tác nhân của bạn — sau đó Claude Code, Codex hoặc OpenClaw có thể đọc và chỉnh sửa trực tiếp các dự án của bạn.",
+    "supportedAgents": "Tương thích với",
+    "cta": "Tạo khóa API",
+    "ctaAriaLabel": "Vào Cài đặt để tạo khóa API"
+  }
+}

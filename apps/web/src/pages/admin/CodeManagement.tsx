@@ -51,8 +51,8 @@ const codesToCsv = (result: BatchResult): string => {
 };
 
 const planLabel = (plan: SubscriptionPlan) => {
-  const english = getLocaleCode().startsWith("en");
-  return (english ? plan.display_name_en : plan.display_name) || plan.display_name || plan.name;
+  const nonZh = !getLocaleCode().toLowerCase().startsWith("zh");
+  return (nonZh ? plan.display_name_en : plan.display_name) || plan.display_name || plan.name;
 };
 
 // Mobile card component for redemption codes

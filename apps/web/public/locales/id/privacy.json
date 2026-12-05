@@ -1,0 +1,230 @@
+{
+  "title": "Kebijakan Privasi",
+  "lastUpdated": "Terakhir Diperbarui: 21 Oktober 2026",
+  "sections": {
+    "introduction": {
+      "title": "1. Pendahuluan",
+      "content": "Selamat datang di ZenStory (\"kami\"). Kami menghormati privasi Anda dan berkomitmen melindungi data pribadi Anda. Kebijakan privasi ini menjelaskan bagaimana kami mengelola data pribadi Anda saat mengunjungi situs web kami serta hak privasi Anda dan perlindungan hukum yang berlaku."
+    },
+    "dataCollection": {
+      "title": "2. Informasi yang Kami Kumpulkan",
+      "content": "Kami mengumpulkan beberapa jenis informasi untuk menyediakan dan meningkatkan layanan bantuan penulisan novel berbasis AI kami:",
+      "subsections": {
+        "personalInfo": {
+          "title": "2.1 Informasi Pribadi",
+          "items": [
+            "Alamat email dan nama pengguna (untuk pendaftaran akun)",
+            "Informasi profil (opsional)",
+            "Informasi autentikasi dari penyedia login pihak ketiga (jika berlaku)"
+          ]
+        },
+        "content": {
+          "title": "2.2 Data Konten",
+          "items": [
+            "Kerangka novel, draf, bab, dan cerita yang Anda buat",
+            "Profil karakter dan pengaturan",
+            "Latar dunia cerita dan catatan referensi",
+            "Percakapan obrolan dengan asisten AI"
+          ]
+        },
+        "usage": {
+          "title": "2.3 Data Penggunaan",
+          "items": [
+            "Halaman yang dikunjungi dan fitur yang digunakan",
+            "Durasi kunjungan pada halaman",
+            "Interaksi editor dan statistik penulisan",
+            "Informasi perangkat dan peramban"
+          ]
+        },
+        "technical": {
+          "title": "2.4 Data Teknis",
+          "items": [
+            "Alamat IP",
+            "Jenis dan versi peramban",
+            "Sistem operasi",
+            "Situs web perujuk"
+          ]
+        }
+      }
+    },
+    "dataUsage": {
+      "title": "3. Cara Kami Menggunakan Informasi Anda",
+      "content": "Kami menggunakan informasi Anda untuk tujuan berikut:",
+      "items": [
+        "Menyediakan dan memelihara layanan bantuan penulisan AI kami",
+        "Memproses permintaan Anda dan menghadirkan fitur penulisan novel",
+        "Meningkatkan model AI dan saran penulisan",
+        "Berkomunikasi dengan Anda terkait akun dan layanan",
+        "Mengautentikasi pengguna dan mencegah akses tidak sah",
+        "Menganalisis pola penggunaan untuk meningkatkan pengalaman pengguna",
+        "Mematuhi kewajiban hukum dan melindungi hak kami"
+      ]
+    },
+    "dataSharing": {
+      "title": "4. Berbagi Informasi",
+      "content": "Kami tidak menjual data pribadi Anda. Kami hanya dapat membagikan informasi Anda dalam keadaan berikut:",
+      "subsections": {
+        "serviceProviders": {
+          "title": "4.1 Penyedia Layanan",
+          "content": "Kami bekerja sama dengan penyedia layanan pihak ketiga untuk mengoperasikan platform kami, termasuk layanan autentikasi, penyedia layanan AI, dan penyedia pembayaran. Pembayaran kartu dalam USD diproses oleh Creem, dan pembayaran CNY oleh penyedia pembayaran Alipay kami; Anda memasukkan detail pembayaran di halaman checkout mereka, dan kami tidak pernah menerima nomor kartu lengkap Anda. Penyedia ini hanya memproses data sesuai instruksi kami dan untuk tujuan yang dijelaskan dalam kebijakan ini."
+        },
+        "analytics": {
+          "title": "4.2 Analitik Produk dan Pelacakan Kesalahan",
+          "content": "Kami menggunakan PostHog (PostHog Cloud, wilayah AS) untuk analitik produk dan pelacakan kesalahan front-end. Kami mengirimkan tayangan halaman, peristiwa penggunaan fitur (misalnya masuk akun, pembuatan proyek, penyimpanan file, dan apakah obrolan AI selesai), metrik performa halaman, serta detail kesalahan front-end bersama informasi peramban dan perangkat, jalur halaman, dan ID akun Anda (bukan email atau nama pengguna Anda); server PostHog juga menerima alamat IP asal permintaan. Sebelum dikirim, kami menghapus token masuk, alamat email, kode undangan, dan parameter serupa dari URL halaman. Kami tidak mengirimkan teks naskah, prompt, isi percakapan AI, atau file yang diunggah ke PostHog, dan perekaman sesi dinonaktifkan. PostHog menyimpan pengenal acak berawalan ph_ di cookie dan localStorage peramban Anda untuk mengenali kunjungan dari peramban yang sama. Data ini ditransfer dan diproses di Amerika Serikat. Anda dapat menonaktifkan analitik produk kapan saja di Pengaturan → Umum; setelah itu, peramban ini tidak lagi mengirim apa pun ke PostHog, termasuk laporan kesalahan."
+        },
+        "aiTraining": {
+          "title": "4.3 Pelatihan Model AI",
+          "content": "Secara bawaan, konten Anda tidak digunakan untuk pelatihan model umum. Kami hanya menggunakan data untuk peningkatan model dan kualitas penulisan jika Anda secara eksplisit menyetujuinya, dengan perlindungan minimalisasi data dan anonimisasi. Anda dapat mencabut persetujuan kapan saja, dan tidak ada penggunaan pelatihan baru setelah pencabutan."
+        },
+        "legal": {
+          "title": "4.4 Kewajiban Hukum",
+          "content": "Kami dapat mengungkapkan informasi Anda jika diwajibkan oleh hukum atau untuk menanggapi permintaan hukum yang sah."
+        },
+        "businessTransfer": {
+          "title": "4.5 Pengalihan Bisnis",
+          "content": "Jika terjadi merger, akuisisi, atau penjualan aset, informasi Anda dapat dialihkan."
+        },
+        "userConsent": {
+          "title": "4.6 Dengan Persetujuan Anda",
+          "content": "Kami dapat membagikan informasi Anda untuk tujuan lain dengan persetujuan Anda."
+        }
+      }
+    },
+    "dataSecurity": {
+      "title": "5. Keamanan Data",
+      "content": "Kami menerapkan langkah keamanan yang sesuai untuk melindungi informasi pribadi Anda:",
+      "measures": [
+        "Enkripsi data saat transit maupun saat tersimpan",
+        "Mekanisme autentikasi yang aman",
+        "Audit dan pembaruan keamanan berkala",
+        "Kontrol akses dan sistem otorisasi",
+        "Hosting aman pada platform cloud berstandar industri"
+      ]
+    },
+    "dataRetention": {
+      "title": "6. Penyimpanan Data",
+      "content": "Kami menyimpan informasi pribadi Anda hanya selama diperlukan untuk tujuan yang diuraikan dalam kebijakan ini, atau sebagaimana diwajibkan hukum. Anda dapat meminta penghapusan akun dan data terkait kapan saja. Kami akan menanggapi permintaan tersebut dalam waktu satu bulan."
+    },
+    "userRights": {
+      "title": "7. Hak Privasi Anda",
+      "content": "Bergantung pada lokasi Anda, Anda mungkin memiliki hak-hak berikut:",
+      "rights": [
+        "Hak untuk mengetahui tentang pemrosesan data",
+        "Hak untuk mengakses informasi pribadi Anda",
+        "Hak untuk memperbaiki informasi yang tidak akurat",
+        "Hak untuk menghapus informasi pribadi Anda",
+        "Hak untuk membatasi pemrosesan informasi Anda",
+        "Hak atas portabilitas data",
+        "Hak untuk menolak pemrosesan data",
+        "Hak untuk mencabut persetujuan"
+      ],
+      "note": "Untuk menggunakan hak-hak ini, silakan hubungi kami melalui alamat di bawah ini. Kami akan menanggapi permintaan Anda dalam waktu satu bulan sejak diterima.",
+      "dataExport": {
+        "title": "7.1 Ekspor Data",
+        "content": "Anda berhak memperoleh data Anda dari platform kami kapan saja. Anda dapat mengekspor naskah sebagai file TXT langsung dari dalam proyek; untuk salinan data lain seperti kerangka, karakter, entri latar, dan percakapan obrolan, hubungi kami di alamat di bawah ini dan kami akan menyediakannya dalam format terstruktur untuk cadangan atau penggunaan di tempat lain. Data yang diekspor tetap menjadi milik Anda."
+      }
+    },
+    "internationalTransfers": {
+      "title": "8. Transfer Data Internasional",
+      "content": "Informasi Anda dapat ditransfer dan diproses di negara selain negara tempat tinggal Anda. Kami memastikan adanya perlindungan yang sesuai untuk menjaga data Anda sesuai hukum yang berlaku, termasuk klausul kontrak standar yang disetujui Komisi Eropa."
+    },
+    "children": {
+      "title": "9. Privasi Anak",
+      "content": "Layanan kami tidak ditujukan untuk anak di bawah usia 13 tahun. Kami tidak secara sadar mengumpulkan informasi pribadi dari anak di bawah 13 tahun. Jika kami mengetahui bahwa data tersebut terkumpul tanpa persetujuan orang tua, kami akan segera menghapusnya."
+    },
+    "policyChanges": {
+      "title": "10. Perubahan Kebijakan Ini",
+      "content": "Kami dapat memperbarui kebijakan privasi ini dari waktu ke waktu. Kami akan memberi tahu perubahan dengan memublikasikan kebijakan baru di halaman ini dan memperbarui tanggal \"Terakhir Diperbarui\"."
+    },
+    "contact": {
+      "title": "11. Hubungi Kami",
+      "content": "Jika Anda memiliki pertanyaan tentang kebijakan privasi ini atau praktik data kami, silakan hubungi kami:",
+      "email": "Email: support@zenstory.ai"
+    }
+  },
+  "terms": {
+    "title": "Ketentuan Layanan",
+    "lastUpdated": "Terakhir Diperbarui: 21 Oktober 2026",
+    "sections": {
+      "acceptance": {
+        "title": "1. Penerimaan Ketentuan",
+        "content": "Dengan mengakses atau menggunakan ZenStory, Anda setuju untuk terikat oleh Ketentuan Layanan ini. Jika Anda tidak menyetujui ketentuan ini, harap jangan menggunakan layanan kami."
+      },
+      "description": {
+        "title": "2. Deskripsi Layanan",
+        "content": "ZenStory adalah asisten penulisan novel berbasis AI yang membantu pengguna membuat, menata, dan mengembangkan cerita melalui percakapan AI dan alat penulisan."
+      },
+      "userResponsibilities": {
+        "title": "3. Tanggung Jawab Pengguna",
+        "items": [
+          "Anda harus berusia minimal 13 tahun untuk menggunakan layanan kami",
+          "Anda bertanggung jawab menjaga kerahasiaan akun Anda",
+          "Anda setuju menggunakan layanan kami hanya untuk tujuan yang sah menurut hukum",
+          "Anda tidak akan memposting atau mengirimkan konten berbahaya, ofensif, atau melanggar hukum",
+          "Anda tidak akan berupaya mengakali sistem keamanan atau mengakses akun pihak lain",
+          "Anda tetap memegang seluruh hak atas konten yang Anda buat menggunakan layanan kami"
+        ]
+      },
+      "intellectualProperty": {
+        "title": "4. Hak Kekayaan Intelektual",
+        "content": "Seluruh konten yang Anda buat tetap menjadi milik Anda. ZenStory tidak mengklaim kepemilikan atas novel, karakter, cerita, atau konten orisinal Anda lainnya. Anda memberi kami lisensi non-eksklusif di seluruh dunia untuk menyimpan, memproses, dan menampilkan konten Anda semata-mata untuk menyediakan layanan kami. Lisensi ini dapat dicabut kapan saja. Konten yang dihasilkan AI melalui layanan kami juga menjadi milik Anda setelah Anda menerima dan memasukkannya ke dalam karya Anda."
+      },
+      "aiGeneratedContent": {
+        "title": "5. Konten yang Dihasilkan AI",
+        "content": "Saran dan respons AI disediakan semata-mata sebagai alat bantu. Anda perlu meninjau dan memverifikasi seluruh konten yang dihasilkan AI sebelum menggunakannya. Kami tidak menjamin keakuratan, kualitas, atau orisinalitas konten yang dihasilkan AI."
+      },
+      "subscriptionBilling": {
+        "title": "6. Langganan dan Penagihan",
+        "content": "Fitur berbayar mengikuti rincian paket, periode, dan harga yang ditampilkan saat checkout. Pembayaran kartu dalam USD ditangani oleh pengecer daring kami Creem selaku Merchant of Record untuk pesanan tersebut, yang memproses pembayaran, memungut pajak penjualan atau PPN yang berlaku, dan menerbitkan tanda terima. Pembayaran CNY dilakukan dengan Alipay melalui penyedia pembayaran kami. Kecuali dinyatakan lain, harga yang tertera belum termasuk pajak yang berlaku. Anda memberi wewenang kepada kami dan penyedia pembayaran kami untuk membebankan biaya pada metode pembayaran yang Anda pilih sesuai paket yang dibeli."
+      },
+      "autoRenewalCancellation": {
+        "title": "7. Masa Berlaku dan Perpanjangan",
+        "content": "Pro dijual sebagai pembelian satu kali untuk 30 atau 365 hari, baik saat membayar dengan kartu dalam USD maupun Alipay dalam CNY. Tidak ada perpanjangan otomatis, dan Anda tidak akan ditagih lagi kecuali membeli ulang. Membeli lagi saat Pro masih aktif akan memperpanjang tanggal berakhir saat ini. Setelah berakhir, manfaat paket Gratis berlaku kembali."
+      },
+      "refundPolicy": {
+        "title": "8. Kebijakan Pengembalian Dana",
+        "content": "Pembayaran kartu dalam USD: Anda dapat mengajukan pengembalian dana penuh dalam 14 hari sejak pembelian dengan mengirim email ke support@zenstory.ai dari email akun Anda. Dana akan dikembalikan ke metode pembayaran semula, dan masa aktif Pro dari pesanan tersebut akan dicabut. Pembayaran CNY dengan Alipay: kecuali diwajibkan oleh hukum atau dijanjikan secara tegas oleh kami, pembayaran umumnya tidak dapat dikembalikan. Untuk pesanan apa pun, jika fungsi inti layanan tidak tersedia secara signifikan akibat gangguan platform, kami dapat memberikan kompensasi seperti kredit, perpanjangan masa aktif, atau pengembalian dana."
+      },
+      "trialAndUpgrade": {
+        "title": "9. Uji Coba Gratis dan Upgrade",
+        "content": "Akses uji coba gratis disediakan untuk mengevaluasi layanan dan dapat disertai batasan fitur atau kuota. Setelah meningkatkan ke paket berbayar, aturan dan kuota paket berbayar yang sesuai akan berlaku."
+      },
+      "pricingChangesTaxes": {
+        "title": "10. Perubahan Harga dan Pajak",
+        "content": "Kami dapat memperbarui harga paket atau isi layanan dari waktu ke waktu. Untuk langganan yang sedang aktif, perubahan harga berlaku mulai periode penagihan berikutnya dengan pemberitahuan sebelumnya melalui pesan di dalam produk atau email."
+      },
+      "termination": {
+        "title": "11. Penghentian Layanan",
+        "content": "Kami berhak menangguhkan atau menghentikan akun Anda kapan saja, termasuk namun tidak terbatas pada pelanggaran ketentuan ini, aktivitas penipuan, atau penyalahgunaan layanan kami. Saat dihentikan, hak Anda untuk menggunakan layanan segera berakhir."
+      },
+      "disclaimer": {
+        "title": "12. Penafian Jaminan",
+        "content": "Layanan disediakan \"sebagaimana adanya\" tanpa jaminan apa pun, baik tersurat maupun tersirat. Kami tidak menjamin layanan akan selalu bebas gangguan atau bebas kesalahan."
+      },
+      "limitation": {
+        "title": "13. Batasan Tanggung Jawab",
+        "content": "Dalam keadaan apa pun ZenStory tidak bertanggung jawab atas kerugian tidak langsung, insidental, khusus, konsekuensial, atau punitif yang timbul dari penggunaan layanan kami."
+      },
+      "indemnification": {
+        "title": "14. Ganti Rugi",
+        "content": "Anda setuju untuk mengganti rugi dan membebaskan ZenStory, jajaran pimpinan, direktur, karyawan, dan agennya dari segala klaim yang timbul dari penggunaan layanan atau pelanggaran ketentuan ini, termasuk biaya pengacara yang wajar."
+      },
+      "governingLaw": {
+        "title": "15. Hukum yang Berlaku dan Penyelesaian Sengketa",
+        "content": "Ketentuan ini diatur dan ditafsirkan sesuai hukum yang berlaku. Setiap sengketa akan diselesaikan melalui musyawarah terlebih dahulu. Jika musyawarah gagal, sengketa dapat diajukan ke pengadilan yang berwenang di yurisdiksi tempat ZenStory terdaftar."
+      },
+      "changes": {
+        "title": "16. Perubahan Ketentuan",
+        "content": "Kami dapat mengubah ketentuan ini kapan saja. Melanjutkan penggunaan layanan setelah perubahan berarti Anda menyetujui ketentuan yang baru. Jika ada ketentuan yang dinyatakan tidak dapat diberlakukan, ketentuan lainnya tetap berlaku penuh."
+      },
+      "contact": {
+        "title": "17. Kontak",
+        "content": "Untuk pertanyaan terkait ketentuan ini, silakan hubungi kami di: support@zenstory.ai"
+      }
+    }
+  },
+  "footer": {
+    "privacy": "Kebijakan Privasi",
+    "terms": "Ketentuan Layanan"
+  }
+}

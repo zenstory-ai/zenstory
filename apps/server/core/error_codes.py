@@ -419,9 +419,16 @@ def get_error_message(error_code: str, lang: str = "zh") -> str:
 
     Args:
         error_code: The error code constant
-        lang: Language code (zh or en)
+        lang: Language code (falls back to 'en' for non-Chinese locales, 'zh' for Chinese)
 
     Returns:
         Translated error message or the error code itself if not found
     """
-    return ERROR_MESSAGES.get(lang, ERROR_MESSAGES.get("zh", {})).get(error_code, error_code)
+    normalized = (lang or "").strip()
+    if normalized in ERROR_MESSAGES:
+        bucket = ERROR_MESSAGES[normalized]
+    elif normalized and not normalized.lower().startswith("zh"):
+        bucket = ERROR_MESSAGES.get("en", {})
+    else:
+        bucket = ERROR_MESSAGES.get("zh", {})
+    return bucket.get(error_code, error_code)

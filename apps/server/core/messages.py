@@ -127,9 +127,10 @@ def get_message(key: str, lang: str = "zh") -> str:
         >>> get_message('verification_resend_cooldown', 'zh').format(cooldown_seconds=60)
         '验证码发送过于频繁,请在 60 秒后重试'
     """
-    # 如果语言不支持,使用默认语言
+    from core.i18n import is_zh_language
+
     if lang not in MESSAGES:
-        lang = "zh"
+        lang = "zh" if (not lang or is_zh_language(lang)) else "en"
 
     # 获取消息
     message = MESSAGES[lang].get(key, key)

@@ -64,7 +64,8 @@
     "en": "EN",
     "switchToChinese": "切换到中文",
     "switchToEnglish": "Switch to English",
-    "simplifiedChinese": "简体中文"
+    "simplifiedChinese": "简体中文",
+    "select": "选择语言"
   },
   "relativeTime": {
     "justNow": "刚刚",

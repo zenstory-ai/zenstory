@@ -202,13 +202,8 @@ async def call_tencent_asr(
     voice_format = audio_format
 
     # Engine type (Tencent ASR)
-    lang = (language or "").lower()
-    if lang.startswith("en"):
-        lang = "en"
-    elif lang.startswith("zh"):
-        lang = "zh"
-    else:
-        lang = "zh"
+    lang = (language or "").strip().lower()
+    lang = "zh" if not lang or lang.startswith("zh") else "en"
 
     engine_type = f"16k_{lang}" if sample_rate >= 16000 else f"8k_{lang}"
 

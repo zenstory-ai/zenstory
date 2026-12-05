@@ -1,0 +1,40 @@
+{
+  "statusDialog": {
+    "title": "Memoria de la IA",
+    "aiMemory": "Memoria de la IA",
+    "projectSummary": "Resumen del proyecto",
+    "writingStyle": "Estilo de escritura",
+    "currentPhase": "Fase actual",
+    "notes": "Convenciones de escritura",
+    "notesDescription": "Datos de personajes, compromisos de trama y límites creativos que se deben seguir, uno por línea",
+    "save": "Guardar",
+    "saving": "Guardando…",
+    "noChanges": "No hay cambios sin guardar",
+    "resolveConflictFirst": "Resuelve primero el conflicto de Convenciones de escritura",
+    "saveFailed": "No se pudo guardar. Inténtalo de nuevo.",
+    "loadFailed": "No se pudieron cargar los detalles del proyecto. Inténtalo de nuevo.",
+    "retry": "Reintentar",
+    "notesConflictTitle": "Las Convenciones de escritura cambiaron en otro lugar",
+    "notesConflict": "Tus cambios no se han guardado. Revisa la última versión antes de elegir.",
+    "viewLatestNotes": "Ver última versión",
+    "latestNotes": "Última versión guardada",
+    "latestNotesFailed": "No se pudo cargar la última versión. Inténtalo de nuevo.",
+    "useLatestNotes": "Usar la última versión",
+    "saveMyNotes": "Sobrescribir y guardar mi versión",
+    "notesSaved": "Convenciones de escritura guardadas",
+    "shareAsInspiration": "Enviar a la Biblioteca de Inspiraciones",
+    "sharingInspiration": "Enviando…",
+    "viewInspirationLibrary": "Ver Biblioteca de Inspiraciones",
+    "shareSuccessPending": "Enviado. Aparecerá en la biblioteca en cuanto se apruebe.",
+    "shareSuccessApproved": "Inspiración publicada en la biblioteca",
+    "shareFailed": "No se pudo enviar. Inténtalo de nuevo.",
+    "cancel": "Cancelar",
+    "infoBanner": "La IA consulta esta información al escribir y puede actualizar el resumen del proyecto, el estilo de escritura y la fase actual. Solo añade elementos a Convenciones de escritura cuando le pides explícitamente que recuerde algo.",
+    "placeholders": {
+      "summary": "Género, mundo, protagonista y otros detalles clave",
+      "writingStyle": "Voz narrativa, ritmo, estilo de prosa, etc.",
+      "currentPhase": "En qué punto estás y qué viene después",
+      "notes": "Por ejemplo: La protagonista femenina aparece en el capítulo cinco; sin sistema de juego"
+    }
+  }
+}

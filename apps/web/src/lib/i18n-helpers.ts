@@ -4,28 +4,28 @@
  * Provides utility functions for managing and retrieving locale settings
  * used throughout the application for language and region-specific formatting.
  *
- * Supported locales:
- * - 'en' (English) - Default fallback for non-Chinese locales (aligned with PR #478)
- * - 'zh' (Chinese, Simplified) - Selected only for explicit zh* locales
- *
  * @module lib/i18n-helpers
  */
 
 import i18next from 'i18next';
+import {
+  getBcp47Locale,
+  isRtlLocale,
+  isZhLocale,
+  LOCALE_LANGUAGES,
+  LOCALE_METADATA,
+  resolveSupportedLocale,
+  type LocaleLanguage,
+} from './localeNamespaces';
 
-/**
- * Supported locale codes for the application.
- *
- * These represent the primary language codes supported by the i18n system.
- * Each locale has corresponding translation files in /public/locales/{locale}/.
- */
-export type SupportedLocale = 'zh' | 'en';
+export type SupportedLocale = LocaleLanguage;
+export { isRtlLocale, isZhLocale, LOCALE_LANGUAGES, LOCALE_METADATA, resolveSupportedLocale };
 
 /**
  * Default locale used when no preference is stored or detected.
  *
- * Falls back to English so non-Chinese readers (en, id, pt, fr, es, etc.)
- * never get silently routed to Chinese.
+ * Falls back to English so unsupported non-Chinese readers never get
+ * silently routed to Chinese.
  */
 export const DEFAULT_LOCALE: SupportedLocale = 'en';
 
@@ -33,10 +33,7 @@ export const DEFAULT_LOCALE: SupportedLocale = 'en';
  * Get the current locale setting.
  *
  * Prefers the active `i18next` language first, then reads 'zenstory-language'
- * from localStorage, and falls back to DEFAULT_LOCALE ('en'). Only explicit
- * `zh*` values resolve to `'zh'`.
- *
- * @returns Current locale code ('zh' or 'en')
+ * from localStorage, and falls back to DEFAULT_LOCALE ('en').
  */
 export function getLocale(): SupportedLocale {
   const active = (i18next.resolvedLanguage || i18next.language || '').trim();
@@ -76,39 +73,16 @@ export async function switchLocale(
 }
 
 /**
- * Get the full locale code for date/time/number formatting.
- *
- * Converts the simple locale code to the full BCP 47 language tag
- * required by Intl APIs (toLocaleDateString, toLocaleTimeString, etc.).
- *
- * @returns Full locale code ('zh-CN' or 'en-US')
- *
- * @example
- * ```ts
- * const date = new Date();
- * const formatted = date.toLocaleDateString(getLocaleCode());
- * // Returns: '2024/01/12' (zh-CN) or '1/12/2024' (en-US)
- * ```
+ * Get the full BCP 47 locale code for date/time/number formatting.
  */
-export function getLocaleCode(): string {
-  const locale = getLocale();
-  return locale === 'zh' ? 'zh-CN' : 'en-US';
+export function getLocaleCode(language?: string | null): string {
+  return getBcp47Locale(language ?? getLocale());
 }
 
 /**
- * Normalize an i18n language string (e.g. "zh-CN", "en-US") to supported locale code.
- *
- * @param language - Raw language code from i18next/browser detector
- * @returns Normalized supported locale ('zh' or 'en')
+ * Normalize an i18n language string (e.g. "zh-CN", "zh-TW", "pt-BR", "id-ID")
+ * to a canonical supported locale code, falling back to `'en'`.
  */
 export function normalizeLocale(language: string | null | undefined): SupportedLocale {
-  if (!language) {
-    return DEFAULT_LOCALE;
-  }
-
-  const normalized = language.trim().toLowerCase();
-  if (!normalized) {
-    return DEFAULT_LOCALE;
-  }
-  return normalized.startsWith('zh') ? 'zh' : 'en';
+  return resolveSupportedLocale(language) ?? DEFAULT_LOCALE;
 }

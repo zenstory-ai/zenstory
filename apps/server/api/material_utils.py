@@ -78,11 +78,15 @@ _TEXT: dict[str, dict[str, str]] = {
 }
 
 def _text(lang: str) -> dict[str, str]:
-    return _TEXT["en"] if lang == "en" else _TEXT["zh"]
+    from core.i18n import is_zh_language
+
+    return _TEXT["zh"] if (not lang or is_zh_language(lang)) else _TEXT["en"]
 
 
 def _source_line(novel_title: str, lang: str) -> str:
-    quoted = f"*{novel_title}*" if lang == "en" else f"《{novel_title}》"
+    from core.i18n import is_zh_language
+
+    quoted = f"《{novel_title}》" if (not lang or is_zh_language(lang)) else f"*{novel_title}*"
     return f"---\n> {_text(lang)['source']}: {quoted}\n"
 
 

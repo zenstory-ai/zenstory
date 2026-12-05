@@ -1,0 +1,97 @@
+{
+  "start": {
+    "title": "¿Qué vas a escribir?",
+    "fit": "Ideal para",
+    "preview": "Ejemplo",
+    "switchLater": "Puedes cambiarlo cuando quieras.",
+    "opening": "Abriendo tu obra…",
+    "options": {
+      "novel": {
+        "title": "Novela",
+        "platforms": [
+          "Royal Road",
+          "Wattpad",
+          "Kindle / Series"
+        ],
+        "promise": "Obtén un borrador del capítulo 1",
+        "folders": [
+          "Construcción de mundo",
+          "Personajes",
+          "Materiales",
+          "Esquemas",
+          "Manuscritos"
+        ],
+        "file": "Manuscrito",
+        "sampleTitle": "Capítulo 1: La deuda del cartógrafo",
+        "sample": [
+          "«Campana de medianoche. Tinta abajo.»",
+          "Rowan se arrodilló junto a las piedras del puerto mientras los guardias del gremio arrastraban a su padre hacia el muelle.",
+          "En la primera línea temporal había suplicado clemencia, y antes del otoño su casa era cenizas.",
+          "Esta noche, el sello aún no se había roto.",
+          "Miró la clave oculta en la manga del magistrado y se puso de pie. «Detengan la orden. Mi padre jamás robó ese libro mayor.»",
+          "«Sé dónde está. Bajo llave en su propia bóveda, señor.»"
+        ]
+      },
+      "short": {
+        "title": "Relato corto",
+        "platforms": [
+          "Revistas literarias",
+          "Antologías",
+          "Substack / Series"
+        ],
+        "promise": "Escribe hasta el primer giro",
+        "folders": [
+          "Personajes",
+          "Concepto",
+          "Materiales",
+          "Manuscritos"
+        ],
+        "file": "Manuscrito",
+        "sample": [
+          "La noche antes de nuestra boda, mi prometido le regaló a su primer amor el vestido que cosí durante tres años.",
+          "«Tiene cáncer de estómago terminal. Sé comprensiva.»",
+          "Miré el diagnóstico y no dije nada.",
+          "La médica que lo firmaba era yo. Y jamás redacté ese informe.",
+          "Tres días antes la había examinado en persona: era gastritis.",
+          "Así que cambié la presentación de fotos de la boda de mañana por las grabaciones de su clínica."
+        ]
+      },
+      "screenplay": {
+        "title": "Guion de serie corta",
+        "platforms": [
+          "ReelShort",
+          "DramaBox",
+          "Series verticales"
+        ],
+        "promise": "Obtén el guion del episodio 1",
+        "folders": [
+          "Personajes",
+          "Construcción de mundo",
+          "Materiales",
+          "Esquemas de episodios",
+          "Guiones"
+        ],
+        "file": "Guion",
+        "sampleTitle": "Episodio 1",
+        "sample": [
+          "INT. GRAN SALÓN DEL PUERTO - NOCHE",
+          "Delante de todos los invitados, Evelyn Vance arroja una copa de vino tinto sobre el vestido de Claire.",
+          "EVELYN: ¿Una desconocida casándose con un Vance? La nueva accionista mayoritaria llega esta noche. Fuera de aquí.",
+          "CLAIRE: (secándose la mejilla) No hace falta esperar. La dueña ya está aquí.",
+          "Un abogado corporativo pasa junto a Evelyn y hace una reverencia ante Claire, extendiéndole una carpeta de cuero.",
+          "ABOGADO: Presidenta Claire, el acuerdo de compra del Grupo Vance. ¿Lista para firmar?"
+        ]
+      }
+    }
+  },
+  "hero": {
+    "restore": "Tu respuesta anterior está seleccionada"
+  },
+  "actions": {
+    "skip": "¿Aún no te decides? Explora primero"
+  },
+  "errors": {
+    "saveFailed": "No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.",
+    "loadFailed": "No se pudo cargar. Revisa tu conexión e inténtalo de nuevo."
+  }
+}

@@ -189,11 +189,15 @@ def list_public_skills(
     if search:
         search_pattern = f"%{search}%"
         search_condition = PublicSkill.name.ilike(search_pattern) | PublicSkill.description.ilike(search_pattern)
-        # English readers search the English names they see; official rows are stored in Chinese.
-        english_matches = official_names_matching(search) if language == "en" else []
-        if english_matches:
+        # Non-zh-CN readers search the localized names they see (English or zh-TW); official rows are stored in Simplified Chinese.
+        localized_matches = (
+            official_names_matching(search, language=language)
+            if language and language != "zh"
+            else []
+        )
+        if localized_matches:
             search_condition = search_condition | (
-                (PublicSkill.source == "official") & PublicSkill.name.in_(english_matches)
+                (PublicSkill.source == "official") & PublicSkill.name.in_(localized_matches)
             )
         conditions.append(search_condition)
 

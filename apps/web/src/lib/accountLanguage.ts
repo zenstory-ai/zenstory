@@ -1,19 +1,13 @@
 import type { i18n as I18n } from 'i18next';
 import { api } from './apiClient';
 import { logger } from './logger';
-
-const SUPPORTED_LANGUAGES = new Set(['zh', 'en']);
+import { resolveSupportedLocale } from './localeNamespaces';
 
 // Saves go out one after another, so the last switch is the one the account keeps.
 let pendingSave: Promise<unknown> = Promise.resolve();
 
-function primaryLanguage(language: string | null | undefined): string {
-  return (language ?? '').split('-')[0].toLowerCase();
-}
-
 export function supportedAccountLanguage(language: string | null | undefined): string | null {
-  const primary = primaryLanguage(language);
-  return SUPPORTED_LANGUAGES.has(primary) ? primary : null;
+  return resolveSupportedLocale(language);
 }
 
 interface SaveOptions {

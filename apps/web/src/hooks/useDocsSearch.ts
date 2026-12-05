@@ -137,12 +137,12 @@ export function useDocsSearch({
       }
 
       // Sort by score, then by current language preference
-      const currentLang = i18n.language;
+      const isZh = (i18n.language || '').toLowerCase().startsWith('zh');
       searchResults.sort((a, b) => {
         if (b.score !== a.score) return b.score - a.score;
-        const aTitle = currentLang === 'zh' ? a.titleZh : a.title;
-        const bTitle = currentLang === 'zh' ? b.titleZh : b.title;
-        return aTitle.localeCompare(bTitle, currentLang === 'zh' ? 'zh-CN' : 'en');
+        const aTitle = isZh ? a.titleZh : a.title;
+        const bTitle = isZh ? b.titleZh : b.title;
+        return aTitle.localeCompare(bTitle, isZh ? 'zh-CN' : 'en');
       });
 
       setResults(searchResults.slice(0, maxResults));

@@ -901,7 +901,7 @@ class StreamAdapter:
                     self._matched_skill_ids.add(skill_id)
                     yield skill_matched_event(
                         skill_id=skill_id,
-                        skill_name=str(result_data.get("skill_name") or ""),
+                        skill_name=str(result_data.get("display_name") or result_data.get("skill_name") or ""),
                         matched_trigger="load_skill",
                     )
         except Exception as exc:
@@ -1095,9 +1095,9 @@ class StreamAdapter:
         if tool_name == "load_skill":
             resources = data.get("resources")
             instructions = data.get("instructions")
-            return {
+            payload = {
                 "skill_id": data.get("skill_id"),
-                "skill_name": data.get("skill_name"),
+                "skill_name": data.get("display_name") or data.get("skill_name"),
                 "source": data.get("source"),
                 "instructions_chars": len(instructions) if isinstance(instructions, str) else 0,
                 "resources": [
@@ -1106,14 +1106,19 @@ class StreamAdapter:
                     if isinstance(item, dict)
                 ] if isinstance(resources, list) else [],
             }
+            if data.get("display_name"):
+                payload["display_name"] = data.get("display_name")
+            return payload
         if tool_name == "read_skill_resource":
             content = data.get("content")
             payload: dict[str, Any] = {
                 "skill_id": data.get("skill_id"),
-                "skill_name": data.get("skill_name"),
+                "skill_name": data.get("display_name") or data.get("skill_name"),
                 "path": data.get("path"),
                 "size": len(content.encode("utf-8")) if isinstance(content, str) else 0,
             }
+            if data.get("display_name"):
+                payload["display_name"] = data.get("display_name")
             offset = data.get("offset")
             if isinstance(offset, int) and not isinstance(offset, bool) and offset > 0:
                 payload["offset"] = offset
@@ -1285,7 +1290,9 @@ class StreamAdapter:
         if not self._content_started:
             events.append(content_start_event())
             self._content_started = True
-        events.append(content_event("\n\n" + rewrite_not_saved_notice(self.config.language.lower().startswith("en"))))
+        from core.i18n import is_zh_language
+
+        events.append(content_event("\n\n" + rewrite_not_saved_notice(not is_zh_language(self.config.language))))
         return events
 
     async def _complete_chapter_replace(self, result: StreamResult, pending: PendingFileWrite) -> AsyncIterator[SSEEvent]:
@@ -1308,10 +1315,12 @@ class StreamAdapter:
             return
         yield file_content_end_event(file_id)
         if outcome == "refused" or replaced is None:
+            from core.i18n import is_zh_language
+
             warning_text = "\n\n" + (
                 "This chapter rewrite was not saved. The original text is unchanged. "
                 "Stopping here; check the chapter and continue when ready."
-                if self.config.language.lower().startswith("en")
+                if not is_zh_language(self.config.language)
                 else "这一章的整章替换没有保存，原文保持不变。这一轮先停在这里，确认这一章后再继续。"
             )
             if not self._content_started:
@@ -1824,7 +1833,9 @@ class StreamAdapter:
         if not self._suppressed_prebody_in_run or self._suppressed_prebody_fallback_emitted_in_run:
             return []
         self._suppressed_prebody_fallback_emitted_in_run = True
-        english = (self.config.language or "").strip().lower().startswith("en")
+        from core.i18n import is_zh_language
+
+        english = bool((self.config.language or "").strip()) and not is_zh_language(self.config.language)
         events: list[SSEEvent] = []
         if not self._content_started:
             events.append(content_start_event())

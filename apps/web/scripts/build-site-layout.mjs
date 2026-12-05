@@ -67,6 +67,8 @@ export const vercelConfig = {
     redirect('/index.html', `${APP}/`, host(appHosts)),
     redirect(`${sharedPaths}/index.html`, `${APP}/:path`, host('app\\.zenstory\\.ai')),
     redirect(`${sharedPaths}/index.html`, `${PREVIEW_APP}/:path`, host('app-preview\\.zenstory\\.ai')),
+    redirect(`${sitePaths}/index.html`, `${SITE}/:path`, host('app\\.zenstory\\.ai')),
+    redirect(`${sitePaths}/index.html`, `${PREVIEW_SITE}/:path`, host('app-preview\\.zenstory\\.ai')),
     redirect(sitePaths, `${SITE}/:path`, host('app\\.zenstory\\.ai')),
     redirect(sitePaths, `${PREVIEW_SITE}/:path`, host('app-preview\\.zenstory\\.ai')),
   ],
@@ -82,6 +84,10 @@ export const vercelConfig = {
         { key: 'Cache-Control', value: 'private, no-store' },
         { key: 'x-vercel-enable-rewrite-caching', value: '0' },
       ],
+    },
+    {
+      source: '/1e4acbc11fe3407a8a641d69a13af696.txt',
+      headers: [{ key: 'Cache-Control', value: 'private, no-store' }],
     },
     // Browsers otherwise revalidate every file on every load, and each revalidation is a billed CDN request.
     // Vite names /assets files by content hash and the app requests translations with a build hash (?v=),
@@ -114,9 +120,9 @@ export const vercelConfig = {
     ...['robots.txt', 'sitemap.xml'].map((name) =>
       rewrite(`/${name}`, `/_app/${name}`, `${appHosts}|.*\\.vercel\\.app`),
     ),
-    // Missing Vite assets, self-hosted fonts and reserved prefixes must remain platform 404s.
+    // Missing Vite assets, self-hosted fonts, IndexNow key and reserved prefixes must remain platform 404s.
     rewrite(
-      '/:path((?!api(?:/|$)|assets(?:/|$)|fonts(?:/|$)|_app(?:/|$)).*)',
+      '/:path((?!api(?:/|$)|assets(?:/|$)|fonts(?:/|$)|_app(?:/|$)|1e4acbc11fe3407a8a641d69a13af696\\.txt$).*)',
       '/_app/index.html',
       `${appHosts}|.*\\.vercel\\.app`,
     ),

@@ -12,7 +12,6 @@ from dataclasses import dataclass
 
 from sqlmodel import Session, col, select
 
-from agent.core.message_manager import is_non_zh_language
 from config.official_skill_translations import localized_skill_text
 from models import PublicSkill, SkillResource, UserAddedSkill, UserSkill
 
@@ -79,13 +78,13 @@ class ActiveSkill:
 
     def localized_display(self, language: str | None) -> tuple[str, str]:
         """Return ``(display_name, display_description)`` localized for ``language``."""
-        if not self.is_official or self.has_custom_name or not is_non_zh_language(language):
+        if not self.is_official or self.has_custom_name or not language:
             return self.name, self.description
         display_name, display_desc = localized_skill_text(
             source=self.public_source,
             name=self.name,
             description=self.description,
-            language="en",
+            language=language,
         )
         return display_name, display_desc or ""
 

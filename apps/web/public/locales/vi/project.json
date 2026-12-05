@@ -1,0 +1,40 @@
+{
+  "statusDialog": {
+    "title": "Bộ nhớ AI",
+    "aiMemory": "Bộ nhớ AI",
+    "projectSummary": "Tóm tắt dự án",
+    "writingStyle": "Văn phong",
+    "currentPhase": "Giai đoạn hiện tại",
+    "notes": "Quy ước sáng tác",
+    "notesDescription": "Các chi tiết nhân vật, cam kết cốt truyện và ranh giới sáng tác cần tuân thủ, mỗi dòng một mục",
+    "save": "Lưu",
+    "saving": "Đang lưu…",
+    "noChanges": "Không có thay đổi chưa lưu",
+    "resolveConflictFirst": "Hãy xử lý xung đột Quy ước sáng tác trước",
+    "saveFailed": "Không thể lưu. Vui lòng thử lại.",
+    "loadFailed": "Không thể tải thông tin dự án. Vui lòng thử lại.",
+    "retry": "Thử lại",
+    "notesConflictTitle": "Quy ước sáng tác đã thay đổi ở nơi khác",
+    "notesConflict": "Thay đổi của bạn chưa được lưu. Hãy xem phiên bản mới nhất trước khi quyết định.",
+    "viewLatestNotes": "Xem phiên bản mới nhất",
+    "latestNotes": "Phiên bản đã lưu mới nhất",
+    "latestNotesFailed": "Không thể tải phiên bản mới nhất. Vui lòng thử lại.",
+    "useLatestNotes": "Dùng phiên bản mới nhất",
+    "saveMyNotes": "Ghi đè và lưu bản của tôi",
+    "notesSaved": "Đã lưu Quy ước sáng tác",
+    "shareAsInspiration": "Gửi lên Kho cảm hứng",
+    "sharingInspiration": "Đang gửi…",
+    "viewInspirationLibrary": "Xem Kho cảm hứng",
+    "shareSuccessPending": "Đã gửi. Tác phẩm sẽ xuất hiện trong kho sau khi được duyệt.",
+    "shareSuccessApproved": "Đã đăng cảm hứng lên kho",
+    "shareFailed": "Không thể gửi. Vui lòng thử lại.",
+    "cancel": "Hủy",
+    "infoBanner": "AI sẽ tham khảo thông tin này khi viết và có thể tự cập nhật tóm tắt dự án, văn phong và giai đoạn hiện tại. Với Quy ước sáng tác, AI chỉ thêm vào khi bạn yêu cầu rõ ràng.",
+    "placeholders": {
+      "summary": "Thể loại, bối cảnh thế giới, nhân vật chính và các điểm cốt lõi khác",
+      "writingStyle": "Giọng kể, nhịp điệu, phong cách hành văn…",
+      "currentPhase": "Tiến độ hiện tại và diễn biến tiếp theo",
+      "notes": "Ví dụ: Nữ chính xuất hiện ở chương 5; không dùng hệ thống bàn tay vàng"
+    }
+  }
+}

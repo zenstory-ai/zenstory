@@ -5,8 +5,7 @@ Provides endpoints for exporting project content to downloadable files.
 """
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends
-from fastapi.responses import Response
+from fastapi import APIRouter, Depends, Header, Response
 from sqlmodel import Session
 
 from core.error_codes import ErrorCode
@@ -29,7 +28,8 @@ router = APIRouter(prefix="/api/v1", tags=["export"])
 def export_project_drafts(
     project_id: str,
     current_user: User = Depends(get_current_active_user),
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_session),
+    accept_language: str | None = Header(default=None),
 ):
     """
     Export all drafts from a project as a single TXT file.
@@ -79,8 +79,13 @@ def export_project_drafts(
         )
 
     # 3. Generate export content
+    from core.i18n import is_zh_language, resolve_user_language
+
+    lang = resolve_user_language(session, current_user.id, accept_language)
     content = export_drafts_to_txt(session, project_id, title=project.name)
-    filename = f"{project.name}_正文.txt"
+    is_script = project.project_type == "screenplay"
+    suffix = "正文" if is_zh_language(lang) else ("Script" if is_script else "Draft")
+    filename = f"{project.name}_{suffix}.txt"
 
     if not content:
         log_with_context(

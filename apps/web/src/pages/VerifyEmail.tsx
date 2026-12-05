@@ -358,7 +358,7 @@ export default function VerifyEmail({ email, planIntent }: VerifyEmailProps) {
     try {
       const result = await authApi.correctRegistrationEmail({
         email: normalizedEmail, password: registrationPassword, new_email: newEmail.trim(),
-        language: i18n?.language?.startsWith('en') ? 'en' : 'zh',
+        language: i18n?.language && !i18n.language.toLowerCase().startsWith('zh') ? 'en' : 'zh',
       });
       if (!ownsOperation(operation)) return;
       setRegistrationPassword('');

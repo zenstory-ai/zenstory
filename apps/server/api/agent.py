@@ -802,7 +802,9 @@ class _AgentStreamSettlement:
             self.deadline_paused = True
             frames: list[str] = []
             if not self.wall_clock_card_seen:
-                english = self.lang == "en"
+                from core.i18n import is_zh_language
+
+                english = bool(self.lang) and not is_zh_language(self.lang)
                 card = iteration_exhausted_event(
                     layer="collaboration",
                     iterations_used=max(1, self.run_outcome.runs_started),

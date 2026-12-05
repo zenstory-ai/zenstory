@@ -1,0 +1,230 @@
+{
+  "title": "Chính sách bảo mật",
+  "lastUpdated": "Cập nhật lần cuối: 21 tháng 10, 2026",
+  "sections": {
+    "introduction": {
+      "title": "1. Giới thiệu",
+      "content": "Chào mừng bạn đến với ZenStory (\"chúng tôi\" hoặc \"của chúng tôi\"). Chúng tôi tôn trọng quyền riêng tư của bạn và cam kết bảo vệ dữ liệu cá nhân của bạn. Chính sách bảo mật này giải thích cách chúng tôi xử lý dữ liệu cá nhân khi bạn truy cập trang web của chúng tôi, cũng như các quyền riêng tư của bạn và cách pháp luật bảo vệ bạn."
+    },
+    "dataCollection": {
+      "title": "2. Thông tin chúng tôi thu thập",
+      "content": "Chúng tôi thu thập một số loại thông tin để cung cấp và cải thiện dịch vụ hỗ trợ sáng tác tiểu thuyết bằng AI:",
+      "subsections": {
+        "personalInfo": {
+          "title": "2.1 Thông tin cá nhân",
+          "items": [
+            "Địa chỉ email và tên người dùng (để đăng ký tài khoản)",
+            "Thông tin hồ sơ (tùy chọn)",
+            "Thông tin xác thực từ nhà cung cấp đăng nhập bên thứ ba (nếu có)"
+          ]
+        },
+        "content": {
+          "title": "2.2 Dữ liệu nội dung",
+          "items": [
+            "Dàn ý tiểu thuyết, bản thảo, chương truyện và câu chuyện bạn tạo ra",
+            "Hồ sơ nhân vật và các thiết lập",
+            "Bối cảnh, thiết lập thế giới và tài liệu tham khảo",
+            "Các cuộc trò chuyện với trợ lý AI"
+          ]
+        },
+        "usage": {
+          "title": "2.3 Dữ liệu sử dụng",
+          "items": [
+            "Các trang đã truy cập và tính năng đã sử dụng",
+            "Thời gian lưu lại trên trang",
+            "Tương tác với trình soạn thảo và thống kê viết",
+            "Thông tin thiết bị và trình duyệt"
+          ]
+        },
+        "technical": {
+          "title": "2.4 Dữ liệu kỹ thuật",
+          "items": [
+            "Địa chỉ IP",
+            "Loại và phiên bản trình duyệt",
+            "Hệ điều hành",
+            "Trang web giới thiệu truy cập"
+          ]
+        }
+      }
+    },
+    "dataUsage": {
+      "title": "3. Cách chúng tôi sử dụng thông tin của bạn",
+      "content": "Chúng tôi sử dụng thông tin của bạn cho các mục đích sau:",
+      "items": [
+        "Cung cấp và duy trì dịch vụ hỗ trợ viết bằng AI",
+        "Xử lý yêu cầu của bạn và cung cấp các tính năng sáng tác tiểu thuyết",
+        "Cải thiện mô hình AI và chất lượng gợi ý sáng tác",
+        "Liên lạc với bạn về tài khoản và dịch vụ",
+        "Xác thực người dùng và ngăn chặn truy cập trái phép",
+        "Phân tích thói quen sử dụng và nâng cao trải nghiệm người dùng",
+        "Tuân thủ nghĩa vụ pháp lý và bảo vệ quyền lợi hợp pháp của chúng tôi"
+      ]
+    },
+    "dataSharing": {
+      "title": "4. Chia sẻ thông tin",
+      "content": "Chúng tôi không bán dữ liệu cá nhân của bạn. Chúng tôi chỉ có thể chia sẻ thông tin trong các trường hợp sau:",
+      "subsections": {
+        "serviceProviders": {
+          "title": "4.1 Nhà cung cấp dịch vụ",
+          "content": "Chúng tôi hợp tác với các nhà cung cấp dịch vụ bên thứ ba để vận hành nền tảng, bao gồm dịch vụ xác thực, nhà cung cấp AI và cổng thanh toán. Thanh toán thẻ bằng USD do Creem xử lý, còn thanh toán bằng CNY qua nhà cung cấp thanh toán Alipay của chúng tôi; bạn nhập thông tin thanh toán trực tiếp trên trang thanh toán của họ và chúng tôi không bao giờ nhận số thẻ đầy đủ của bạn. Các nhà cung cấp này chỉ xử lý dữ liệu theo chỉ thị của chúng tôi và cho các mục đích nêu trong chính sách này."
+        },
+        "analytics": {
+          "title": "4.2 Phân tích sản phẩm và theo dõi lỗi",
+          "content": "Chúng tôi sử dụng PostHog (PostHog Cloud, khu vực Hoa Kỳ) cho phân tích sản phẩm và theo dõi lỗi giao diện. Chúng tôi gửi lượt xem trang, sự kiện sử dụng tính năng (ví dụ: đăng nhập, tạo dự án, lưu tệp và trạng thái hoàn tất cuộc trò chuyện AI), chỉ số hiệu năng trang và chi tiết lỗi giao diện, kèm thông tin trình duyệt, thiết bị, đường dẫn trang và mã tài khoản của bạn (không gửi email hay tên người dùng); máy chủ PostHog cũng nhận địa chỉ IP phát sinh yêu cầu. Trước khi gửi, chúng tôi loại bỏ mã đăng nhập, địa chỉ email, mã mời và các tham số tương tự khỏi URL trang. Chúng tôi không gửi nội dung bản thảo, lời nhắc, nội dung trò chuyện AI hay tệp tải lên tới PostHog, và tính năng ghi phiên (session recording) luôn tắt. PostHog lưu một mã định danh ngẫu nhiên bắt đầu bằng ph_ trong cookie và localStorage của trình duyệt để nhận diện các lượt truy cập từ cùng một trình duyệt. Dữ liệu này được chuyển đến và xử lý tại Hoa Kỳ. Bạn có thể tắt phân tích sản phẩm bất cứ lúc nào trong Cài đặt → Chung; sau đó trình duyệt này sẽ không gửi gì tới PostHog, kể cả báo cáo lỗi."
+        },
+        "aiTraining": {
+          "title": "4.3 Huấn luyện mô hình AI",
+          "content": "Nội dung của bạn mặc định không được dùng để huấn luyện mô hình tổng quát. Chúng tôi chỉ sử dụng dữ liệu cho mục đích cải thiện mô hình và chất lượng viết khi bạn chủ động đồng ý, đi kèm các biện pháp giảm thiểu dữ liệu và ẩn danh. Bạn có thể rút lại sự đồng ý bất cứ lúc nào và sẽ không có hoạt động huấn luyện mới nào diễn ra sau khi bạn rút lại."
+        },
+        "legal": {
+          "title": "4.4 Yêu cầu pháp lý",
+          "content": "Chúng tôi có thể tiết lộ thông tin của bạn nếu pháp luật yêu cầu hoặc nhằm đáp ứng yêu cầu pháp lý hợp lệ."
+        },
+        "businessTransfer": {
+          "title": "4.5 Chuyển giao doanh nghiệp",
+          "content": "Trong trường hợp sáp nhập, mua lại hoặc chuyển nhượng tài sản, thông tin của bạn có thể được chuyển giao."
+        },
+        "userConsent": {
+          "title": "4.6 Khi có sự đồng ý của bạn",
+          "content": "Chúng tôi có thể chia sẻ thông tin cho mục đích khác nếu được bạn đồng ý."
+        }
+      }
+    },
+    "dataSecurity": {
+      "title": "5. Bảo mật dữ liệu",
+      "content": "Chúng tôi áp dụng các biện pháp bảo mật phù hợp để bảo vệ thông tin cá nhân của bạn:",
+      "measures": [
+        "Mã hóa dữ liệu khi truyền tải và khi lưu trữ",
+        "Cơ chế xác thực an toàn",
+        "Đánh giá và cập nhật bảo mật định kỳ",
+        "Hệ thống kiểm soát truy cập và phân quyền",
+        "Lưu trữ an toàn trên các nền tảng đám mây đạt chuẩn ngành"
+      ]
+    },
+    "dataRetention": {
+      "title": "6. Lưu giữ dữ liệu",
+      "content": "Chúng tôi chỉ lưu giữ thông tin cá nhân của bạn trong thời gian cần thiết cho các mục đích nêu trong chính sách này hoặc theo yêu cầu của pháp luật. Bạn có thể yêu cầu xóa tài khoản và dữ liệu liên quan bất cứ lúc nào. Chúng tôi sẽ phản hồi các yêu cầu đó trong vòng một tháng."
+    },
+    "userRights": {
+      "title": "7. Quyền riêng tư của bạn",
+      "content": "Tùy theo khu vực cư trú, bạn có thể có các quyền sau:",
+      "rights": [
+        "Quyền được thông báo về việc xử lý dữ liệu",
+        "Quyền truy cập thông tin cá nhân của mình",
+        "Quyền chỉnh sửa thông tin chưa chính xác",
+        "Quyền yêu cầu xóa thông tin cá nhân",
+        "Quyền hạn chế việc xử lý thông tin của bạn",
+        "Quyền di chuyển dữ liệu",
+        "Quyền phản đối việc xử lý dữ liệu",
+        "Quyền rút lại sự đồng ý"
+      ],
+      "note": "Để thực hiện các quyền này, vui lòng liên hệ với chúng tôi theo địa chỉ bên dưới. Chúng tôi sẽ phản hồi yêu cầu của bạn trong vòng một tháng kể từ khi tiếp nhận.",
+      "dataExport": {
+        "title": "7.1 Xuất dữ liệu",
+        "content": "Bạn có quyền nhận lại dữ liệu của mình từ nền tảng của chúng tôi bất cứ lúc nào. Bạn có thể xuất trực tiếp bản thảo thành tệp TXT ngay trong dự án; để nhận bản sao các dữ liệu khác như dàn ý, nhân vật, mục bối cảnh và lịch sử trò chuyện, hãy liên hệ địa chỉ bên dưới để chúng tôi cung cấp ở định dạng có cấu trúc phục vụ sao lưu hoặc sử dụng ở nơi khác. Dữ liệu xuất ra vẫn hoàn toàn thuộc quyền sở hữu của bạn."
+      }
+    },
+    "internationalTransfers": {
+      "title": "8. Chuyển dữ liệu xuyên biên giới",
+      "content": "Thông tin của bạn có thể được chuyển đến và xử lý tại các quốc gia ngoài nơi bạn cư trú. Chúng tôi bảo đảm áp dụng các biện pháp bảo vệ phù hợp theo quy định pháp luật hiện hành, bao gồm các điều khoản hợp đồng tiêu chuẩn được Ủy ban châu Âu phê duyệt."
+    },
+    "children": {
+      "title": "9. Quyền riêng tư của trẻ em",
+      "content": "Dịch vụ của chúng tôi không dành cho trẻ em dưới 13 tuổi. Chúng tôi không cố ý thu thập thông tin cá nhân của trẻ em dưới 13 tuổi. Nếu phát hiện đã thu thập thông tin như vậy mà chưa có sự đồng ý của phụ huynh, chúng tôi sẽ xóa ngay lập tức."
+    },
+    "policyChanges": {
+      "title": "10. Thay đổi chính sách",
+      "content": "Chúng tôi có thể cập nhật chính sách bảo mật này theo từng thời điểm. Chúng tôi sẽ thông báo mọi thay đổi bằng cách đăng chính sách mới trên trang này và cập nhật ngày \"Cập nhật lần cuối\"."
+    },
+    "contact": {
+      "title": "11. Liên hệ với chúng tôi",
+      "content": "Nếu bạn có bất kỳ câu hỏi nào về chính sách bảo mật này hoặc cách chúng tôi xử lý dữ liệu, vui lòng liên hệ:",
+      "email": "Email: support@zenstory.ai"
+    }
+  },
+  "terms": {
+    "title": "Điều khoản dịch vụ",
+    "lastUpdated": "Cập nhật lần cuối: 21 tháng 10, 2026",
+    "sections": {
+      "acceptance": {
+        "title": "1. Chấp nhận điều khoản",
+        "content": "Khi truy cập hoặc sử dụng ZenStory, bạn đồng ý chịu ràng buộc bởi các Điều khoản dịch vụ này. Nếu không đồng ý với các điều khoản này, vui lòng không sử dụng dịch vụ của chúng tôi."
+      },
+      "description": {
+        "title": "2. Mô tả dịch vụ",
+        "content": "ZenStory là trợ lý sáng tác tiểu thuyết ứng dụng AI giúp người dùng tạo, tổ chức và phát triển câu chuyện thông qua hội thoại cùng AI và bộ công cụ viết chuyên dụng."
+      },
+      "userResponsibilities": {
+        "title": "3. Trách nhiệm của người dùng",
+        "items": [
+          "Bạn phải từ 13 tuổi trở lên để sử dụng dịch vụ của chúng tôi",
+          "Bạn chịu trách nhiệm bảo mật thông tin tài khoản của mình",
+          "Bạn đồng ý chỉ sử dụng dịch vụ cho các mục đích hợp pháp",
+          "Bạn không đăng tải hoặc truyền phát nội dung độc hại, xúc phạm hoặc trái pháp luật",
+          "Bạn không tìm cách vượt qua các biện pháp bảo mật hoặc truy cập tài khoản của người khác",
+          "Bạn giữ toàn bộ quyền đối với nội dung bạn tạo ra khi sử dụng dịch vụ"
+        ]
+      },
+      "intellectualProperty": {
+        "title": "4. Quyền sở hữu trí tuệ",
+        "content": "Mọi nội dung do bạn tạo ra đều thuộc quyền sở hữu của bạn. ZenStory không yêu sách quyền sở hữu đối với tiểu thuyết, nhân vật, câu chuyện hay bất kỳ nội dung nguyên bản nào khác của bạn. Bạn cấp cho chúng tôi giấy phép không độc quyền trên phạm vi toàn cầu để lưu trữ, xử lý và hiển thị nội dung chỉ nhằm mục đích cung cấp dịch vụ. Giấy phép này có thể bị thu hồi bất cứ lúc nào. Nội dung do AI tạo thông qua dịch vụ cũng thuộc quyền sở hữu của bạn ngay khi bạn chấp nhận và đưa vào tác phẩm."
+      },
+      "aiGeneratedContent": {
+        "title": "5. Nội dung do AI tạo",
+        "content": "Các gợi ý và phản hồi từ AI chỉ mang tính chất hỗ trợ. Bạn cần tự rà soát và kiểm chứng mọi nội dung do AI tạo trước khi sử dụng. Chúng tôi không bảo đảm tính chính xác, chất lượng hay tính nguyên bản của nội dung do AI tạo."
+      },
+      "subscriptionBilling": {
+        "title": "6. Gói đăng ký và thanh toán",
+        "content": "Các tính năng trả phí tuân theo chi tiết gói, chu kỳ sử dụng và mức giá hiển thị tại bước thanh toán. Thanh toán thẻ bằng USD do đại lý bán lẻ trực tuyến Creem — đơn vị chịu trách nhiệm giao dịch (Merchant of Record) cho các đơn hàng đó — xử lý, thu thuế bán hàng hoặc VAT hiện hành (nếu có) và xuất hóa đơn. Thanh toán bằng CNY thực hiện qua Alipay thông qua nhà cung cấp thanh toán của chúng tôi. Trừ khi có ghi chú khác, giá niêm yết chưa bao gồm thuế hiện hành. Bạn ủy quyền cho chúng tôi và các đơn vị thanh toán trừ tiền từ phương thức thanh toán bạn chọn cho gói bạn mua."
+      },
+      "autoRenewalCancellation": {
+        "title": "7. Hết hạn và gia hạn",
+        "content": "Pro được bán dưới hình thức thanh toán một lần cho 30 hoặc 365 ngày, dù bạn thanh toán bằng thẻ (USD) hay Alipay (CNY). Không có tự động gia hạn và bạn sẽ không bị trừ tiền lại trừ khi tự mua thêm. Mua thêm khi Pro còn hiệu lực sẽ cộng dồn vào ngày hết hạn hiện tại. Khi hết hạn, tài khoản áp dụng quyền lợi gói Miễn phí."
+      },
+      "refundPolicy": {
+        "title": "8. Chính sách hoàn tiền",
+        "content": "Thanh toán thẻ bằng USD: bạn có thể yêu cầu hoàn tiền toàn bộ trong vòng 14 ngày kể từ ngày mua bằng cách gửi email đến support@zenstory.ai từ địa chỉ email tài khoản của bạn. Tiền hoàn sẽ trả về phương thức thanh toán ban đầu và thời hạn Pro của đơn hàng đó sẽ bị thu hồi. Thanh toán CNY bằng Alipay: trừ trường hợp pháp luật yêu cầu hoặc chúng tôi có cam kết rõ ràng, các khoản thanh toán nhìn chung không hoàn lại. Với mọi đơn hàng, nếu chức năng cốt lõi của dịch vụ bị gián đoạn nghiêm trọng do lỗi từ nền tảng, chúng tôi có thể hỗ trợ bù trừ như tặng hạn mức, gia hạn thời gian hoặc hoàn tiền."
+      },
+      "trialAndUpgrade": {
+        "title": "9. Dùng thử miễn phí và nâng cấp",
+        "content": "Quyền dùng thử miễn phí được cung cấp để bạn đánh giá dịch vụ và có thể đi kèm giới hạn về tính năng hoặc hạn mức. Sau khi nâng cấp lên gói trả phí, các quy định và hạn mức của gói trả phí tương ứng sẽ được áp dụng."
+      },
+      "pricingChangesTaxes": {
+        "title": "10. Thay đổi giá và thuế",
+        "content": "Chúng tôi có thể cập nhật giá gói hoặc quyền lợi theo từng thời điểm. Đối với gói đang hoạt động, mọi thay đổi giá sẽ áp dụng từ chu kỳ tiếp theo kèm thông báo trước qua thông báo trong sản phẩm hoặc email."
+      },
+      "termination": {
+        "title": "11. Chấm dứt dịch vụ",
+        "content": "Chúng tôi có quyền tạm ngừng hoặc chấm dứt tài khoản của bạn bất cứ lúc nào, bao gồm nhưng không giới hạn ở các hành vi vi phạm điều khoản này, gian lận hoặc lạm dụng dịch vụ. Khi bị chấm dứt, quyền sử dụng dịch vụ của bạn sẽ chấm dứt ngay lập tức."
+      },
+      "disclaimer": {
+        "title": "12. Miễn trừ bảo đảm",
+        "content": "Dịch vụ được cung cấp theo nguyên trạng (\"như hiện có\") mà không kèm theo bất kỳ bảo đảm nào, dù rõ ràng hay ngụ ý. Chúng tôi không bảo đảm dịch vụ luôn liên tục hoặc không có lỗi."
+      },
+      "limitation": {
+        "title": "13. Giới hạn trách nhiệm",
+        "content": "Trong mọi trường hợp, ZenStory không chịu trách nhiệm đối với bất kỳ thiệt hại gián tiếp, ngẫu nhiên, đặc biệt, hệ quả hoặc mang tính trừng phạt nào phát sinh từ việc bạn sử dụng dịch vụ."
+      },
+      "indemnification": {
+        "title": "14. Bồi thường",
+        "content": "Bạn đồng ý bồi thường và giữ cho ZenStory cùng ban điều hành, giám đốc, nhân viên và đại diện của chúng tôi không bị tổn hại trước mọi khiếu nại phát sinh từ việc bạn sử dụng dịch vụ hoặc vi phạm các điều khoản này, bao gồm cả chi phí luật sư hợp lý."
+      },
+      "governingLaw": {
+        "title": "15. Luật áp dụng và giải quyết tranh chấp",
+        "content": "Các điều khoản này được điều chỉnh và giải thích theo quy định pháp luật hiện hành. Mọi tranh chấp trước hết sẽ được giải quyết thông qua thương lượng. Nếu thương lượng không thành công, tranh chấp có thể được đưa ra tòa án có thẩm quyền tại khu vực pháp lý nơi ZenStory đăng ký."
+      },
+      "changes": {
+        "title": "16. Thay đổi điều khoản",
+        "content": "Chúng tôi có thể sửa đổi các điều khoản này bất cứ lúc nào. Việc bạn tiếp tục sử dụng dịch vụ sau khi thay đổi đồng nghĩa với việc chấp nhận các điều khoản mới. Nếu bất kỳ điều khoản nào bị xác định là không thể thi hành, các điều khoản còn lại vẫn giữ nguyên hiệu lực đầy đủ."
+      },
+      "contact": {
+        "title": "17. Liên hệ",
+        "content": "Nếu có câu hỏi về các điều khoản này, vui lòng liên hệ với chúng tôi tại: support@zenstory.ai"
+      }
+    }
+  },
+  "footer": {
+    "privacy": "Chính sách bảo mật",
+    "terms": "Điều khoản dịch vụ"
+  }
+}

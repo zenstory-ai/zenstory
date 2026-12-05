@@ -1,0 +1,230 @@
+{
+  "title": "Política de Privacidad",
+  "lastUpdated": "Última actualización: 21 de octubre de 2026",
+  "sections": {
+    "introduction": {
+      "title": "1. Introducción",
+      "content": "Bienvenido a ZenStory (\"nosotros\", \"nos\" o \"nuestro\"). Respetamos tu privacidad y nos comprometemos a proteger tus datos personales. Esta política de privacidad te informa cómo cuidamos tus datos personales cuando visitas nuestro sitio web y explica tus derechos de privacidad y cómo la ley te protege."
+    },
+    "dataCollection": {
+      "title": "2. Información que recopilamos",
+      "content": "Recopilamos diversos tipos de información para prestar y mejorar nuestros servicios de asistencia de escritura de novelas con IA:",
+      "subsections": {
+        "personalInfo": {
+          "title": "2.1 Información personal",
+          "items": [
+            "Dirección de correo electrónico y nombre de usuario (para el registro de cuenta)",
+            "Información de perfil (opcional)",
+            "Información de autenticación de proveedores de inicio de sesión de terceros (si corresponde)"
+          ]
+        },
+        "content": {
+          "title": "2.2 Datos de contenido",
+          "items": [
+            "Esquemas, borradores, capítulos e historias que creas",
+            "Perfiles y fichas de personajes",
+            "Construcción de mundo y ambientaciones",
+            "Conversaciones de chat con el asistente de IA"
+          ]
+        },
+        "usage": {
+          "title": "2.3 Datos de uso",
+          "items": [
+            "Páginas visitadas y funciones utilizadas",
+            "Tiempo dedicado en las páginas",
+            "Interacciones en el editor y estadísticas de escritura",
+            "Información del dispositivo y del navegador"
+          ]
+        },
+        "technical": {
+          "title": "2.4 Datos técnicos",
+          "items": [
+            "Dirección IP",
+            "Tipo y versión del navegador",
+            "Sistema operativo",
+            "Sitios web de referencia"
+          ]
+        }
+      }
+    },
+    "dataUsage": {
+      "title": "3. Cómo usamos tu información",
+      "content": "Usamos tu información para los siguientes fines:",
+      "items": [
+        "Proporcionar y mantener nuestros servicios de asistencia de escritura con IA",
+        "Procesar tus solicitudes y ofrecer funciones de escritura de novelas",
+        "Mejorar los modelos de IA y las sugerencias de escritura",
+        "Comunicarnos contigo sobre tu cuenta y servicios",
+        "Autenticar usuarios y prevenir accesos no autorizados",
+        "Analizar patrones de uso y mejorar la experiencia de usuario",
+        "Cumplir con obligaciones legales y proteger nuestros derechos"
+      ]
+    },
+    "dataSharing": {
+      "title": "4. Compartición de información",
+      "content": "No vendemos tus datos personales. Podemos compartir tu información solo en las siguientes circunstancias:",
+      "subsections": {
+        "serviceProviders": {
+          "title": "4.1 Proveedores de servicios",
+          "content": "Trabajamos con proveedores externos para operar nuestra plataforma, incluidos servicios de autenticación, proveedores de IA y proveedores de pago. Los pagos con tarjeta en USD son procesados por Creem, y los pagos en CNY por nuestro proveedor de Alipay; introduces los datos de pago en sus páginas de pago y nunca recibimos el número completo de tu tarjeta. Estos proveedores procesan datos únicamente según nuestras instrucciones y para los fines descritos en esta política."
+        },
+        "analytics": {
+          "title": "4.2 Analítica de producto y seguimiento de errores",
+          "content": "Usamos PostHog (PostHog Cloud, región EE. UU.) para analítica de producto y seguimiento de errores del front-end. Enviamos vistas de página, eventos de uso de funciones (por ejemplo, inicio de sesión, creación de proyectos, guardado de archivos y si un chat con la IA finalizó), métricas de rendimiento de página y detalles de errores del front-end, junto con información del navegador y dispositivo, la ruta de la página y tu ID de cuenta (no tu correo ni tu nombre de usuario); los servidores de PostHog también reciben la dirección IP de origen de la solicitud. Antes de enviar los datos, eliminamos tokens de inicio de sesión, correos electrónicos, códigos de invitación y parámetros similares de las URL. No enviamos el texto de tu manuscrito, prompts, contenido de conversaciones con la IA ni archivos subidos a PostHog, y la grabación de sesiones está desactivada. PostHog almacena un identificador aleatorio que comienza por ph_ en las cookies y el localStorage de tu navegador para reconocer visitas del mismo navegador. Estos datos se transfieren y procesan en Estados Unidos. Puedes desactivar la analítica de producto en cualquier momento en Configuración → General; a partir de ese momento, este navegador no enviará nada a PostHog, incluidos los informes de errores."
+        },
+        "aiTraining": {
+          "title": "4.3 Entrenamiento de modelos de IA",
+          "content": "Tu contenido no se utiliza para el entrenamiento general de modelos por defecto. Solo usamos datos para mejoras de modelos y calidad de escritura si das tu consentimiento explícito, aplicando salvaguardas de minimización y anonimización de datos. Puedes retirar tu consentimiento en cualquier momento, y no se realizará ningún nuevo uso de entrenamiento tras el retiro."
+        },
+        "legal": {
+          "title": "4.4 Requisitos legales",
+          "content": "Podemos divulgar tu información si así lo exige la ley o en respuesta a solicitudes legales válidas."
+        },
+        "businessTransfer": {
+          "title": "4.5 Transferencia empresarial",
+          "content": "En caso de fusión, adquisición o venta de activos, tu información podría ser transferida."
+        },
+        "userConsent": {
+          "title": "4.6 Con tu consentimiento",
+          "content": "Podemos compartir tu información con tu consentimiento para cualquier otro propósito."
+        }
+      }
+    },
+    "dataSecurity": {
+      "title": "5. Seguridad de los datos",
+      "content": "Implementamos medidas de seguridad adecuadas para proteger tu información personal:",
+      "measures": [
+        "Cifrado de datos en tránsito y en reposo",
+        "Mecanismos seguros de autenticación",
+        "Auditorías y actualizaciones de seguridad periódicas",
+        "Controles de acceso y sistemas de autorización",
+        "Alojamiento seguro en plataformas en la nube de estándar industrial"
+      ]
+    },
+    "dataRetention": {
+      "title": "6. Retención de datos",
+      "content": "Conservamos tu información personal solo durante el tiempo necesario para los fines establecidos en esta política o según lo exija la ley. Puedes solicitar la eliminación de tu cuenta y los datos asociados en cualquier momento. Responderemos a dichas solicitudes en un plazo de un mes."
+    },
+    "userRights": {
+      "title": "7. Tus derechos de privacidad",
+      "content": "Según tu ubicación, puedes tener los siguientes derechos:",
+      "rights": [
+        "Derecho a ser informado sobre el tratamiento de datos",
+        "Derecho a acceder a tu información personal",
+        "Derecho a rectificar información inexacta",
+        "Derecho a eliminar tu información personal",
+        "Derecho a restringir el tratamiento de tu información",
+        "Derecho a la portabilidad de los datos",
+        "Derecho a oponerte al tratamiento",
+        "Derecho a retirar tu consentimiento"
+      ],
+      "note": "Para ejercer estos derechos, contáctanos en la dirección indicada abajo. Responderemos a tu solicitud en el plazo de un mes desde su recepción.",
+      "dataExport": {
+        "title": "7.1 Exportación de datos",
+        "content": "Tienes derecho a obtener tus datos de nuestra plataforma en cualquier momento. Puedes exportar tus borradores como archivo TXT directamente desde un proyecto; para obtener una copia de otros datos, como esquemas, personajes, entradas de ambientación y conversaciones de chat, contáctanos en la dirección de abajo y te los entregaremos en un formato estructurado para respaldo o uso en otro lugar. Los datos exportados siguen siendo de tu propiedad."
+      }
+    },
+    "internationalTransfers": {
+      "title": "8. Transferencias internacionales de datos",
+      "content": "Tu información puede transferirse y procesarse en países distintos al tuyo. Garantizamos salvaguardas adecuadas para proteger tus datos conforme a las leyes aplicables, incluidas cláusulas contractuales tipo aprobadas por la Comisión Europea."
+    },
+    "children": {
+      "title": "9. Privacidad infantil",
+      "content": "Nuestro servicio no está dirigido a menores de 13 años. No recopilamos intencionadamente información personal de menores de 13 años. Si descubrimos que hemos recopilado dicha información sin consentimiento parental, la eliminaremos de inmediato."
+    },
+    "policyChanges": {
+      "title": "10. Cambios en esta política",
+      "content": "Podemos actualizar esta política de privacidad periódicamente. Te notificaremos cualquier cambio publicando la nueva política en esta página y actualizando la fecha de \"Última actualización\"."
+    },
+    "contact": {
+      "title": "11. Contáctanos",
+      "content": "Si tienes preguntas sobre esta política de privacidad o sobre nuestras prácticas de datos, contáctanos:",
+      "email": "Correo electrónico: support@zenstory.ai"
+    }
+  },
+  "terms": {
+    "title": "Términos de Servicio",
+    "lastUpdated": "Última actualización: 21 de octubre de 2026",
+    "sections": {
+      "acceptance": {
+        "title": "1. Aceptación de los términos",
+        "content": "Al acceder o utilizar ZenStory, aceptas quedar vinculado por estos Términos de Servicio. Si no estás de acuerdo con estos términos, no utilices nuestro servicio."
+      },
+      "description": {
+        "title": "2. Descripción del servicio",
+        "content": "ZenStory es un asistente de escritura de novelas con IA que ayuda a los usuarios a crear, organizar y desarrollar sus historias mediante conversaciones guiadas por IA y herramientas de escritura."
+      },
+      "userResponsibilities": {
+        "title": "3. Responsabilidades del usuario",
+        "items": [
+          "Debes tener al menos 13 años para usar nuestro servicio",
+          "Eres responsable de mantener la confidencialidad de tu cuenta",
+          "Aceptas usar nuestro servicio únicamente con fines lícitos",
+          "No publicarás ni transmitirás contenido dañino, ofensivo o ilegal",
+          "No intentarás eludir las medidas de seguridad ni acceder a cuentas ajenas",
+          "Conservas todos los derechos sobre el contenido que crees usando nuestro servicio"
+        ]
+      },
+      "intellectualProperty": {
+        "title": "4. Propiedad intelectual",
+        "content": "Todo el contenido creado por ti sigue siendo de tu propiedad. ZenStory no reclama propiedad sobre tus novelas, personajes, historias ni ningún otro contenido original. Nos otorgas una licencia no exclusiva y mundial para almacenar, procesar y mostrar tu contenido únicamente para prestar nuestros servicios. Esta licencia es revocable en cualquier momento. El contenido generado por IA a través de nuestro servicio también es de tu propiedad una vez que lo aceptas e incorporas a tu obra."
+      },
+      "aiGeneratedContent": {
+        "title": "5. Contenido generado por IA",
+        "content": "Las sugerencias y respuestas de la IA se ofrecen únicamente como asistencia. Debes revisar y verificar todo contenido generado por IA antes de utilizarlo. No garantizamos la precisión, calidad ni originalidad del contenido generado por IA."
+      },
+      "subscriptionBilling": {
+        "title": "6. Suscripción y facturación",
+        "content": "Las funciones de pago se rigen por los detalles del plan, el ciclo de facturación y los precios mostrados al finalizar la compra. Los pagos con tarjeta en USD son gestionados por nuestro revendedor en línea Creem, el comerciante registrado (Merchant of Record) de esos pedidos, quien procesa el pago, recauda los impuestos sobre ventas o el IVA aplicables y emite el recibo. Los pagos en CNY se realizan con Alipay mediante nuestro proveedor de pagos. Salvo indicación contraria, los precios indicados no incluyen impuestos aplicables. Autorizas a nosotros y a nuestros proveedores de pago a cobrar en tu método de pago seleccionado el plan que adquieras."
+      },
+      "autoRenewalCancellation": {
+        "title": "7. Vencimiento y renovación",
+        "content": "Pro se vende como compra única de 30 o 365 días, tanto si pagas con tarjeta en USD como con Alipay en CNY. No hay renovación automática y no se te volverá a cobrar a menos que compres de nuevo. Comprar nuevamente mientras Pro está activo extiende tu fecha de vencimiento actual. Al vencer, se aplican los beneficios del plan Gratis."
+      },
+      "refundPolicy": {
+        "title": "8. Política de reembolso",
+        "content": "Pagos con tarjeta en USD: puedes solicitar un reembolso completo dentro de los 14 días posteriores a la compra escribiendo a support@zenstory.ai desde el correo de tu cuenta. El reembolso se devuelve al método de pago original y el tiempo de Pro de ese pedido se retira. Pagos en CNY con Alipay: salvo cuando lo exija la ley o lo hayamos prometido explícitamente, los pagos generalmente no son reembolsables. Para cualquier pedido, si las funciones esenciales del servicio quedan sustancialmente no disponibles por fallos de la plataforma, podemos ofrecer soluciones como créditos, prórrogas o reembolsos."
+      },
+      "trialAndUpgrade": {
+        "title": "9. Prueba gratuita y mejora de plan",
+        "content": "El acceso de prueba gratuita se ofrece para evaluar el servicio y puede incluir límites de funciones o cuotas. Tras pasar a un plan de pago, se aplican las reglas y cuotas correspondientes a dicho plan."
+      },
+      "pricingChangesTaxes": {
+        "title": "10. Cambios de precios e impuestos",
+        "content": "Podemos actualizar los precios de los planes o el contenido de los paquetes periódicamente. Para suscripciones activas, los cambios de precio se aplicarán a partir del siguiente ciclo de facturación con aviso previo dentro del producto o por correo electrónico."
+      },
+      "termination": {
+        "title": "11. Terminación del servicio",
+        "content": "Nos reservamos el derecho de suspender o cancelar tu cuenta en cualquier momento, incluyendo, entre otros motivos, incumplimientos de estos términos, actividad fraudulenta o uso indebido de nuestros servicios. Tras la cancelación, tu derecho a usar el servicio cesará de inmediato."
+      },
+      "disclaimer": {
+        "title": "12. Exención de garantías",
+        "content": "El servicio se proporciona \"tal cual\", sin garantías de ningún tipo, expresas ni implícitas. No garantizamos un servicio ininterrumpido ni libre de errores."
+      },
+      "limitation": {
+        "title": "13. Limitación de responsabilidad",
+        "content": "En ningún caso ZenStory será responsable por daños indirectos, incidentales, especiales, consecuentes o punitivos derivados del uso de nuestro servicio."
+      },
+      "indemnification": {
+        "title": "14. Indemnización",
+        "content": "Aceptas indemnizar y mantener indemne a ZenStory, sus directivos, directores, empleados y agentes frente a cualquier reclamación derivada de tu uso del servicio o del incumplimiento de estos términos, incluidos honorarios razonables de abogados."
+      },
+      "governingLaw": {
+        "title": "15. Ley aplicable y resolución de disputas",
+        "content": "Estos términos se regirán e interpretarán de conformidad con las leyes aplicables. Cualquier disputa se resolverá primero mediante negociación. Si la negociación fracasa, las disputas podrán someterse a los tribunales competentes de la jurisdicción donde ZenStory está registrado."
+      },
+      "changes": {
+        "title": "16. Cambios en los términos",
+        "content": "Podemos modificar estos términos en cualquier momento. El uso continuo del servicio tras los cambios implica la aceptación de los nuevos términos. Si alguna disposición de estos términos se considera inaplicable, las demás permanecerán plenamente vigentes."
+      },
+      "contact": {
+        "title": "17. Contacto",
+        "content": "Si tienes preguntas sobre estos términos, escríbenos a: support@zenstory.ai"
+      }
+    }
+  },
+  "footer": {
+    "privacy": "Política de Privacidad",
+    "terms": "Términos de Servicio"
+  }
+}

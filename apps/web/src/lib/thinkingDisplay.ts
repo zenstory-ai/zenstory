@@ -7,6 +7,8 @@
  * cleaned copy. Nothing here changes what the server stores or what is sent
  * back to the model.
  */
+import i18n from 'i18next'
+import { resolveSupportedLocale } from './localeNamespaces'
 import { stripAgentControlMarkers } from './utils'
 
 type Translate = (key: string) => string
@@ -70,10 +72,25 @@ const labelFor = (key: string | null | undefined, t: Translate): string => {
  * - Control markers such as `[TASK_COMPLETE]` / `[任务完成]` / `[需要澄清]` are removed.
  * - Lines carrying raw `<file …>` / `</file>` tags are dropped.
  */
+const LEGACY_ZH_TRUNCATED_THINKING_MARKER = '…（思考过程过长，已截断保存）'
+
+function localizePersistedThinkingMarkers(text: string): string {
+  if (!text.includes(LEGACY_ZH_TRUNCATED_THINKING_MARKER)) return text
+  const raw = (i18n.resolvedLanguage || i18n.language || '').trim()
+  if (!raw) return text
+  const locale = resolveSupportedLocale(raw)
+  if (locale === 'zh') return text
+  const replacement =
+    locale === 'zh-TW'
+      ? '…（思考過程過長，已截斷保存）'
+      : '… (thinking truncated for storage)'
+  return text.split(LEGACY_ZH_TRUNCATED_THINKING_MARKER).join(replacement)
+}
+
 export function sanitizeThinkingForDisplay(text: string, t: Translate): string {
   if (!text) return text
 
-  const keptLines = text
+  const keptLines = localizePersistedThinkingMarkers(text)
     .split('\n')
     .filter((line) => !FILE_BLOCK_LINE_PATTERN.test(line))
     .join('\n')

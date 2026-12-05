@@ -129,7 +129,7 @@ export function MaterialContentDetail({ item }: MaterialContentDetailProps) {
             )}
             {!!character.aliases?.length && (
               <DetailMetadata label={t("materials:detail.aliases")}>
-                {character.aliases.join(i18n.language === "zh" ? "、" : ", ")}
+                {character.aliases.join((i18n.language || "").toLowerCase().startsWith("zh") ? "、" : ", ")}
               </DetailMetadata>
             )}
             {character.first_appearance_chapter != null && (

@@ -1,0 +1,40 @@
+{
+  "statusDialog": {
+    "title": "AI 記憶",
+    "aiMemory": "AI 記憶",
+    "projectSummary": "專案簡介",
+    "writingStyle": "寫作風格",
+    "currentPhase": "目前階段",
+    "notes": "寫作約定",
+    "notesDescription": "角色事實、情節安排與必須遵守的創作邊界，一行一條",
+    "save": "儲存",
+    "saving": "儲存中…",
+    "noChanges": "沒有未儲存的修改",
+    "resolveConflictFirst": "請先解決寫作約定衝突",
+    "saveFailed": "儲存失敗，請重試",
+    "loadFailed": "無法載入專案資訊，請重試。",
+    "retry": "重試",
+    "notesConflictTitle": "寫作約定已在其他地方更新",
+    "notesConflict": "你的修改尚未儲存。請先檢視最新版本再決定。",
+    "viewLatestNotes": "檢視最新版本",
+    "latestNotes": "最新儲存版本",
+    "latestNotesFailed": "無法載入最新版本，請重試。",
+    "useLatestNotes": "套用最新版本",
+    "saveMyNotes": "覆蓋並儲存我的版本",
+    "notesSaved": "已儲存寫作約定",
+    "shareAsInspiration": "投稿至靈感庫",
+    "sharingInspiration": "投稿中…",
+    "viewInspirationLibrary": "瀏覽靈感庫",
+    "shareSuccessPending": "已送出投稿，審核通過後將出現在靈感庫",
+    "shareSuccessApproved": "靈感已發佈至靈感庫",
+    "shareFailed": "投稿失敗，請重試",
+    "cancel": "取消",
+    "infoBanner": "AI 寫作時會參考這些資訊，並可能自動更新專案簡介、寫作風格與目前階段。只有當你明確要求記住某件事時，內容才會加入寫作約定。",
+    "placeholders": {
+      "summary": "小說類型、世界觀、主角設定等核心資訊",
+      "writingStyle": "語言風格、敘事節奏、文字特色等",
+      "currentPhase": "目前寫到哪裡，接下來要完成什麼",
+      "notes": "例如：女主角第五章出場；不使用系統設定"
+    }
+  }
+}

@@ -13,8 +13,13 @@ logger = get_logger(__name__)
 
 
 def normalize_ui_language(value: str | None) -> str | None:
-    """'en-US' -> 'en'; anything the interface does not offer -> None."""
-    primary = (value or "").split(",")[0].split("-")[0].strip().lower()
+    """Normalize a BCP-47 tag ('en-US' -> 'en', 'zh-HK' -> 'zh-TW'); unsupported -> None."""
+    first = (value or "").split(",")[0].split(";")[0].strip().replace("_", "-").lower()
+    if not first:
+        return None
+    if first in {"zh-tw", "zh-hk", "zh-mo", "zh-hant"} or first.startswith(("zh-hant-", "zh-tw-", "zh-hk-", "zh-mo-")):
+        return "zh-TW"
+    primary = first.split("-")[0]
     return primary if primary in SUPPORTED_UI_LANGUAGES else None
 
 

@@ -1,0 +1,97 @@
+{
+  "start": {
+    "title": "Apa yang ingin Anda tulis?",
+    "fit": "Cocok untuk",
+    "preview": "Contoh",
+    "switchLater": "Anda bisa mengubahnya kapan saja.",
+    "opening": "Membuka ruang kerja Anda…",
+    "options": {
+      "novel": {
+        "title": "Novel",
+        "platforms": [
+          "Wattpad",
+          "Fizzo",
+          "GoodNovel / Serial"
+        ],
+        "promise": "Dapatkan draf Bab 1",
+        "folders": [
+          "Dunia Cerita",
+          "Karakter",
+          "Bahan",
+          "Kerangka",
+          "Naskah"
+        ],
+        "file": "Naskah",
+        "sampleTitle": "Bab 1: Utang Sang Pembuat Peta",
+        "sample": [
+          "“Lonceng tengah malam. Letakkan pena.”",
+          "Rowan berlutut di tepi batu dermaga saat para penjaga serikat menyeret ayahnya ke atas jembatan kayu.",
+          "Di kehidupan sebelumnya ia memohon ampun, dan sebelum musim gugur tiba rumah mereka sudah menjadi abu.",
+          "Malam ini segel itu belum terpecahkan.",
+          "Ia menatap sandi yang terselip di lengan jubah sang hakim lalu berdiri. “Tahan surat perintah itu. Ayahku tidak pernah mencuri buku catatan tersebut.”",
+          "“Aku tahu di mana keberadaannya. Terkunci di brankas Anda sendiri, Yang Mulia.”"
+        ]
+      },
+      "short": {
+        "title": "Cerita pendek",
+        "platforms": [
+          "Majalah & Media Cerpen",
+          "Antologi",
+          "Platform Serial Pendek"
+        ],
+        "promise": "Tulis hingga plot twist pertama",
+        "folders": [
+          "Karakter",
+          "Konsep",
+          "Bahan",
+          "Naskah"
+        ],
+        "file": "Naskah",
+        "sample": [
+          "Malam sebelum pernikahan kami, tunanganku memberikan gaun yang kujahit selama tiga tahun kepada cinta pertamanya.",
+          "“Dia mengidap kanker lambung stadium akhir. Tolong mengertilah.”",
+          "Aku menatap lembar diagnosis itu tanpa sepatah kata pun.",
+          "Dokter yang menandatanganinya adalah aku sendiri. Dan aku tidak pernah menulis laporan itu.",
+          "Tiga hari lalu aku memeriksanya langsung: hanya maag biasa.",
+          "Maka kutukar tayangan foto pernikahan besok dengan rekaman CCTV ruang periksaku."
+        ]
+      },
+      "screenplay": {
+        "title": "Naskah drama pendek",
+        "platforms": [
+          "ReelShort",
+          "DramaBox",
+          "Serial Vertikal"
+        ],
+        "promise": "Dapatkan skrip Episode 1",
+        "folders": [
+          "Karakter",
+          "Dunia Cerita",
+          "Bahan",
+          "Kerangka Episode",
+          "Skrip"
+        ],
+        "file": "Skrip",
+        "sampleTitle": "Episode 1",
+        "sample": [
+          "INT. BALLROOM HOTEL PELABUHAN - MALAM",
+          "Di hadapan seluruh tamu, Evelyn Vance menyiramkan segelas anggur merah ke gaun Claire.",
+          "EVELYN: Orang tak jelas sepertimu mau menikah dengan keluarga Vance? Pemilik saham mayoritas yang baru datang malam ini. Keluar dari sini.",
+          "CLAIRE: (mengusap pipinya) Tidak perlu menunggu. Pemiliknya sudah di sini.",
+          "Seorang pengacara perusahaan melangkah melewati Evelyn dan membungkuk hormat kepada Claire, menyodorkan map kulit.",
+          "PENGACARA: Ibu Komisaris Claire, perjanjian akuisisi Grup Vance. Siap ditandatangani?"
+        ]
+      }
+    }
+  },
+  "hero": {
+    "restore": "Pilihan sebelumnya telah dipulihkan"
+  },
+  "actions": {
+    "skip": "Belum yakin? Lihat-lihat dulu"
+  },
+  "errors": {
+    "saveFailed": "Gagal menyimpan. Periksa koneksi Anda lalu coba lagi.",
+    "loadFailed": "Gagal memuat. Periksa koneksi Anda lalu coba lagi."
+  }
+}

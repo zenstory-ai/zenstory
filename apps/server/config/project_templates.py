@@ -135,14 +135,89 @@ PROJECT_TEMPLATES_EN: dict[str, dict[str, Any]] = {
     },
 }
 
+# Project template definitions - Traditional Chinese
+PROJECT_TEMPLATES_ZH_TW: dict[str, dict[str, Any]] = {
+    "novel": {
+        "name": "長篇小說",
+        "description": "適合 5 萬字以上的連載小說",
+        "icon": "book",
+        "folders": [
+            {"id": "lore-folder", "title": "設定", "file_type": "folder", "order": 0},
+            {"id": "character-folder", "title": "角色", "file_type": "folder", "order": 1},
+            {"id": "material-folder", "title": "素材", "file_type": "folder", "order": 2},
+            {"id": "outline-folder", "title": "大綱", "file_type": "folder", "order": 3},
+            {"id": "draft-folder", "title": "正文", "file_type": "folder", "order": 4},
+        ],
+        "file_type_mapping": {
+            "設定": "lore",
+            "角色": "character",
+            "素材": "snippet",
+            "大綱": "outline",
+            "正文": "draft",
+        },
+        "default_project_name": "我的小說",
+    },
+    "short": {
+        "name": "短篇小說",
+        "description": "適合 5000-20000 字的獨立短篇",
+        "icon": "file-text",
+        "folders": [
+            {"id": "character-folder", "title": "人物", "file_type": "folder", "order": 0},
+            {"id": "outline-folder", "title": "構思", "file_type": "folder", "order": 1},
+            {"id": "material-folder", "title": "素材", "file_type": "folder", "order": 2},
+            {"id": "draft-folder", "title": "正文", "file_type": "folder", "order": 3},
+        ],
+        "file_type_mapping": {
+            "人物": "character",
+            "構思": "outline",
+            "素材": "snippet",
+            "正文": "draft",
+        },
+        "default_project_name": "我的短篇",
+    },
+    "screenplay": {
+        "name": "短劇劇本",
+        "description": "適合短影音劇本、微短劇創作",
+        "icon": "clapperboard",
+        "folders": [
+            {"id": "character-folder", "title": "角色", "file_type": "folder", "order": 0},
+            {"id": "lore-folder", "title": "設定", "file_type": "folder", "order": 1},
+            {"id": "material-folder", "title": "素材", "file_type": "folder", "order": 2},
+            {"id": "outline-folder", "title": "分集大綱", "file_type": "folder", "order": 3},
+            {"id": "script-folder", "title": "劇本", "file_type": "folder", "order": 4},
+        ],
+        "file_type_mapping": {
+            "角色": "character",
+            "設定": "lore",
+            "素材": "snippet",
+            "分集大綱": "outline",
+            "劇本": "script",
+        },
+        "default_project_name": "我的短劇",
+    },
+}
+
 # All language templates
 PROJECT_TEMPLATES_BY_LANG: dict[str, dict[str, dict[str, Any]]] = {
     "zh": PROJECT_TEMPLATES_ZH,
+    "zh-TW": PROJECT_TEMPLATES_ZH_TW,
     "en": PROJECT_TEMPLATES_EN,
 }
 
 # Default templates (Chinese)
 PROJECT_TEMPLATES = PROJECT_TEMPLATES_ZH
+
+
+def _resolve_templates_for_lang(lang: str | None) -> dict[str, dict[str, Any]]:
+    """Return matching templates: Traditional Chinese for zh-TW/HK/Hant, Simplified for zh/empty, English for all other locales."""
+    if not lang or not lang.strip():
+        return PROJECT_TEMPLATES_ZH
+    normalized = lang.strip().replace("_", "-").lower()
+    if normalized in {"zh-tw", "zh-hk", "zh-mo", "zh-hant"} or normalized.startswith(("zh-hant-", "zh-tw-", "zh-hk-", "zh-mo-")):
+        return PROJECT_TEMPLATES_ZH_TW
+    if normalized.startswith("zh"):
+        return PROJECT_TEMPLATES_ZH
+    return PROJECT_TEMPLATES_EN
 
 
 def get_template_by_type(project_type: str, lang: str = "zh") -> dict[str, Any]:
@@ -151,12 +226,12 @@ def get_template_by_type(project_type: str, lang: str = "zh") -> dict[str, Any]:
 
     Args:
         project_type: Type of project (novel, short, screenplay)
-        lang: Language code (zh, en), defaults to 'zh'
+        lang: Language code (defaults to 'zh'; non-Chinese locales use English templates)
 
     Returns:
         Template configuration dict, defaults to novel if type not found
     """
-    templates = PROJECT_TEMPLATES_BY_LANG.get(lang, PROJECT_TEMPLATES_ZH)
+    templates = _resolve_templates_for_lang(lang)
     return templates.get(project_type, templates["novel"])
 
 
@@ -212,11 +287,11 @@ def get_project_templates(lang: str | None = None) -> dict[str, dict[str, Any]]:
     Get all available project templates in a specific language.
 
     Args:
-        lang: Language code (zh, en), returns default templates if None
+        lang: Language code, returns default templates if None
 
     Returns:
         Dict of project type -> template configuration
     """
     if lang:
-        return PROJECT_TEMPLATES_BY_LANG.get(lang, PROJECT_TEMPLATES_ZH)
+        return _resolve_templates_for_lang(lang)
     return PROJECT_TEMPLATES

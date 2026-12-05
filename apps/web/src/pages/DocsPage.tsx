@@ -90,7 +90,7 @@ export function normalizeDocsHref(href: string, currentPathname: string): string
  * @returns Markdown 内容，如果英文文档不存在则 fallback 到中文
  */
 export async function loadMarkdownContent(docPath: string, language: string): Promise<string | null> {
-  const isEnglish = language === 'en';
+  const isEnglish = !language.toLowerCase().startsWith('zh');
 
   // 如果是英文，尝试加载英文文档
   if (isEnglish) {

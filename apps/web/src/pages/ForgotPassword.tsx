@@ -51,7 +51,7 @@ export default function ForgotPassword() {
 
   const supportEmail = t("auth:forgotPassword.supportEmail", SUPPORT_EMAIL);
   const trimmedEmail = email.trim();
-  const language = i18n?.language?.toLowerCase().startsWith("en") ? "en" : "zh";
+  const language = i18n?.language && !i18n.language.toLowerCase().startsWith("zh") ? "en" : "zh";
 
   const run = async (operation: () => Promise<void>, fallbackMessage: string) => {
     if (inFlightRef.current) return;

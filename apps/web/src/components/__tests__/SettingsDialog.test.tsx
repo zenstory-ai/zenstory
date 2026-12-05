@@ -167,7 +167,9 @@ describe("SettingsDialog language switching", () => {
   it("exposes language, theme, and localized accent colors as selected choices", () => {
     render(<SettingsDialog isOpen onClose={vi.fn()} defaultTab="general" />);
 
-    expect(screen.getByRole("radio", { name: "中文" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("radio", { name: "简体中文" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("radio", { name: "繁體中文" })).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByRole("radio", { name: "Bahasa Indonesia" })).toHaveAttribute("aria-checked", "false");
     expect(screen.getByRole("radio", { name: "Dark" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByRole("radio", { name: "Blue" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByRole("radio", { name: "Green" })).toHaveAttribute("aria-checked", "false");

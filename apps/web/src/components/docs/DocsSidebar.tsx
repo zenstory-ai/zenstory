@@ -42,7 +42,7 @@ function NavItem({
   );
   const isActive = currentPath === item.path || hasActiveChild;
   const targetPath = hasChildren && item.children?.[0]?.path ? item.children[0].path : item.path;
-  const title = language === 'en' ? item.title : item.titleZh;
+  const title = language.toLowerCase().startsWith('zh') ? item.titleZh : item.title;
 
   return (
     <div>

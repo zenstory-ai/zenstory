@@ -418,7 +418,9 @@ const FileTreePaneInner: React.FC<{
   }, [isMobileVariant, showSearchDropdown, searchQuery, tree]);
 
   const isDraftFolder = (node: FileTreeNode) =>
-    !isMobileVariant && node.file_type === "folder" && DRAFT_FOLDER_NAMES.includes(node.title);
+    !isMobileVariant &&
+    node.file_type === "folder" &&
+    (node.id.endsWith("-draft-folder") || DRAFT_FOLDER_NAMES.includes(node.title));
 
   const handleDraftUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
@@ -602,7 +604,7 @@ const FileTreePaneInner: React.FC<{
     }
 
     const isExpanded = expandedFolders.has(node.id);
-    const createFileType = getCreateFileType(node.title);
+    const createFileType = getCreateFileType(node.title, node.id);
     const folderCreateLabel = `${t("common:create")} ${t(`common:fileTypes.${createFileType}`, { defaultValue: createFileType })}`;
     const activateNode = () => toggleFolder(node.id);
     const actionBtnClass = isMobileVariant

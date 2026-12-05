@@ -24,9 +24,13 @@ vi.mock('../apiClient', () => ({
   },
 }))
 
-vi.mock('../i18n-helpers', () => ({
-  getLocale: vi.fn(() => 'en'),
-}))
+vi.mock('../i18n-helpers', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../i18n-helpers')>()
+  return {
+    ...actual,
+    getLocale: vi.fn(() => 'en'),
+  }
+})
 
 describe('chatApi', () => {
   beforeEach(() => {

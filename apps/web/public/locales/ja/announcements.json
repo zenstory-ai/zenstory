@@ -1,0 +1,33 @@
+{
+  "banner": {
+    "regionLabel": "お知らせ",
+    "close": "お知らせを閉じる"
+  },
+  "admin": {
+    "navigation": "サイト内お知らせ",
+    "title": "サイト内お知らせ",
+    "visible": "表示中",
+    "hidden": "非表示",
+    "version": "バージョン {{version}}",
+    "fields": {
+      "title": "タイトル",
+      "description": "説明",
+      "actionLabel": "ボタンラベル（任意）",
+      "actionUrl": "ボタンリンク（任意）",
+      "actionUrlPlaceholder": "/docs または https://example.com"
+    },
+    "linkHint": "ボタンラベルとリンクの両方が入力されている場合のみ表示されます。リンクはルート相対パスまたはHTTPSのみ対応しています。",
+    "saveAndShow": "保存して表示",
+    "stop": "表示を停止",
+    "saving": "保存中…",
+    "saved": "お知らせを保存し、表示しました",
+    "stopped": "お知らせを非表示にしました",
+    "loadFailed": "お知らせ設定を読み込めませんでした",
+    "refreshFailedDraftKept": "更新に失敗しました。入力内容は保持されています。再度読み込みをお試しいただけますが、保存時には元のバージョンが検証されます。",
+    "saveFailed": "保存できませんでした。もう一度お試しください。",
+    "conflict": "他の管理者がこのお知らせを更新しました。画面を更新してからもう一度お試しください。",
+    "conflictDraftKept": "入力内容は保持されています。最新の設定を読み込むと現在の下書きが置き換えられます。確認後に編集を続けてください。",
+    "reloadLatest": "最新の設定を読み込む",
+    "reloading": "読み込み中…"
+  }
+}

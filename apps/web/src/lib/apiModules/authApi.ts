@@ -1,5 +1,6 @@
 import { getApiBase, getCurrentRequestLanguage, readApiError } from "../apiClient";
 import type { Acquisition } from "../acquisition";
+import type { LocaleLanguage } from "../localeNamespaces";
 
 /**
  * Authentication API endpoints.
@@ -12,7 +13,7 @@ export const authApi = {
     email: string;
     password: string;
     new_email: string;
-    language: "zh" | "en";
+    language: LocaleLanguage;
   }) => {
     const response = await fetch(`${getApiBase()}/api/auth/registration-email`, {
       method: "POST",
@@ -29,7 +30,7 @@ export const authApi = {
     username?: string;
     email: string;
     password: string;
-    language?: "zh" | "en";
+    language?: LocaleLanguage;
     acquisition?: Acquisition;
   }) => {
     const response = await fetch(`${getApiBase()}/api/auth/register`, {
@@ -69,7 +70,7 @@ export const authApi = {
     return response.json();
   },
 
-  resendVerification: async (email: string, language?: "zh" | "en") => {
+  resendVerification: async (email: string, language?: LocaleLanguage) => {
     const resolvedLanguage = language ?? getCurrentRequestLanguage();
     const response = await fetch(`${getApiBase()}/api/auth/resend-verification`, {
       method: "POST",

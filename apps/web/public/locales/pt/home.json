@@ -1,0 +1,195 @@
+{
+  "nav": {
+    "features": "Recursos",
+    "pricing": "Preços",
+    "login": "Entrar",
+    "getStarted": "Criar projeto grátis",
+    "goDashboard": "Ir para o Painel"
+  },
+  "hero": {
+    "badge": "Plataforma de escrita com IA para ficção e roteiros",
+    "titlePart1": "Da primeira ideia ao capítulo final,",
+    "titlePart2": "Um só espaço de trabalho para o livro inteiro",
+    "description": "Reúna esboços, personagens, notas de mundo e capítulos em um único projeto. Converse com a IA para continuar ou reescrever capítulos e volte a uma versão anterior sempre que precisar.",
+    "cta": "Criar projeto grátis",
+    "secondaryCta": "Ver demonstração",
+    "ctaSubtext": "Pronto após o cadastro · Comece em 3 minutos"
+  },
+  "features": {
+    "cloudSave": "Sua escrita é salva automaticamente",
+    "multiDevice": "Continue no celular ou no computador",
+    "versionHistory": "Desfaça edições com versões anteriores"
+  },
+  "demo": {
+    "pause": "Pausar demonstração",
+    "resume": "Retomar demonstração",
+    "projectName": "Projeto: As Cartas de Saltmarsh",
+    "autoSave": "Salvamento automático",
+    "versionHistory": "Histórico de versões",
+    "popular": "Recomendado",
+    "pauseAutoplay": "Pausar",
+    "resumeAutoplay": "Retomar",
+    "scenes": {
+      "create": "Carregar contexto do projeto",
+      "suggest": "Escrever com contexto",
+      "edit": "Revisar e restaurar"
+    },
+    "badge": "Demonstração do produto",
+    "progressLabel": "Progresso da demonstração"
+  },
+  "whyChoose": {
+    "title": "Ferramentas feitas para escrita de longa duração",
+    "subtitle": "Da primeira ideia ao manuscrito exportado, tudo em um só projeto",
+    "conversational": {
+      "title": "Criação conversacional",
+      "description": "Crie tão naturalmente quanto conversar com um amigo: a IA entende sua intenção e ajuda a lapidar suas ideias"
+    },
+    "context": {
+      "title": "Compreensão profunda de contexto",
+      "description": "A IA lembra de suas fichas de personagem, construção de mundo e enredo para manter a consistência da história"
+    },
+    "multiType": {
+      "title": "Suporte a múltiplos formatos",
+      "description": "Seja romance, conto ou roteiro, escreva tudo com fluidez"
+    },
+    "privacy": {
+      "title": "Privacidade e segurança",
+      "description": "Seu conteúdo é privado por padrão e não é usado para treinar modelos, a menos que você autorize explicitamente"
+    },
+    "voiceInput": {
+      "title": "Entrada por voz",
+      "description": "Fale sua ideia e ela vira texto para a IA, sem precisar digitar."
+    },
+    "materialUpload": {
+      "title": "Biblioteca de Materiais",
+      "description": "Pro: envie um livro de referência e extraia personagens, ambientações e resumos de capítulos para consultar enquanto escreve."
+    },
+    "contextAware": {
+      "title": "A IA lembra da sua história",
+      "description": "A IA lê seus personagens, notas de mundo e esboço enquanto escreve, reduzindo contradições."
+    },
+    "versionHistory": {
+      "title": "Compare e restaure versões",
+      "description": "Veja o histórico de versões, compare alterações ou restaure um rascunho anterior."
+    },
+    "cloudSync": {
+      "title": "Continue em qualquer dispositivo",
+      "description": "Seu trabalho fica salvo na nuvem. Entre em outro dispositivo e continue escrevendo."
+    },
+    "export": {
+      "title": "Exporte seu manuscrito",
+      "description": "Exporte todos os capítulos em ordem como arquivo TXT para envio ou backup."
+    }
+  },
+  "projectTypes": {
+    "title": "Escolha um tipo de projeto para começar",
+    "subtitle": "Cada tipo já vem com estrutura de pastas pronta e estilo de escrita com IA adequado",
+    "novel": {
+      "name": "Romance longo",
+      "description": "Para séries com mais de 50 mil palavras, mantendo notas de mundo e capítulos no mesmo projeto",
+      "features": [
+        "Arraste para reordenar capítulos",
+        "Consulte fichas de personagem e notas de mundo",
+        "Use sua Biblioteca de Materiais (Pro)",
+        "Compare e restaure versões"
+      ]
+    },
+    "short": {
+      "name": "Conto",
+      "description": "Para histórias de 5 mil a 20 mil palavras, com planejamento, esboço e rascunho em um projeto focado",
+      "features": [
+        "Estruture o esboço em torno do conflito",
+        "Escreva cenas-chave com rapidez",
+        "Mantenha extensão e ritmo sob controle"
+      ]
+    },
+    "screenplay": {
+      "name": "Roteiros de dramas curtos e webséries",
+      "description": "Planeje episódio por episódio, acompanhe arcos de personagens e escreva roteiros cena a cena",
+      "features": [
+        "Esboços de episódios",
+        "Arcos de personagens",
+        "Formato de roteiro cena a cena"
+      ]
+    },
+    "opening": "Abrindo…"
+  },
+  "pricingTeaser": {
+    "title": "Comece grátis, faça upgrade quando precisar",
+    "viewPricing": "Ver planos",
+    "primaryCta": "Criar projeto grátis",
+    "free": {
+      "badge": "Gratuito",
+      "title": "3 mensagens de IA/dia · 12 grátis no total",
+      "desc": "Mantenha esboços, fichas de personagem e manuscritos reunidos em um só projeto."
+    },
+    "pro": {
+      "badge": "Pro",
+      "title": "Planos mensais ou anuais",
+      "desc": "Compare as cotas de mensagens de IA, projetos e análises de materiais."
+    }
+  },
+  "cta": {
+    "title": "Comece sua próxima história hoje",
+    "subtitle": "Monte um projeto em 3 minutos e transforme ideias soltas em uma história concluída",
+    "button": "Criar projeto grátis"
+  },
+  "footer": {
+    "copyright": "© {{year}} ZenStory AI",
+    "tagline": "Coloque a IA na sua linha de produção criativa"
+  },
+  "preview": {
+    "projectFiles": "Arquivos do projeto",
+    "worldBuilding": "Construção de mundo",
+    "characters": "Fichas de personagem",
+    "outline": "Esboço",
+    "draft": "Manuscrito",
+    "currentFile": "Capítulo 1 · Maré Baixa",
+    "assistant": "Assistente de IA",
+    "inputPlaceholder": "Digite uma ideia",
+    "sceneCreate": {
+      "content1": "A névoa descia pelos degraus de pedra do cais. Wren Hale parou à beira do muro, observando a maré recuar das amarras.",
+      "content2": "A chave de latão estava gasta pelo tempo, mas o arranhão no arco parecia recente. Wren estendeu a mão. Antes que seus dedos a tocassem, Ada fechou a palma.",
+      "contextTitle": "Disponível nesta conversa",
+      "ai": {
+        "input": "Leia os arquivos do projeto e continue este capítulo",
+        "response": "Carreguei o capítulo atual e os arquivos relacionados do projeto.",
+        "created": "Contexto pronto",
+        "desc": "O arquivo atual, o esboço, as fichas de personagem e as notas de mundo estão disponíveis nesta conversa."
+      }
+    },
+    "sceneSuggest": {
+      "content1": "A névoa descia pelos degraus de pedra do cais. Wren Hale parou à beira do muro, observando a maré recuar das amarras.",
+      "content2": "Três invernos antes, a junta do porto riscara o nome dela da lista de práticos. Desde então, ela não punha os pés no cais.",
+      "content3": "Passos ecoaram atrás dela. Ada surgiu da névoa e pousou diante dela uma chave de latão gravada com o antigo brasão dos Hale.",
+      "ai": {
+        "input": "Continue com Ada trazendo uma nova pista",
+        "response": "Vou continuar a partir do capítulo atual e do contexto das personagens.",
+        "writing": "Escrevendo no arquivo…",
+        "desc": "A continuação é escrita diretamente no capítulo atual."
+      }
+    },
+    "sceneEdit": {
+      "version": "Versão 12",
+      "original": "Parágrafo original",
+      "originalText": "Ada saiu da névoa e entregou a chave de latão para Wren.",
+      "suggestion": "Edição sugerida",
+      "suggestionText": "Ada surgiu da névoa e pousou diante dela uma chave de latão gravada com o antigo brasão dos Hale.",
+      "ai": {
+        "input": "Deixe a entrada de Ada mais específica",
+        "response": "Reescrevi o parágrafo usando o contexto do capítulo atual.",
+        "updated": "Edição pronta para revisão",
+        "desc": "Aceite para salvar uma nova versão ou volte à versão anterior a esta edição."
+      }
+    }
+  },
+  "agentApi": {
+    "sectionLabel": "Conecte seu assistente de IA",
+    "badge": "Novo",
+    "title": "Escreva seu romance pelo Claude Code e outros assistentes de IA",
+    "subtitle": "Crie uma chave de API em Configurações, faça login com a CLI do ZenStory no terminal e instale a habilidade do ZenStory no seu agente — assim Claude Code, Codex ou OpenClaw podem ler e editar seus projetos.",
+    "supportedAgents": "Compatível com",
+    "cta": "Criar chave de API",
+    "ctaAriaLabel": "Ir para Configurações para criar uma chave de API"
+  }
+}

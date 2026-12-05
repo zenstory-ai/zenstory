@@ -125,15 +125,23 @@ def initialize_first_work(
                 personas = []
             if isinstance(personas, list):
                 project_type = next((PERSONA_TYPES[p] for p in personas if isinstance(p, str) and p in PERSONA_TYPES), "novel")
-        english = lang == "en"
+        lang_norm = (lang or "zh").strip().replace("_", "-").lower()
+        non_zh = bool(lang_norm) and not lang_norm.startswith("zh")
+        is_zh_tw = lang_norm in {"zh-tw", "zh-hk", "zh-mo", "zh-hant"} or lang_norm.startswith(("zh-hant-", "zh-tw-", "zh-hk-", "zh-mo-"))
         # The same default name as a work of this type created from the dashboard.
         project = Project(name=get_default_project_name(project_type, lang),
                           owner_id=user_id, project_type=project_type)
         stage_project_with_default_folders(session, project, lang)
         script = project_type == "screenplay"
+        if non_zh:
+            starter_title = "Script" if script else "Draft"
+        elif is_zh_tw:
+            starter_title = "劇本" if script else "正文"
+        else:
+            starter_title = "剧本" if script else "正文"
         file = File(project_id=project.id,
                     parent_id=f"{project.id}-{'script' if script else 'draft'}-folder",
-                    title=("Script" if script else "Draft") if english else ("剧本" if script else "正文"),
+                    title=starter_title,
                     file_type="script" if script else "draft", content="")
         file.set_metadata({"creation_source": "first_work"})
         session.add(file)

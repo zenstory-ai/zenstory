@@ -170,12 +170,15 @@ _EXPORT_TEXT: dict[str, dict[str, str]] = {
 
 def enum_label(kind: str, value: str | None, lang: str = "zh") -> str:
     """Resolve localized label for an extracted enum value."""
-    labels_text = _EXPORT_TEXT["en"] if lang == "en" else _EXPORT_TEXT["zh"]
+    from core.i18n import is_zh_language
+
+    is_non_zh = not is_zh_language(lang)
+    labels_text = _EXPORT_TEXT["en"] if is_non_zh else _EXPORT_TEXT["zh"]
     if not value or not value.strip():
         return labels_text["unknown"]
     labels = ENUM_LABELS[kind].get(value.strip().lower())
     if labels:
-        return labels[1] if lang == "en" else labels[0]
+        return labels[1] if is_non_zh else labels[0]
     if value.isascii():
         return labels_text["other"]
     return value
@@ -208,7 +211,9 @@ def _positive_int(value: object) -> int | None:
 
 
 def _chapter_label(number: int, lang: str) -> str:
-    return f"Chapter {number}" if lang == "en" else f"第 {number} 章"
+    from core.i18n import is_zh_language
+
+    return f"第 {number} 章" if is_zh_language(lang) else f"Chapter {number}"
 
 
 def _chapter_heading(number: int, title: str | None, lang: str) -> str:
@@ -236,8 +241,11 @@ def _trial_coverage_note(source_meta_raw: str | None, lang: str) -> str | None:
     limit = _positive_int(meta.get("trial_chapter_limit"))
     is_known_complete = included is not None and source is not None and included == source
 
+    from core.i18n import is_zh_language
+
+    is_non_zh = not is_zh_language(lang)
     if included is not None and source is not None and included < source:
-        if lang == "en":
+        if is_non_zh:
             if included == 1:
                 return (
                     f"This trial material includes only chapter 1 of {source}; "
@@ -250,7 +258,7 @@ def _trial_coverage_note(source_meta_raw: str | None, lang: str) -> str | None:
         return f"这份试读素材仅纳入原文前 {included}/{source} 章；素材梗概和分类仅基于该范围。"
 
     if limit is not None and not is_known_complete:
-        if lang == "en":
+        if is_non_zh:
             noun = "chapter" if limit == 1 else "chapters"
             return (
                 f"This trial material includes at most {limit} {noun}; "
@@ -270,7 +278,8 @@ def sanitize_export_filename_stem(title: str | None, fallback: str) -> str:
 
 def build_material_export_filename(title: str | None, *, lang: str = "zh") -> str:
     """Build safe `.txt` download filename for a material breakdown."""
-    text = _EXPORT_TEXT["en"] if lang == "en" else _EXPORT_TEXT["zh"]
+    is_non_zh = bool((lang or "").strip()) and not (lang or "").strip().lower().startswith("zh")
+    text = _EXPORT_TEXT["en"] if is_non_zh else _EXPORT_TEXT["zh"]
     stem = sanitize_export_filename_stem(title, text["fallback_title"])
     return f"{stem}_{text['filename_suffix']}.txt"
 
@@ -291,7 +300,8 @@ def export_material_breakdown_to_txt(
         return ""
 
     novel_id = novel.id
-    text = _EXPORT_TEXT["en"] if lang == "en" else _EXPORT_TEXT["zh"]
+    is_non_zh = bool((lang or "").strip()) and not (lang or "").strip().lower().startswith("zh")
+    text = _EXPORT_TEXT["en"] if is_non_zh else _EXPORT_TEXT["zh"]
     sep = text["list_sep"]
 
     chapters = session.execute(

@@ -428,7 +428,9 @@ export const SkillToolCard: React.FC<{
   t: TranslateFn;
 }> = ({ toolName, data, t }) => {
   const { label } = getToolDisplayInfo(toolName, t);
-  const skillName = typeof data.skill_name === 'string' ? data.skill_name : '';
+  const skillName =
+    (typeof data.display_name === 'string' && data.display_name.trim()) ||
+    (typeof data.skill_name === 'string' ? data.skill_name : '');
   const path = typeof data.path === 'string' ? data.path : '';
   const detail = [skillName ? quote(skillName) : '', path].filter(Boolean).join(' · ');
   return (

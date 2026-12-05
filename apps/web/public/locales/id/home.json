@@ -1,0 +1,195 @@
+{
+  "nav": {
+    "features": "Fitur",
+    "pricing": "Harga",
+    "login": "Masuk",
+    "getStarted": "Buat Proyek Gratis",
+    "goDashboard": "Buka Dasbor"
+  },
+  "hero": {
+    "badge": "Platform Penulisan AI untuk Fiksi dan Skrip",
+    "titlePart1": "Dari Ide Pertama hingga Bab Terakhir,",
+    "titlePart2": "Satu Ruang Kerja untuk Seluruh Buku",
+    "description": "Simpan kerangka, karakter, catatan dunia cerita, dan seluruh bab dalam satu proyek. Berbincang dengan AI untuk melanjutkan atau menulis ulang bab, dan kembalikan versi sebelumnya kapan saja jika revisi meleset.",
+    "cta": "Buat Proyek Gratis",
+    "secondaryCta": "Lihat Demo",
+    "ctaSubtext": "Siap pakai setelah daftar · Mulai dalam 3 menit"
+  },
+  "features": {
+    "cloudSave": "Tulisan Anda tersimpan otomatis",
+    "multiDevice": "Lanjutkan di ponsel atau komputer",
+    "versionHistory": "Batalkan editan lewat riwayat versi"
+  },
+  "demo": {
+    "pause": "Jeda demo",
+    "resume": "Lanjutkan demo",
+    "projectName": "Proyek: Surat dari Rawa Garam",
+    "autoSave": "Simpan Otomatis",
+    "versionHistory": "Riwayat Versi",
+    "popular": "Direkomendasikan",
+    "pauseAutoplay": "Jeda",
+    "resumeAutoplay": "Lanjutkan",
+    "scenes": {
+      "create": "Muat konteks proyek",
+      "suggest": "Tulis sesuai konteks",
+      "edit": "Tinjau dan pulihkan"
+    },
+    "badge": "Demo produk",
+    "progressLabel": "Progres pemutaran demo"
+  },
+  "whyChoose": {
+    "title": "Alat yang dirancang untuk penulisan panjang",
+    "subtitle": "Dari ide pertama hingga naskah siap ekspor, semua dalam satu proyek",
+    "conversational": {
+      "title": "Berkarya lewat Percakapan",
+      "description": "Menulis senyaman mengobrol dengan teman; AI memahami maksud Anda dan membantu mematangkan ide"
+    },
+    "context": {
+      "title": "Pemahaman Konteks Mendalam",
+      "description": "AI mengingat profil karakter, dunia cerita, dan alur Anda agar konsistensi cerita tetap terjaga"
+    },
+    "multiType": {
+      "title": "Dukungan Beragam Format",
+      "description": "Baik novel, cerita pendek, maupun naskah drama pendek, semuanya tertangani dengan rapi"
+    },
+    "privacy": {
+      "title": "Privasi & Keamanan",
+      "description": "Konten Anda bersifat privat secara bawaan dan tidak digunakan untuk pelatihan model kecuali Anda menyetujuinya secara eksplisit"
+    },
+    "voiceInput": {
+      "title": "Input Suara",
+      "description": "Ucapkan ide Anda dan biarkan berubah menjadi teks untuk AI, tanpa perlu mengetik."
+    },
+    "materialUpload": {
+      "title": "Pustaka Bahan",
+      "description": "Pro: unggah novel referensi untuk membedah karakter, latar, dan ringkasan bab agar mudah dirujuk saat menulis."
+    },
+    "contextAware": {
+      "title": "AI Mengingat Cerita Anda",
+      "description": "AI membaca karakter, catatan dunia cerita, dan kerangka saat menulis sehingga mengurangi inkonsistensi."
+    },
+    "versionHistory": {
+      "title": "Bandingkan dan Pulihkan Versi",
+      "description": "Lihat riwayat versi, bandingkan perubahan, atau pulihkan draf sebelumnya."
+    },
+    "cloudSync": {
+      "title": "Lanjutkan di Perangkat Mana Saja",
+      "description": "Karya Anda tersimpan daring. Masuk dari perangkat lain dan langsung lanjut menulis."
+    },
+    "export": {
+      "title": "Ekspor Naskah Anda",
+      "description": "Ekspor seluruh bab secara berurutan sebagai file TXT untuk pengiriman atau cadangan."
+    }
+  },
+  "projectTypes": {
+    "title": "Pilih jenis proyek untuk memulai",
+    "subtitle": "Setiap jenis hadir dengan struktur folder siap pakai dan gaya penulisan AI yang sesuai",
+    "novel": {
+      "name": "Novel Panjang",
+      "description": "Untuk serial di atas 50 ribu kata, dengan catatan dunia cerita dan bab tersusun dalam satu proyek",
+      "features": [
+        "Seret untuk mengatur urutan bab",
+        "Rujuk profil karakter dan catatan dunia cerita",
+        "Gunakan Pustaka Bahan Anda (Pro)",
+        "Bandingkan dan pulihkan versi"
+      ]
+    },
+    "short": {
+      "name": "Cerita Pendek",
+      "description": "Untuk cerita 5 ribu–20 ribu kata, menggabungkan perencanaan, kerangka, dan penulisan dalam satu proyek terfokus",
+      "features": [
+        "Susun kerangka berpusat pada konflik",
+        "Tulis adegan kunci dengan cepat",
+        "Jaga panjang dan tempo cerita"
+      ]
+    },
+    "screenplay": {
+      "name": "Naskah Drama Pendek & Serial Web",
+      "description": "Rencanakan per episode, lacak perkembangan karakter, dan tulis skrip adegan demi adegan",
+      "features": [
+        "Kerangka episode",
+        "Perkembangan karakter",
+        "Format skrip per adegan"
+      ]
+    },
+    "opening": "Membuka…"
+  },
+  "pricingTeaser": {
+    "title": "Mulai gratis, upgrade saat dibutuhkan",
+    "viewPricing": "Lihat paket",
+    "primaryCta": "Buat Proyek Gratis",
+    "free": {
+      "badge": "Gratis",
+      "title": "3 pesan AI/hari · total 12 gratis",
+      "desc": "Simpan kerangka, profil karakter, dan naskah bersama dalam satu proyek."
+    },
+    "pro": {
+      "badge": "Pro",
+      "title": "Paket bulanan atau tahunan",
+      "desc": "Bandingkan kuota pesan AI, proyek, dan bedah bahan."
+    }
+  },
+  "cta": {
+    "title": "Mulai cerita berikutnya hari ini",
+    "subtitle": "Siapkan proyek dalam 3 menit dan ubah ide-ide lepas menjadi cerita utuh",
+    "button": "Buat Proyek Gratis"
+  },
+  "footer": {
+    "copyright": "© {{year}} ZenStory AI",
+    "tagline": "Hadirkan AI di lini produksi kreatif Anda"
+  },
+  "preview": {
+    "projectFiles": "File Proyek",
+    "worldBuilding": "Dunia Cerita",
+    "characters": "Profil Karakter",
+    "outline": "Kerangka",
+    "draft": "Naskah",
+    "currentFile": "Bab 1 · Air Surut",
+    "assistant": "Asisten AI",
+    "inputPlaceholder": "Masukkan ide",
+    "sceneCreate": {
+      "content1": "Kabut menyapu tangga batu di dinding pelabuhan. Wren Hale berdiri di tepian, menatap air laut yang mulai surut dari tambatan.",
+      "content2": "Kunci kuningan itu sudah licin termakan waktu, tetapi goresan di kepalanya tampak masih baru. Wren mengulurkan tangan. Sebelum jarinya menyentuh kunci itu, Ada menutup genggamannya.",
+      "contextTitle": "Tersedia untuk percakapan ini",
+      "ai": {
+        "input": "Baca file proyek, lalu lanjutkan bab ini",
+        "response": "Saya telah memuat bab saat ini beserta file proyek terkait.",
+        "created": "Konteks siap",
+        "desc": "File saat ini, kerangka, profil karakter, dan catatan dunia cerita sudah tersedia di percakapan ini."
+      }
+    },
+    "sceneSuggest": {
+      "content1": "Kabut menyapu tangga batu di dinding pelabuhan. Wren Hale berdiri di tepian, menatap air laut yang mulai surut dari tambatan.",
+      "content2": "Tiga musim dingin lalu, dewan pelabuhan mencoret namanya dari daftar pandu kapal. Sejak itu ia tak pernah lagi menginjakkan kaki di dermaga.",
+      "content3": "Langkah kaki terdengar di belakangnya. Ada melangkah keluar dari kabut lalu meletakkan kunci kuningan berukir lambang lama keluarga Hale di hadapannya.",
+      "ai": {
+        "input": "Lanjutkan dengan Ada membawa petunjuk baru",
+        "response": "Saya akan melanjutkan berdasarkan bab saat ini dan konteks karakter.",
+        "writing": "Menulis ke file…",
+        "desc": "Kelanjutan cerita ditulis langsung ke bab saat ini."
+      }
+    },
+    "sceneEdit": {
+      "version": "Versi 12",
+      "original": "Paragraf asli",
+      "originalText": "Ada keluar dari kabut dan menyerahkan kunci kuningan kepada Wren.",
+      "suggestion": "Saran revisi",
+      "suggestionText": "Ada melangkah keluar dari kabut lalu meletakkan kunci kuningan berukir lambang lama keluarga Hale di hadapannya.",
+      "ai": {
+        "input": "Buat kemunculan Ada terasa lebih spesifik",
+        "response": "Saya menulis ulang paragraf tersebut menyesuaikan bab saat ini.",
+        "updated": "Revisi siap ditinjau",
+        "desc": "Terima untuk menyimpan versi baru, atau kembali ke versi sebelum revisi ini."
+      }
+    }
+  },
+  "agentApi": {
+    "sectionLabel": "Hubungkan asisten AI Anda",
+    "badge": "Baru",
+    "title": "Tulis novel Anda dari Claude Code dan asisten AI lainnya",
+    "subtitle": "Buat kunci API di Pengaturan, masuk dengan ZenStory CLI melalui terminal, lalu pasang skill ZenStory untuk agen Anda — setelah itu Claude Code, Codex, atau OpenClaw dapat membaca dan mengedit proyek Anda.",
+    "supportedAgents": "Kompatibel dengan",
+    "cta": "Buat kunci API",
+    "ctaAriaLabel": "Buka Pengaturan untuk membuat kunci API"
+  }
+}

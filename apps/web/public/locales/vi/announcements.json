@@ -1,0 +1,33 @@
+{
+  "banner": {
+    "regionLabel": "Thông báo",
+    "close": "Đóng thông báo"
+  },
+  "admin": {
+    "navigation": "Thông báo",
+    "title": "Thông báo",
+    "visible": "Đang hiển thị",
+    "hidden": "Đang ẩn",
+    "version": "Phiên bản {{version}}",
+    "fields": {
+      "title": "Tiêu đề",
+      "description": "Mô tả",
+      "actionLabel": "Nhãn nút (tùy chọn)",
+      "actionUrl": "Liên kết nút (tùy chọn)",
+      "actionUrlPlaceholder": "/docs hoặc https://example.com"
+    },
+    "linkHint": "Nút chỉ hiển thị khi đã điền cả hai trường. Liên kết phải là đường dẫn tương đối từ thư mục gốc hoặc HTTPS.",
+    "saveAndShow": "Lưu và hiển thị",
+    "stop": "Ngừng hiển thị",
+    "saving": "Đang lưu…",
+    "saved": "Đã lưu và hiển thị thông báo",
+    "stopped": "Đã ẩn thông báo",
+    "loadFailed": "Không thể tải cài đặt thông báo",
+    "refreshFailedDraftKept": "Làm mới thất bại. Nội dung bạn đã nhập vẫn được giữ lại. Bạn có thể thử tải lại; khi lưu hệ thống vẫn sẽ kiểm tra phiên bản gốc.",
+    "saveFailed": "Không thể lưu. Vui lòng thử lại.",
+    "conflict": "Một quản trị viên khác vừa cập nhật thông báo này. Hãy làm mới rồi thử lại.",
+    "conflictDraftKept": "Nội dung bạn đã nhập vẫn được giữ lại. Tải cài đặt mới nhất sẽ thay thế bản nháp này trước khi bạn tiếp tục chỉnh sửa.",
+    "reloadLatest": "Tải cài đặt mới nhất",
+    "reloading": "Đang tải…"
+  }
+}

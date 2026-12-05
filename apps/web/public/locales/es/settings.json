@@ -1,0 +1,167 @@
+{
+  "title": "Configuración",
+  "nav": {
+    "profile": "Perfil",
+    "general": "General",
+    "subscription": "Suscripción",
+    "points": "Puntos",
+    "referral": "Referidos",
+    "agent": "Claves de API"
+  },
+  "profile": {
+    "anonymous": "Anónimo",
+    "edit": "Editar perfil"
+  },
+  "editor": {
+    "title": "Preferencias del editor",
+    "fontSize": "Tamaño de fuente del manuscrito",
+    "lineHeight": "Interlineado del manuscrito",
+    "autoSaveInterval": "Intervalo de autoguardado"
+  },
+  "theme": {
+    "mode": "Modo de tema",
+    "dark": "Tema oscuro",
+    "light": "Tema claro",
+    "color": "Color del tema",
+    "colors": {
+      "blue": "Azul",
+      "green": "Verde",
+      "yellow": "Amarillo",
+      "red": "Rojo",
+      "pink": "Rosa",
+      "purple": "Morado"
+    }
+  },
+  "language": {
+    "title": "Preferencias de idioma",
+    "label": "Idioma de la interfaz",
+    "zh": "简体中文",
+    "zh-TW": "繁體中文",
+    "en": "English",
+    "id": "Bahasa Indonesia",
+    "pt": "Português",
+    "es": "Español",
+    "ru": "Русский",
+    "ja": "日本語",
+    "ko": "한국어",
+    "vi": "Tiếng Việt"
+  },
+  "privacy": {
+    "title": "Privacidad",
+    "analytics": "Analítica de producto y seguimiento de errores",
+    "analyticsDescription": "Envía informes de uso y errores a PostHog para ayudarnos a mejorar el producto. Nunca se incluyen manuscritos, prompts ni chats. Se aplica solo a este navegador.",
+    "privacyLink": "Más información"
+  },
+  "actions": {
+    "resetDefault": "Restablecer valores predeterminados",
+    "cancel": "Cancelar",
+    "saving": "Guardando…",
+    "save": "Guardar preferencias",
+    "saved": "Preferencias guardadas",
+    "confirmReset": "¿Restablecer las preferencias predeterminadas? Tu escritura no se verá afectada."
+  },
+  "apiKeys": {
+    "title": "Claves de API",
+    "create": "Crear clave",
+    "delete": "Eliminar",
+    "deleteTitle": "Eliminar clave de API",
+    "deleteConfirm": "Esta acción no se puede deshacer. Las herramientas que usen esta clave perderán acceso a tus proyectos.",
+    "regenerate": "Regenerar",
+    "regenerateTitle": "Regenerar clave de API",
+    "regenerateConfirm": "La clave anterior dejará de funcionar de inmediato. Las herramientas conectadas con ella deberán autenticarse de nuevo con la nueva clave.",
+    "createdTitle": "Clave de API creada",
+    "copyWarning": "Copia la clave ahora. No podrás volver a verla al cerrar esta ventana.",
+    "done": "Listo",
+    "noKeys": "Aún no tienes claves de API",
+    "lastUsed": "Último uso",
+    "disable": "Desactivar",
+    "enable": "Activar",
+    "status": {
+      "active": "Activa",
+      "disabled": "Desactivada"
+    },
+    "permissions": {
+      "read": "Lectura",
+      "write": "Escritura"
+    },
+    "form": {
+      "name": "Nombre",
+      "namePlaceholder": "p. ej., Mi clave de API",
+      "description": "Descripción",
+      "descriptionPlaceholder": "Opcional, p. ej., para qué computadora es",
+      "permissions": "Permisos",
+      "expiresAt": "Fecha de vencimiento",
+      "never": "No vence nunca",
+      "days": "días"
+    },
+    "errors": {
+      "nameRequired": "Ingresa un nombre",
+      "permissionRequired": "Selecciona al menos un permiso"
+    },
+    "emptyState": "Crea una clave y sigue los pasos anteriores para conectar tu agente de IA.",
+    "testConnection": "Probar conexión",
+    "testSuccess": "Conectado. Esta clave funciona.",
+    "hintBar": "Pega tu clave únicamente en la terminal, nunca en un chat de IA. Si una clave se filtra, desactívala o regenérala en cualquier momento.",
+    "createdNextSteps": "Ejecuta estos comandos en tu terminal para conectarte (no pegues la clave en un chat de IA):",
+    "copy": "Copiar",
+    "copied": "Copiado",
+    "copyKey": "Copiar clave de API",
+    "copyPrefix": "Copiar prefijo de clave",
+    "connectGuide": {
+      "title": "Usa ZenStory desde tu agente de código con IA",
+      "description": "Instala la CLI y la habilidad de ZenStory para que agentes como Claude Code, Codex y OpenClaw lean y editen tus proyectos de novela directamente. Requiere Node.js 20 o superior.",
+      "step1": "Crea una clave de API (solo lectura o lectura y escritura)",
+      "step2": "Inicia sesión desde tu terminal y pega la clave cuando se te pida — solo se guarda en tu equipo",
+      "step2Hint": "Pega la clave cuando se te pida (la entrada permanece oculta para no quedar en el historial de tu terminal).",
+      "step3": "Instala la habilidad de ZenStory para tu agente",
+      "step3Hint": "Se instala para Claude Code por defecto; añade --target codex o --target openclaw para otros agentes.",
+      "otherAgents": "Otros agentes de IA pueden leer la guía de integración directamente:"
+    }
+  },
+  "subscription": {
+    "usage": "Uso de hoy",
+    "expired": "Vencida — ahora estás en Gratis",
+    "expiredOn": "Pro terminó el {{date}} — ahora estás en Gratis",
+    "cancelled": "Cancelada",
+    "activeUntil": "Activo hasta {{date}} · quedan {{days}} días",
+    "proDaysLeftCompact": "Pro · {{days}} d restantes",
+    "proDaysLeftTitle": "Pro · {{days}} d restantes · Renovar Pro",
+    "proExpiringTodayCompact": "Termina hoy",
+    "proExpiringTodayTitle": "Pro termina hoy · Renovar Pro",
+    "proExpiredCompact": "Pro vencido",
+    "proExpiredTitle": "Pro terminó el {{date}} · Renovar Pro",
+    "upgradePrimary": "Pasarse a Pro",
+    "redeemCode": "Canjear código",
+    "redeemTitle": "Canjear un código",
+    "redeem": "Canjear",
+    "codeLabel": "Código de canje",
+    "codeRequired": "Ingresa un código de canje",
+    "invalidFormat": "No parece un código válido. Comprueba que no falten caracteres.",
+    "redeemFailed": "Error al canjear. Revisa el código ingresado",
+    "redeemSuccess": "¡Canjeado con éxito!",
+    "featuresTitle": "Beneficios del plan",
+    "unlimited": "Ilimitado",
+    "aiUsageCount": "Mensajes de IA hoy {{used}}/{{limit}}",
+    "aiUsageCountWithLifetime": "Mensajes de IA hoy {{used}}/{{limit}} · {{lifetimeUsed}}/{{lifetimeLimit}} en total",
+    "aiUsageLifetimeExhausted": "Se usaron los {{used}}/{{limit}} mensajes gratuitos de IA",
+    "aiUsageUnlimited": "Mensajes de IA ilimitados",
+    "upgradeNow": "Pasarse a Pro",
+    "upgradeSuggestion": "Pásate a Pro para tener mensajes de IA ilimitados",
+    "notIncluded": "No incluido",
+    "redeemDone": "Empezar a usar",
+    "loadFailed": "No se pudo cargar el estado del plan. Inténtalo de nuevo."
+  },
+  "points": {
+    "alreadyCheckedIn": "Ya registraste tu asistencia hoy",
+    "checkIn": "Registrar asistencia por puntos",
+    "redeemPro": "Canjear puntos por Pro",
+    "statusLoadFailed": "No se pudo cargar el estado de asistencia. Toca para reintentar"
+  },
+  "common": {
+    "previous": "Anterior",
+    "next": "Siguiente",
+    "loading": "Cargando…",
+    "cancel": "Cancelar",
+    "processing": "Procesando…"
+  }
+}

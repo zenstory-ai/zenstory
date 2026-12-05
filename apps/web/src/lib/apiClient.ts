@@ -24,6 +24,7 @@
 
 import i18next from 'i18next';
 import { resolveApiErrorMessage, toUserErrorMessage } from './errorHandler';
+import { resolveSupportedLocale, type LocaleLanguage } from './localeNamespaces';
 import { logger } from './logger';
 import {
   clearAuthSessionUserSnapshot,
@@ -36,14 +37,14 @@ import {
  * email language parameters. Prefers live `i18next.language`, falls back to
  * `localStorage('zenstory-language')`, and defaults to `'en'` (matching i18n fallback).
  */
-export function getCurrentRequestLanguage(): 'zh' | 'en' {
-  const active = (i18next.language || '').split('-')[0].toLowerCase();
-  if (active === 'zh' || active === 'en') {
+export function getCurrentRequestLanguage(): LocaleLanguage {
+  const active = resolveSupportedLocale(i18next.resolvedLanguage || i18next.language);
+  if (active) {
     return active;
   }
   try {
-    const stored = (localStorage.getItem('zenstory-language') || '').split('-')[0].toLowerCase();
-    if (stored === 'zh' || stored === 'en') {
+    const stored = resolveSupportedLocale(localStorage.getItem('zenstory-language'));
+    if (stored) {
       return stored;
     }
   } catch {

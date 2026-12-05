@@ -15,18 +15,19 @@
 import { api, authenticatedFetch, readApiError } from "./apiClient";
 import { parseContentDispositionFilename } from "./contentDisposition";
 import { downloadBlob } from "./downloadBlob";
-import { getLocale } from "./i18n-helpers";
+import { getLocale, isZhLocale, type SupportedLocale } from "./i18n-helpers";
 
 // eslint-disable-next-line no-control-regex
 const UNSAFE_EXPORT_FILENAME_CHARS = /[\\/:*?"<>|\u0000-\u001f]/g;
 
-function fallbackMaterialExportFilename(title: string | undefined, locale: "zh" | "en"): string {
+function fallbackMaterialExportFilename(title: string | undefined, locale: SupportedLocale): string {
   const cleaned = (title ?? "")
     .replace(UNSAFE_EXPORT_FILENAME_CHARS, " ")
     .replace(/\s+/g, " ")
     .replace(/^[.\s]+|[.\s]+$/g, "");
-  const stem = cleaned || (locale === "en" ? "material" : "素材");
-  return `${stem}_${locale === "en" ? "breakdown" : "拆解"}.txt`;
+  const isZh = isZhLocale(locale);
+  const stem = cleaned || (isZh ? "素材" : "material");
+  return `${stem}_${isZh ? "拆解" : "breakdown"}.txt`;
 }
 
 // ==================== Type Definitions ====================

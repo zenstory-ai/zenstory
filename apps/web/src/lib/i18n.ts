@@ -56,7 +56,11 @@ import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import LanguageDetector from 'i18next-browser-languagedetector';
 import { LocaleBundleBackend } from './localeBundleBackend';
-import { CORE_LOCALE_NAMESPACES } from './localeNamespaces';
+import {
+  CORE_LOCALE_NAMESPACES,
+  LOCALE_LANGUAGES,
+  resolveSupportedLocale,
+} from './localeNamespaces';
 
 /** Search and link-preview crawlers: they keep the Chinese default so each indexed page stays in one language. */
 const CRAWLER_USER_AGENT = /bot|crawl|spider|slurp|facebookexternalhit|inspectiontool/i;
@@ -76,7 +80,8 @@ export function languageDetectionFor(userAgent: string) {
     order: CRAWLER_USER_AGENT.test(userAgent)
       ? ['querystring', 'localStorage']
       : ['querystring', 'localStorage', 'navigator'],
-    convertDetectedLanguage: (language: string) => language.split('-')[0],
+    convertDetectedLanguage: (language: string) =>
+      resolveSupportedLocale(language) ?? language.split('-')[0].toLowerCase(),
     lookupQuerystring: 'lang',
     caches: ['localStorage'],
     lookupLocalStorage: 'zenstory-language',
@@ -85,15 +90,21 @@ export function languageDetectionFor(userAgent: string) {
 
 export const languageDetection = languageDetectionFor(navigator.userAgent);
 
+const ZERO_FALLBACK_LOCALES: Record<string, string[]> = Object.fromEntries(
+  LOCALE_LANGUAGES.map((code) => [code, []]),
+);
+
 export const languageOptions = {
   /**
    * Only unsupported languages fall back to English (or Chinese for crawlers).
-   * `zh` and `en` maintain key parity (enforced by `lint:i18n`), so mapping
-   * both to `[]` avoids downloading both `zh-core` and `en-core` on initial boot.
+   * All supported locales maintain full key parity (enforced by `lint:i18n`),
+   * so mapping each to `[]` avoids downloading two core bundles on initial boot.
    */
-  fallbackLng: { zh: [], en: [], default: ['en'] } as Record<string, string[]>,
+  fallbackLng: { ...ZERO_FALLBACK_LOCALES, default: ['en'] } as Record<string, string[]>,
   /** Languages with available translations */
-  supportedLngs: ['zh', 'en'],
+  supportedLngs: [...LOCALE_LANGUAGES],
+  /** Preserve exact casing for hyphenated locales such as `zh-TW`. */
+  load: 'currentOnly' as const,
 };
 
 /**
@@ -105,7 +116,7 @@ export function languageOptionsFor(userAgent: string) {
   return {
     ...languageOptions,
     fallbackLng: CRAWLER_USER_AGENT.test(userAgent)
-      ? ({ zh: [], en: [], default: ['zh'] } as Record<string, string[]>)
+      ? ({ ...ZERO_FALLBACK_LOCALES, default: ['zh'] } as Record<string, string[]>)
       : languageOptions.fallbackLng,
   };
 }

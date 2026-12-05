@@ -57,7 +57,7 @@ export interface ToolResultCardProps {
 }
 
 export const quote = (text: string) => {
-  const isZh = i18n.language === 'zh';
+  const isZh = (i18n.language ?? '').toLowerCase().startsWith('zh');
   return `${isZh ? '「' : '"'}${text}${isZh ? '」' : '"'}`;
 };
 

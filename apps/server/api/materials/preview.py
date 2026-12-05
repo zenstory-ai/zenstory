@@ -53,7 +53,9 @@ def _localized_import_hints(entity_type: str, lang: str) -> tuple[str, str]:
             "relationships": ("World Building", "Character Relations"),
         },
     }
-    lang_hints = hints.get(lang, hints["zh"])
+    from core.i18n import is_zh_language
+
+    lang_hints = hints["zh"] if (not lang or is_zh_language(lang)) else hints["en"]
     return lang_hints.get(entity_type, ("", ""))
 
 
