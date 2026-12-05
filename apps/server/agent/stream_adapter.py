@@ -20,7 +20,11 @@ from utils.logger import get_logger, log_with_context
 from utils.text_metrics import count_words
 
 from .constants import coerce_bool
-from .core.author_facing_text import rewrite_not_saved_notice, self_check_saved_fallback_text
+from .core.author_facing_text import (
+    chapter_rewrite_refused_notice,
+    rewrite_not_saved_notice,
+    self_check_saved_fallback_text,
+)
 from .core.chat_storage import slim_query_files_result_for_persistence
 from .core.events import (
     WALL_CLOCK_LIMIT,
@@ -1290,9 +1294,7 @@ class StreamAdapter:
         if not self._content_started:
             events.append(content_start_event())
             self._content_started = True
-        from core.i18n import is_zh_language
-
-        events.append(content_event("\n\n" + rewrite_not_saved_notice(not is_zh_language(self.config.language))))
+        events.append(content_event("\n\n" + rewrite_not_saved_notice(self.config.language)))
         return events
 
     async def _complete_chapter_replace(self, result: StreamResult, pending: PendingFileWrite) -> AsyncIterator[SSEEvent]:
@@ -1315,14 +1317,7 @@ class StreamAdapter:
             return
         yield file_content_end_event(file_id)
         if outcome == "refused" or replaced is None:
-            from core.i18n import is_zh_language
-
-            warning_text = "\n\n" + (
-                "This chapter rewrite was not saved. The original text is unchanged. "
-                "Stopping here; check the chapter and continue when ready."
-                if not is_zh_language(self.config.language)
-                else "这一章的整章替换没有保存，原文保持不变。这一轮先停在这里，确认这一章后再继续。"
-            )
+            warning_text = "\n\n" + chapter_rewrite_refused_notice(self.config.language)
             if not self._content_started:
                 yield content_start_event()
                 self._content_started = True
@@ -1833,15 +1828,12 @@ class StreamAdapter:
         if not self._suppressed_prebody_in_run or self._suppressed_prebody_fallback_emitted_in_run:
             return []
         self._suppressed_prebody_fallback_emitted_in_run = True
-        from core.i18n import is_zh_language
-
-        english = bool((self.config.language or "").strip()) and not is_zh_language(self.config.language)
         events: list[SSEEvent] = []
         if not self._content_started:
             events.append(content_start_event())
             self._content_started = True
         if self._emitted_chat_in_current_run:
-            events.append(content_event("\n\n" + rewrite_not_saved_notice(english)))
+            events.append(content_event("\n\n" + rewrite_not_saved_notice(self.config.language)))
             return events
         titles: list[str] = []
         req_ctx = self.config.request_context
@@ -1854,7 +1846,7 @@ class StreamAdapter:
         events.append(
             content_event(
                 self_check_saved_fallback_text(
-                    english, titles, mutated=self._mutated_in_current_run
+                    self.config.language, titles, mutated=self._mutated_in_current_run
                 )
             )
         )

@@ -14,6 +14,11 @@ import time
 from collections.abc import AsyncIterator, Callable, Sequence
 from typing import Any
 
+from agent.core.author_facing_text import (
+    memory_overflow_wrap_up_text,
+    tool_arg_progress_text,
+    tool_preparing_text,
+)
 from agent.core.events import WALL_CLOCK_LIMIT, steering_received_event
 from agent.core.message_manager import is_non_zh_language
 from agent.core.output_truncation import OUTPUT_TRUNCATED_HISTORY
@@ -96,28 +101,15 @@ TOOL_PREPARING_STEP = "tool_preparing"
 TOOL_ARG_PROGRESS_INTERVAL_S = 2.0
 TOOL_ARG_PROGRESS_BYTES = 1_500
 
-# (zh, en) transient tool-preparation progress labels.
-_TOOL_PREPARING_LABELS: dict[str, tuple[str, str]] = {
-    "edit_file": ("正在准备编辑文件…", "Preparing file edits…"),
-    "batch_replace_files": ("正在准备批量替换…", "Preparing batch replace…"),
-    "write_chapter": ("正在准备写入章节…", "Preparing chapter write…"),
-    "create_file": ("正在准备创建文件…", "Preparing new file…"),
-    "read_files": ("正在准备读取文件…", "Preparing file read…"),
-    "search_files": ("正在准备检索文件…", "Preparing file search…"),
-    "query_files": ("正在准备检索文件…", "Preparing file lookup…"),
-    "update_project": ("正在准备更新项目…", "Preparing project update…"),
-    "delete_file": ("正在准备删除文件…", "Preparing file deletion…"),
-    "rename_file": ("正在准备重命名文件…", "Preparing file rename…"),
-    "load_skill": ("正在加载写作技能…", "Loading writing skill…"),
-    "read_skill_resource": ("正在读取技能参考资料…", "Reading skill reference…"),
-}
-_TOOL_ARG_PROGRESS_LABELS: dict[str, tuple[str, str]] = {
-    "edit_file": ("正在生成文件修改内容（约 {chars} 字符）…", "Generating file edits (~{chars} chars)…"),
-    "batch_replace_files": ("正在准备批量替换参数（约 {chars} 字符）…", "Preparing batch replace (~{chars} chars)…"),
-    "write_chapter": ("正在准备写入章节（约 {chars} 字符）…", "Preparing chapter write (~{chars} chars)…"),
-    "create_file": ("正在准备创建文件（约 {chars} 字符）…", "Preparing new file (~{chars} chars)…"),
-    "update_project": ("正在准备更新项目（约 {chars} 字符）…", "Preparing project update (~{chars} chars)…"),
-}
+_TOOL_ARG_PROGRESS_TOOLS: frozenset[str] = frozenset(
+    {
+        "edit_file",
+        "batch_replace_files",
+        "write_chapter",
+        "create_file",
+        "update_project",
+    }
+)
 
 SOFT_LANDING_TURNS = 3
 LANDING_LIMIT_MAX_TURNS = "max_turns"
@@ -188,8 +180,9 @@ class _ToolArgStreamState:
 class _ToolArgProgressTracker:
     """Throttled transient THINKING progress tracker for streamed tool-call arguments."""
 
-    def __init__(self, *, english: bool) -> None:
+    def __init__(self, *, english: bool = False, language: str | None = None) -> None:
         self._english = english
+        self._language: str | bool = language if language else english
         self._streams: dict[str, _ToolArgStreamState] = {}
         self._last_key: str | None = None
 
@@ -207,10 +200,7 @@ class _ToolArgProgressTracker:
             key = event.call_id or f"seq:{len(self._streams)}"
         self._streams[key] = _ToolArgStreamState(tool_name=tool_name, last_emit_at=time.monotonic())
         self._last_key = key
-        pair = _TOOL_PREPARING_LABELS.get(tool_name)
-        msg = pair[1 if self._english else 0] if pair else (
-            "Preparing tool call…" if self._english else "正在准备调用工具…"
-        )
+        msg = tool_preparing_text(self._language, tool_name)
         return StreamEvent(
             type=StreamEventType.THINKING,
             data={"message": msg, "step": TOOL_PREPARING_STEP, "tool_name": tool_name},
@@ -232,7 +222,7 @@ class _ToolArgProgressTracker:
         bytes_since = tracker.total_bytes - tracker.last_emit_bytes
         now = time.monotonic()
         tracks = (
-            tracker.tool_name in _TOOL_ARG_PROGRESS_LABELS
+            tracker.tool_name in _TOOL_ARG_PROGRESS_TOOLS
             or tracker.total_bytes >= TOOL_ARG_PROGRESS_BYTES
         )
         if not (
@@ -246,16 +236,10 @@ class _ToolArgProgressTracker:
 
         tracker.last_emit_bytes = tracker.total_bytes
         tracker.last_emit_at = now
-        pair = _TOOL_ARG_PROGRESS_LABELS.get(tracker.tool_name)
-        template = pair[1 if self._english else 0] if pair else (
-            "Preparing tool arguments (~{chars} chars)…"
-            if self._english
-            else "正在准备工具参数（约 {chars} 字符）…"
-        )
         return StreamEvent(
             type=StreamEventType.THINKING,
             data={
-                "message": template.format(chars=tracker.total_chars),
+                "message": tool_arg_progress_text(self._language, tracker.tool_name, tracker.total_chars),
                 "step": TOOL_PREPARING_STEP,
                 "tool_name": tracker.tool_name,
             },
@@ -454,43 +438,18 @@ def _soft_stop_wrap_up_text(
     read_guard: RepeatReadGuard | None,
     request_context: AgentRequestContext | None,
     *,
-    english: bool,
+    english: bool = False,
+    language: str | None = None,
     has_prior_chat_text: bool,
 ) -> str:
     """Deterministic factual wrap-up reply when ``update_project`` overflow soft-stops a stubborn run."""
-    if has_prior_chat_text:
-        return (
-            "\n\n(Project memory fields exceeded the length limit and were not updated this round; "
-            "existing project memory remains unchanged.)"
-            if english
-            else "\n\n（项目记忆字段超出字数上限，本次暂未更新项目记忆，原有内容保持不变。）"
-        )
-    saved_titles = _saved_titles_for_soft_stop(read_guard, request_context)
-    if saved_titles:
-        if english:
-            named = ", ".join(f'"{t}"' for t in saved_titles[:10])
-            if len(saved_titles) > 10:
-                named += f" and {len(saved_titles) - 10} more"
-            return (
-                f"Saved {named}. Project memory fields exceeded the length limit and were not updated "
-                "this round, while all saved files remain intact."
-            )
-        named = "、".join(f"《{t}》" for t in saved_titles[:10])
-        if len(saved_titles) > 10:
-            named += f"等 {len(saved_titles)} 份文件"
-        return f"{named}已保存；项目记忆字段超出字数上限，本次暂未更新项目记忆，其余已完成内容不受影响。"
-    if read_guard is not None and read_guard.write_succeeded:
-        return (
-            "Your file changes have been saved. Project memory fields exceeded the length limit and "
-            "were not updated this round; existing project memory remains unchanged."
-            if english
-            else "本轮已完成的文件改动已保存；项目记忆字段超出字数上限，本次暂未更新项目记忆，原有内容保持不变。"
-        )
-    return (
-        "Project memory fields exceeded the length limit and were not updated this round; "
-        "existing project memory remains unchanged. You can trim them in the AI Memory panel and try again."
-        if english
-        else "项目记忆字段超出字数上限，本次暂未更新项目记忆，原有内容保持不变。您可以在项目记忆面板中适当精简后再试。"
+    saved_titles = _saved_titles_for_soft_stop(read_guard, request_context) if not has_prior_chat_text else []
+    lang_arg: str | bool = language if language else english
+    return memory_overflow_wrap_up_text(
+        lang_arg,
+        saved_titles,
+        has_prior_chat_text=has_prior_chat_text,
+        write_succeeded=bool(read_guard is not None and read_guard.write_succeeded),
     )
 
 
@@ -1057,7 +1016,10 @@ async def run_native_streaming_agent(
             english=english,
         )
         reasoning_loop_guard = ReasoningLoopGuard()
-        tool_arg_tracker = _ToolArgProgressTracker(english=english)
+        tool_arg_tracker = _ToolArgProgressTracker(
+            english=english,
+            language=str(state.get("language") or "") or None,
+        )
 
         mark_attempted = getattr(state.get("run_outcome"), "mark_provider_attempted", None)
 
@@ -1439,6 +1401,7 @@ async def run_native_streaming_agent(
                     read_guard,
                     req_ctx,
                     english=english,
+                    language=str(state.get("language") or "") or None,
                     has_prior_chat_text=response_length > 0 and not saw_file_tag,
                 )
                 response_length += len(wrap_up)

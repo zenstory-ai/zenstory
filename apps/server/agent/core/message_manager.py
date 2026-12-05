@@ -55,12 +55,9 @@ PERSISTED_THINKING_TRUNCATION_MARKER_EN = "\n… (thinking truncated for storage
 
 
 def _persisted_thinking_marker(language: str | None) -> str:
-    if is_non_zh_language(language):
-        return PERSISTED_THINKING_TRUNCATION_MARKER_EN
-    normalized = (language or "").strip().replace("_", "-").lower()
-    if normalized in {"zh-tw", "zh-hk", "zh-mo", "zh-hant"} or normalized.startswith(("zh-hant-", "zh-tw-", "zh-hk-", "zh-mo-")):
-        return PERSISTED_THINKING_TRUNCATION_MARKER_ZH_TW
-    return PERSISTED_THINKING_TRUNCATION_MARKER
+    from agent.core.author_facing_text import persisted_thinking_truncation_marker
+
+    return persisted_thinking_truncation_marker(language)
 
 
 def truncate_persisted_thinking(

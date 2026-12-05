@@ -25,8 +25,11 @@ from agent.core import empty_files
 from agent.core.author_facing_text import (
     AgentTextShaper,
     body_cut_at_output_cap_notice,
+    format_localized_titles,
     rewrite_not_saved_notice,
     text_contains_cjk,
+    this_chapter_fallback_label,
+    untitled_label,
 )
 from agent.core.events import UNEXECUTED_TOOL_TEXT_LAYER, WALL_CLOCK_LIMIT
 from agent.core.message_manager import AGENT_DIRECTIVE_HEADER, AGENT_DIRECTIVE_HEADER_EN, is_non_zh_language
@@ -300,6 +303,7 @@ async def _settle_pending_empty_files(
     *,
     can_correct: bool,
     english: bool,
+    language: str | None = None,
     body_cut: bool = False,
     output_capped: bool = False,
 ) -> tuple[str | None, StreamEvent | None, list[StreamEvent], list[StreamEvent]]:
@@ -309,11 +313,13 @@ async def _settle_pending_empty_files(
     交给 StreamAdapter（它决定能否为同一个文件恢复捕获），再跑纠偏；说明事件是作废整章替换时给作者的
     「未保存」文字，照常发出；补不成时收尾事件里是回滚后的 ``empty_file_correction`` 卡，调用方以它结束这一轮。
     """
+    copy_lang: str | bool = language if language else english
+    fallback_untitled = untitled_label(copy_lang)
     unfinished: list[dict[str, str]] = []
     replacements: list[dict[str, str]] = []
     for entry in req_ctx.get_pending_empty_files():
         file_id = str(entry.get("file_id") or entry.get("id") or "")
-        title = str(entry.get("title") or ("Untitled" if english else "未命名"))
+        title = str(entry.get("title") or fallback_untitled)
         armed = req_ctx.pending_chapter_replacement(file_id)
         if armed is not None:
             # write_chapter 定下的整章替换没收到正文：原文没动、不是空文件，不回滚、不发空文件卡。
@@ -338,12 +344,12 @@ async def _settle_pending_empty_files(
         else:
             template = _CHAPTER_REPLACE_CUT_RETRY_CONTEXT if body_cut else _CHAPTER_REPLACE_RETRY_CONTEXT
         context = template.format(title=target["title"], file_id=target["file_id"])
-        notices = [_rewrite_not_saved_event(english)] if replacements[:-1] else []
+        notices = [_rewrite_not_saved_event(copy_lang)] if replacements[:-1] else []
         return context, StreamEvent(type=StreamEventType.FILE_BODY_RESUME, data={"request": resume}), notices, []
     for other in replacements:
         # 补不成：作废这次定位，原文保持不变。
         req_ctx.clear_pending_empty_file(other["file_id"])
-    notices = [_rewrite_not_saved_event(english)] if replacements else []
+    notices = [_rewrite_not_saved_event(copy_lang)] if replacements else []
     if not unfinished:
         return None, None, notices, []
     if can_correct:
@@ -367,11 +373,14 @@ async def _body_cut_followup(
     read_guard: RepeatReadGuard,
     english: bool,
     req_ctx: AgentRequestContext,
+    *,
+    language: str | None = None,
 ) -> tuple[str, StreamEvent]:
     """新正文被输出上限截断、已保存到截断处：返回 (续跑说明, 给作者的固定说明)。
 
     续跑说明给出截断处附近已保存的原文，要求从断点 append 续写；给作者的说明不说这一章已经写完。
     """
+    copy_lang: str | bool = language if language else english
     file_id = list(cut_bodies)[-1]
     tail = await asyncio.to_thread(
         run_support.read_body_tail, file_id, _BODY_CUT_TAIL_CHARS, request_context=req_ctx
@@ -387,10 +396,8 @@ async def _body_cut_followup(
     followup = template.format(
         title=title, file_id=file_id, tail=tail[1] if tail else ""
     ) + await _cut_word_count_note(list(cut_bodies), req_ctx, english=english)
-    named = _format_titles(
-        list(titles.values()),
-        english=english,
-        fallback="This chapter" if english else "这一章",
+    named = format_localized_titles(copy_lang, list(titles.values()), max_items=10) or this_chapter_fallback_label(
+        copy_lang
     )
     log_with_context(
         logger,
@@ -400,12 +407,12 @@ async def _body_cut_followup(
         tail_chars=len(tail[1]) if tail else 0,
     )
     notice = StreamEvent(
-        type=StreamEventType.TEXT, data={"text": "\n\n" + body_cut_at_output_cap_notice(english, named)}
+        type=StreamEventType.TEXT, data={"text": "\n\n" + body_cut_at_output_cap_notice(copy_lang, named)}
     )
     return followup, notice
 
 
-def _abandon_armed_replacements(english: bool, req_ctx: AgentRequestContext) -> list[StreamEvent]:
+def _abandon_armed_replacements(language_or_english: str | bool, req_ctx: AgentRequestContext) -> list[StreamEvent]:
     """作废所有还在等正文的整章替换定位（原文不动）；有作废时返回一条「未保存」说明。"""
     abandoned = False
     for entry in req_ctx.get_pending_empty_files():
@@ -413,12 +420,14 @@ def _abandon_armed_replacements(english: bool, req_ctx: AgentRequestContext) -> 
         if req_ctx.pending_chapter_replacement(file_id) is not None:
             req_ctx.clear_pending_empty_file(file_id)
             abandoned = True
-    return [_rewrite_not_saved_event(english)] if abandoned else []
+    return [_rewrite_not_saved_event(language_or_english)] if abandoned else []
 
 
-def _rewrite_not_saved_event(english: bool) -> StreamEvent:
+def _rewrite_not_saved_event(language_or_english: str | bool) -> StreamEvent:
     """放弃整章替换时给作者的固定说明（与 StreamAdapter 拒绝截断覆盖时同一份文字）。"""
-    return StreamEvent(type=StreamEventType.TEXT, data={"text": "\n\n" + rewrite_not_saved_notice(english)})
+    return StreamEvent(
+        type=StreamEventType.TEXT, data={"text": "\n\n" + rewrite_not_saved_notice(language_or_english)}
+    )
 
 
 async def _empty_file_card(
@@ -566,6 +575,7 @@ async def run_loop_agent_streaming(
 ) -> AsyncIterator[StreamEvent]:
     """跑完单循环 agent 的一轮，产出与图相同类型的工作流事件（不含路由 / 角色 / 交接事件）。"""
     english = _english(state)
+    language = str(state.get("language") or "zh")
     req_ctx = (
         request_context
         if isinstance(request_context, AgentRequestContext)
@@ -644,7 +654,7 @@ async def run_loop_agent_streaming(
                             type=StreamEventType.TEXT,
                             data={
                                 "text": run_support.wrap_up_self_check_skipped_text(
-                                    english, followup_saved_titles
+                                    language, followup_saved_titles
                                 )
                             },
                         )
@@ -653,7 +663,7 @@ async def run_loop_agent_streaming(
                 # 请求时间快用完：不再开新的 run，停在已经完成的部分（同图层收尾的暂停卡）。
                 yield StreamEvent(
                     type=StreamEventType.TEXT,
-                    data={"text": await run_support.wrap_up_text(english, request_context=req_ctx)},
+                    data={"text": await run_support.wrap_up_text(language, request_context=req_ctx)},
                 )
                 has_saved_files = bool(
                     set(req_ctx.saved_bodies_this_request()) - req_ctx.unsaved_chapter_replacement_ids()
@@ -793,7 +803,7 @@ async def run_loop_agent_streaming(
                     emitted_summary: str | None = None
                     if run_ended_on_file and not tail_text.strip():
                         emitted_summary = run_support.wrap_up_self_check_skipped_text(
-                            english, run_saved_titles
+                            language, run_saved_titles
                         )
                         yield StreamEvent(
                             type=StreamEventType.TEXT,
@@ -838,7 +848,7 @@ async def run_loop_agent_streaming(
                     )
                     yield StreamEvent(
                         type=StreamEventType.TEXT,
-                        data={"text": run_support.wrap_up_self_check_skipped_text(english, saved_titles)},
+                        data={"text": run_support.wrap_up_self_check_skipped_text(language, saved_titles)},
                     )
                     terminated = True
                     break
@@ -853,7 +863,7 @@ async def run_loop_agent_streaming(
                     # 照旧发 wall_clock 暂停卡，但先补一句确定性收尾说明避免聊天正文空白。
                     yield StreamEvent(
                         type=StreamEventType.TEXT,
-                        data={"text": await run_support.wrap_up_text(english, request_context=req_ctx)},
+                        data={"text": await run_support.wrap_up_text(language, request_context=req_ctx)},
                     )
                 tool_call_exhausted = True
                 deferred_exhausted = StreamEvent(
@@ -864,10 +874,10 @@ async def run_loop_agent_streaming(
             if deferred_exhausted is not None:
                 # 耗尽后不再重试：作废还在等正文的整章替换并如实说明（原文没动，不是空文件，不交给空文件核验——
                 # 那里按「文件已有正文」把它静默清掉）。
-                for notice in _abandon_armed_replacements(english, req_ctx):
+                for notice in _abandon_armed_replacements(language, req_ctx):
                     yield notice
                 file_facts = await empty_files.settle_empty_files_after_exhaustion(
-                    LOOP_AGENT_TYPE, english, request_context=req_ctx
+                    LOOP_AGENT_TYPE, language, request_context=req_ctx
                 )
                 yield StreamEvent(
                     type=StreamEventType.ITERATION_EXHAUSTED,
@@ -888,6 +898,7 @@ async def run_loop_agent_streaming(
                     req_ctx,
                     can_correct=can_correct,
                     english=english,
+                    language=language,
                     body_cut=(not leaked_tool_call_stopped) and output_capped and ends_on_unclosed_file_block(tail_text),
                     output_capped=(not leaked_tool_call_stopped) and output_capped,
                 )
@@ -918,7 +929,7 @@ async def run_loop_agent_streaming(
                     if req_ctx.pending_chapter_replacement(resume.file_id) is not None:
                         # 整章替换的捕获没能恢复（版本变了等）：作废定位，原文不动，不发空文件卡。
                         req_ctx.clear_pending_empty_file(resume.file_id)
-                        yield _rewrite_not_saved_event(english)
+                        yield _rewrite_not_saved_event(language)
                     pending = [
                         {"file_id": str(e.get("file_id") or ""), "title": str(e.get("title") or "")}
                         for e in req_ctx.get_pending_empty_files()
@@ -969,7 +980,9 @@ async def run_loop_agent_streaming(
             ):
                 # 这次 run 停在没闭合的 <file> 正文上、最后一次响应撞上输出上限、正文按截断补全保存了：
                 # 是被截断，不是写完，不说「已保存，请自查」。
-                followup, cut_notice = await _body_cut_followup(cut_bodies, read_guard, english, req_ctx)
+                followup, cut_notice = await _body_cut_followup(
+                    cut_bodies, read_guard, english, req_ctx, language=language
+                )
                 yield cut_notice
             elif (
                 not run_policy.soft_stopped_by_breaker
@@ -1093,7 +1106,7 @@ async def run_loop_agent_streaming(
                 type=StreamEventType.TEXT,
                 data={
                     "text": await run_support.collaboration_cap_text(
-                        english, max_runs, saved_titles, request_context=req_ctx
+                        language, max_runs, saved_titles, request_context=req_ctx
                     )
                 },
             )

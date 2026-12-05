@@ -8,50 +8,12 @@ from __future__ import annotations
 
 import re
 
+from core.i18n import canonical_language, is_zh_language
+
 # 整章替换 / 截断补全的改写最终没有落库时给作者的固定说明（StreamAdapter 拒绝截断覆盖、
 # loop 引擎放弃整章替换时共用一份）。
 REWRITE_NOT_SAVED_NOTICE = "本次改写未保存，原文保持不变。"
 REWRITE_NOT_SAVED_NOTICE_EN = "This rewrite was not saved. The original text is unchanged."
-
-
-def rewrite_not_saved_notice(english: bool) -> str:
-    return REWRITE_NOT_SAVED_NOTICE_EN if english else REWRITE_NOT_SAVED_NOTICE
-
-
-def self_check_saved_fallback_text(
-    english: bool,
-    titles: list[str],
-    *,
-    mutated: bool = False,
-) -> str:
-    """Deterministic fallback reply when self_check emitted an unclaimed <file> block and no other chat text."""
-    cleaned = list(dict.fromkeys(t.strip() for t in titles if isinstance(t, str) and t.strip()))
-    if english:
-        if cleaned:
-            named = ", ".join(f'"{t}"' for t in cleaned[:6])
-            if len(cleaned) > 6:
-                named += f" and {len(cleaned) - 6} more"
-            return (
-                f"{named} saved."
-                if mutated
-                else f"{named} saved; no further changes were made during the self-check."
-            )
-        return (
-            "The written body is saved."
-            if mutated
-            else "The written body is saved; no further changes were made during the self-check."
-        )
-    if cleaned:
-        named = "、".join(f"《{t}》" for t in cleaned[:6])
-        if len(cleaned) > 6:
-            named += f"等 {len(cleaned)} 份文件"
-        return (
-            f"{named}正文已保存。"
-            if mutated
-            else f"{named}正文已保存，本次自查未对正文作修改。"
-        )
-    return "正文已保存。" if mutated else "正文已保存，本次自查未对正文作修改。"
-
 
 # 新正文写到单次回复的输出上限、在中途被截断（runner 的 output_capped）时给作者的固定说明：
 # 截断处之前的正文已保存，不说这一章写完了。
@@ -59,8 +21,657 @@ BODY_CUT_AT_OUTPUT_CAP_NOTICE = "{titles}写到了单次回复的输出上限，
 BODY_CUT_AT_OUTPUT_CAP_NOTICE_EN = "{titles} reached the single-reply output limit; the text up to that point is saved."
 
 
-def body_cut_at_output_cap_notice(english: bool, titles: str) -> str:
-    return (BODY_CUT_AT_OUTPUT_CAP_NOTICE_EN if english else BODY_CUT_AT_OUTPUT_CAP_NOTICE).format(titles=titles)
+def resolve_copy_language(language_or_english: str | bool | None) -> str:
+    """Resolve a 9-locale canonical code from a language tag or legacy ``english: bool``."""
+    if isinstance(language_or_english, bool):
+        return "en" if language_or_english else "zh"
+    resolved = canonical_language(language_or_english)
+    if resolved is not None:
+        return resolved
+    return "zh" if is_zh_language(language_or_english) else "en"
+
+
+_MORE_FILES_SUFFIX: dict[str, str] = {
+    "zh": "等 {total} 份文件",
+    "zh-TW": "等 {total} 份檔案",
+    "en": " and {extra} more",
+    "id": " dan {extra} lainnya",
+    "pt": " e mais {extra}",
+    "es": " y {extra} más",
+    "ja": "ほか {extra} 件",
+    "ko": " 외 {extra}건",
+    "vi": " và {extra} tệp khác",
+}
+
+
+def format_localized_titles(
+    language_or_english: str | bool | None,
+    titles: list[str],
+    *,
+    max_items: int = 10,
+) -> str:
+    """Format a deduplicated list of saved file titles using locale-appropriate quotes and separators."""
+    cleaned = list(dict.fromkeys(t.strip() for t in titles if isinstance(t, str) and t.strip()))
+    if not cleaned:
+        return ""
+    lang = resolve_copy_language(language_or_english)
+    shown = cleaned[:max_items]
+    extra = len(cleaned) - len(shown)
+    if lang in ("zh", "zh-TW"):
+        named = "、".join(f"《{t}》" for t in shown)
+    elif lang == "ja":
+        named = "、".join(f"『{t}』" for t in shown)
+    elif lang == "ko":
+        named = ", ".join(f"《{t}》" for t in shown)
+    else:
+        named = ", ".join(f'"{t}"' for t in shown)
+    if extra > 0:
+        named += _MORE_FILES_SUFFIX.get(lang, _MORE_FILES_SUFFIX["en"]).format(
+            extra=extra, total=len(cleaned)
+        )
+    return named
+
+
+_REWRITE_NOT_SAVED_BY_LANG: dict[str, str] = {
+    "zh": REWRITE_NOT_SAVED_NOTICE,
+    "zh-TW": "本次改寫未儲存，原文保持不變。",
+    "en": REWRITE_NOT_SAVED_NOTICE_EN,
+    "id": "Penulisan ulang ini tidak disimpan. Teks asli tidak berubah.",
+    "pt": "Esta reescrita não foi salva. O texto original permanece inalterado.",
+    "es": "Esta reescritura no se guardó. El texto original permanece sin cambios.",
+    "ja": "この書き直しは保存されませんでした。元の本文は変更されていません。",
+    "ko": "이번 개고는 저장되지 않았습니다. 원문은 그대로 유지됩니다.",
+    "vi": "Bản viết lại này chưa được lưu. Nội dung gốc vẫn giữ nguyên.",
+}
+
+
+def rewrite_not_saved_notice(language_or_english: str | bool | None) -> str:
+    lang = resolve_copy_language(language_or_english)
+    return _REWRITE_NOT_SAVED_BY_LANG.get(lang, REWRITE_NOT_SAVED_NOTICE_EN)
+
+
+_CHAPTER_REWRITE_REFUSED_BY_LANG: dict[str, str] = {
+    "zh": "这一章的整章替换没有保存，原文保持不变。这一轮先停在这里，确认这一章后再继续。",
+    "zh-TW": "這一章的整章替換沒有儲存，原文保持不變。這一輪先停在這裡，確認這一章後再繼續。",
+    "en": (
+        "This chapter rewrite was not saved. The original text is unchanged. "
+        "Stopping here; check the chapter and continue when ready."
+    ),
+    "id": (
+        "Penggantian seluruh bab ini tidak disimpan. Teks asli tidak berubah. "
+        "Berhenti di sini; periksa bab ini lalu lanjutkan jika sudah siap."
+    ),
+    "pt": (
+        "A substituição completa deste capítulo não foi salva. O texto original permanece inalterado. "
+        "Parando por aqui; revise o capítulo e continue quando estiver pronto."
+    ),
+    "es": (
+        "El reemplazo completo de este capítulo no se guardó. El texto original permanece sin cambios. "
+        "Me detengo aquí; revisa el capítulo y continúa cuando estés listo."
+    ),
+    "ja": (
+        "この章の全文差し替えは保存されませんでした。元の本文は変更されていません。"
+        "いったんここで止めますので、章の内容をご確認のうえ続けてください。"
+    ),
+    "ko": (
+        "이 장의 전체 교체는 저장되지 않았습니다. 원문은 그대로 유지됩니다. "
+        "여기서 멈춥니다. 해당 장을 확인한 뒤 이어서 진행해 주세요."
+    ),
+    "vi": (
+        "Bản thay thế toàn bộ chương này chưa được lưu. Nội dung gốc vẫn giữ nguyên. "
+        "Tạm dừng tại đây; hãy kiểm tra lại chương này rồi tiếp tục khi sẵn sàng."
+    ),
+}
+
+
+def chapter_rewrite_refused_notice(language_or_english: str | bool | None) -> str:
+    lang = resolve_copy_language(language_or_english)
+    return _CHAPTER_REWRITE_REFUSED_BY_LANG.get(lang, _CHAPTER_REWRITE_REFUSED_BY_LANG["en"])
+
+
+_SELF_CHECK_SAVED_NAMED_MUTATED: dict[str, str] = {
+    "zh": "{named}正文已保存。",
+    "zh-TW": "{named}正文已儲存。",
+    "en": "{named} saved.",
+    "id": "{named} telah disimpan.",
+    "pt": "{named} salvo.",
+    "es": "{named} guardado.",
+    "ja": "{named}の本文を保存しました。",
+    "ko": "{named} 본문이 저장되었습니다.",
+    "vi": "Đã lưu {named}.",
+}
+_SELF_CHECK_SAVED_NAMED_CLEAN: dict[str, str] = {
+    "zh": "{named}正文已保存，本次自查未对正文作修改。",
+    "zh-TW": "{named}正文已儲存，本次自查未對正文作修改。",
+    "en": "{named} saved; no further changes were made during the self-check.",
+    "id": "{named} telah disimpan; tidak ada perubahan tambahan saat pemeriksaan mandiri.",
+    "pt": "{named} salvo; nenhuma alteração adicional foi feita na revisão automática.",
+    "es": "{named} guardado; no se hicieron cambios adicionales durante la autorrevisión.",
+    "ja": "{named}の本文を保存しました。自己チェックによる追加修正はありませんでした。",
+    "ko": "{named} 본문이 저장되었으며, 자체 점검에서 추가 수정은 없었습니다.",
+    "vi": "Đã lưu {named}; không có chỉnh sửa bổ sung nào trong bước tự kiểm tra.",
+}
+_SELF_CHECK_SAVED_GENERIC_MUTATED: dict[str, str] = {
+    "zh": "正文已保存。",
+    "zh-TW": "正文已儲存。",
+    "en": "The written body is saved.",
+    "id": "Teks yang ditulis telah disimpan.",
+    "pt": "O texto escrito foi salvo.",
+    "es": "El texto escrito se ha guardado.",
+    "ja": "本文を保存しました。",
+    "ko": "작성한 본문이 저장되었습니다.",
+    "vi": "Nội dung đã được lưu.",
+}
+_SELF_CHECK_SAVED_GENERIC_CLEAN: dict[str, str] = {
+    "zh": "正文已保存，本次自查未对正文作修改。",
+    "zh-TW": "正文已儲存，本次自查未對正文作修改。",
+    "en": "The written body is saved; no further changes were made during the self-check.",
+    "id": "Teks yang ditulis telah disimpan; tidak ada perubahan tambahan saat pemeriksaan mandiri.",
+    "pt": "O texto escrito foi salvo; nenhuma alteração adicional foi feita na revisão automática.",
+    "es": "El texto escrito se ha guardado; no se hicieron cambios adicionales durante la autorrevisión.",
+    "ja": "本文を保存しました。自己チェックによる追加修正はありませんでした。",
+    "ko": "작성한 본문이 저장되었으며, 자체 점검에서 추가 수정은 없었습니다.",
+    "vi": "Nội dung đã được lưu; không có chỉnh sửa bổ sung nào trong bước tự kiểm tra.",
+}
+
+
+def self_check_saved_fallback_text(
+    language_or_english: str | bool | None,
+    titles: list[str],
+    *,
+    mutated: bool = False,
+) -> str:
+    """Deterministic fallback reply when self_check emitted an unclaimed <file> block and no other chat text."""
+    lang = resolve_copy_language(language_or_english)
+    named = format_localized_titles(lang, titles, max_items=6)
+    if named:
+        table = _SELF_CHECK_SAVED_NAMED_MUTATED if mutated else _SELF_CHECK_SAVED_NAMED_CLEAN
+        return table.get(lang, table["en"]).format(named=named)
+    table = _SELF_CHECK_SAVED_GENERIC_MUTATED if mutated else _SELF_CHECK_SAVED_GENERIC_CLEAN
+    return table.get(lang, table["en"])
+
+
+_BODY_CUT_BY_LANG: dict[str, str] = {
+    "zh": BODY_CUT_AT_OUTPUT_CAP_NOTICE,
+    "zh-TW": "{titles}寫到了單次回覆的輸出上限，正文已儲存到中斷處。",
+    "en": BODY_CUT_AT_OUTPUT_CAP_NOTICE_EN,
+    "id": "{titles} mencapai batas keluaran satu balasan; teks hingga titik itu telah disimpan.",
+    "pt": "{titles} atingiu o limite de saída de uma única resposta; o texto até esse ponto foi salvo.",
+    "es": "{titles} alcanzó el límite de salida de una sola respuesta; el texto hasta ese punto se ha guardado.",
+    "ja": "{titles}は1回の返信の出力上限に達しました。中断箇所までの本文は保存されています。",
+    "ko": "{titles}이(가) 단일 응답 출력 한도에 도달했습니다. 중단 지점까지의 본문은 저장되었습니다.",
+    "vi": "{titles} đã chạm giới hạn độ dài của một lượt trả lời; phần nội dung đến điểm dừng đã được lưu.",
+}
+
+_THIS_CHAPTER_FALLBACK: dict[str, str] = {
+    "zh": "这一章",
+    "zh-TW": "這一章",
+    "en": "This chapter",
+    "id": "Bab ini",
+    "pt": "Este capítulo",
+    "es": "Este capítulo",
+    "ja": "この章",
+    "ko": "이 장",
+    "vi": "Chương này",
+}
+
+
+def this_chapter_fallback_label(language_or_english: str | bool | None) -> str:
+    lang = resolve_copy_language(language_or_english)
+    return _THIS_CHAPTER_FALLBACK.get(lang, _THIS_CHAPTER_FALLBACK["en"])
+
+
+def body_cut_at_output_cap_notice(language_or_english: str | bool | None, titles: str) -> str:
+    lang = resolve_copy_language(language_or_english)
+    return _BODY_CUT_BY_LANG.get(lang, BODY_CUT_AT_OUTPUT_CAP_NOTICE_EN).format(titles=titles)
+
+
+_SAVED_FILES_EMPTY_REPLY_NAMED: dict[str, str] = {
+    "zh": "已完成并保存{named}。",
+    "zh-TW": "已完成並儲存{named}。",
+    "en": "Saved {named}.",
+    "id": "Berhasil menyimpan {named}.",
+    "pt": "{named} salvo com sucesso.",
+    "es": "Se ha guardado {named}.",
+    "ja": "{named}を保存しました。",
+    "ko": "{named} 저장을 완료했습니다.",
+    "vi": "Đã lưu {named}.",
+}
+_SAVED_FILES_EMPTY_REPLY_GENERIC: dict[str, str] = {
+    "zh": "本轮文件改动已保存。",
+    "zh-TW": "本輪檔案改動已儲存。",
+    "en": "Your changes have been saved.",
+    "id": "Perubahan berkas telah disimpan.",
+    "pt": "As alterações foram salvas.",
+    "es": "Los cambios se han guardado.",
+    "ja": "ファイルへの変更を保存しました。",
+    "ko": "파일 변경 사항을 저장했습니다.",
+    "vi": "Các thay đổi đã được lưu.",
+}
+
+
+def saved_files_empty_reply_fallback_text(
+    language_or_english: str | bool | None,
+    titles: list[str],
+) -> str:
+    """Deterministic chat fallback when a turn saved files/edits cleanly but emitted no visible prose."""
+    lang = resolve_copy_language(language_or_english)
+    named = format_localized_titles(lang, titles, max_items=6)
+    if named:
+        return _SAVED_FILES_EMPTY_REPLY_NAMED.get(lang, _SAVED_FILES_EMPTY_REPLY_NAMED["en"]).format(
+            named=named
+        )
+    return _SAVED_FILES_EMPTY_REPLY_GENERIC.get(lang, _SAVED_FILES_EMPTY_REPLY_GENERIC["en"])
+
+
+_COMPACTION_STATUS: dict[str, dict[str, str]] = {
+    "compacting": {
+        "zh": "正在压缩对话…",
+        "zh-TW": "正在壓縮對話…",
+        "en": "Compacting conversation…",
+        "id": "Memadatkan percakapan…",
+        "pt": "Compactando a conversa…",
+        "es": "Compactando la conversación…",
+        "ja": "会話を圧縮しています…",
+        "ko": "대화를 압축하는 중…",
+        "vi": "Đang nén hội thoại…",
+    },
+    "archived": {
+        "zh": "已归档较早的只读上下文以释放空间，继续生成…",
+        "zh-TW": "已歸檔較早的唯讀上下文以釋放空間，繼續生成…",
+        "en": "Archived earlier read results to free context; continuing…",
+        "id": "Hasil bacaan lama telah diarsipkan untuk mengosongkan konteks; melanjutkan…",
+        "pt": "Resultados de leitura anteriores arquivados para liberar contexto; continuando…",
+        "es": "Se archivaron lecturas anteriores para liberar contexto; continuando…",
+        "ja": "コンテキスト確保のため過去の閲覧結果をアーカイブしました。生成を続けます…",
+        "ko": "컨텍스트 확보를 위해 이전 읽기 결과를 보관했습니다. 계속 생성합니다…",
+        "vi": "Đã lưu trữ kết quả đọc cũ để giải phóng ngữ cảnh; đang tiếp tục…",
+    },
+    "skipped": {
+        "zh": "未能压缩对话，按原样继续",
+        "zh-TW": "未能壓縮對話，按原樣繼續",
+        "en": "Couldn't compact the conversation; continuing as is",
+        "id": "Tidak dapat memadatkan percakapan; melanjutkan apa adanya",
+        "pt": "Não foi possível compactar a conversa; continuando como está",
+        "es": "No se pudo compactar la conversación; continuando tal cual",
+        "ja": "会話を圧縮できませんでした。そのまま続行します",
+        "ko": "대화를 압축하지 못했습니다. 그대로 계속합니다",
+        "vi": "Không thể nén hội thoại; tiếp tục như hiện tại",
+    },
+}
+
+
+def compaction_status_text(language_or_english: str | bool | None, kind: str) -> str:
+    lang = resolve_copy_language(language_or_english)
+    table = _COMPACTION_STATUS.get(kind, _COMPACTION_STATUS["compacting"])
+    return table.get(lang, table["en"])
+
+
+_UNTITLED_BY_LANG: dict[str, str] = {
+    "zh": "未命名",
+    "zh-TW": "未命名",
+    "en": "Untitled",
+    "id": "Tanpa Judul",
+    "pt": "Sem título",
+    "es": "Sin título",
+    "ja": "無題",
+    "ko": "제목 없음",
+    "vi": "Chưa đặt tên",
+}
+
+
+def untitled_label(language_or_english: str | bool | None) -> str:
+    lang = resolve_copy_language(language_or_english)
+    return _UNTITLED_BY_LANG.get(lang, _UNTITLED_BY_LANG["en"])
+
+
+_MEMORY_OVERFLOW_PRIOR_CHAT: dict[str, str] = {
+    "zh": "\n\n（项目记忆字段超出字数上限，本次暂未更新项目记忆，原有内容保持不变。）",
+    "zh-TW": "\n\n（專案記憶欄位超出字數上限，本次暫未更新專案記憶，原有內容保持不變。）",
+    "en": "\n\n(Project memory fields exceeded the length limit and were not updated this round; existing project memory remains unchanged.)",
+    "id": "\n\n(Kolom memori proyek melebihi batas panjang dan tidak diperbarui pada giliran ini; memori proyek yang ada tetap tidak berubah.)",
+    "pt": "\n\n(Os campos de memória do projeto excederam o limite de tamanho e não foram atualizados nesta rodada; a memória existente permanece inalterada.)",
+    "es": "\n\n(Los campos de memoria del proyecto superaron el límite de longitud y no se actualizaron en esta ronda; la memoria existente permanece sin cambios.)",
+    "ja": "\n\n（プロジェクトメモリの項目が文字数上限を超えたため、今回は更新しませんでした。既存のメモリは変更されていません。）",
+    "ko": "\n\n(프로젝트 메모리 항목이 길이 제한을 초과하여 이번 턴에는 업데이트하지 않았습니다. 기존 프로젝트 메모리는 그대로 유지됩니다.)",
+    "vi": "\n\n(Các trường bộ nhớ dự án vượt quá giới hạn độ dài nên chưa được cập nhật trong lượt này; bộ nhớ dự án hiện có vẫn giữ nguyên.)",
+}
+_MEMORY_OVERFLOW_SAVED_NAMED: dict[str, str] = {
+    "zh": "{named}已保存；项目记忆字段超出字数上限，本次暂未更新项目记忆，其余已完成内容不受影响。",
+    "zh-TW": "{named}已儲存；專案記憶欄位超出字數上限，本次暫未更新專案記憶，其餘已完成內容不受影響。",
+    "en": "Saved {named}. Project memory fields exceeded the length limit and were not updated this round, while all saved files remain intact.",
+    "id": "Menyimpan {named}. Kolom memori proyek melebihi batas panjang dan tidak diperbarui pada giliran ini, sementara semua berkas yang tersimpan tetap aman.",
+    "pt": "{named} salvo. Os campos de memória do projeto excederam o limite de tamanho e não foram atualizados nesta rodada; todos os arquivos salvos permanecem intactos.",
+    "es": "Se guardó {named}. Los campos de memoria del proyecto superaron el límite de longitud y no se actualizaron en esta ronda; todos los archivos guardados permanecen intactos.",
+    "ja": "{named}を保存しました。プロジェクトメモリの項目が上限を超えたためメモリは更新しませんでしたが、保存済みのファイルはそのまま保たれています。",
+    "ko": "{named}을(를) 저장했습니다. 프로젝트 메모리 항목이 길이 제한을 초과해 이번 턴에는 업데이트하지 않았으며, 저장된 파일은 모두 안전하게 유지됩니다.",
+    "vi": "Đã lưu {named}. Các trường bộ nhớ dự án vượt quá giới hạn độ dài nên chưa được cập nhật trong lượt này; toàn bộ tệp đã lưu vẫn nguyên vẹn.",
+}
+_MEMORY_OVERFLOW_WRITE_OK: dict[str, str] = {
+    "zh": "本轮已完成的文件改动已保存；项目记忆字段超出字数上限，本次暂未更新项目记忆，原有内容保持不变。",
+    "zh-TW": "本輪已完成的檔案改動已儲存；專案記憶欄位超出字數上限，本次暫未更新專案記憶，原有內容保持不變。",
+    "en": "Your file changes have been saved. Project memory fields exceeded the length limit and were not updated this round; existing project memory remains unchanged.",
+    "id": "Perubahan berkas Anda telah disimpan. Kolom memori proyek melebihi batas panjang dan tidak diperbarui pada giliran ini; memori proyek yang ada tetap tidak berubah.",
+    "pt": "As alterações nos arquivos foram salvas. Os campos de memória do projeto excederam o limite de tamanho e não foram atualizados nesta rodada; a memória existente permanece inalterada.",
+    "es": "Se guardaron los cambios de los archivos. Los campos de memoria del proyecto superaron el límite de longitud y no se actualizaron en esta ronda; la memoria existente permanece sin cambios.",
+    "ja": "ファイルへの変更を保存しました。プロジェクトメモリの項目が上限を超えたため今回は更新しませんでした。既存のメモリは変更されていません。",
+    "ko": "파일 변경 사항을 저장했습니다. 프로젝트 메모리 항목이 길이 제한을 초과해 이번 턴에는 업데이트하지 않았으며, 기존 프로젝트 메모리는 그대로 유지됩니다.",
+    "vi": "Các thay đổi tệp đã được lưu. Các trường bộ nhớ dự án vượt quá giới hạn độ dài nên chưa được cập nhật trong lượt này; bộ nhớ dự án hiện có vẫn giữ nguyên.",
+}
+_MEMORY_OVERFLOW_NO_WRITE: dict[str, str] = {
+    "zh": "项目记忆字段超出字数上限，本次暂未更新项目记忆，原有内容保持不变。您可以在项目记忆面板中适当精简后再试。",
+    "zh-TW": "專案記憶欄位超出字數上限，本次暫未更新專案記憶，原有內容保持不變。您可以在專案記憶面板中適當精簡後再試。",
+    "en": "Project memory fields exceeded the length limit and were not updated this round; existing project memory remains unchanged. You can trim them in the AI Memory panel and try again.",
+    "id": "Kolom memori proyek melebihi batas panjang dan tidak diperbarui pada giliran ini; memori proyek yang ada tetap tidak berubah. Anda dapat meringkasnya di panel Memori AI lalu mencoba lagi.",
+    "pt": "Os campos de memória do projeto excederam o limite de tamanho e não foram atualizados nesta rodada; a memória existente permanece inalterada. Você pode resumi-los no painel Memória de IA e tentar novamente.",
+    "es": "Los campos de memoria del proyecto superaron el límite de longitud y no se actualizaron en esta ronda; la memoria existente permanece sin cambios. Puedes acortarlos en el panel Memoria de IA e intentarlo de nuevo.",
+    "ja": "プロジェクトメモリの項目が文字数上限を超えたため、今回は更新しませんでした。既存のメモリは変更されていません。AIメモリパネルで内容を整理してから再度お試しください。",
+    "ko": "프로젝트 메모리 항목이 길이 제한을 초과하여 이번 턴에는 업데이트하지 않았습니다. 기존 프로젝트 메모리는 그대로 유지됩니다. AI 메모리 패널에서 내용을 정리한 뒤 다시 시도해 주세요.",
+    "vi": "Các trường bộ nhớ dự án vượt quá giới hạn độ dài nên chưa được cập nhật trong lượt này; bộ nhớ dự án hiện có vẫn giữ nguyên. Bạn có thể rút gọn trong bảng Bộ nhớ AI rồi thử lại.",
+}
+
+
+def memory_overflow_wrap_up_text(
+    language_or_english: str | bool | None,
+    saved_titles: list[str],
+    *,
+    has_prior_chat_text: bool,
+    write_succeeded: bool = False,
+) -> str:
+    """Deterministic 9-locale wrap-up when ``update_project`` overflow soft-stops a stubborn run."""
+    lang = resolve_copy_language(language_or_english)
+    if has_prior_chat_text:
+        return _MEMORY_OVERFLOW_PRIOR_CHAT.get(lang, _MEMORY_OVERFLOW_PRIOR_CHAT["en"])
+    named = format_localized_titles(lang, saved_titles, max_items=10)
+    if named:
+        return _MEMORY_OVERFLOW_SAVED_NAMED.get(lang, _MEMORY_OVERFLOW_SAVED_NAMED["en"]).format(
+            named=named
+        )
+    if write_succeeded:
+        return _MEMORY_OVERFLOW_WRITE_OK.get(lang, _MEMORY_OVERFLOW_WRITE_OK["en"])
+    return _MEMORY_OVERFLOW_NO_WRITE.get(lang, _MEMORY_OVERFLOW_NO_WRITE["en"])
+
+
+_STREAM_STATUS_LABELS: dict[str, dict[str, str]] = {
+    "assembling_context": {
+        "zh": "正在组装上下文...",
+        "zh-TW": "正在組裝上下文...",
+        "en": "Assembling context...",
+        "id": "Menyiapkan konteks...",
+        "pt": "Montando o contexto...",
+        "es": "Preparando el contexto...",
+        "ja": "コンテキストを準備しています...",
+        "ko": "컨텍스트를 준비하는 중...",
+        "vi": "Đang chuẩn bị ngữ cảnh...",
+    },
+    "thinking": {
+        "zh": "正在思考...",
+        "zh-TW": "正在思考...",
+        "en": "Thinking...",
+        "id": "Sedang berpikir...",
+        "pt": "Pensando...",
+        "es": "Pensando...",
+        "ja": "思考中...",
+        "ko": "생각하는 중...",
+        "vi": "Đang suy nghĩ...",
+    },
+}
+
+
+def stream_status_text(language_or_english: str | bool | None, kind: str) -> str:
+    """Localized transient thinking-pill label for stream preparation stages."""
+    lang = resolve_copy_language(language_or_english)
+    table = _STREAM_STATUS_LABELS.get(kind, _STREAM_STATUS_LABELS["thinking"])
+    return table.get(lang, table["en"])
+
+
+_PERSISTED_THINKING_TRUNCATION_MARKERS: dict[str, str] = {
+    "zh": "\n…（思考过程过长，已截断保存）",
+    "zh-TW": "\n…（思考過程過長，已截斷保存）",
+    "en": "\n… (thinking truncated for storage)",
+    "id": "\n… (proses berpikir dipersingkat untuk penyimpanan)",
+    "pt": "\n… (raciocínio truncado para armazenamento)",
+    "es": "\n… (razonamiento truncado para almacenamiento)",
+    "ja": "\n…（思考が長いため一部を省略して保存しました）",
+    "ko": "\n… (저장을 위해 사고 과정 일부가 생략됨)",
+    "vi": "\n… (quá trình suy nghĩ đã được rút gọn để lưu trữ)",
+}
+
+
+def persisted_thinking_truncation_marker(language_or_english: str | bool | None) -> str:
+    """Localized truncation marker appended when persisted thinking blocks exceed the storage cap."""
+    lang = resolve_copy_language(language_or_english)
+    return _PERSISTED_THINKING_TRUNCATION_MARKERS.get(lang, _PERSISTED_THINKING_TRUNCATION_MARKERS["en"])
+
+
+_TOOL_PREPARING_LABELS_9: dict[str, dict[str, str]] = {
+    "edit_file": {
+        "zh": "正在准备编辑文件…",
+        "zh-TW": "正在準備編輯檔案…",
+        "en": "Preparing file edits…",
+        "id": "Menyiapkan suntingan berkas…",
+        "pt": "Preparando edições no arquivo…",
+        "es": "Preparando ediciones del archivo…",
+        "ja": "ファイルの編集を準備中…",
+        "ko": "파일 편집을 준비하는 중…",
+        "vi": "Đang chuẩn bị chỉnh sửa tệp…",
+    },
+    "batch_replace_files": {
+        "zh": "正在准备批量替换…",
+        "zh-TW": "正在準備批次取代…",
+        "en": "Preparing batch replace…",
+        "id": "Menyiapkan penggantian massal…",
+        "pt": "Preparando substituição em lote…",
+        "es": "Preparando reemplazo por lotes…",
+        "ja": "一括置換を準備中…",
+        "ko": "일괄 바꾸기를 준비하는 중…",
+        "vi": "Đang chuẩn bị thay thế hàng loạt…",
+    },
+    "write_chapter": {
+        "zh": "正在准备写入章节…",
+        "zh-TW": "正在準備寫入章節…",
+        "en": "Preparing chapter write…",
+        "id": "Menyiapkan penulisan bab…",
+        "pt": "Preparando a escrita do capítulo…",
+        "es": "Preparando la escritura del capítulo…",
+        "ja": "章の執筆を準備中…",
+        "ko": "챕터 작성을 준비하는 중…",
+        "vi": "Đang chuẩn bị viết chương…",
+    },
+    "create_file": {
+        "zh": "正在准备创建文件…",
+        "zh-TW": "正在準備建立檔案…",
+        "en": "Preparing new file…",
+        "id": "Menyiapkan berkas baru…",
+        "pt": "Preparando novo arquivo…",
+        "es": "Preparando nuevo archivo…",
+        "ja": "新しいファイルを準備中…",
+        "ko": "새 파일을 준비하는 중…",
+        "vi": "Đang chuẩn bị tạo tệp mới…",
+    },
+    "read_files": {
+        "zh": "正在准备读取文件…",
+        "zh-TW": "正在準備讀取檔案…",
+        "en": "Preparing file read…",
+        "id": "Menyiapkan pembacaan berkas…",
+        "pt": "Preparando leitura de arquivos…",
+        "es": "Preparando lectura de archivos…",
+        "ja": "ファイルの読み込みを準備中…",
+        "ko": "파일 읽기를 준비하는 중…",
+        "vi": "Đang chuẩn bị đọc tệp…",
+    },
+    "search_files": {
+        "zh": "正在准备检索文件…",
+        "zh-TW": "正在準備檢索檔案…",
+        "en": "Preparing file search…",
+        "id": "Menyiapkan pencarian berkas…",
+        "pt": "Preparando busca nos arquivos…",
+        "es": "Preparando búsqueda en archivos…",
+        "ja": "ファイルの検索を準備中…",
+        "ko": "파일 검색을 준비하는 중…",
+        "vi": "Đang chuẩn bị tìm kiếm tệp…",
+    },
+    "query_files": {
+        "zh": "正在准备检索文件…",
+        "zh-TW": "正在準備檢索檔案…",
+        "en": "Preparing file lookup…",
+        "id": "Menyiapkan pencarian berkas…",
+        "pt": "Preparando consulta de arquivos…",
+        "es": "Preparando consulta de archivos…",
+        "ja": "ファイルの照会を準備中…",
+        "ko": "파일 조회를 준비하는 중…",
+        "vi": "Đang chuẩn bị tra cứu tệp…",
+    },
+    "update_project": {
+        "zh": "正在准备更新项目…",
+        "zh-TW": "正在準備更新專案…",
+        "en": "Preparing project update…",
+        "id": "Menyiapkan pembaruan proyek…",
+        "pt": "Preparando atualização do projeto…",
+        "es": "Preparando actualización del proyecto…",
+        "ja": "プロジェクトの更新を準備中…",
+        "ko": "프로젝트 업데이트를 준비하는 중…",
+        "vi": "Đang chuẩn bị cập nhật dự án…",
+    },
+    "delete_file": {
+        "zh": "正在准备删除文件…",
+        "zh-TW": "正在準備刪除檔案…",
+        "en": "Preparing file deletion…",
+        "id": "Menyiapkan penghapusan berkas…",
+        "pt": "Preparando exclusão de arquivo…",
+        "es": "Preparando eliminación del archivo…",
+        "ja": "ファイルの削除を準備中…",
+        "ko": "파일 삭제를 준비하는 중…",
+        "vi": "Đang chuẩn bị xóa tệp…",
+    },
+    "rename_file": {
+        "zh": "正在准备重命名文件…",
+        "zh-TW": "正在準備重新命名檔案…",
+        "en": "Preparing file rename…",
+        "id": "Menyiapkan penggantian nama berkas…",
+        "pt": "Preparando renomeação de arquivo…",
+        "es": "Preparando cambio de nombre…",
+        "ja": "ファイル名の変更を準備中…",
+        "ko": "파일 이름 변경을 준비하는 중…",
+        "vi": "Đang chuẩn bị đổi tên tệp…",
+    },
+    "load_skill": {
+        "zh": "正在加载写作技能…",
+        "zh-TW": "正在載入寫作技能…",
+        "en": "Loading writing skill…",
+        "id": "Memuat keterampilan menulis…",
+        "pt": "Carregando habilidade de escrita…",
+        "es": "Cargando habilidad de escritura…",
+        "ja": "執筆スキルを読み込み中…",
+        "ko": "글쓰기 스킬을 불러오는 중…",
+        "vi": "Đang tải kỹ năng viết…",
+    },
+    "read_skill_resource": {
+        "zh": "正在读取技能参考资料…",
+        "zh-TW": "正在讀取技能參考資料…",
+        "en": "Reading skill reference…",
+        "id": "Membaca referensi keterampilan…",
+        "pt": "Lendo referência da habilidade…",
+        "es": "Leyendo referencia de la habilidad…",
+        "ja": "スキルの参考資料を読み込み中…",
+        "ko": "스킬 참고 자료를 읽는 중…",
+        "vi": "Đang đọc tài liệu tham khảo của kỹ năng…",
+    },
+}
+_TOOL_PREPARING_DEFAULT: dict[str, str] = {
+    "zh": "正在准备调用工具…",
+    "zh-TW": "正在準備呼叫工具…",
+    "en": "Preparing tool call…",
+    "id": "Menyiapkan pemanggilan alat…",
+    "pt": "Preparando chamada de ferramenta…",
+    "es": "Preparando llamada de herramienta…",
+    "ja": "ツールの呼び出しを準備中…",
+    "ko": "도구 호출을 준비하는 중…",
+    "vi": "Đang chuẩn bị gọi công cụ…",
+}
+
+_TOOL_ARG_PROGRESS_LABELS_9: dict[str, dict[str, str]] = {
+    "edit_file": {
+        "zh": "正在生成文件修改内容（约 {chars} 字符）…",
+        "zh-TW": "正在產生檔案修改內容（約 {chars} 字元）…",
+        "en": "Generating file edits (~{chars} chars)…",
+        "id": "Membuat suntingan berkas (~{chars} karakter)…",
+        "pt": "Gerando edições no arquivo (~{chars} caracteres)…",
+        "es": "Generando ediciones del archivo (~{chars} caracteres)…",
+        "ja": "ファイルの編集内容を作成中（約 {chars} 文字）…",
+        "ko": "파일 수정 내용을 생성하는 중(약 {chars}자)…",
+        "vi": "Đang tạo nội dung chỉnh sửa tệp (~{chars} ký tự)…",
+    },
+    "batch_replace_files": {
+        "zh": "正在准备批量替换参数（约 {chars} 字符）…",
+        "zh-TW": "正在準備批次取代參數（約 {chars} 字元）…",
+        "en": "Preparing batch replace (~{chars} chars)…",
+        "id": "Menyiapkan penggantian massal (~{chars} karakter)…",
+        "pt": "Preparando substituição em lote (~{chars} caracteres)…",
+        "es": "Preparando reemplazo por lotes (~{chars} caracteres)…",
+        "ja": "一括置換の内容を準備中（約 {chars} 文字）…",
+        "ko": "일괄 바꾸기를 준비하는 중(약 {chars}자)…",
+        "vi": "Đang chuẩn bị thay thế hàng loạt (~{chars} ký tự)…",
+    },
+    "write_chapter": {
+        "zh": "正在准备写入章节（约 {chars} 字符）…",
+        "zh-TW": "正在準備寫入章節（約 {chars} 字元）…",
+        "en": "Preparing chapter write (~{chars} chars)…",
+        "id": "Menyiapkan penulisan bab (~{chars} karakter)…",
+        "pt": "Preparando escrita do capítulo (~{chars} caracteres)…",
+        "es": "Preparando escritura del capítulo (~{chars} caracteres)…",
+        "ja": "章の執筆を準備中（約 {chars} 文字）…",
+        "ko": "챕터 작성을 준비하는 중(약 {chars}자)…",
+        "vi": "Đang chuẩn bị viết chương (~{chars} ký tự)…",
+    },
+    "create_file": {
+        "zh": "正在准备创建文件（约 {chars} 字符）…",
+        "zh-TW": "正在準備建立檔案（約 {chars} 字元）…",
+        "en": "Preparing new file (~{chars} chars)…",
+        "id": "Menyiapkan berkas baru (~{chars} karakter)…",
+        "pt": "Preparando novo arquivo (~{chars} caracteres)…",
+        "es": "Preparando nuevo archivo (~{chars} caracteres)…",
+        "ja": "新しいファイルを準備中（約 {chars} 文字）…",
+        "ko": "새 파일을 준비하는 중(약 {chars}자)…",
+        "vi": "Đang chuẩn bị tạo tệp mới (~{chars} ký tự)…",
+    },
+    "update_project": {
+        "zh": "正在准备更新项目（约 {chars} 字符）…",
+        "zh-TW": "正在準備更新專案（約 {chars} 字元）…",
+        "en": "Preparing project update (~{chars} chars)…",
+        "id": "Menyiapkan pembaruan proyek (~{chars} karakter)…",
+        "pt": "Preparando atualização do projeto (~{chars} caracteres)…",
+        "es": "Preparando actualización del proyecto (~{chars} caracteres)…",
+        "ja": "プロジェクトの更新を準備中（約 {chars} 文字）…",
+        "ko": "프로젝트 업데이트를 준비하는 중(약 {chars}자)…",
+        "vi": "Đang chuẩn bị cập nhật dự án (~{chars} ký tự)…",
+    },
+}
+_TOOL_ARG_PROGRESS_DEFAULT: dict[str, str] = {
+    "zh": "正在准备工具参数（约 {chars} 字符）…",
+    "zh-TW": "正在準備工具參數（約 {chars} 字元）…",
+    "en": "Preparing tool arguments (~{chars} chars)…",
+    "id": "Menyiapkan parameter alat (~{chars} karakter)…",
+    "pt": "Preparando parâmetros da ferramenta (~{chars} caracteres)…",
+    "es": "Preparando parámetros de la herramienta (~{chars} caracteres)…",
+    "ja": "ツール引数を準備中（約 {chars} 文字）…",
+    "ko": "도구 인수를 준비하는 중(약 {chars}자)…",
+    "vi": "Đang chuẩn bị tham số công cụ (~{chars} ký tự)…",
+}
+
+
+def tool_preparing_text(language_or_english: str | bool | None, tool_name: str) -> str:
+    """Localized transient pill shown while a tool call is starting."""
+    lang = resolve_copy_language(language_or_english)
+    table = _TOOL_PREPARING_LABELS_9.get(tool_name, _TOOL_PREPARING_DEFAULT)
+    return table.get(lang, table["en"])
+
+
+def tool_arg_progress_text(language_or_english: str | bool | None, tool_name: str, chars: int) -> str:
+    """Localized transient pill shown while streaming large tool-call arguments."""
+    lang = resolve_copy_language(language_or_english)
+    table = _TOOL_ARG_PROGRESS_LABELS_9.get(tool_name, _TOOL_ARG_PROGRESS_DEFAULT)
+    return table.get(lang, table["en"]).format(chars=chars)
 
 
 _CJK = r"㐀-鿿豈-﫿"
