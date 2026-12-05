@@ -1,0 +1,167 @@
+{
+  "title": "Cài đặt",
+  "nav": {
+    "profile": "Hồ sơ",
+    "general": "Chung",
+    "subscription": "Gói đăng ký",
+    "points": "Điểm thưởng",
+    "referral": "Giới thiệu",
+    "agent": "Khóa API"
+  },
+  "profile": {
+    "anonymous": "Ẩn danh",
+    "edit": "Chỉnh sửa hồ sơ"
+  },
+  "editor": {
+    "title": "Tùy chỉnh trình soạn thảo",
+    "fontSize": "Cỡ chữ bản thảo",
+    "lineHeight": "Giãn dòng bản thảo",
+    "autoSaveInterval": "Chu kỳ tự động lưu bản nháp"
+  },
+  "theme": {
+    "mode": "Chế độ giao diện",
+    "dark": "Giao diện tối",
+    "light": "Giao diện sáng",
+    "color": "Màu chủ đạo",
+    "colors": {
+      "blue": "Xanh dương",
+      "green": "Xanh lá",
+      "yellow": "Vàng",
+      "red": "Đỏ",
+      "pink": "Hồng",
+      "purple": "Tím"
+    }
+  },
+  "language": {
+    "title": "Tùy chọn ngôn ngữ",
+    "label": "Ngôn ngữ giao diện",
+    "zh": "简体中文",
+    "zh-TW": "繁體中文",
+    "en": "English",
+    "id": "Bahasa Indonesia",
+    "pt": "Português",
+    "es": "Español",
+    "ru": "Русский",
+    "ja": "日本語",
+    "ko": "한국어",
+    "vi": "Tiếng Việt"
+  },
+  "privacy": {
+    "title": "Quyền riêng tư",
+    "analytics": "Phân tích sản phẩm và theo dõi lỗi",
+    "analyticsDescription": "Gửi dữ liệu sử dụng và báo cáo lỗi đến PostHog để giúp chúng tôi cải thiện sản phẩm. Tuyệt đối không bao gồm văn bản bản thảo, lời nhắc hay nội dung trò chuyện. Chỉ áp dụng cho trình duyệt này.",
+    "privacyLink": "Tìm hiểu thêm"
+  },
+  "actions": {
+    "resetDefault": "Đặt lại mặc định",
+    "cancel": "Hủy",
+    "saving": "Đang lưu…",
+    "save": "Lưu tùy chọn",
+    "saved": "Đã lưu tùy chọn",
+    "confirmReset": "Đặt lại các tùy chọn về mặc định? Tác phẩm của bạn không bị ảnh hưởng."
+  },
+  "apiKeys": {
+    "title": "Khóa API",
+    "create": "Tạo khóa",
+    "delete": "Xóa",
+    "deleteTitle": "Xóa khóa API",
+    "deleteConfirm": "Thao tác này không thể hoàn tác. Các công cụ đang dùng khóa này sẽ mất quyền truy cập vào dự án của bạn.",
+    "regenerate": "Tạo lại khóa",
+    "regenerateTitle": "Tạo lại khóa API",
+    "regenerateConfirm": "Khóa cũ sẽ ngừng hoạt động ngay lập tức. Các công cụ đã đăng nhập bằng khóa cũ cần đăng nhập lại bằng khóa mới.",
+    "createdTitle": "Đã tạo khóa API",
+    "copyWarning": "Hãy sao chép khóa ngay bây giờ. Bạn sẽ không thể xem lại khóa sau khi đóng cửa sổ này.",
+    "done": "Hoàn tất",
+    "noKeys": "Chưa có khóa API nào",
+    "lastUsed": "Lần dùng cuối",
+    "disable": "Vô hiệu hóa",
+    "enable": "Kích hoạt",
+    "status": {
+      "active": "Đang hoạt động",
+      "disabled": "Đã vô hiệu hóa"
+    },
+    "permissions": {
+      "read": "Đọc",
+      "write": "Ghi"
+    },
+    "form": {
+      "name": "Tên",
+      "namePlaceholder": "VD: Khóa API của tôi",
+      "description": "Mô tả",
+      "descriptionPlaceholder": "Tùy chọn, ví dụ: dùng cho máy tính nào",
+      "permissions": "Quyền hạn",
+      "expiresAt": "Ngày hết hạn",
+      "never": "Không hết hạn",
+      "days": "ngày"
+    },
+    "errors": {
+      "nameRequired": "Vui lòng nhập tên",
+      "permissionRequired": "Hãy chọn ít nhất một quyền"
+    },
+    "emptyState": "Hãy tạo một khóa, rồi làm theo các bước trên để kết nối tác nhân AI của bạn.",
+    "testConnection": "Kiểm tra kết nối",
+    "testSuccess": "Đã kết nối. Khóa này hoạt động tốt.",
+    "hintBar": "Chỉ dán khóa trong terminal, tuyệt đối không dán vào khung trò chuyện AI. Nếu khóa bị lộ, bạn có thể vô hiệu hóa hoặc tạo lại bất cứ lúc nào.",
+    "createdNextSteps": "Chạy các lệnh sau trong terminal để kết nối (đừng dán khóa vào khung trò chuyện AI):",
+    "copy": "Sao chép",
+    "copied": "Đã sao chép",
+    "copyKey": "Sao chép khóa API",
+    "copyPrefix": "Sao chép tiền tố khóa",
+    "connectGuide": {
+      "title": "Dùng ZenStory từ tác nhân lập trình AI của bạn",
+      "description": "Cài đặt ZenStory CLI và kỹ năng để các tác nhân như Claude Code, Codex và OpenClaw có thể trực tiếp đọc và viết các dự án tiểu thuyết của bạn. Yêu cầu Node.js 20 trở lên.",
+      "step1": "Tạo khóa API (chỉ đọc hoặc đọc/ghi)",
+      "step2": "Đăng nhập từ terminal, sau đó dán khóa khi được hỏi — khóa chỉ được lưu trên máy của bạn",
+      "step2Hint": "Dán khóa khi được yêu cầu (phần nhập sẽ được ẩn để không lưu vào lịch sử shell).",
+      "step3": "Cài đặt kỹ năng ZenStory cho tác nhân của bạn",
+      "step3Hint": "Mặc định cài cho Claude Code; thêm --target codex hoặc --target openclaw cho các tác nhân khác.",
+      "otherAgents": "Các tác nhân AI khác có thể đọc trực tiếp hướng dẫn tích hợp:"
+    }
+  },
+  "subscription": {
+    "usage": "Mức sử dụng hôm nay",
+    "expired": "Đã hết hạn — bạn hiện đang dùng gói Miễn phí",
+    "expiredOn": "Pro đã hết hạn vào {{date}} — bạn hiện đang dùng gói Miễn phí",
+    "cancelled": "Đã hủy",
+    "activeUntil": "Có hiệu lực đến {{date}} · còn {{days}} ngày",
+    "proDaysLeftCompact": "Pro · còn {{days}} ngày",
+    "proDaysLeftTitle": "Pro · còn {{days}} ngày · Gia hạn Pro",
+    "proExpiringTodayCompact": "Hết hạn hôm nay",
+    "proExpiringTodayTitle": "Pro hết hạn hôm nay · Gia hạn Pro",
+    "proExpiredCompact": "Pro đã hết hạn",
+    "proExpiredTitle": "Pro đã hết hạn vào {{date}} · Gia hạn Pro",
+    "upgradePrimary": "Nâng cấp Pro",
+    "redeemCode": "Quy đổi mã",
+    "redeemTitle": "Quy đổi mã",
+    "redeem": "Quy đổi",
+    "codeLabel": "Mã quy đổi",
+    "codeRequired": "Vui lòng nhập mã quy đổi",
+    "invalidFormat": "Mã này có vẻ không đúng định dạng. Hãy kiểm tra xem có thiếu ký tự nào không.",
+    "redeemFailed": "Quy đổi thất bại. Vui lòng kiểm tra lại mã quy đổi",
+    "redeemSuccess": "Quy đổi thành công!",
+    "featuresTitle": "Quyền lợi gói",
+    "unlimited": "Không giới hạn",
+    "aiUsageCount": "Tin nhắn AI hôm nay {{used}}/{{limit}}",
+    "aiUsageCountWithLifetime": "Tin nhắn AI hôm nay {{used}}/{{limit}} · tổng {{lifetimeUsed}}/{{lifetimeLimit}}",
+    "aiUsageLifetimeExhausted": "Đã dùng hết {{used}}/{{limit}} tin nhắn AI miễn phí",
+    "aiUsageUnlimited": "Không giới hạn tin nhắn AI",
+    "upgradeNow": "Nâng cấp Pro",
+    "upgradeSuggestion": "Nâng cấp Pro để nhắn AI không giới hạn",
+    "notIncluded": "Không bao gồm",
+    "redeemDone": "Bắt đầu sử dụng",
+    "loadFailed": "Không thể tải trạng thái gói. Vui lòng thử lại."
+  },
+  "points": {
+    "alreadyCheckedIn": "Hôm nay bạn đã điểm danh rồi",
+    "checkIn": "Điểm danh nhận điểm",
+    "redeemPro": "Đổi điểm lấy Pro",
+    "statusLoadFailed": "Không thể tải trạng thái điểm danh. Nhấn để thử lại"
+  },
+  "common": {
+    "previous": "Trước",
+    "next": "Tiếp theo",
+    "loading": "Đang tải…",
+    "cancel": "Hủy",
+    "processing": "Đang xử lý…"
+  }
+}

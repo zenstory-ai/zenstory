@@ -1,0 +1,97 @@
+{
+  "start": {
+    "title": "Bạn đang muốn viết thể loại nào?",
+    "fit": "Phù hợp",
+    "preview": "Ví dụ",
+    "switchLater": "Bạn có thể chuyển đổi bất cứ lúc nào.",
+    "opening": "Đang mở tác phẩm của bạn…",
+    "options": {
+      "novel": {
+        "title": "Tiểu thuyết",
+        "platforms": [
+          "Royal Road",
+          "Wattpad",
+          "Kindle / Truyện dài kỳ"
+        ],
+        "promise": "Có ngay bản nháp chương 1",
+        "folders": [
+          "Thiết lập thế giới",
+          "Nhân vật",
+          "Tư liệu",
+          "Dàn ý",
+          "Bản thảo"
+        ],
+        "file": "Bản thảo",
+        "sampleTitle": "Chương 1: Món nợ của họa sĩ bản đồ",
+        "sample": [
+          "“Chuông nửa đêm. Dừng bút.”",
+          "Rowan quỳ bên bờ đá bến cảng khi lính canh phường hội lôi cha cậu lên cầu tàu.",
+          "Ở kiếp trước, cậu đã van xin tha thứ, để rồi chưa sang thu nhà cậu chỉ còn tro tàn.",
+          "Đêm nay, con dấu vẫn chưa vỡ.",
+          "Cậu nhìn chằm chằm vào mật thư giấu trong tay áo quan tòa rồi đứng dậy. “Khoan lệnh bắt. Cha tôi chưa từng trộm cuốn sổ cái đó.”",
+          "“Tôi biết nó ở đâu. Khóa ngay trong két sắt của ngài, thưa đại nhân.”"
+        ]
+      },
+      "short": {
+        "title": "Truyện ngắn",
+        "platforms": [
+          "Tạp chí truyện ngắn",
+          "Tuyển tập truyện",
+          "Substack / Truyện kỳ"
+        ],
+        "promise": "Viết tới cú ngoặt đầu tiên",
+        "folders": [
+          "Nhân vật",
+          "Ý tưởng",
+          "Tư liệu",
+          "Bản thảo"
+        ],
+        "file": "Bản thảo",
+        "sample": [
+          "Đêm trước lễ cưới, vị hôn phu đem chiếc váy cưới tôi tự tay khâu suốt ba năm tặng cho mối tình đầu của anh ta.",
+          "“Cô ấy bị ung thư dạ dày giai đoạn cuối. Em hiểu chuyện chút đi.”",
+          "Tôi nhìn tờ giấy chẩn đoán, không nói một lời.",
+          "Bác sĩ ký tên trên đó chính là tôi. Mà tôi chưa bao giờ viết bản báo cáo ấy.",
+          "Ba ngày trước, chính tôi khám cho cô ta: chỉ là viêm dạ dày nhẹ.",
+          "Thế nên tôi đổi đoạn trình chiếu lễ cưới ngày mai thành video camera phòng khám của cô ta."
+        ]
+      },
+      "screenplay": {
+        "title": "Kịch bản phim ngắn",
+        "platforms": [
+          "ReelShort",
+          "DramaBox",
+          "Phim dọc nhiều tập"
+        ],
+        "promise": "Có ngay kịch bản tập 1",
+        "folders": [
+          "Nhân vật",
+          "Thiết lập thế giới",
+          "Tư liệu",
+          "Dàn ý từng tập",
+          "Kịch bản"
+        ],
+        "file": "Kịch bản",
+        "sampleTitle": "Tập 1",
+        "sample": [
+          "NỘI. ĐẠI SẢNH TIỆC BẾN CẢNG - ĐÊM",
+          "Trước mặt toàn bộ quan khách, Evelyn Vance hắt thẳng ly rượu vang đỏ lên váy Claire.",
+          "EVELYN: Một kẻ vô danh mà đòi bước chân vào nhà họ Vance? Cổ đông lớn nhất mới sẽ đến tối nay. Cút ngay.",
+          "CLAIRE: (lau nhẹ má) Không cần đợi nữa. Chủ nhân mới đã ở đây rồi.",
+          "Một luật sư doanh nghiệp bước ngang qua Evelyn, cúi đầu trước Claire và dâng lên tập hồ sơ bìa da.",
+          "LUẬT SƯ: Thưa Chủ tịch Claire, hợp đồng thâu tóm Tập đoàn Vance đã sẵn sàng. Cô có muốn ký ngay không?"
+        ]
+      }
+    }
+  },
+  "hero": {
+    "restore": "Đã chọn lại câu trả lời trước đó của bạn"
+  },
+  "actions": {
+    "skip": "Chưa chắc chắn? Dạo xem trước đã"
+  },
+  "errors": {
+    "saveFailed": "Không thể lưu. Hãy kiểm tra kết nối mạng và thử lại.",
+    "loadFailed": "Không thể tải. Hãy kiểm tra kết nối mạng và thử lại."
+  }
+}

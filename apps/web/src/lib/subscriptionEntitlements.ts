@@ -4,6 +4,7 @@ import type {
   SubscriptionStatusResponse,
 } from "../types/subscription";
 import { formatBeijingMonthDay, formatBeijingPeriodDate, formatDailyResetLocalTime } from "./dateUtils";
+import { getBcp47Locale, isZhLocale } from "./localeNamespaces";
 
 type TranslateFn = (
   key: string,
@@ -36,19 +37,21 @@ const GLOSSARY_PLAN_NAMES: Record<string, { zh: string; en: string }> = {
 };
 
 function resolveLocale(language?: string): string {
-  return language?.startsWith("en") ? "en-US" : "zh-CN";
+  if (!language) return "zh-CN";
+  return getBcp47Locale(language);
 }
 
 export function getLocalizedPlanDisplayName(
   plan: LocalizedPlan,
   language: string | undefined,
 ): string {
+  const isNonZh = Boolean(language) && !isZhLocale(language);
   const glossaryName = plan.tier ? GLOSSARY_PLAN_NAMES[plan.tier] : undefined;
   if (glossaryName) {
-    return language?.startsWith("en") ? glossaryName.en : glossaryName.zh;
+    return isNonZh ? glossaryName.en : glossaryName.zh;
   }
 
-  if (language?.startsWith("en")) {
+  if (isNonZh) {
     return plan.display_name_en?.trim() || plan.display_name;
   }
 

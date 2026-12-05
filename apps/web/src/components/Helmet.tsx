@@ -22,6 +22,7 @@ import { useEffect } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { useSEO } from '../providers/SEOProvider';
 import { useTranslation } from 'react-i18next';
+import { getBcp47Locale, isRtlLocale } from '../lib/localeNamespaces';
 import { getBaseUrl } from '../lib/utils';
 
 /**
@@ -90,14 +91,16 @@ export interface SEOHelmetProps {
 export function SEOHelmet(_props: SEOHelmetProps = {}) {
   const { seoConfig } = useSEO();
   const { i18n } = useTranslation();
-  const lang = i18n.language;
-  const langKey = lang.startsWith('zh') ? 'zh-CN' : 'en-US';
+  const lang = i18n.resolvedLanguage || i18n.language;
+  const langKey = getBcp47Locale(lang);
+  const textDir = isRtlLocale(lang) ? 'rtl' : 'ltr';
 
-  // Keep document language in sync directly: React 19 head hoisting can
+  // Keep document language & direction in sync directly: React 19 head hoisting can
   // remove Helmet's htmlAttributes while the metadata remains rendered.
   useEffect(() => {
     document.documentElement.lang = langKey;
-  }, [langKey]);
+    document.documentElement.dir = textDir;
+  }, [langKey, textDir]);
 
   // 只为公开页面生成hreflang
   const isPublicPage = !seoConfig.noindex;

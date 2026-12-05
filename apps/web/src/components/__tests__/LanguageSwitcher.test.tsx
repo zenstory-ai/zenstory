@@ -9,17 +9,17 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     i18n: {
       language: currentLanguage,
+      resolvedLanguage: currentLanguage,
       changeLanguage,
     },
-    t: (key: string) =>
+    t: (key: string, opts?: { defaultValue?: string }) =>
       (
         {
-          'common:language.zh': '中文',
-          'common:language.en': 'English',
-          'common:language.switchToEnglish': 'Switch to English',
-          'common:language.switchToChinese': '切换到中文',
+          'common:language.select': 'Select language',
         } as Record<string, string>
-      )[key] ?? key,
+      )[key] ??
+      opts?.defaultValue ??
+      key,
   }),
 }))
 
@@ -29,25 +29,28 @@ describe('LanguageSwitcher', () => {
     currentLanguage = 'zh'
   })
 
-  it('toggles language in icon mode', () => {
+  it('opens the language menu in icon mode and selects another language', () => {
     render(<LanguageSwitcher />)
 
-    const button = screen.getByRole('button', { name: /中文/i })
-    expect(button).toHaveAttribute('title', 'Switch to English')
-    // Someone who cannot read 中文 still hears what the button does.
-    expect(button).toHaveAccessibleName('中文 · Switch to English')
+    const trigger = screen.getByTestId('language-switcher-trigger')
+    expect(trigger).toHaveAttribute('title', 'Select language')
+    expect(trigger).toHaveAccessibleName('简体中文 · Select language')
 
-    fireEvent.click(button)
-    expect(changeLanguage).toHaveBeenCalledWith('en')
+    fireEvent.click(trigger)
+    expect(screen.getByTestId('language-switcher-menu')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByTestId('language-option-id'))
+    expect(changeLanguage).toHaveBeenCalledWith('id')
   })
 
-  it('renders the full variant and toggles back to chinese', () => {
+  it('renders the full variant with native endonym and switches to zh-TW', () => {
     currentLanguage = 'en'
     render(<LanguageSwitcher variant="full" />)
 
-    const button = screen.getByRole('button', { name: /English/i })
-    fireEvent.click(button)
+    const trigger = screen.getByRole('button', { name: /English/i })
+    fireEvent.click(trigger)
+    fireEvent.click(screen.getByTestId('language-option-zh-TW'))
 
-    expect(changeLanguage).toHaveBeenCalledWith('zh')
+    expect(changeLanguage).toHaveBeenCalledWith('zh-TW')
   })
 })

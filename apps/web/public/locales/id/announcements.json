@@ -1,0 +1,33 @@
+{
+  "banner": {
+    "regionLabel": "Pengumuman",
+    "close": "Tutup pengumuman"
+  },
+  "admin": {
+    "navigation": "Pengumuman",
+    "title": "Pengumuman",
+    "visible": "Ditampilkan",
+    "hidden": "Disembunyikan",
+    "version": "Versi {{version}}",
+    "fields": {
+      "title": "Judul",
+      "description": "Deskripsi",
+      "actionLabel": "Label tombol (opsional)",
+      "actionUrl": "Tautan tombol (opsional)",
+      "actionUrlPlaceholder": "/docs atau https://example.com"
+    },
+    "linkHint": "Tombol hanya muncul jika kedua kolom diisi. Tautan harus berupa jalur relatif akar atau HTTPS.",
+    "saveAndShow": "Simpan dan tampilkan",
+    "stop": "Hentikan tampilan",
+    "saving": "Menyimpan…",
+    "saved": "Pengumuman disimpan dan ditampilkan",
+    "stopped": "Pengumuman disembunyikan",
+    "loadFailed": "Gagal memuat pengaturan pengumuman",
+    "refreshFailedDraftKept": "Gagal menyegarkan. Draf Anda tetap tersimpan. Anda dapat mencoba memuat ulang; penyimpanan akan tetap memeriksa versi asli.",
+    "saveFailed": "Gagal menyimpan. Coba lagi.",
+    "conflict": "Administrator lain telah memperbarui pengumuman ini. Muat ulang lalu coba lagi.",
+    "conflictDraftKept": "Draf Anda tetap tersimpan. Memuat pengaturan terbaru akan menggantikan draf ini sebelum Anda melanjutkan penyuntingan.",
+    "reloadLatest": "Muat pengaturan terbaru",
+    "reloading": "Memuat…"
+  }
+}

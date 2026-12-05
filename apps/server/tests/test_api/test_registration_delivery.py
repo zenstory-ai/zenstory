@@ -254,7 +254,8 @@ async def test_new_registration_fails_closed_when_orphan_invalidation_is_unavail
         ("en", "zh", "zh-CN", "en"),
         (None, "zh", "en-US", "zh"),
         (None, None, "zh-CN,zh;q=0.9", "zh"),
-        (None, None, "ja", "en"),
+        (None, None, "ja", "ja"),
+        (None, None, "de", "en"),
         (None, None, None, "en"),
     ],
 )

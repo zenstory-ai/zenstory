@@ -40,8 +40,16 @@ async def test_language_follows_the_account_across_devices(client: AsyncClient, 
     login = await client.post("/api/auth/login", data={"username": "pref_user", "password": "testpassword123"})
     assert login.json()["user"]["ui_language"] == "en"
 
+    # Newly supported languages (including hyphenated zh-TW and regional codes) are stored cleanly.
+    response = await client.put("/api/auth/me/preferences", headers=headers, json={"ui_language": "zh-TW"})
+    assert response.json() == {"ui_language": "zh-TW"}
+    response = await client.put("/api/auth/me/preferences", headers=headers, json={"ui_language": "id-ID"})
+    assert response.json() == {"ui_language": "id"}
+    response = await client.put("/api/auth/me/preferences", headers=headers, json={"ui_language": "en"})
+    assert response.json() == {"ui_language": "en"}
+
     # An interface language the app does not offer leaves the stored choice alone.
-    response = await client.put("/api/auth/me/preferences", headers=headers, json={"ui_language": "fr"})
+    response = await client.put("/api/auth/me/preferences", headers=headers, json={"ui_language": "de"})
     assert response.json() == {"ui_language": "en"}
 
 
@@ -82,7 +90,7 @@ def test_staging_an_unsupported_language_reads_nothing(db_session):
     from services.features.user_preference_service import set_ui_language
 
     session = MagicMock()
-    assert set_ui_language(session, "user-1", "fr") is None
+    assert set_ui_language(session, "user-1", "de") is None
     assert session.method_calls == []
 
 

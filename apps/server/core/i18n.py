@@ -12,14 +12,73 @@ from fastapi import Header
 if TYPE_CHECKING:
     from sqlmodel import Session
 
-SUPPORTED_LANGUAGES: list[str] = ['zh', 'en']
+SUPPORTED_LANGUAGES: list[str] = [
+    'zh',
+    'zh-TW',
+    'en',
+    'id',
+    'pt',
+    'es',
+    'ru',
+    'ja',
+    'ko',
+    'vi',
+]
 DEFAULT_LANGUAGE: str = 'zh'
 UNSUPPORTED_FALLBACK_LANGUAGE: str = 'en'
 
 DEFAULT_CHAT_SESSION_TITLE_ZH: str = "AI 助手对话"
+DEFAULT_CHAT_SESSION_TITLE_ZH_TW: str = "AI 助手對話"
 DEFAULT_CHAT_SESSION_TITLE_EN: str = "AI Assistant"
 NEW_CHAT_SESSION_TITLE_ZH: str = "新对话"
+NEW_CHAT_SESSION_TITLE_ZH_TW: str = "新對話"
 NEW_CHAT_SESSION_TITLE_EN: str = "New Chat"
+
+_DEFAULT_CHAT_SESSION_TITLES: dict[str, str] = {
+    "zh": DEFAULT_CHAT_SESSION_TITLE_ZH,
+    "zh-TW": DEFAULT_CHAT_SESSION_TITLE_ZH_TW,
+    "en": DEFAULT_CHAT_SESSION_TITLE_EN,
+    "id": "Asisten AI",
+    "pt": "Assistente de IA",
+    "es": "Asistente de IA",
+    "ru": "ИИ-ассистент",
+    "ja": "AI アシスタント",
+    "ko": "AI 어시스턴트",
+    "vi": "Trợ lý AI",
+}
+
+_NEW_CHAT_SESSION_TITLES: dict[str, str] = {
+    "zh": NEW_CHAT_SESSION_TITLE_ZH,
+    "zh-TW": NEW_CHAT_SESSION_TITLE_ZH_TW,
+    "en": NEW_CHAT_SESSION_TITLE_EN,
+    "id": "Obrolan Baru",
+    "pt": "Nova Conversa",
+    "es": "Nuevo Chat",
+    "ru": "Новый чат",
+    "ja": "新しいチャット",
+    "ko": "새 대화",
+    "vi": "Cuộc trò chuyện mới",
+}
+
+
+def canonical_language(language: str | None) -> str | None:
+    """Normalize a single language tag to a supported canonical code, preserving zh-TW."""
+    if not isinstance(language, str):
+        return None
+    tag = language.split(";")[0].strip().replace("_", "-").lower()
+    if not tag:
+        return None
+    if tag in {"zh-tw", "zh-hk", "zh-mo", "zh-hant"} or tag.startswith(("zh-hant-", "zh-tw-", "zh-hk-", "zh-mo-")):
+        return "zh-TW"
+    primary = tag.split("-")[0]
+    return primary if primary in SUPPORTED_LANGUAGES else None
+
+
+def is_zh_language(language: str | None) -> bool:
+    """Return True for Simplified or Traditional Chinese (or empty/default)."""
+    if not isinstance(language, str) or not language.strip():
+        return True
+    return language.strip().lower().startswith("zh")
 
 
 def has_explicit_accept_language(accept_language: str | None) -> bool:
@@ -53,15 +112,9 @@ def resolve_accept_language(accept_language: str | None) -> str:
     languages = accept_language.split(',')
 
     for language in languages:
-        # 移除权重参数 (q=0.9)
-        lang_code = language.split(';')[0].strip().lower()
-
-        # 提取主要语言代码 (zh-CN -> zh, en-US -> en)
-        primary_lang = lang_code.split('-')[0]
-
-        # 检查是否支持
-        if primary_lang in SUPPORTED_LANGUAGES:
-            return primary_lang
+        resolved = canonical_language(language)
+        if resolved is not None:
+            return resolved
 
     # 提供了 Accept-Language 但没有任何支持的语言，回退英文
     return UNSUPPORTED_FALLBACK_LANGUAGE
@@ -97,14 +150,20 @@ def resolve_user_language(
 
 def default_chat_session_title(language: str | None) -> str:
     """Localized default title for auto-created project chat sessions."""
-    if (language or "").strip().lower().startswith("en"):
+    resolved = canonical_language(language)
+    if resolved is not None:
+        return _DEFAULT_CHAT_SESSION_TITLES.get(resolved, DEFAULT_CHAT_SESSION_TITLE_EN)
+    if not is_zh_language(language):
         return DEFAULT_CHAT_SESSION_TITLE_EN
     return DEFAULT_CHAT_SESSION_TITLE_ZH
 
 
 def new_chat_session_title(language: str | None) -> str:
     """Localized default title when the author starts a fresh chat session without a custom title."""
-    if (language or "").strip().lower().startswith("en"):
+    resolved = canonical_language(language)
+    if resolved is not None:
+        return _NEW_CHAT_SESSION_TITLES.get(resolved, NEW_CHAT_SESSION_TITLE_EN)
+    if not is_zh_language(language):
         return NEW_CHAT_SESSION_TITLE_EN
     return NEW_CHAT_SESSION_TITLE_ZH
 

@@ -41,9 +41,36 @@ _CHINESE_NUMS: Final[dict[str, int]] = {
     "千": 1000,
 }
 
-# Common "第X{unit}" units we want to support.
-_SEQ_UNITS: Final[str] = "章集回节话幕场卷"
+# Common "第X{unit}" units we want to support (Simplified + Traditional + Japanese).
+_SEQ_UNITS: Final[str] = "章集回节節话話幕场場卷巻"
 _SEQ_UNIT_VALUES: Final[frozenset[str]] = frozenset(_SEQ_UNITS)
+
+# Normalize Eastern Arabic-Indic (٠-٩), Extended Arabic-Indic (۰-۹), Bengali (০-৯),
+# and fullwidth digits (０-９) to ASCII digits for chapter/episode sequence parsing.
+_NON_ASCII_DIGITS: Final[dict[int, str]] = str.maketrans(
+    "٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸৯০১২৩৪৫৬৭৮৯０１２３４５６７８９",
+    "0123456789012345678901234567890123456789",
+)
+
+
+def _normalize_digits(text: str) -> str:
+    return text.translate(_NON_ASCII_DIGITS)
+
+
+def _canonical_unit(unit: str) -> str:
+    """Fold Traditional/Japanese unit variants onto the canonical unit letter."""
+    return {"節": "节", "話": "话", "場": "场", "巻": "卷"}.get(unit, unit)
+
+
+def _unit_matches(found: str, expected: str | None) -> bool:
+    if expected is None:
+        return True
+    canon_found = _canonical_unit(found)
+    canon_expected = _canonical_unit(expected)
+    # Japanese/Traditional screenplays often use 第N話 (话) for episodes (集).
+    if canon_expected == "集" and canon_found == "话":
+        return True
+    return canon_found == canon_expected
 
 # Heading patterns are deliberately anchored.  A subtitle such as
 # ``第12章 第一节课`` must not let ``第一节`` replace the chapter ordinal.
@@ -54,14 +81,17 @@ _RE_ARABIC_SEQ: Final[re.Pattern[str]] = re.compile(
     rf"^\s*第\s*(\d+)\s*([{_SEQ_UNITS}])"
 )
 _RE_PREFIX_VOLUME: Final[re.Pattern[str]] = re.compile(
-    r"^\s*卷\s*([零一二三四五六七八九十百千\d]+)"
+    r"^\s*[卷巻]\s*([零一二三四五六七八九十百千\d]+)"
 )
 _MULTILINGUAL_CHAPTER_KEYWORDS: Final[frozenset[str]] = frozenset(
     {
         "chapter",
         "bab",
+        "bagian",
         "capítulo",
         "capitulo",
+        "capitolo",
+        "kapitel",
         "chương",
         "chuong",
         "глава",
@@ -69,6 +99,9 @@ _MULTILINGUAL_CHAPTER_KEYWORDS: Final[frozenset[str]] = frozenset(
         "rozdział",
         "rozdzial",
         "الفصل",
+        "অধ্যায়",
+        "পর্ব",
+        "باب",
     }
 )
 _MULTILINGUAL_EPISODE_KEYWORDS: Final[frozenset[str]] = frozenset(
@@ -85,34 +118,36 @@ _MULTILINGUAL_EPISODE_KEYWORDS: Final[frozenset[str]] = frozenset(
         "серия",
         "odcinek",
         "الحلقة",
+        "قسط",
     }
 )
 _MULTILINGUAL_KEYWORD_ALT: Final[str] = (
     r"chapter|episode|ep\.?"
-    r"|bab"
-    r"|cap[íi]tulo|epis[óo]dio"
+    r"|bab|bagian"
+    r"|cap[íi]tulo|capitolo|kapitel|epis[óo]dio"
     r"|chương|chuong|t[ậa]p"
     r"|глава|эпизод|серия"
     r"|chapitre|épisode"
     r"|rozdzia[łl]|odcinek"
-    r"|الفصل|الحلقة"
+    r"|الفصل|الحلقة|باب|قسط"
+    r"|অধ্যায়|পর্ব"
 )
 _RE_EN_CHAPTER: Final[re.Pattern[str]] = re.compile(
     rf"^\s*({_MULTILINGUAL_KEYWORD_ALT})\s+(\d+)\b(?!\s*[-–—~～]\s*\d)",
     re.IGNORECASE,
 )
 _RE_KO_SEQ: Final[re.Pattern[str]] = re.compile(
-    r"^\s*제\s*(\d+)\s*([장화])(?!\s*[-–—~～]\s*\d)"
+    r"^\s*제?\s*(\d+)\s*([장화회])(?!\s*[-–—~～]\s*\d)"
 )
 _RE_EMBEDDED_CN_CHAPTER: Final[re.Pattern[str]] = re.compile(
-    r"第\s*([零一二三四五六七八九十百千\d]+)\s*[章集]"
+    r"第\s*([零一二三四五六七八九十百千\d]+)\s*[章集话話]"
 )
 _RE_EMBEDDED_EN_CHAPTER: Final[re.Pattern[str]] = re.compile(
     rf"(?<!\w)(?:{_MULTILINGUAL_KEYWORD_ALT})\s+(\d+)\b",
     re.IGNORECASE,
 )
 _RE_EMBEDDED_KO_CHAPTER: Final[re.Pattern[str]] = re.compile(
-    r"제\s*(\d+)\s*[장화]"
+    r"제?\s*(\d+)\s*[장화회]"
 )
 _RE_LEADING_NUM: Final[re.Pattern[str]] = re.compile(r"^\s*(\d+)\b")
 _SEQUENCE_METADATA_KEYS: Final[tuple[str, ...]] = (
@@ -181,20 +216,20 @@ def extract_sequence_number(title: str | None, *, unit: str | None = None) -> in
     When ``unit`` is supplied, only an exact compatible heading is accepted;
     generic leading numbers are ordering hints, not typed unit evidence.
     """
-    text = unicodedata.normalize("NFC", (title or "").strip())
+    text = _normalize_digits(unicodedata.normalize("NFC", (title or "").strip()))
     if not text:
         return None
     if unit is not None and unit not in _SEQ_UNIT_VALUES:
         return None
 
     match = _RE_CN_SEQ.match(text)
-    if match and (unit is None or match.group(2) == unit):
+    if match and _unit_matches(match.group(2), unit):
         parsed = parse_chinese_number(match.group(1))
         if parsed:
             return parsed
 
     match = _RE_ARABIC_SEQ.match(text)
-    if match and (unit is None or match.group(2) == unit):
+    if match and _unit_matches(match.group(2), unit):
         try:
             parsed = int(match.group(1))
         except ValueError:
@@ -202,7 +237,7 @@ def extract_sequence_number(title: str | None, *, unit: str | None = None) -> in
         return parsed if parsed > 0 else None
 
     match = _RE_PREFIX_VOLUME.match(text)
-    if match and (unit is None or unit == "卷"):
+    if match and _unit_matches("卷", unit):
         token = match.group(1)
         parsed = int(token) if token.isdigit() else parse_chinese_number(token)
         return parsed if parsed and parsed > 0 else None
@@ -210,9 +245,14 @@ def extract_sequence_number(title: str | None, *, unit: str | None = None) -> in
     match = _RE_EN_CHAPTER.match(text)
     if match:
         heading = match.group(1).lower()
-        compatible_unit = "章" if heading in _MULTILINGUAL_CHAPTER_KEYWORDS else "集"
-        if unit is not None and unit != compatible_unit:
-            return None
+        # Bengali "পর্ব" is used for both novel parts/chapters and drama episodes.
+        if heading == "পর্ব":
+            if unit is not None and unit not in {"章", "集"}:
+                return None
+        else:
+            compatible_unit = "章" if heading in _MULTILINGUAL_CHAPTER_KEYWORDS else "集"
+            if unit is not None and unit != compatible_unit:
+                return None
         try:
             parsed = int(match.group(2))
         except ValueError:
@@ -347,7 +387,7 @@ def extract_chapter_like_sequence_number(title: str | None) -> int | None:
     Intentionally excludes generic leading-number fallback to avoid
     over-inferring from non-chapter titles such as dates.
     """
-    text = unicodedata.normalize("NFC", (title or "").strip())
+    text = _normalize_digits(unicodedata.normalize("NFC", (title or "").strip()))
     if not text:
         return None
 
@@ -390,7 +430,7 @@ def extract_chapter_sequence_in_text(text: str | None) -> int | None:
     Matches Chinese ``第N章`` / ``第N集`` (Arabic or Chinese numerals), Korean
     ``제N장`` / ``제N화``, and multilingual chapter/episode headings anywhere in ``text``.
     """
-    normalized = unicodedata.normalize("NFC", (text or "").strip())
+    normalized = _normalize_digits(unicodedata.normalize("NFC", (text or "").strip()))
     if not normalized:
         return None
 
@@ -447,7 +487,7 @@ def prefixed_chapter_heading(raw_title: str, unit: str) -> tuple[int, str] | Non
 
 def chapter_title_has_subtitle(raw_title: str, unit: str) -> bool:
     """判断传入的章节标题是否带有章名（而非仅传入空串或「第N章 / Chapter N」这类裸编号）。"""
-    text = unicodedata.normalize("NFC", raw_title.replace("\x00", "").strip())
+    text = _normalize_digits(unicodedata.normalize("NFC", raw_title.replace("\x00", "").strip()))
     if not text:
         return False
     prefixed = prefixed_chapter_heading(text, unit)

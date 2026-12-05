@@ -67,7 +67,11 @@ const BRACKET_PAIRS: Record<string, string> = {
 };
 
 const CHINESE_CHAPTER_RE = new RegExp(
-  `^(?:${VOLUME_PREFIX}[^第]{0,20}?${WS}*)?([【《「『\\[])?第(${NUM})(?:[章节節]|回(?!合))([】》」』\\]])?${WS}*[:：、.．]?${WS}*(${ANY}*)$`,
+  `^(?:${VOLUME_PREFIX}[^第]{0,20}?${WS}*)?([【《「『\\[])?第(${NUM})(?:[章节節話话場场巻]|回(?!合))([】》」』\\]])?${WS}*[:：、.．]?${WS}*(${ANY}*)$`,
+  "u",
+);
+const KOREAN_CHAPTER_RE = new RegExp(
+  `^제?${WS}*(\\p{Nd}{1,4})${WS}*(?:장|화|회)(?![\\p{L}\\p{N}_])${WS}*[:：.\\-—]?${WS}*(${ANY}*)$`,
   "u",
 );
 const VOLUME_ONLY_RE = new RegExp(
@@ -79,9 +83,15 @@ const ENGLISH_NUMBER_WORDS = [
   "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen",
   "eighteen", "nineteen", "twenty",
 ];
+// Multilingual chapter/episode headings synced with apps/server/services/material/novel_text.py.
+const MULTILINGUAL_CHAPTER_KEYWORDS = [
+  "chapter", "episode", "bab", "bagian", "cap[íi]tulo", "epis[óo]dio",
+  "глава", "эпизод", "серия", "chương", "chuong", "t[ậa]p", "chapitre", "[ée]pisode",
+  "kapitel", "capitolo", "rozdzia[łl]", "الفصل", "فصل", "الحلقة", "حلقة", "অধ্যায়", "পর্ব", "باب", "قسط",
+];
 // Python's \b and \d are Unicode-aware; spell that out for JavaScript.
 const ENGLISH_CHAPTER_RE = new RegExp(
-  `^chapter${WS}+(\\p{Nd}{1,4}|[ivxlcdm]+|${ENGLISH_NUMBER_WORDS.join("|")})(?![\\p{L}\\p{N}_])` +
+  `^(?:${MULTILINGUAL_CHAPTER_KEYWORDS.join("|")})${WS}+(\\p{Nd}{1,4}|[ivxlcdm]+|${ENGLISH_NUMBER_WORDS.join("|")})(?![\\p{L}\\p{N}_])` +
     `${WS}*[:：.\\-—]?${WS}*(${ANY}*)$`,
   "iu",
 );
@@ -177,6 +187,7 @@ function matchesChineseChapter(candidate: string): boolean {
 function isHeading(candidate: string): boolean {
   return (
     matchesChineseChapter(candidate) ||
+    KOREAN_CHAPTER_RE.test(candidate) ||
     ENGLISH_CHAPTER_RE.test(candidate) ||
     NUMBERED_RE.test(candidate) ||
     SPECIAL_RE.test(candidate)

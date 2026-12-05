@@ -17,22 +17,23 @@ describe("i18n helpers", () => {
     i18nextMock.resolvedLanguage = "";
   });
 
-  it("normalizes locale variants to supported locales (only explicit zh* resolves to zh)", async () => {
+  it("normalizes locale variants to supported locales and falls back unsupported locales to en", async () => {
     const { normalizeLocale, DEFAULT_LOCALE } = await import("../i18n-helpers");
 
     expect(DEFAULT_LOCALE).toBe("en");
     expect(normalizeLocale("zh")).toBe("zh");
     expect(normalizeLocale("zh-CN")).toBe("zh");
-    expect(normalizeLocale("zh-TW")).toBe("zh");
+    expect(normalizeLocale("zh-TW")).toBe("zh-TW");
     expect(normalizeLocale("ZH-Hans")).toBe("zh");
     expect(normalizeLocale("en-US")).toBe("en");
     expect(normalizeLocale("EN-gb")).toBe("en");
     expect(normalizeLocale(undefined)).toBe("en");
     expect(normalizeLocale("")).toBe("en");
     expect(normalizeLocale("fr-FR")).toBe("en");
-    expect(normalizeLocale("id")).toBe("en");
-    expect(normalizeLocale("pt-BR")).toBe("en");
-    expect(normalizeLocale("es")).toBe("en");
+    expect(normalizeLocale("de-DE")).toBe("en");
+    expect(normalizeLocale("id")).toBe("id");
+    expect(normalizeLocale("pt-BR")).toBe("pt");
+    expect(normalizeLocale("es")).toBe("es");
   });
 
   it("prefers active i18next language first, then localStorage, then defaults to en", async () => {
@@ -47,8 +48,10 @@ describe("i18n helpers", () => {
     expect(getLocale()).toBe("zh");
     expect(getLocaleCode()).toBe("zh-CN");
 
-    // Unknown non-zh stored value falls back to 'en'
+    // Supported stored language is preserved; unsupported falls back to 'en'
     localStorage.setItem("zenstory-language", "id");
+    expect(getLocale()).toBe("id");
+    localStorage.setItem("zenstory-language", "de");
     expect(getLocale()).toBe("en");
 
     // Active i18next language takes precedence over localStorage
@@ -61,8 +64,12 @@ describe("i18n helpers", () => {
     expect(getLocale()).toBe("zh");
     expect(getLocaleCode()).toBe("zh-CN");
 
-    // Unknown non-zh active i18next language falls back to 'en'
     i18nextMock.resolvedLanguage = "pt-BR";
+    expect(getLocale()).toBe("pt");
+    expect(getLocaleCode()).toBe("pt-BR");
+
+    // Unknown active i18next language falls back to 'en'
+    i18nextMock.resolvedLanguage = "sv-SE";
     expect(getLocale()).toBe("en");
   });
 

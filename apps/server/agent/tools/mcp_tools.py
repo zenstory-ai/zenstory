@@ -1064,19 +1064,63 @@ def _resolve_chapter_target(
         return None
 
 
+_CHAPTER_LABELS_BY_LANG: dict[str, tuple[str, str]] = {
+    "en": ("Chapter", "Episode"),
+    "id": ("Bab", "Episode"),
+    "pt": ("Capítulo", "Episódio"),
+    "es": ("Capítulo", "Episodio"),
+    "ru": ("Глава", "Эпизод"),
+    "vi": ("Chương", "Tập"),
+    "fr": ("Chapitre", "Épisode"),
+    "ar": ("الفصل", "الحلقة"),
+    "bn": ("অধ্যায়", "পর্ব"),
+}
+
+
 def _chapter_title(
     title: str, number: int, unit: str, *, language: str | None = None
 ) -> str:
-    """标题不带章号时补上（展示格式）：中文标题/中文项目补「第N章」，其余补「Chapter N」。"""
+    """标题不带章号时补上（展示格式）：按语言与文本脚本选择自然前缀，不强加英文 Chapter 或中文第N章。"""
     text = title.strip()
-    label = "Chapter" if unit == "章" else "Episode"
+    lang_code = (language or "").strip().replace("_", "-").lower()
+    primary = lang_code.split("-")[0] if lang_code else ""
+    is_episode = unit != "章"
+
+    # Script-aware prefixing for non-Latin scripts in title text
     if not text:
-        if language and not language.strip().lower().startswith("zh"):
-            return f"{label} {number}"
+        if primary == "ko":
+            return f"제{number}{'화' if is_episode else '장'}"
+        if primary == "ja":
+            return f"第{number}{'話' if is_episode else '章'}"
+        if primary in _CHAPTER_LABELS_BY_LANG:
+            lbl = _CHAPTER_LABELS_BY_LANG[primary][1 if is_episode else 0]
+            return f"{lbl} {number}"
+        if primary and primary != "zh":
+            lbl = "Episode" if is_episode else "Chapter"
+            return f"{lbl} {number}"
         return f"第{number}{unit}"
+
+    if text and extract_chapter_like_sequence_number(text) is not None:
+        return text
+
+    if re.search(r"[\u3040-\u30ff]", text) or (primary == "ja" and _CJK_RE.search(text)):
+        return f"第{number}{'話' if is_episode else '章'} {text}"
+    if re.search(r"[\uac00-\ud7af]", text):
+        return f"제{number}{'화' if is_episode else '장'} {text}"
     if _CJK_RE.search(text):
         return f"第{number}{unit} {text}"
-    return f"{label} {number}: {text}"
+    if re.search(r"[\u0980-\u09ff]", text):
+        lbl = "পর্ব" if is_episode else "অধ্যায়"
+        return f"{lbl} {number}: {text}"
+    if re.search(r"[\u0600-\u06ff]", text):
+        lbl = "الحلقة" if is_episode else "الفصل"
+        return f"{lbl} {number}: {text}"
+    if re.search(r"[\u0400-\u04ff]", text):
+        lbl = "Эпизод" if is_episode else "Глава"
+        return f"{lbl} {number}: {text}"
+
+    lbl = _CHAPTER_LABELS_BY_LANG.get(primary, ("Chapter", "Episode"))[1 if is_episode else 0]
+    return f"{lbl} {number}: {text}"
 
 
 def _resolve_chapter_language(
@@ -3187,7 +3231,13 @@ def _suggest_auto_current_phase_from_drafts(session: Session, project_id: str) -
         return None
 
     # live run 2 场景 A：短剧项目被写成「已写至第3章」。短篇也是按章写，只有剧本用「集」。
-    unit = "集" if project.project_type == PROJECT_TYPE_SCREENPLAY else "章"
+    is_screenplay = project.project_type == PROJECT_TYPE_SCREENPLAY
+    has_kana_titles = any(re.search(r"[\u3040-\u30ff]", str(t or "")) for t in content_titles)
+    has_cjk_titles = any(_CJK_RE.search(str(t or "")) for t in content_titles) and not has_kana_titles
+    if not has_cjk_titles:
+        unit_en = "Episode" if is_screenplay else "Chapter"
+        return f"Drafted through {unit_en} {inferred_latest}"
+    unit = "集" if is_screenplay else "章"
     return f"已写至第{inferred_latest}{unit}"
 
 
@@ -3460,13 +3510,16 @@ def _resolve_skill_for_tool(
     skills = load_active_skills(session, user_id)
     skill = find_active_skill(skills, name)
     if skill is None:
-        # Reverse-map all 14 official English display names from OFFICIAL_SKILL_EN back to their
+        # Reverse-map official English & Traditional Chinese display names back to their
         # stored Chinese PublicSkill names while strictly preserving tenant & enabled-skill scoping.
-        en_to_zh = {
-            skill_name_key(en_name): zh_name
-            for zh_name, (en_name, _en_desc) in OFFICIAL_SKILL_EN.items()
+        from config.official_skill_translations import OFFICIAL_SKILL_ZH_TW
+
+        localized_to_zh = {
+            skill_name_key(localized_name): zh_name
+            for catalog in (OFFICIAL_SKILL_EN, OFFICIAL_SKILL_ZH_TW)
+            for zh_name, (localized_name, _desc) in catalog.items()
         }
-        mapped_zh = en_to_zh.get(skill_name_key(name))
+        mapped_zh = localized_to_zh.get(skill_name_key(name))
         if mapped_zh is not None:
             added_public_ids = [s.id for s in skills if s.source == "added"]
             if added_public_ids:
@@ -3555,17 +3608,32 @@ def _load_skill_sync(
                 for resource in list_active_skill_resources(session, skill)
             ]
 
+            from agent.core.author_facing_text import text_contains_cjk
+            from agent.core.message_manager import is_non_zh_language
+
+            display_name, _ = skill.localized_display(req_ctx.language)
+            payload_data: dict[str, Any] = {
+                "skill_id": skill.id,
+                "skill_name": skill.name,
+                "source": skill.source,
+                "instructions": segment.text,
+                "truncated": False,
+                "resources": resources,
+                **_same_name_payload(others),
+            }
+            if display_name and display_name != skill.name:
+                payload_data["display_name"] = display_name
+            if is_non_zh_language(req_ctx.language) and text_contains_cjk(segment.text):
+                payload_data["language_fence"] = (
+                    "The reference skill instructions above are written in Chinese. "
+                    "Apply only the writing craft methodology; write all chat replies, file titles, "
+                    "outlines, chapters, and notes strictly in the author's language. "
+                    "Never create Chinese filenames (such as 分集大纲 or 第一集)."
+                )
+
             return _make_result({
                 "status": "success",
-                "data": {
-                    "skill_id": skill.id,
-                    "skill_name": skill.name,
-                    "source": skill.source,
-                    "instructions": segment.text,
-                    "truncated": False,
-                    "resources": resources,
-                    **_same_name_payload(others),
-                },
+                "data": payload_data,
             }, tool_name=tool_name)
     except Exception as e:
         return _make_error(str(e), tool_name=tool_name)
@@ -3658,6 +3726,10 @@ def _read_skill_resource_sync(
                 return _skill_limit_error(tool_name, skill.name)
             segment = budget.take(content, offset)
 
+            from agent.core.author_facing_text import text_contains_cjk
+            from agent.core.message_manager import is_non_zh_language
+
+            display_name, _ = skill.localized_display(req_ctx.language)
             data: dict[str, Any] = {
                 "skill_id": skill.id,
                 "skill_name": skill.name,
@@ -3665,8 +3737,15 @@ def _read_skill_resource_sync(
                 "content": segment.text,
                 "truncated": False,
             }
+            if display_name and display_name != skill.name:
+                data["display_name"] = display_name
             if offset > 0:
                 data["offset"] = offset
+            if is_non_zh_language(req_ctx.language) and text_contains_cjk(segment.text):
+                data["language_fence"] = (
+                    "The reference file above is written in Chinese. Apply only the craft methodology; "
+                    "keep all replies, file titles, and prose strictly in the author's language."
+                )
 
             return _make_result({
                 "status": "success",

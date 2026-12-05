@@ -72,7 +72,9 @@ def _get_cached_endpoints() -> list[EndpointInfo]:
 
 
 def _build_endpoint_table(endpoints: list[EndpointInfo], lang: str = "zh") -> str:
-    header = _TABLE_HEADERS.get(lang, _TABLE_HEADERS["zh"])
+    from core.i18n import is_zh_language
+
+    header = _TABLE_HEADERS["zh"] if (not lang or is_zh_language(lang)) else _TABLE_HEADERS["en"]
     rows = [f"| `{ep.path}` | {ep.method} | {ep.summary} | {ep.scope} |" for ep in endpoints]
     return header + "\n" + "\n".join(rows)
 
@@ -101,7 +103,9 @@ class SkillMdService:
         Returns:
             Complete SKILL.md content as string
         """
-        if lang == "en":
+        from core.i18n import is_zh_language
+
+        if lang and not is_zh_language(lang):
             return self._generate_english()
         return self._generate_chinese()
 

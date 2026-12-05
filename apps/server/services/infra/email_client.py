@@ -121,14 +121,16 @@ async def send_verification_email(
             )
             return False
 
-        # Purpose- and language-specific content
+        # Purpose- and language-specific content: non-Chinese locales receive English instead of Chinese
+        is_non_zh = bool((language or "").strip()) and not (language or "").strip().lower().startswith("zh")
+        email_lang = "en" if is_non_zh else "zh"
         content_by_language = _EMAIL_CONTENT.get(purpose, _EMAIL_CONTENT[EMAIL_PURPOSE_REGISTRATION])
-        email_content = content_by_language["en" if language == "en" else "zh"]
+        email_content = content_by_language[email_lang]
 
         # Create HTML email content (minimal, clean design inspired by Linear/Notion)
         html_content = f"""
         <!DOCTYPE html>
-        <html lang="{'en' if language == 'en' else 'zh-CN'}">
+        <html lang="{'en' if is_non_zh else 'zh-CN'}">
         <head>
             <meta charset="UTF-8">
             <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -372,7 +374,8 @@ def send_renewal_reminder_email(
         log_with_context(logger, 30, "Resend API key not configured", user_id=user_id)
         return False
 
-    language = "en" if language == "en" else "zh"
+    is_non_zh = bool((language or "").strip()) and not (language or "").strip().lower().startswith("zh")
+    language = "en" if is_non_zh else "zh"
     shared = _RENEWAL_SHARED[language]
     shown_date = _format_renewal_date(expires_on, language)
     subject, body, renewal, action = _render_renewal_copy(

@@ -24,7 +24,13 @@ import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useIsMobile } from '../hooks/useMediaQuery';
 import { useSlidingIndicator } from '../hooks/useSlidingIndicator';
-import { normalizeLocale, switchLocale } from '../lib/i18n-helpers';
+import {
+  LOCALE_LANGUAGES,
+  LOCALE_METADATA,
+  normalizeLocale,
+  switchLocale,
+  type SupportedLocale,
+} from '../lib/i18n-helpers';
 import Modal from './ui/Modal';
 import { Button } from './ui/Button';
 import { UserAvatar } from './UserMenu';
@@ -81,10 +87,10 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({ isOpen, onClose,
   const [analyticsEnabled, setAnalyticsEnabled] = useState(() => !isAnalyticsOptedOut());
   const [wasOpen, setWasOpen] = useState(isOpen);
   const [showRedeemCodeModal, setShowRedeemCodeModal] = useState(false);
-  const currentLanguage = normalizeLocale(i18n.language || i18n.resolvedLanguage);
+  const currentLanguage: SupportedLocale = normalizeLocale(i18n.resolvedLanguage || i18n.language);
   const settingsUpgradePrompt = getUpgradePromptDefinition('settings_subscription_upgrade');
 
-  const handleLanguageChange = (lang: 'zh' | 'en') =>
+  const handleLanguageChange = (lang: SupportedLocale) =>
     switchLocale(i18n, currentLanguage, lang);
 
   if (isOpen !== wasOpen) {
@@ -254,28 +260,31 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({ isOpen, onClose,
                   <div id="settings-language-label" className="text-xs font-medium text-[hsl(var(--text-secondary))] mb-2">
                     {tSettings('language.title')}
                   </div>
-                  <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-labelledby="settings-language-label">
-                    {['zh', 'en'].map((lang) => (
-                      <button
-                        key={lang}
-                        type="button"
-                        role="radio"
-                        aria-checked={currentLanguage === lang}
-                        onClick={() => {
-                          void handleLanguageChange(lang as 'zh' | 'en');
-                        }}
-                        data-testid={`language-button-${lang}`}
-                        className={`p-2.5 rounded-lg border text-left text-sm transition-[border-color,background-color,transform] duration-[var(--duration-instant)] ease-[var(--ease-standard)] active:scale-[0.985] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--accent-primary))] ${
-                          currentLanguage === lang
-                            ? 'border-[hsl(var(--accent-primary))] bg-[hsl(var(--accent-primary)/0.08)]'
-                            : 'border-[hsl(var(--border-color))] hover:bg-[hsl(var(--bg-hover))]'
-                        }`}
-                      >
-                        <div className="font-medium text-[hsl(var(--text-primary))]">
-                          {tSettings(`language.${lang}`, lang === 'zh' ? '中文' : 'English')}
-                        </div>
-                      </button>
-                    ))}
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2" role="radiogroup" aria-labelledby="settings-language-label">
+                    {LOCALE_LANGUAGES.map((lang) => {
+                      const meta = LOCALE_METADATA[lang];
+                      return (
+                        <button
+                          key={lang}
+                          type="button"
+                          role="radio"
+                          aria-checked={currentLanguage === lang}
+                          onClick={() => {
+                            void handleLanguageChange(lang);
+                          }}
+                          data-testid={`language-button-${lang}`}
+                          className={`p-2.5 rounded-lg border text-left text-sm transition-[border-color,background-color,transform] duration-[var(--duration-instant)] ease-[var(--ease-standard)] active:scale-[0.985] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--accent-primary))] ${
+                            currentLanguage === lang
+                              ? 'border-[hsl(var(--accent-primary))] bg-[hsl(var(--accent-primary)/0.08)]'
+                              : 'border-[hsl(var(--border-color))] hover:bg-[hsl(var(--bg-hover))]'
+                          }`}
+                        >
+                          <div lang={meta.bcp47} dir={meta.dir} className="font-medium text-[hsl(var(--text-primary))] truncate">
+                            {meta.nativeName}
+                          </div>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 

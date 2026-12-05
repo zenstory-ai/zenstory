@@ -1,0 +1,33 @@
+{
+  "banner": {
+    "regionLabel": "站內公告",
+    "close": "關閉公告"
+  },
+  "admin": {
+    "navigation": "站內公告",
+    "title": "站內公告",
+    "visible": "顯示中",
+    "hidden": "未顯示",
+    "version": "版本 {{version}}",
+    "fields": {
+      "title": "標題",
+      "description": "說明",
+      "actionLabel": "按鈕文案（選填）",
+      "actionUrl": "按鈕連結（選填）",
+      "actionUrlPlaceholder": "/docs 或 https://example.com"
+    },
+    "linkHint": "按鈕文案與連結皆填寫時才會顯示；連結僅支援站內根路徑或 HTTPS 網址",
+    "saveAndShow": "儲存並顯示",
+    "stop": "停止顯示",
+    "saving": "儲存中…",
+    "saved": "公告已儲存並顯示",
+    "stopped": "公告已停止顯示",
+    "loadFailed": "公告設定載入失敗",
+    "refreshFailedDraftKept": "重新整理失敗，已保留你的輸入內容。你可以重試載入，儲存時仍會驗證原版本。",
+    "saveFailed": "儲存失敗，請重試",
+    "conflict": "公告已被其他管理員更新，請重新整理後重試",
+    "conflictDraftKept": "已保留你的輸入內容。載入最新設定將會取代目前草稿，接著再繼續編輯。",
+    "reloadLatest": "載入最新設定",
+    "reloading": "載入中…"
+  }
+}

@@ -66,7 +66,7 @@ describe('app language handoff from zenstory.ai', () => {
 
     localStorage.clear();
     browserLanguages(['zh-TW', 'en']);
-    expect(await languageAt('/register')).toBe('zh');
+    expect(await languageAt('/register')).toBe('zh-TW');
 
     localStorage.clear();
     browserLanguages(['fr', 'zh-CN']);
@@ -74,7 +74,7 @@ describe('app language handoff from zenstory.ai', () => {
 
     localStorage.clear();
     browserLanguages(['zh-TW']);
-    expect(await languageAt('/register')).toBe('zh');
+    expect(await languageAt('/register')).toBe('zh-TW');
   });
 
   it('falls back to English for unsupported browser languages while keeping Chinese for crawlers', async () => {
@@ -83,6 +83,10 @@ describe('app language handoff from zenstory.ai', () => {
 
     localStorage.clear();
     browserLanguages(['ja']);
+    expect(await languageAt('/')).toBe('ja');
+
+    localStorage.clear();
+    browserLanguages(['de-DE']);
     expect(await languageAt('/')).toBe('en');
 
     localStorage.clear();

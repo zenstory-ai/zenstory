@@ -183,7 +183,7 @@ export function formatDailyResetLocalTime(
   const utc8Midnight = new Date(
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 16, 0, 0),
   );
-  const locale = (language ?? "").trim().toLowerCase().startsWith("zh") ? "zh-CN" : "en-US";
+  const locale = language ? getLocaleCode(language) : "en-US";
   const options: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" };
   try {
     const local = new Intl.DateTimeFormat(locale, { ...options, timeZone }).format(utc8Midnight);

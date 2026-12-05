@@ -56,13 +56,14 @@ export function DocsSearchInput({ onResultClick, active = true }: DocsSearchInpu
     onResultClick?.();
   };
 
+  const isZh = (i18n.language || '').toLowerCase().startsWith('zh');
   const getTitle = (result: DocsSearchResult) => {
-    return i18n.language === 'zh' ? result.titleZh : result.title;
+    return isZh ? result.titleZh : result.title;
   };
 
   const getParentTitle = (result: DocsSearchResult) => {
     if (!result.parentTitle) return null;
-    return i18n.language === 'zh' ? result.parentTitleZh : result.parentTitle;
+    return isZh ? result.parentTitleZh : result.parentTitle;
   };
 
   return (

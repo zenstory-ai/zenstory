@@ -15,7 +15,8 @@ type ParsedLocaleTarget =
   | { language: LocaleLanguage; kind: 'lazy'; namespace: string }
 
 function parseLocaleVirtualId(suffix: string): ParsedLocaleTarget | null {
-  const dashIndex = suffix.indexOf('-')
+  // Use lastIndexOf so hyphenated locales like `zh-TW` parse cleanly (`zh-TW` + `core`).
+  const dashIndex = suffix.lastIndexOf('-')
   if (dashIndex <= 0) return null
 
   const language = suffix.slice(0, dashIndex)

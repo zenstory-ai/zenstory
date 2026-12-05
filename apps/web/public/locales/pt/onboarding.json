@@ -1,0 +1,97 @@
+{
+  "start": {
+    "title": "O que você vai escrever?",
+    "fit": "Ideal para",
+    "preview": "Exemplo",
+    "switchLater": "Você pode trocar a qualquer momento.",
+    "opening": "Abrindo sua obra…",
+    "options": {
+      "novel": {
+        "title": "Romance",
+        "platforms": [
+          "Royal Road",
+          "Wattpad",
+          "Kindle / Séries"
+        ],
+        "promise": "Receba um rascunho do capítulo 1",
+        "folders": [
+          "Construção de mundo",
+          "Personagens",
+          "Materiais",
+          "Esboços",
+          "Manuscritos"
+        ],
+        "file": "Manuscrito",
+        "sampleTitle": "Capítulo 1: A Dívida do Cartógrafo",
+        "sample": [
+          "“Sino da meia-noite. Tinta recolhida.”",
+          "Rowan ajoelhou-se junto às pedras do porto enquanto os guardas da guilda arrastavam seu pai para o cais.",
+          "Na primeira linha do tempo, ele implorara por misericórdia, e antes do outono sua casa já era cinzas.",
+          "Esta noite, o selo ainda não havia sido quebrado.",
+          "Ele encarou a cifra escondida na manga do magistrado e se levantou. “Segure o mandado. Meu pai nunca roubou aquele livro-razão.”",
+          "“Eu sei onde ele está. Trancado no seu próprio cofre, milorde.”"
+        ]
+      },
+      "short": {
+        "title": "Conto",
+        "platforms": [
+          "Revistas literárias",
+          "Antologias",
+          "Substack / Séries"
+        ],
+        "promise": "Escreva até a primeira reviravolta",
+        "folders": [
+          "Personagens",
+          "Conceito",
+          "Materiais",
+          "Manuscritos"
+        ],
+        "file": "Manuscrito",
+        "sample": [
+          "Na véspera do nosso casamento, meu noivo deu o vestido que costurei por três anos para o primeiro amor dele.",
+          "“Ela está com câncer de estômago terminal. Seja compreensiva.”",
+          "Encarei o laudo e não disse nada.",
+          "A médica que assinou o documento era eu. E eu nunca escrevi aquele relatório.",
+          "Três dias antes, eu mesma a examinei: era gastrite.",
+          "Então troquei a apresentação de fotos do casamento de amanhã pelas gravações da clínica dela."
+        ]
+      },
+      "screenplay": {
+        "title": "Roteiro de drama curto",
+        "platforms": [
+          "ReelShort",
+          "DramaBox",
+          "Séries verticais"
+        ],
+        "promise": "Receba o roteiro do episódio 1",
+        "folders": [
+          "Personagens",
+          "Construção de mundo",
+          "Materiais",
+          "Esboços de episódios",
+          "Roteiros"
+        ],
+        "file": "Roteiro",
+        "sampleTitle": "Episódio 1",
+        "sample": [
+          "INT. GRANDE SALÃO DO PORTO - NOITE",
+          "Diante de todos os convidados, Evelyn Vance joga uma taça de vinho tinto no vestido de Claire.",
+          "EVELYN: Uma desconhecida querendo entrar para a família Vance? A nova acionista majoritária chega hoje à noite. Saia daqui.",
+          "CLAIRE: (enxugando o rosto) Não precisa esperar. A dona já chegou.",
+          "Um advogado corporativo passa por Evelyn e se curva diante de Claire, estendendo uma pasta de couro.",
+          "ADVOGADO: Presidente Claire, o acordo de aquisição do Grupo Vance. Pronto para assinar?"
+        ]
+      }
+    }
+  },
+  "hero": {
+    "restore": "Sua resposta anterior está selecionada"
+  },
+  "actions": {
+    "skip": "Ainda não decidiu? Dê uma olhada primeiro"
+  },
+  "errors": {
+    "saveFailed": "Não foi possível salvar. Verifique sua conexão e tente novamente.",
+    "loadFailed": "Não foi possível carregar. Verifique sua conexão e tente novamente."
+  }
+}

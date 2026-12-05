@@ -1,0 +1,33 @@
+{
+  "banner": {
+    "regionLabel": "Anúncio",
+    "close": "Dispensar anúncio"
+  },
+  "admin": {
+    "navigation": "Anúncios",
+    "title": "Anúncios",
+    "visible": "Visível",
+    "hidden": "Oculto",
+    "version": "Versão {{version}}",
+    "fields": {
+      "title": "Título",
+      "description": "Descrição",
+      "actionLabel": "Texto do botão (opcional)",
+      "actionUrl": "Link do botão (opcional)",
+      "actionUrlPlaceholder": "/docs ou https://example.com"
+    },
+    "linkHint": "O botão aparece apenas quando ambos os campos estão preenchidos. Os links devem ser relativos à raiz ou HTTPS.",
+    "saveAndShow": "Salvar e exibir",
+    "stop": "Parar de exibir",
+    "saving": "Salvando…",
+    "saved": "Anúncio salvo e exibido",
+    "stopped": "Anúncio ocultado",
+    "loadFailed": "Não foi possível carregar as configurações do anúncio",
+    "refreshFailedDraftKept": "Falha ao atualizar. Seu texto foi mantido. Você pode tentar carregar novamente; ao salvar, a versão original continuará sendo verificada.",
+    "saveFailed": "Não foi possível salvar. Tente novamente.",
+    "conflict": "Outro administrador atualizou este anúncio. Atualize a página e tente novamente.",
+    "conflictDraftKept": "Seu texto foi mantido. Carregar as configurações mais recentes substituirá este rascunho antes de continuar editando.",
+    "reloadLatest": "Carregar configurações mais recentes",
+    "reloading": "Carregando…"
+  }
+}

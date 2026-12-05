@@ -120,23 +120,57 @@ OFFICIAL_SKILL_EN: dict[str, tuple[str, str]] = {
     ),
 }
 
+OFFICIAL_SKILL_ZH_TW: dict[str, tuple[str, str]] = {
+    "续写正文": ("續寫正文", "撰寫長篇小說正文：依細綱寫新章節、銜接前文續寫，或擴寫場景與對白，並自我檢查文風與連貫性。"),
+    "世界观设定": ("世界觀設定", "設計或補齊世界觀：力量體系、特殊能力、勢力與制度、地理與歷史，並檢查規則漏洞與代價。"),
+    "创建大纲": ("建立大綱", "規劃總大綱、分卷大綱與章節細綱，串聯目標、阻礙、抉擇與後果，不寫正文。"),
+    "创建角色": ("建立角色", "設計或深化主角、配角、反派與人物關係，保持既有設定與各角色獨特口吻。"),
+    "润色修改": ("潤飾修改", "在不改動劇情的前提下修正語病、指代不明、囉嗦重複與文風漂移。"),
+    "节奏控制": ("節奏控制", "診斷並調整章節或段落的速度、密度與張力，找出拖沓、平淡或高潮不足之處。"),
+    "钩子设计": ("鉤子設計", "設計章末、章首或段落內的懸念與鉤子，先兌現本章結果，再自然生出下一層壓力。"),
+    "开头生成": ("開頭生成", "撰寫、診斷或重寫長篇黃金三章、短篇開頭或短劇第一集，附書名與簡介建議。"),
+    "短篇写作": ("短篇寫作", "從靈感一路完成短篇成稿：定下情緒落點、核心框架與分段大綱，分批寫作並檢查。"),
+    "去AI味": ("去AI味", "從故事邏輯、敘事與語言三層清除套話與 AI 腔，同時保留題材韻味與真實情緒。"),
+    "章节审稿": ("章節審稿", "只讀找碴審稿：檢查人設跑偏、時間線與道具連貫性、平鋪直敘與真實 AI 腔。"),
+    "短剧改编分析": ("短劇改編分析", "評估小說或草稿改編短劇的看點排序、畫面化方案、改編契約與第一集開篇。"),
+    "短剧故事概要生成": ("短劇故事概要生成", "構思原創或改編短劇的衝突引擎、人物張力與整體故事概要。"),
+    "短剧分集集纲生成": ("短劇分集集綱生成", "將短劇故事概要拆成逐集集綱，寫清每集的起手狀態、轉折、爽點與下集鉤子。"),
+    "短剧剧本正文生成": ("短劇劇本正文生成", "將短劇分集集綱寫成可拍攝的劇本正文，或依意見精修台詞與節奏。"),
+}
+
+
 def localized_skill_text(
     *, source: str | None, name: str, description: str | None, language: str | None
 ) -> tuple[str, str | None]:
-    """(name, description) for the reader: English for official skills when the reader uses English."""
-    if source != "official" or not (language or "").lower().startswith("en"):
+    """(name, description) for the reader: Traditional Chinese for zh-TW/HK/Hant, English for all non-Chinese readers."""
+    if source != "official":
+        return name, description
+    lang = (language or "").strip().replace("_", "-").lower()
+    if not lang:
+        return name, description
+    if lang in {"zh-tw", "zh-hk", "zh-mo", "zh-hant"} or lang.startswith(("zh-hant-", "zh-tw-", "zh-hk-", "zh-mo-")):
+        tw = OFFICIAL_SKILL_ZH_TW.get(name.strip())
+        return tw if tw else (name, description)
+    if lang.startswith("zh"):
         return name, description
     english = OFFICIAL_SKILL_EN.get(name.strip())
     return english if english else (name, description)
 
 
-def official_names_matching(search: str) -> list[str]:
-    """Stored names of official skills whose English name or summary contains the search text."""
+def official_names_matching(search: str, language: str = "en") -> list[str]:
+    """Stored names of official skills whose localized name or summary contains the search text."""
     needle = search.strip().lower()
     if not needle:
         return []
+    lang = (language or "").strip().replace("_", "-").lower()
+    catalog = (
+        OFFICIAL_SKILL_ZH_TW
+        if lang in {"zh-tw", "zh-hk", "zh-mo", "zh-hant"}
+        or lang.startswith(("zh-hant-", "zh-tw-", "zh-hk-", "zh-mo-"))
+        else OFFICIAL_SKILL_EN
+    )
     return [
         stored
-        for stored, (english_name, english_description) in OFFICIAL_SKILL_EN.items()
-        if needle in english_name.lower() or needle in english_description.lower()
+        for stored, (localized_name, localized_description) in catalog.items()
+        if needle in localized_name.lower() or needle in localized_description.lower()
     ]

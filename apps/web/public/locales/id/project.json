@@ -1,0 +1,40 @@
+{
+  "statusDialog": {
+    "title": "Memori AI",
+    "aiMemory": "Memori AI",
+    "projectSummary": "Ringkasan Proyek",
+    "writingStyle": "Gaya Penulisan",
+    "currentPhase": "Tahap Saat Ini",
+    "notes": "Aturan Penulisan",
+    "notesDescription": "Fakta karakter, janji alur, dan batasan kreatif yang harus dipatuhi, satu per baris",
+    "save": "Simpan",
+    "saving": "Menyimpan…",
+    "noChanges": "Tidak ada perubahan yang belum disimpan",
+    "resolveConflictFirst": "Selesaikan konflik Aturan Penulisan terlebih dahulu",
+    "saveFailed": "Gagal menyimpan. Silakan coba lagi.",
+    "loadFailed": "Gagal memuat detail proyek. Silakan coba lagi.",
+    "retry": "Coba lagi",
+    "notesConflictTitle": "Aturan Penulisan berubah di tempat lain",
+    "notesConflict": "Perubahan Anda belum disimpan. Tinjau versi terbaru sebelum memilih.",
+    "viewLatestNotes": "Lihat versi terbaru",
+    "latestNotes": "Versi tersimpan terbaru",
+    "latestNotesFailed": "Gagal memuat versi terbaru. Silakan coba lagi.",
+    "useLatestNotes": "Gunakan versi terbaru",
+    "saveMyNotes": "Timpa dan simpan versi saya",
+    "notesSaved": "Aturan Penulisan tersimpan",
+    "shareAsInspiration": "Kirim ke Pustaka Inspirasi",
+    "sharingInspiration": "Mengirim…",
+    "viewInspirationLibrary": "Lihat Pustaka Inspirasi",
+    "shareSuccessPending": "Terkirim. Inspirasi akan tampil di pustaka setelah disetujui.",
+    "shareSuccessApproved": "Inspirasi dipublikasikan ke pustaka",
+    "shareFailed": "Gagal mengirim. Silakan coba lagi.",
+    "cancel": "Batal",
+    "infoBanner": "AI merujuk informasi ini saat menulis dan dapat memperbarui ringkasan proyek, gaya penulisan, serta tahap saat ini. AI hanya menambahkan entri ke Aturan Penulisan jika Anda memintanya secara langsung untuk mengingat sesuatu.",
+    "placeholders": {
+      "summary": "Genre, dunia cerita, tokoh utama, dan detail inti lainnya",
+      "writingStyle": "Sudut pandang, tempo, gaya bahasa, dll.",
+      "currentPhase": "Posisi cerita saat ini dan rencana berikutnya",
+      "notes": "Contoh: Tokoh utama wanita muncul di Bab 5; tanpa elemen sistem game"
+    }
+  }
+}

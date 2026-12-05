@@ -120,8 +120,8 @@ export function useVoiceInput(options: UseVoiceInputOptions = {}): UseVoiceInput
   const { t, i18n } = useTranslation();
   const getAsrLanguage = useCallback((): 'zh' | 'en' => {
     const lang = (i18n.language || '').toLowerCase();
-    if (lang.startsWith('en')) return 'en';
     if (lang.startsWith('zh')) return 'zh';
+    if (lang) return 'en';
     return 'zh';
   }, [i18n.language]);
   

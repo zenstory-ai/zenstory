@@ -1,0 +1,167 @@
+{
+  "title": "設定",
+  "nav": {
+    "profile": "プロフィール",
+    "general": "一般",
+    "subscription": "サブスクリプション",
+    "points": "ポイント",
+    "referral": "招待",
+    "agent": "APIキー"
+  },
+  "profile": {
+    "anonymous": "匿名ユーザー",
+    "edit": "プロフィールを編集"
+  },
+  "editor": {
+    "title": "エディタ設定",
+    "fontSize": "本文のフォントサイズ",
+    "lineHeight": "本文の行間",
+    "autoSaveInterval": "下書きの自動保存間隔"
+  },
+  "theme": {
+    "mode": "テーマモード",
+    "dark": "ダークテーマ",
+    "light": "ライトテーマ",
+    "color": "テーマカラー",
+    "colors": {
+      "blue": "ブルー",
+      "green": "グリーン",
+      "yellow": "イエロー",
+      "red": "レッド",
+      "pink": "ピンク",
+      "purple": "パープル"
+    }
+  },
+  "language": {
+    "title": "言語設定",
+    "label": "表示言語",
+    "zh": "简体中文",
+    "zh-TW": "繁體中文",
+    "en": "English",
+    "id": "Bahasa Indonesia",
+    "pt": "Português",
+    "es": "Español",
+    "ru": "Русский",
+    "ja": "日本語",
+    "ko": "한국어",
+    "vi": "Tiếng Việt"
+  },
+  "privacy": {
+    "title": "プライバシー",
+    "analytics": "製品分析とエラー追跡",
+    "analyticsDescription": "製品改善のために利用状況とエラーレポートを PostHog に送信します。作品本文、プロンプト、チャット内容は一切含まれません。この設定は現在のブラウザにのみ適用されます。",
+    "privacyLink": "詳しく見る"
+  },
+  "actions": {
+    "resetDefault": "初期設定に戻す",
+    "cancel": "キャンセル",
+    "saving": "保存中…",
+    "save": "設定を保存",
+    "saved": "設定を保存しました",
+    "confirmReset": "設定を初期状態に戻しますか？作品の内容には影響しません。"
+  },
+  "apiKeys": {
+    "title": "APIキー",
+    "create": "キーを作成",
+    "delete": "削除",
+    "deleteTitle": "APIキーを削除",
+    "deleteConfirm": "この操作は取り消せません。このキーを使用しているツールはプロジェクトにアクセスできなくなります。",
+    "regenerate": "再生成",
+    "regenerateTitle": "APIキーを再生成",
+    "regenerateConfirm": "古いキーは即座に無効になります。古いキーでログインしているツールは、新しいキーで再ログインが必要です。",
+    "createdTitle": "APIキーを作成しました",
+    "copyWarning": "今すぐキーをコピーしてください。この画面を閉じると再表示できなくなります。",
+    "done": "完了",
+    "noKeys": "APIキーはまだありません",
+    "lastUsed": "最終使用",
+    "disable": "無効化",
+    "enable": "有効化",
+    "status": {
+      "active": "有効",
+      "disabled": "無効"
+    },
+    "permissions": {
+      "read": "読み取り",
+      "write": "書き込み"
+    },
+    "form": {
+      "name": "名前",
+      "namePlaceholder": "例：マイAPIキー",
+      "description": "説明",
+      "descriptionPlaceholder": "任意（例：使用しているPC名など）",
+      "permissions": "権限",
+      "expiresAt": "有効期限",
+      "never": "無期限",
+      "days": "日間"
+    },
+    "errors": {
+      "nameRequired": "名前を入力してください",
+      "permissionRequired": "権限を1つ以上選択してください"
+    },
+    "emptyState": "キーを作成し、上記の手順に沿ってAIエージェントを接続してください。",
+    "testConnection": "接続テスト",
+    "testSuccess": "接続できました。このキーは正常に動作します。",
+    "hintBar": "キーはターミナルにのみ貼り付け、AIチャットには絶対に貼り付けないでください。漏えいした場合はいつでも無効化または再生成できます。",
+    "createdNextSteps": "接続するにはターミナルで以下のコマンドを実行してください（AIチャットにはキーを貼り付けないでください）：",
+    "copy": "コピー",
+    "copied": "コピーしました",
+    "copyKey": "APIキーをコピー",
+    "copyPrefix": "キーのプレフィックスをコピー",
+    "connectGuide": {
+      "title": "AIコーディングエージェントから ZenStory を使う",
+      "description": "ZenStory CLI とスキルをインストールすると、Claude Code、Codex、OpenClaw などのエージェントから小説プロジェクトを直接読み書きできます。Node.js 20 以降が必要です。",
+      "step1": "APIキーを作成する（読み取り専用、または読み書き）",
+      "step2": "ターミナルからログインし、プロンプトが表示されたらキーを貼り付ける（キーはローカル端末のみに保存されます）",
+      "step2Hint": "プロンプトが表示されたらキーを貼り付けてください（入力内容は非表示になり、シェル履歴にも残りません）。",
+      "step3": "お使いのエージェントに ZenStory スキルをインストールする",
+      "step3Hint": "デフォルトでは Claude Code 向けにインストールされます。他のエージェントを使う場合は --target codex または --target openclaw を追加してください。",
+      "otherAgents": "その他のAIエージェントは以下の連携ガイドを直接参照できます："
+    }
+  },
+  "subscription": {
+    "usage": "本日の利用状況",
+    "expired": "期限切れ（現在Freeプラン）",
+    "expiredOn": "Proは {{date}} に終了しました（現在Freeプラン）",
+    "cancelled": "キャンセル済み",
+    "activeUntil": "{{date}} まで有効 · 残り {{days}} 日",
+    "proDaysLeftCompact": "Pro · 残{{days}}日",
+    "proDaysLeftTitle": "Pro · 残り{{days}}日 · Proを更新",
+    "proExpiringTodayCompact": "本日終了",
+    "proExpiringTodayTitle": "Proは本日終了します · Proを更新",
+    "proExpiredCompact": "Pro終了",
+    "proExpiredTitle": "Proは {{date}} に終了しました · Proを更新",
+    "upgradePrimary": "Proにアップグレード",
+    "redeemCode": "引き換えコード",
+    "redeemTitle": "コードを引き換える",
+    "redeem": "引き換える",
+    "codeLabel": "引き換えコード",
+    "codeRequired": "引き換えコードを入力してください",
+    "invalidFormat": "コードの形式が正しくありません。文字の抜け漏れがないかご確認ください。",
+    "redeemFailed": "引き換えに失敗しました。引き換えコードをご確認ください",
+    "redeemSuccess": "引き換えが完了しました！",
+    "featuresTitle": "プラン特典",
+    "unlimited": "無制限",
+    "aiUsageCount": "本日のAIメッセージ {{used}}/{{limit}}",
+    "aiUsageCountWithLifetime": "本日のAIメッセージ {{used}}/{{limit}} · 累計 {{lifetimeUsed}}/{{lifetimeLimit}}",
+    "aiUsageLifetimeExhausted": "無料AIメッセージ {{used}}/{{limit}} をすべて使用済み",
+    "aiUsageUnlimited": "AIメッセージ無制限",
+    "upgradeNow": "Proにアップグレード",
+    "upgradeSuggestion": "ProにアップグレードしてAIメッセージを無制限に",
+    "notIncluded": "対象外",
+    "redeemDone": "使い始める",
+    "loadFailed": "プラン状況を読み込めませんでした。もう一度お試しください。"
+  },
+  "points": {
+    "alreadyCheckedIn": "本日はチェックイン済み",
+    "checkIn": "チェックインしてポイント獲得",
+    "redeemPro": "ポイントでProを引き換え",
+    "statusLoadFailed": "チェックイン状況を読み込めませんでした。タップして再試行"
+  },
+  "common": {
+    "previous": "前へ",
+    "next": "次へ",
+    "loading": "読み込み中…",
+    "cancel": "キャンセル",
+    "processing": "処理中…"
+  }
+}

@@ -150,13 +150,13 @@ describe('Dashboard user panel and quick switches', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Open user settings panel' }))
 
-    const zhButton = screen.getByRole('button', { name: '切换到中文' })
-    expect(zhButton.className).toContain('accent-primary')
+    const select = screen.getByTestId('dashboard-quick-language-select') as HTMLSelectElement
+    expect(select.value).toBe('zh')
 
     fireEvent.click(screen.getByRole('button', { name: 'Dark mode' }))
     expect(mockSetTheme).toHaveBeenCalledWith('dark')
 
-    fireEvent.click(screen.getByRole('button', { name: '切换到英文' }))
+    fireEvent.change(select, { target: { value: 'en' } })
     expect(mockChangeLanguage).toHaveBeenCalledWith('en')
   })
 
@@ -196,14 +196,16 @@ describe('Dashboard user panel and quick switches', () => {
     expect(screen.getByTestId('dashboard-contact-support-link-mobile')).toHaveAttribute('href', 'mailto:support@zenstory.ai')
   })
 
-  it('toggles language correctly in mobile quick menu when locale is zh-CN', () => {
+  it('switches language correctly in mobile quick menu when locale is zh-CN', () => {
     mockIsMobile = true
     mockIsDesktop = false
     mockResolvedLanguage = undefined
     renderDashboard()
 
     fireEvent.click(screen.getByRole('button', { name: '打开菜单' }))
-    fireEvent.click(screen.getByRole('button', { name: '切换界面语言' }))
+    const select = screen.getByTestId('dashboard-mobile-language-select') as HTMLSelectElement
+    expect(select.value).toBe('zh')
+    fireEvent.change(select, { target: { value: 'en' } })
 
     expect(mockChangeLanguage).toHaveBeenCalledWith('en')
   })

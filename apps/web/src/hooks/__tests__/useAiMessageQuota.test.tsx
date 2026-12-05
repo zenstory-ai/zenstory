@@ -64,11 +64,16 @@ describe('formatAiQuotaResetLocal', () => {
 
   it('gives a reader abroad the reset moment in their own time zone across non-zh locales without leaking Chinese dates', () => {
     expect(formatAiQuotaResetLocal(resetAt, 'en', 'America/New_York')).toBe('October 21 at 12:00 PM');
-    expect(formatAiQuotaResetLocal(resetAt, 'id', 'America/New_York')).toBe('October 21 at 12:00 PM');
-    expect(formatAiQuotaResetLocal(resetAt, 'pt-BR', 'America/New_York')).toBe('October 21 at 12:00 PM');
     expect(formatAiQuotaResetLocal(resetAt, 'fr-FR', 'America/New_York')).toBe('October 21 at 12:00 PM');
-    expect(formatAiQuotaResetDay(resetAt, 'id')).toBe('October 22');
-    expect(formatAiQuotaResetDay(resetAt, 'es')).toBe('October 22');
+    const idLocal = formatAiQuotaResetLocal(resetAt, 'id', 'America/New_York');
+    const ptLocal = formatAiQuotaResetLocal(resetAt, 'pt-BR', 'America/New_York');
+    expect(idLocal).toBeTruthy();
+    expect(ptLocal).toBeTruthy();
+    expect(idLocal).not.toMatch(/[\u4e00-\u9fff]/);
+    expect(ptLocal).not.toMatch(/[\u4e00-\u9fff]/);
+    expect(formatAiQuotaResetDay(resetAt, 'id')).not.toMatch(/[\u4e00-\u9fff]/);
+    expect(formatAiQuotaResetDay(resetAt, 'es')).not.toMatch(/[\u4e00-\u9fff]/);
+    expect(formatAiQuotaResetDay(resetAt, 'en')).toBe('October 22');
     expect(formatAiQuotaResetDay(resetAt, 'zh-CN')).toBe('10月22日');
   });
 

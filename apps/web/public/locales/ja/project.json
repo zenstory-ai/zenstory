@@ -1,0 +1,40 @@
+{
+  "statusDialog": {
+    "title": "AIメモリ",
+    "aiMemory": "AIメモリ",
+    "projectSummary": "プロジェクト概要",
+    "writingStyle": "文体・執筆スタイル",
+    "currentPhase": "現在の進行段階",
+    "notes": "執筆ルール",
+    "notesDescription": "キャラクターの設定事実、プロットの約束事、守るべき創作上のルールを1行ずつ入力します",
+    "save": "保存",
+    "saving": "保存中…",
+    "noChanges": "未保存の変更はありません",
+    "resolveConflictFirst": "先に執筆ルールの競合を解決してください",
+    "saveFailed": "保存できませんでした。もう一度お試しください。",
+    "loadFailed": "プロジェクト情報を読み込めませんでした。もう一度お試しください。",
+    "retry": "再試行",
+    "notesConflictTitle": "執筆ルールが別の場所で更新されました",
+    "notesConflict": "変更はまだ保存されていません。最新バージョンを確認してから選択してください。",
+    "viewLatestNotes": "最新バージョンを表示",
+    "latestNotes": "最新の保存バージョン",
+    "latestNotesFailed": "最新バージョンを読み込めませんでした。もう一度お試しください。",
+    "useLatestNotes": "最新バージョンを使用",
+    "saveMyNotes": "自分の内容で上書き保存",
+    "notesSaved": "執筆ルールを保存しました",
+    "shareAsInspiration": "インスピレーション庫に投稿",
+    "sharingInspiration": "投稿中…",
+    "viewInspirationLibrary": "インスピレーション庫を見る",
+    "shareSuccessPending": "投稿しました。承認されるとインスピレーション庫に表示されます。",
+    "shareSuccessApproved": "インスピレーション庫に公開されました",
+    "shareFailed": "投稿できませんでした。もう一度お試しください。",
+    "cancel": "キャンセル",
+    "infoBanner": "AIは執筆時にこれらの情報を参照し、プロジェクト概要・文体・進行段階を自動で更新することがあります。執筆ルールへの追加は、あなたが記憶するよう明示的に指示した場合のみ行われます。",
+    "placeholders": {
+      "summary": "ジャンル、世界観、主人公設定などの基本情報",
+      "writingStyle": "語り口、テンポ、文体の特徴など",
+      "currentPhase": "現在の進捗と次に進める内容",
+      "notes": "例：ヒロインは第5章で初登場する／ゲーム的なステータス画面は出さない"
+    }
+  }
+}

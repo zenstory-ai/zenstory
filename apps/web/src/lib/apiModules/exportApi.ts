@@ -1,6 +1,6 @@
 import { authenticatedFetch, readApiError } from "../apiClient";
 import { downloadBlob } from "../downloadBlob";
-import { getLocale } from "../i18n-helpers";
+import { getLocale, isZhLocale } from "../i18n-helpers";
 import { parseContentDispositionFilename } from "../contentDisposition";
 
 export interface DraftExportResult {
@@ -30,6 +30,7 @@ export const exportApi = {
     const response = await authenticatedFetch(
       `/api/v1/projects/${projectId}/export/drafts`,
       { method: "GET" },
+      { includeLanguage: true },
     );
 
     if (!response.ok) {
@@ -39,7 +40,7 @@ export const exportApi = {
     // Extract filename from Content-Disposition header
     const disposition = response.headers.get("Content-Disposition");
     const locale = getLocale();
-    const exportFilename = locale === "en" ? "Export" : "导出";
+    const exportFilename = isZhLocale(locale) ? "导出" : "Export";
     // The server names the file `{项目名}_正文.txt`; the generic name is only
     // for a response without a readable Content-Disposition.
     const serverFilename = parseContentDispositionFilename(disposition);

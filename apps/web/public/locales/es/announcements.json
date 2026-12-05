@@ -1,0 +1,33 @@
+{
+  "banner": {
+    "regionLabel": "Anuncio",
+    "close": "Descartar anuncio"
+  },
+  "admin": {
+    "navigation": "Anuncios",
+    "title": "Anuncios",
+    "visible": "Visible",
+    "hidden": "Oculto",
+    "version": "Versión {{version}}",
+    "fields": {
+      "title": "Título",
+      "description": "Descripción",
+      "actionLabel": "Texto del botón (opcional)",
+      "actionUrl": "Enlace del botón (opcional)",
+      "actionUrlPlaceholder": "/docs o https://example.com"
+    },
+    "linkHint": "El botón aparece solo cuando ambos campos están completos. Los enlaces deben ser relativos a la raíz o HTTPS.",
+    "saveAndShow": "Guardar y mostrar",
+    "stop": "Dejar de mostrar",
+    "saving": "Guardando…",
+    "saved": "Anuncio guardado y visible",
+    "stopped": "Anuncio ocultado",
+    "loadFailed": "No se pudo cargar la configuración del anuncio",
+    "refreshFailedDraftKept": "Error al actualizar. Tu texto se conserva. Puedes reintentar la carga; al guardar se seguirá verificando la versión original.",
+    "saveFailed": "No se pudo guardar. Inténtalo de nuevo.",
+    "conflict": "Otro administrador actualizó este anuncio. Actualiza la página e inténtalo de nuevo.",
+    "conflictDraftKept": "Tu texto se conserva. Cargar la configuración más reciente reemplazará este borrador antes de seguir editando.",
+    "reloadLatest": "Cargar configuración más reciente",
+    "reloading": "Cargando…"
+  }
+}

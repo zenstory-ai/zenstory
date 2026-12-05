@@ -50,17 +50,29 @@ def is_non_zh_language(language: object) -> bool:
 # 防止 200k–400k 字的深度思考块永久膨胀 PostgreSQL TOAST。
 PERSISTED_THINKING_MAX_CHARS = 8_000
 PERSISTED_THINKING_TRUNCATION_MARKER = "\n…（思考过程过长，已截断保存）"
+PERSISTED_THINKING_TRUNCATION_MARKER_ZH_TW = "\n…（思考過程過長，已截斷保存）"
+PERSISTED_THINKING_TRUNCATION_MARKER_EN = "\n… (thinking truncated for storage)"
+
+
+def _persisted_thinking_marker(language: str | None) -> str:
+    if is_non_zh_language(language):
+        return PERSISTED_THINKING_TRUNCATION_MARKER_EN
+    normalized = (language or "").strip().replace("_", "-").lower()
+    if normalized in {"zh-tw", "zh-hk", "zh-mo", "zh-hant"} or normalized.startswith(("zh-hant-", "zh-tw-", "zh-hk-", "zh-mo-")):
+        return PERSISTED_THINKING_TRUNCATION_MARKER_ZH_TW
+    return PERSISTED_THINKING_TRUNCATION_MARKER
 
 
 def truncate_persisted_thinking(
     content: str,
     *,
     max_chars: int = PERSISTED_THINKING_MAX_CHARS,
+    language: str | None = None,
 ) -> str:
     """Bound persisted thinking text to ``max_chars`` with a short truncation marker."""
     if not content or len(content) <= max_chars:
         return content
-    marker = PERSISTED_THINKING_TRUNCATION_MARKER
+    marker = _persisted_thinking_marker(language)
     if max_chars <= len(marker):
         return content[:max_chars]
     head = content[: max_chars - len(marker)].rstrip()
@@ -79,6 +91,8 @@ def normalize_assistant_content(content: str | None) -> str:
 
 def normalize_assistant_display_events(
     display_events: list[dict[str, Any]] | None,
+    *,
+    language: str | None = None,
 ) -> list[dict[str, Any]] | None:
     """清理待落库的有序展示事件：移除孤立的纯空白文本段，首个非空 content 段剥离首部换行，
     单块 thinking_content 限制在 PERSISTED_THINKING_MAX_CHARS 内，内部正文段逐字保留。"""
@@ -98,7 +112,7 @@ def normalize_assistant_display_events(
                 cleaned = raw.lstrip("\r\n")
                 seen_content = True
             elif event_type == "thinking_content":
-                cleaned = truncate_persisted_thinking(raw)
+                cleaned = truncate_persisted_thinking(raw, language=language)
             else:
                 cleaned = raw
             normalized.append(event if cleaned == event["content"] else {**event, "content": cleaned})
@@ -187,6 +201,7 @@ class MessageManager:
         user_created_at: datetime | None = None,
         assistant_extra_metadata: dict[str, Any] | None = None,
         steering_metadata: list[dict[str, Any] | None] | None = None,
+        language: str | None = None,
     ) -> str | None:
         """
         Save messages to chat history.
@@ -227,6 +242,7 @@ class MessageManager:
                 user_created_at=user_created_at,
                 assistant_extra_metadata=assistant_extra_metadata,
                 steering_metadata=steering_metadata,
+                language=language,
             )
         return self._save_messages_with_session(
             session,
@@ -243,6 +259,7 @@ class MessageManager:
             user_created_at=user_created_at,
             assistant_extra_metadata=assistant_extra_metadata,
             steering_metadata=steering_metadata,
+            language=language,
         )
 
     def _save_messages_sync(
@@ -260,6 +277,7 @@ class MessageManager:
         user_created_at: datetime | None = None,
         assistant_extra_metadata: dict[str, Any] | None = None,
         steering_metadata: list[dict[str, Any] | None] | None = None,
+        language: str | None = None,
     ) -> str | None:
         """Persist chat history with a fresh sync DB session."""
         with create_session() as session:
@@ -278,6 +296,7 @@ class MessageManager:
                 user_created_at=user_created_at,
                 assistant_extra_metadata=assistant_extra_metadata,
                 steering_metadata=steering_metadata,
+                language=language,
             )
 
     def _save_messages_with_session(
@@ -297,6 +316,7 @@ class MessageManager:
         user_created_at: datetime | None = None,
         assistant_extra_metadata: dict[str, Any] | None = None,
         steering_metadata: list[dict[str, Any] | None] | None = None,
+        language: str | None = None,
     ) -> str | None:
         """Core chat-history persistence logic using the provided session.
 
@@ -343,7 +363,7 @@ class MessageManager:
             assistant_message = normalize_assistant_content(assistant_message)
             if reasoning_content and "\x00" in reasoning_content:
                 reasoning_content = reasoning_content.replace("\x00", "")
-            assistant_display_events = normalize_assistant_display_events(assistant_display_events)
+            assistant_display_events = normalize_assistant_display_events(assistant_display_events, language=language)
 
             # Save user message
             # 用户消息的时间是作者发出它的时间（回合开始），不是这一轮落库的时间。
@@ -421,7 +441,7 @@ class MessageManager:
                     None
                     if display_events_have_thinking_content(assistant_display_events)
                     else (
-                        truncate_persisted_thinking(reasoning_content)
+                        truncate_persisted_thinking(reasoning_content, language=language)
                         if isinstance(reasoning_content, str)
                         else reasoning_content
                     )
@@ -661,8 +681,10 @@ class MessageManager:
                 "- Keep every output consistent with the author's / manuscript's language: chat replies, "
                 "newly created file titles (outlines, character sheets, chapters, notes), file bodies "
                 "(`<file>` blocks, `edit_file` text, `create_file` content), AI memory (`update_project`), "
-                "and concise internal thinking. Never create Chinese filenames or drift into Chinese "
-                "reasoning/narration on non-Chinese turns.",
+                "and concise internal thinking. Never create Chinese template filenames or chapter/episode headings, "
+                "never drift into Chinese reasoning/narration on non-Chinese turns, and never switch into a "
+                "third language merely because the story's setting or characters are from another country "
+                "(e.g. a Japanese author writing a story set in Korea still wants Japanese unless they ask otherwise).",
                 "- Existing manuscripts keep their own language unless the author asks to translate or switch; "
                 "new files follow the language the author asked for or the language of the author's latest message.",
                 "- Keep each chat reply in one consistent language unless quoting text from the manuscript.",

@@ -1632,12 +1632,13 @@ class AgentService:
                     assistant_status_cards=assistant_status_cards or None,
                     steering_messages=list(consumed_steering) or None,
                     steering_metadata=_steering_row_metadata() or None,
-                    assistant_display_events=normalize_assistant_display_events(assistant_display_events),
+                    assistant_display_events=normalize_assistant_display_events(assistant_display_events, language=language),
                     assistant_usage=_accumulated_usage(),
                     assistant_stop_reason=stop_reason,
                     persist_empty_assistant=persist_empty_assistant,
                     user_created_at=user_sent_at,
                     assistant_extra_metadata=_loop_extra_metadata(),
+                    language=language,
                 )
 
         if account_run_slot is not None:
@@ -2406,9 +2407,10 @@ class AgentService:
                             assistant_status_cards=assistant_status_cards or None,
                             steering_messages=list(consumed_steering) or None,
                             steering_metadata=_steering_row_metadata() or None,
-                            assistant_display_events=normalize_assistant_display_events(assistant_display_events),
+                            assistant_display_events=normalize_assistant_display_events(assistant_display_events, language=language),
                             user_created_at=user_sent_at,
                             assistant_extra_metadata=_loop_extra_metadata(),
+                            language=language,
                         )
                         history_saved = True
                         return saved_id

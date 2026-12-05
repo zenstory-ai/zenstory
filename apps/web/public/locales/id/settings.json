@@ -1,0 +1,167 @@
+{
+  "title": "Pengaturan",
+  "nav": {
+    "profile": "Profil",
+    "general": "Umum",
+    "subscription": "Langganan",
+    "points": "Poin",
+    "referral": "Rujukan",
+    "agent": "Kunci API"
+  },
+  "profile": {
+    "anonymous": "Anonim",
+    "edit": "Edit Profil"
+  },
+  "editor": {
+    "title": "Preferensi Editor",
+    "fontSize": "Ukuran Huruf Naskah",
+    "lineHeight": "Tinggi Baris Naskah",
+    "autoSaveInterval": "Interval Simpan Otomatis Draf"
+  },
+  "theme": {
+    "mode": "Mode Tema",
+    "dark": "Tema Gelap",
+    "light": "Tema Terang",
+    "color": "Warna Tema",
+    "colors": {
+      "blue": "Biru",
+      "green": "Hijau",
+      "yellow": "Kuning",
+      "red": "Merah",
+      "pink": "Merah Muda",
+      "purple": "Ungu"
+    }
+  },
+  "language": {
+    "title": "Preferensi Bahasa",
+    "label": "Bahasa Antarmuka",
+    "zh": "简体中文",
+    "zh-TW": "繁體中文",
+    "en": "English",
+    "id": "Bahasa Indonesia",
+    "pt": "Português",
+    "es": "Español",
+    "ru": "Русский",
+    "ja": "日本語",
+    "ko": "한국어",
+    "vi": "Tiếng Việt"
+  },
+  "privacy": {
+    "title": "Privasi",
+    "analytics": "Analitik produk dan pelacakan kesalahan",
+    "analyticsDescription": "Mengirim laporan penggunaan dan kesalahan ke PostHog untuk membantu kami meningkatkan produk. Teks naskah, prompt, dan obrolan tidak pernah disertakan. Hanya berlaku untuk peramban ini.",
+    "privacyLink": "Pelajari lebih lanjut"
+  },
+  "actions": {
+    "resetDefault": "Kembalikan ke Bawaan",
+    "cancel": "Batal",
+    "saving": "Menyimpan…",
+    "save": "Simpan Preferensi",
+    "saved": "Preferensi tersimpan",
+    "confirmReset": "Kembalikan preferensi ke bawaan? Tulisan Anda tidak akan terpengaruh."
+  },
+  "apiKeys": {
+    "title": "Kunci API",
+    "create": "Buat Kunci",
+    "delete": "Hapus",
+    "deleteTitle": "Hapus Kunci API",
+    "deleteConfirm": "Tindakan ini tidak dapat dibatalkan. Alat yang memakai kunci ini akan kehilangan akses ke proyek Anda.",
+    "regenerate": "Buat Ulang",
+    "regenerateTitle": "Buat Ulang Kunci API",
+    "regenerateConfirm": "Kunci lama langsung berhenti berfungsi. Alat yang masuk dengan kunci tersebut perlu masuk kembali menggunakan kunci baru.",
+    "createdTitle": "Kunci API Dibuat",
+    "copyWarning": "Salin kunci sekarang. Anda tidak akan bisa melihatnya lagi setelah jendela ini ditutup.",
+    "done": "Selesai",
+    "noKeys": "Belum ada kunci API",
+    "lastUsed": "Terakhir digunakan",
+    "disable": "Nonaktifkan",
+    "enable": "Aktifkan",
+    "status": {
+      "active": "Aktif",
+      "disabled": "Nonaktif"
+    },
+    "permissions": {
+      "read": "Baca",
+      "write": "Tulis"
+    },
+    "form": {
+      "name": "Nama",
+      "namePlaceholder": "mis. Kunci API Saya",
+      "description": "Deskripsi",
+      "descriptionPlaceholder": "Opsional, mis. untuk komputer yang mana",
+      "permissions": "Izin",
+      "expiresAt": "Tanggal Kedaluwarsa",
+      "never": "Tidak pernah kedaluwarsa",
+      "days": "hari"
+    },
+    "errors": {
+      "nameRequired": "Mohon masukkan nama",
+      "permissionRequired": "Pilih minimal satu izin"
+    },
+    "emptyState": "Buat kunci terlebih dahulu, lalu ikuti langkah di atas untuk menghubungkan agen AI Anda.",
+    "testConnection": "Uji Koneksi",
+    "testSuccess": "Terhubung. Kunci ini berfungsi.",
+    "hintBar": "Hanya tempelkan kunci Anda di terminal, jangan pernah ke dalam obrolan AI. Jika kunci bocor, nonaktifkan atau buat ulang kapan saja.",
+    "createdNextSteps": "Jalankan perintah berikut di terminal untuk terhubung (jangan tempelkan kunci ke obrolan AI):",
+    "copy": "Salin",
+    "copied": "Disalin",
+    "copyKey": "Salin kunci API",
+    "copyPrefix": "Salin awalan kunci",
+    "connectGuide": {
+      "title": "Gunakan ZenStory dari agen coding AI Anda",
+      "description": "Pasang ZenStory CLI dan skill-nya agar agen seperti Claude Code, Codex, dan OpenClaw dapat langsung membaca serta menulis proyek novel Anda. Membutuhkan Node.js 20 atau lebih baru.",
+      "step1": "Buat kunci API (hanya-baca atau baca/tulis)",
+      "step2": "Masuk dari terminal Anda, lalu tempelkan kunci saat diminta — kunci hanya disimpan di komputer Anda",
+      "step2Hint": "Tempelkan kunci saat diminta (input disembunyikan agar tidak masuk ke riwayat shell).",
+      "step3": "Pasang skill ZenStory untuk agen Anda",
+      "step3Hint": "Secara bawaan terpasang untuk Claude Code; tambahkan --target codex atau --target openclaw untuk agen lain.",
+      "otherAgents": "Agen AI lainnya dapat membaca panduan integrasi secara langsung:"
+    }
+  },
+  "subscription": {
+    "usage": "Penggunaan hari ini",
+    "expired": "Berakhir — Anda sekarang di paket Gratis",
+    "expiredOn": "Pro berakhir pada {{date}} — Anda sekarang di paket Gratis",
+    "cancelled": "Dibatalkan",
+    "activeUntil": "Aktif hingga {{date}} · tersisa {{days}} hari",
+    "proDaysLeftCompact": "Pro · sisa {{days}} hr",
+    "proDaysLeftTitle": "Pro · sisa {{days}} hr · Perpanjang Pro",
+    "proExpiringTodayCompact": "Berakhir hari ini",
+    "proExpiringTodayTitle": "Pro berakhir hari ini · Perpanjang Pro",
+    "proExpiredCompact": "Pro berakhir",
+    "proExpiredTitle": "Pro berakhir {{date}} · Perpanjang Pro",
+    "upgradePrimary": "Dapatkan Pro",
+    "redeemCode": "Tukar Kode",
+    "redeemTitle": "Tukarkan kode",
+    "redeem": "Tukarkan",
+    "codeLabel": "Kode Penukaran",
+    "codeRequired": "Mohon masukkan kode penukaran",
+    "invalidFormat": "Format kode tampaknya tidak valid. Periksa jika ada karakter yang terlewat.",
+    "redeemFailed": "Penukaran gagal. Periksa kembali kode penukaran Anda",
+    "redeemSuccess": "Berhasil ditukarkan!",
+    "featuresTitle": "Manfaat Paket",
+    "unlimited": "Tanpa batas",
+    "aiUsageCount": "Pesan AI hari ini {{used}}/{{limit}}",
+    "aiUsageCountWithLifetime": "Pesan AI hari ini {{used}}/{{limit}} · total {{lifetimeUsed}}/{{lifetimeLimit}}",
+    "aiUsageLifetimeExhausted": "Seluruh {{used}}/{{limit}} pesan AI gratis telah terpakai",
+    "aiUsageUnlimited": "Pesan AI tanpa batas",
+    "upgradeNow": "Dapatkan Pro",
+    "upgradeSuggestion": "Dapatkan Pro untuk pesan AI tanpa batas",
+    "notIncluded": "Tidak termasuk",
+    "redeemDone": "Mulai gunakan",
+    "loadFailed": "Gagal memuat status paket. Silakan coba lagi."
+  },
+  "points": {
+    "alreadyCheckedIn": "Sudah check-in hari ini",
+    "checkIn": "Check-in untuk Poin",
+    "redeemPro": "Tukar poin dengan Pro",
+    "statusLoadFailed": "Gagal memuat status check-in. Ketuk untuk coba lagi"
+  },
+  "common": {
+    "previous": "Sebelumnya",
+    "next": "Berikutnya",
+    "loading": "Memuat…",
+    "cancel": "Batal",
+    "processing": "Memproses…"
+  }
+}

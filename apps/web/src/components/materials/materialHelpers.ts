@@ -1,5 +1,6 @@
 import type { MaterialEnabledStages, MaterialNovel } from "../../lib/materialsApi";
 import { getDateTimeFormat, getNumberFormat } from "../../lib/intlCache";
+import { getBcp47Locale } from "../../lib/localeNamespaces";
 
 export const ACTIVE_MATERIAL_STATUSES = new Set<MaterialNovel["status"]>(["pending", "processing"]);
 
@@ -14,7 +15,7 @@ export function formatMaterialResetDate(
   if (!resetAt) return null;
   const parsed = new Date(resetAt);
   if (Number.isNaN(parsed.getTime())) return null;
-  const locale = language?.startsWith("en") ? "en-US" : "zh-CN";
+  const locale = language ? getBcp47Locale(language) : "zh-CN";
   return getDateTimeFormat(locale, {
     year: "numeric",
     month: "2-digit",

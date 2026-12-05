@@ -1,0 +1,195 @@
+{
+  "nav": {
+    "features": "功能",
+    "pricing": "訂閱方案",
+    "login": "登入",
+    "getStarted": "免費建立專案",
+    "goDashboard": "進入工作台"
+  },
+  "hero": {
+    "badge": "專為小說與劇本打造的 AI 創作平台",
+    "titlePart1": "從靈感到連載，",
+    "titlePart2": "一套工具寫完整部作品",
+    "description": "大綱、角色、設定與正文整合在同一個專案裡。與 AI 對話即可續寫、改寫章節，改錯了也能隨時退回先前版本。",
+    "cta": "免費建立專案",
+    "secondaryCta": "觀看示範",
+    "ctaSubtext": "註冊即用 · 3 分鐘上手"
+  },
+  "features": {
+    "cloudSave": "寫作內容自動儲存",
+    "multiDevice": "手機、電腦都能接著寫",
+    "versionHistory": "改錯隨時退回舊版本"
+  },
+  "demo": {
+    "pause": "暫停示範",
+    "resume": "繼續示範",
+    "projectName": "《天闕餘燼》專案",
+    "autoSave": "自動儲存",
+    "versionHistory": "版本紀錄",
+    "popular": "推薦",
+    "pauseAutoplay": "暫停輪播",
+    "resumeAutoplay": "繼續輪播",
+    "scenes": {
+      "create": "整理專案上下文",
+      "suggest": "依上下文續寫",
+      "edit": "審閱與還原"
+    },
+    "badge": "產品示範",
+    "progressLabel": "示範播放進度"
+  },
+  "whyChoose": {
+    "title": "為長篇寫作量身打造的工具",
+    "subtitle": "從記下靈感到匯出成稿，都在同一個專案裡完成",
+    "conversational": {
+      "title": "對話式創作",
+      "description": "像和朋友聊天一樣自然創作，AI 理解你的意圖，協助完善想法"
+    },
+    "context": {
+      "title": "深度理解上下文",
+      "description": "AI 記住你的角色卡、世界觀與前文劇情，維持故事前後一致"
+    },
+    "multiType": {
+      "title": "支援多種創作類型",
+      "description": "支援長篇小說、短篇故事與短劇劇本，依題材客製化寫作流程"
+    },
+    "privacy": {
+      "title": "隱私安全",
+      "description": "你的創作內容預設為私密，未經你明確授權不會用於模型訓練"
+    },
+    "voiceInput": {
+      "title": "語音輸入",
+      "description": "對著麥克風說出想法，自動轉成文字傳給 AI，省去打字時間。"
+    },
+    "materialUpload": {
+      "title": "素材庫",
+      "description": "Pro：上傳參考小說，拆解出人物、設定與章節摘要，寫作時附加到對話裡隨時參考。"
+    },
+    "contextAware": {
+      "title": "AI 記住你的設定",
+      "description": "AI 寫作時會參考你的角色、世界觀與大綱，大幅減少前後矛盾。"
+    },
+    "versionHistory": {
+      "title": "版本比對與還原",
+      "description": "檢視版本紀錄，比對修改內容或還原舊稿。"
+    },
+    "cloudSync": {
+      "title": "跨裝置接著寫",
+      "description": "作品儲存在雲端，換台裝置登入就能無縫續寫。"
+    },
+    "export": {
+      "title": "匯出正文",
+      "description": "將全部正文依章節順序匯出為 TXT 檔案，方便投稿或備份。"
+    }
+  },
+  "projectTypes": {
+    "title": "選一種作品類型開始",
+    "subtitle": "每種類型皆預設好目錄結構與 AI 寫作方式",
+    "novel": {
+      "name": "長篇連載小說",
+      "description": "適合 5 萬字以上的連載，在同一個專案裡維護設定並逐章寫作",
+      "features": [
+        "拖曳調整章節順序",
+        "寫作時引用角色卡與設定",
+        "引用素材庫（Pro）",
+        "版本比對與還原"
+      ]
+    },
+    "short": {
+      "name": "中短篇小說",
+      "description": "適合 5,000–20,000 字的故事，集中完成構思、大綱與正文",
+      "features": [
+        "圍繞核心衝突列大綱",
+        "快速寫出關鍵場景",
+        "掌握篇幅與節奏"
+      ]
+    },
+    "screenplay": {
+      "name": "短劇與網劇劇本",
+      "description": "按集規劃劇情、追蹤角色成長，寫成分場劇本",
+      "features": [
+        "分集大綱",
+        "角色成長線",
+        "分場劇本格式"
+      ]
+    },
+    "opening": "開啟中…"
+  },
+  "pricingTeaser": {
+    "title": "先免費開始，有需要再升級",
+    "viewPricing": "查看訂閱方案",
+    "primaryCta": "免費建立專案",
+    "free": {
+      "badge": "免費",
+      "title": "每日 3 則 · 共 12 則免費 AI 訊息",
+      "desc": "大綱、角色卡與正文整合在同一個專案裡管理。"
+    },
+    "pro": {
+      "badge": "Pro",
+      "title": "提供月繳或年繳方案",
+      "desc": "AI 訊息、專案與素材拆解額度請見方案比較。"
+    }
+  },
+  "cta": {
+    "title": "現在就開始你的下一部作品",
+    "subtitle": "3 分鐘建好專案，把零散靈感寫成完整的故事",
+    "button": "免費建立專案"
+  },
+  "footer": {
+    "copyright": "© {{year}} ZenStory AI",
+    "tagline": "陪你從靈感到完稿的 AI 寫作工作台"
+  },
+  "preview": {
+    "projectFiles": "專案檔案",
+    "worldBuilding": "世界觀",
+    "characters": "角色卡",
+    "outline": "大綱",
+    "draft": "正文",
+    "currentFile": "第一章 · 廢柴覺醒",
+    "assistant": "AI 助手",
+    "inputPlaceholder": "輸入想法",
+    "sceneCreate": {
+      "content1": "青雲山巔，雲霧漫過石階。林逸站在崖邊，望著腳下深谷。",
+      "content2": "玉牌邊角磨得發白，背面的裂紋卻像新刻上去的。林逸伸手去接，指尖還沒碰到，蘇婉便先收緊了手。",
+      "contextTitle": "本次對話可引用",
+      "ai": {
+        "input": "先讀取專案檔案，再續寫這一章",
+        "response": "已讀取目前章節與相關專案檔案。",
+        "created": "上下文已就緒",
+        "desc": "目前檔案、大綱、角色卡與世界觀已加入本次對話。"
+      }
+    },
+    "sceneSuggest": {
+      "content1": "青雲山巔，雲霧漫過石階。林逸站在崖邊，望著腳下深谷。",
+      "content2": "三年前，他在覺醒儀式上被判定為廢脈，從此再沒踏進過內門。",
+      "content3": "身後忽然傳來腳步聲。蘇婉撥開霧氣，將一枚刻著林家舊紋的玉牌放在他面前。",
+      "ai": {
+        "input": "接著寫，讓蘇婉帶來一條新線索",
+        "response": "我會沿用目前章節與角色設定繼續寫。",
+        "writing": "正在寫入…",
+        "desc": "續寫內容會直接寫入目前章節。"
+      }
+    },
+    "sceneEdit": {
+      "version": "版本 12",
+      "original": "原段落",
+      "originalText": "蘇婉從霧中走來，把玉牌遞給林逸。",
+      "suggestion": "建議修改",
+      "suggestionText": "蘇婉撥開霧氣，將一枚刻著林家舊紋的玉牌放在林逸面前。",
+      "ai": {
+        "input": "把蘇婉出場寫得更具體",
+        "response": "已依目前章節改寫這一段。",
+        "updated": "修改待審閱",
+        "desc": "接受後儲存為新版本，也能隨時回到修改前的版本。"
+      }
+    }
+  },
+  "agentApi": {
+    "sectionLabel": "串接你的 AI 助手",
+    "badge": "新功能",
+    "title": "用 Claude Code 等 AI 助手直接寫你的小說",
+    "subtitle": "在設定裡建立 API 金鑰，於終端機透過 ZenStory 命令列工具登入，再為 AI 助手安裝 ZenStory 技能，Claude Code、Codex、OpenClaw 就能直接讀寫你的專案。",
+    "supportedAgents": "支援",
+    "cta": "建立 API 金鑰",
+    "ctaAriaLabel": "前往設定建立 API 金鑰"
+  }
+}

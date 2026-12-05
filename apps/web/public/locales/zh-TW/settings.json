@@ -1,0 +1,167 @@
+{
+  "title": "設定",
+  "nav": {
+    "profile": "個人資料",
+    "general": "一般",
+    "subscription": "訂閱方案",
+    "points": "積分",
+    "referral": "邀請",
+    "agent": "API 金鑰"
+  },
+  "profile": {
+    "anonymous": "匿名使用者",
+    "edit": "編輯資料"
+  },
+  "editor": {
+    "title": "編輯器偏好",
+    "fontSize": "正文字體大小",
+    "lineHeight": "正文行距",
+    "autoSaveInterval": "自動儲存草稿間隔"
+  },
+  "theme": {
+    "mode": "主題模式",
+    "dark": "深色主題",
+    "light": "淺色主題",
+    "color": "主題顏色",
+    "colors": {
+      "blue": "藍色",
+      "green": "綠色",
+      "yellow": "黃色",
+      "red": "紅色",
+      "pink": "粉色",
+      "purple": "紫色"
+    }
+  },
+  "language": {
+    "title": "語言偏好",
+    "label": "介面語言",
+    "zh": "简体中文",
+    "zh-TW": "繁體中文",
+    "en": "English",
+    "id": "Bahasa Indonesia",
+    "pt": "Português",
+    "es": "Español",
+    "ru": "Русский",
+    "ja": "日本語",
+    "ko": "한국어",
+    "vi": "Tiếng Việt"
+  },
+  "privacy": {
+    "title": "隱私",
+    "analytics": "產品分析與錯誤追蹤",
+    "analyticsDescription": "向 PostHog 傳送使用狀況與錯誤回報以協助我們改善產品；絕不含作品正文、提示詞與對話內容。此設定僅對目前瀏覽器生效。",
+    "privacyLink": "了解更多"
+  },
+  "actions": {
+    "resetDefault": "恢復預設偏好",
+    "cancel": "取消",
+    "saving": "儲存中…",
+    "save": "儲存偏好",
+    "saved": "偏好設定已儲存",
+    "confirmReset": "確定要恢復預設偏好嗎？你的作品內容不會受到影響。"
+  },
+  "apiKeys": {
+    "title": "API 金鑰",
+    "create": "建立金鑰",
+    "delete": "刪除",
+    "deleteTitle": "刪除 API 金鑰",
+    "deleteConfirm": "刪除後無法復原，使用此金鑰的工具將無法再存取你的專案。",
+    "regenerate": "重新產生",
+    "regenerateTitle": "重新產生 API 金鑰",
+    "regenerateConfirm": "舊金鑰將立即失效，已使用舊金鑰登入的工具需要換成新金鑰重新登入。",
+    "createdTitle": "API 金鑰已建立",
+    "copyWarning": "請立即複製金鑰，關閉此視窗後將無法再次檢視。",
+    "done": "完成",
+    "noKeys": "還沒有 API 金鑰",
+    "lastUsed": "最後使用",
+    "disable": "停用",
+    "enable": "啟用",
+    "status": {
+      "active": "啟用中",
+      "disabled": "已停用"
+    },
+    "permissions": {
+      "read": "讀取",
+      "write": "寫入"
+    },
+    "form": {
+      "name": "名稱",
+      "namePlaceholder": "例如：我的 API 金鑰",
+      "description": "描述",
+      "descriptionPlaceholder": "選填，例如用在哪台電腦上",
+      "permissions": "權限",
+      "expiresAt": "到期時間",
+      "never": "永不過期",
+      "days": "天"
+    },
+    "errors": {
+      "nameRequired": "請填寫名稱",
+      "permissionRequired": "請至少選取一項權限"
+    },
+    "emptyState": "建立一組金鑰，再依上方步驟串接你的 AI 助手。",
+    "testConnection": "測試連線",
+    "testSuccess": "連線正常，此金鑰可以使用。",
+    "hintBar": "金鑰請僅在終端機中貼上，切勿貼入 AI 對話。若金鑰不慎外洩，可隨時停用或重新產生。",
+    "createdNextSteps": "請在終端機執行以下指令完成串接（切勿將金鑰貼入 AI 對話）：",
+    "copy": "複製",
+    "copied": "已複製",
+    "copyKey": "複製 API 金鑰",
+    "copyPrefix": "複製金鑰前綴",
+    "connectGuide": {
+      "title": "在 AI 程式助手中使用 ZenStory",
+      "description": "安裝 ZenStory 命令列工具與技能後，Claude Code、Codex、OpenClaw 等助手就能直接讀寫你的小說專案。需要 Node.js 20 或以上版本。",
+      "step1": "建立一組 API 金鑰（唯讀或讀寫）",
+      "step2": "在終端機登入，出現提示時貼上金鑰——金鑰只會儲存在本機",
+      "step2Hint": "出現提示時貼上金鑰（輸入不會顯示，也不會留在 shell 歷史紀錄中）。",
+      "step3": "為 AI 助手安裝 ZenStory 技能",
+      "step3Hint": "預設安裝至 Claude Code；其他助手請加上 --target codex 或 --target openclaw。",
+      "otherAgents": "其他 AI 助手可直接閱讀串接文件："
+    }
+  },
+  "subscription": {
+    "usage": "今日用量",
+    "expired": "已到期，目前已切換為免費版",
+    "expiredOn": "Pro 已於 {{date}} 到期，目前已切換為免費版",
+    "cancelled": "已取消",
+    "activeUntil": "有效期至 {{date}} · 剩餘 {{days}} 天",
+    "proDaysLeftCompact": "Pro 剩 {{days}} 天",
+    "proDaysLeftTitle": "Pro 剩餘 {{days}} 天 · 續費 Pro",
+    "proExpiringTodayCompact": "今日到期",
+    "proExpiringTodayTitle": "Pro 今日到期 · 續費 Pro",
+    "proExpiredCompact": "Pro 已到期",
+    "proExpiredTitle": "Pro 已於 {{date}} 到期 · 續費 Pro",
+    "upgradePrimary": "升級 Pro",
+    "redeemCode": "兌換碼",
+    "redeemTitle": "使用兌換碼",
+    "redeem": "兌換",
+    "codeLabel": "兌換碼",
+    "codeRequired": "請輸入兌換碼",
+    "invalidFormat": "兌換碼格式不正確，請檢查是否遺漏字元",
+    "redeemFailed": "兌換失敗，請檢查兌換碼",
+    "redeemSuccess": "兌換成功！",
+    "featuresTitle": "方案權益",
+    "unlimited": "不限",
+    "aiUsageCount": "今日 AI 訊息 {{used}}/{{limit}} 則",
+    "aiUsageCountWithLifetime": "今日 AI 訊息 {{used}}/{{limit}} 則 · 共 {{lifetimeUsed}}/{{lifetimeLimit}} 則",
+    "aiUsageLifetimeExhausted": "免費 AI 訊息已全數用完 {{used}}/{{limit}} 則",
+    "aiUsageUnlimited": "AI 訊息不限則數",
+    "upgradeNow": "升級 Pro",
+    "upgradeSuggestion": "升級 Pro，AI 訊息不限則數",
+    "notIncluded": "不含",
+    "redeemDone": "開始使用",
+    "loadFailed": "方案狀態載入失敗，請重試"
+  },
+  "points": {
+    "alreadyCheckedIn": "今日已簽到",
+    "checkIn": "簽到領積分",
+    "redeemPro": "用積分兌換 Pro",
+    "statusLoadFailed": "簽到狀態載入失敗，點擊重試"
+  },
+  "common": {
+    "previous": "上一頁",
+    "next": "下一頁",
+    "loading": "載入中…",
+    "cancel": "取消",
+    "processing": "處理中…"
+  }
+}

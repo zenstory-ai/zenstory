@@ -13,8 +13,13 @@ logger = get_logger(__name__)
 
 
 def normalize_ui_language(value: str | None) -> str | None:
-    """'en-US' -> 'en'; anything the interface does not offer -> None."""
-    primary = (value or "").split(",")[0].split("-")[0].strip().lower()
+    """Normalize a BCP-47 tag ('en-US' -> 'en', 'zh-HK' -> 'zh-TW'); unsupported -> None."""
+    first = (value or "").split(",")[0].split(";")[0].strip().replace("_", "-").lower()
+    if not first:
+        return None
+    if first in {"zh-tw", "zh-hk", "zh-mo", "zh-hant"} or first.startswith(("zh-hant-", "zh-tw-", "zh-hk-", "zh-mo-")):
+        return "zh-TW"
+    primary = first.split("-")[0]
     return primary if primary in SUPPORTED_UI_LANGUAGES else None
 
 
@@ -24,7 +29,9 @@ def get_ui_language(session: Session, user_id: str) -> str | None:
     Uses a savepoint when already inside a transaction so a read failure rolls back
     only this lookup and preserves any outer transaction or row locks (e.g. FOR UPDATE).
     """
-    in_tx = session.in_transaction()
+    if not callable(getattr(session, "get", None)):
+        return None
+    in_tx = bool(callable(getattr(session, "in_transaction", None)) and session.in_transaction())
     try:
         if in_tx:
             with session.begin_nested():
@@ -42,7 +49,7 @@ def get_ui_language(session: Session, user_id: str) -> str | None:
             error_type=type(exc).__name__,
         )
         return None
-    return preference.ui_language if preference else None
+    return preference.ui_language if isinstance(preference, UserPreference) else None
 
 
 def set_ui_language(

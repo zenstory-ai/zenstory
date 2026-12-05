@@ -26,7 +26,13 @@ const SettingsDialog = lazy(() =>
   import("../components/SettingsDialog").then((m) => ({ default: m.SettingsDialog })),
 );
 import { UserAvatar } from "../components/UserMenu";
-import { normalizeLocale, switchLocale } from "../lib/i18n-helpers";
+import {
+  LOCALE_LANGUAGES,
+  LOCALE_METADATA,
+  normalizeLocale,
+  switchLocale,
+  type SupportedLocale,
+} from "../lib/i18n-helpers";
 import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "../config/support";
 import { getUserDisplayName } from "../lib/userDisplayName";
 
@@ -88,7 +94,7 @@ function DashboardContent() {
   const { isMounted: isUserPanelMounted, isExiting: isUserPanelExiting } = useAnimatedPresence(showUserPanel, 130);
   const userPanelRef = useRef<HTMLDivElement | null>(null);
   const userPanelTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const currentLanguage: 'zh' | 'en' = normalizeLocale(i18n.language || i18n.resolvedLanguage);
+  const currentLanguage: SupportedLocale = normalizeLocale(i18n.resolvedLanguage || i18n.language);
   const quickSettingsLabel = t('dashboard:userPanel.quickSettings');
   const openUserPanelLabel = t('dashboard:userPanel.openPanel');
   const openSettingsLabel = t('dashboard:userPanel.openSettings');
@@ -118,7 +124,7 @@ function DashboardContent() {
     setTheme(nextTheme);
   };
 
-  const handleLanguageSwitch = (lang: 'zh' | 'en') =>
+  const handleLanguageSwitch = (lang: SupportedLocale) =>
     switchLocale(i18n, currentLanguage, lang);
 
   const handleOpenSettings = () => {
@@ -249,45 +255,29 @@ function DashboardContent() {
         </div>
 
         <div className="flex items-center justify-between gap-3">
-          <div className="text-xs text-[hsl(var(--text-secondary))] flex items-center gap-1.5">
+          <label
+            htmlFor={`dashboard-quick-language-${alignment}`}
+            className="text-xs text-[hsl(var(--text-secondary))] flex items-center gap-1.5 shrink-0"
+          >
             <Languages className="w-3.5 h-3.5" />
             {t('settings:language.label')}
-          </div>
-          <div className="relative grid grid-cols-2 rounded-lg border border-[hsl(var(--border-color))] p-0.5 bg-[hsl(var(--bg-primary))]">
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute top-0.5 bottom-0.5 left-0.5 w-[calc(50%-2px)] rounded bg-[hsl(var(--accent-primary)/0.18)] motion-tab-indicator"
-              style={{ transform: `translate3d(${currentLanguage === 'en' ? '100%' : '0%'}, 0, 0)` }}
-            />
-            <button
-              onClick={() => {
-                void handleLanguageSwitch('zh');
-              }}
-              aria-label={t('common:a11y.switchToChinese')}
-              data-testid="dashboard-quick-language-zh"
-              className={`relative z-10 ${SEGMENT_CLASS} ${
-                currentLanguage === 'zh'
-                  ? 'text-[hsl(var(--accent-primary))]'
-                  : 'text-[hsl(var(--text-secondary))] hover:text-[hsl(var(--text-primary))]'
-              }`}
-            >
-              中
-            </button>
-            <button
-              onClick={() => {
-                void handleLanguageSwitch('en');
-              }}
-              aria-label={t('common:a11y.switchToEnglish')}
-              data-testid="dashboard-quick-language-en"
-              className={`relative z-10 ${SEGMENT_CLASS} ${
-                currentLanguage === 'en'
-                  ? 'text-[hsl(var(--accent-primary))]'
-                  : 'text-[hsl(var(--text-secondary))] hover:text-[hsl(var(--text-primary))]'
-              }`}
-            >
-              EN
-            </button>
-          </div>
+          </label>
+          <select
+            id={`dashboard-quick-language-${alignment}`}
+            value={currentLanguage}
+            onChange={(event) => {
+              void handleLanguageSwitch(event.target.value as SupportedLocale);
+            }}
+            aria-label={t('settings:language.label')}
+            data-testid="dashboard-quick-language-select"
+            className="max-w-[144px] rounded-lg border border-[hsl(var(--border-color))] bg-[hsl(var(--bg-primary))] px-2 py-1 text-xs text-[hsl(var(--text-primary))] focus:outline-none focus:ring-2 focus:ring-[hsl(var(--accent-primary)/0.6)]"
+          >
+            {LOCALE_LANGUAGES.map((code) => (
+              <option key={code} value={code}>
+                {LOCALE_METADATA[code].nativeName}
+              </option>
+            ))}
+          </select>
         </div>
       </div>
 
@@ -558,16 +548,24 @@ function DashboardContent() {
                   )}
                   {theme === 'dark' ? t('settings:theme.light') : t('settings:theme.dark')}
                 </button>
-                <button
-                  onClick={() => {
-                    void handleLanguageSwitch(currentLanguage === 'zh' ? 'en' : 'zh');
-                  }}
-                  aria-label={t('common:a11y.toggleLanguage')}
-                  className="flex min-h-11 items-center justify-center gap-1.5 px-2 py-2 rounded-lg border border-[hsl(var(--border-color))] text-sm text-[hsl(var(--text-primary))] hover:bg-[hsl(var(--bg-tertiary))] transition-colors"
-                >
-                  <Languages className="w-3.5 h-3.5" />
-                  {currentLanguage === 'zh' ? 'EN' : '中文'}
-                </button>
+                <label className="relative flex min-h-11 items-center gap-1.5 px-2.5 py-2 rounded-lg border border-[hsl(var(--border-color))] text-sm text-[hsl(var(--text-primary))] hover:bg-[hsl(var(--bg-tertiary))] transition-colors">
+                  <Languages className="w-3.5 h-3.5 shrink-0" />
+                  <select
+                    value={currentLanguage}
+                    onChange={(event) => {
+                      void handleLanguageSwitch(event.target.value as SupportedLocale);
+                    }}
+                    aria-label={t('common:a11y.toggleLanguage')}
+                    data-testid="dashboard-mobile-language-select"
+                    className="w-full min-w-0 bg-transparent text-sm text-[hsl(var(--text-primary))] focus:outline-none"
+                  >
+                    {LOCALE_LANGUAGES.map((code) => (
+                      <option key={code} value={code}>
+                        {LOCALE_METADATA[code].nativeName}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               </div>
               <button
                 onClick={handleOpenSettings}

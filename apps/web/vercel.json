@@ -75,6 +75,28 @@
       ]
     },
     {
+      "source": "/:path((?:zh|projects|oh-story|drama-skills|novel-to-game|video-recap|dsh|workbench|guides|compare|glossary|llms\\.txt)(?:/.*)?)/index.html",
+      "destination": "https://zenstory.ai/:path",
+      "permanent": true,
+      "has": [
+        {
+          "type": "host",
+          "value": "app\\.zenstory\\.ai"
+        }
+      ]
+    },
+    {
+      "source": "/:path((?:zh|projects|oh-story|drama-skills|novel-to-game|video-recap|dsh|workbench|guides|compare|glossary|llms\\.txt)(?:/.*)?)/index.html",
+      "destination": "https://geo-preview.zenstory.ai/:path",
+      "permanent": true,
+      "has": [
+        {
+          "type": "host",
+          "value": "app-preview\\.zenstory\\.ai"
+        }
+      ]
+    },
+    {
       "source": "/:path((?:zh|projects|oh-story|drama-skills|novel-to-game|video-recap|dsh|workbench|guides|compare|glossary|llms\\.txt)(?:/.*)?)",
       "destination": "https://zenstory.ai/:path",
       "permanent": true,
@@ -132,6 +154,15 @@
         {
           "key": "x-vercel-enable-rewrite-caching",
           "value": "0"
+        }
+      ]
+    },
+    {
+      "source": "/1e4acbc11fe3407a8a641d69a13af696.txt",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "private, no-store"
         }
       ]
     },
@@ -243,7 +274,7 @@
       ]
     },
     {
-      "source": "/:path((?!api(?:/|$)|assets(?:/|$)|fonts(?:/|$)|_app(?:/|$)).*)",
+      "source": "/:path((?!api(?:/|$)|assets(?:/|$)|fonts(?:/|$)|_app(?:/|$)|1e4acbc11fe3407a8a641d69a13af696\\.txt$).*)",
       "destination": "/_app/index.html",
       "has": [
         {

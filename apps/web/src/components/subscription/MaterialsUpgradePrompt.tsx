@@ -82,8 +82,10 @@ export function MaterialsUpgradePromptModal({
         title={t("materials:quota.uploadTitle", { defaultValue: "素材库是 Pro 功能" })}
         description={
           checkoutOff
-            ? // Chinese sentences join without a space; English needs one.
-              [description, checkoutUnavailable].join(i18n?.language?.startsWith("en") ? " " : "")
+            ? // CJK sentences join without a space; space-delimited scripts need one.
+              [description, checkoutUnavailable].join(
+                /^(?:zh|ja)/i.test(i18n?.language ?? "") ? "" : " ",
+              )
             : description
         }
         paidDescription={paidDescription}
