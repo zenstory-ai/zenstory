@@ -18,6 +18,7 @@ import { toast } from "../../lib/toast";
 import { logger } from "../../lib/logger";
 import { captureException, trackEvent } from "../../lib/analytics";
 import { clearEditorDraftSnapshot } from "../../lib/editorDraftRecovery";
+import { editorDocStore } from "../../lib/editorDocStore";
 import {
   trackEditorDraftRecoveryResolved,
   trackEditorDraftRecoveryShown,
@@ -211,6 +212,7 @@ export function buildReviewLeaveDraft(
     return {
       title: editTitle,
       content: review.modifiedContent,
+      baseRevision: undecided ? undefined : opened.revision,
       baseUpdatedAt: undecided ? undefined : opened.updated_at,
     };
   }
@@ -218,6 +220,7 @@ export function buildReviewLeaveDraft(
   return {
     title: editTitle,
     content: diffReviewMod.applyPendingEditsToDiffs(diffs, review.pendingEdits),
+    baseRevision: undecided ? undefined : opened.revision,
     baseUpdatedAt: undecided ? undefined : opened.updated_at,
   };
 }
@@ -333,6 +336,7 @@ export function useReviewedFileCommit({
           content,
           ...(titleChanged ? { title: reviewedTitle } : {}),
           ...updateMeta,
+          ...(typeof opened.revision === "number" ? { base_revision: opened.revision } : {}),
           base_updated_at: opened.updated_at,
         });
         if (!isStillCurrent()) return;
@@ -342,10 +346,12 @@ export function useReviewedFileCommit({
           ...base,
           content,
           ...(titleChanged ? { title: reviewedTitle } : {}),
+          ...(typeof updated?.revision === "number" ? { revision: updated.revision } : {}),
           updated_at: updated?.updated_at ?? base.updated_at,
         };
         serverSyncSeqRef.current += 1;
         currentFileRef.current = saved;
+        editorDocStore.recordSaveSuccess(saved);
         setFile(saved);
         setEditContent(content);
         markServerBaseline(saved);
@@ -399,12 +405,27 @@ export function useReviewedFileCommit({
           if (!current) return;
           const serverContent =
             typeof err.details.current_content === "string" ? err.details.current_content : "";
+          const serverRevision =
+            typeof err.details.current_revision === "number"
+              ? err.details.current_revision
+              : current.revision;
           const serverUpdatedAt =
             typeof err.details.current_updated_at === "string"
               ? err.details.current_updated_at
               : current.updated_at;
-          const latest: File = { ...current, content: serverContent, updated_at: serverUpdatedAt };
+          const latest: File = {
+            ...current,
+            content: serverContent,
+            ...(typeof serverRevision === "number" ? { revision: serverRevision } : {}),
+            updated_at: serverUpdatedAt,
+          };
           currentFileRef.current = latest;
+          editorDocStore.recordSaveConflict(fileId, {
+            projectId,
+            currentContent: serverContent,
+            currentRevision: serverRevision,
+            currentUpdatedAt: serverUpdatedAt,
+          });
           setFile(latest);
           consumePreloadedFile(queryClient, currentUserId, projectId, fileId);
           const outcomeOrPromise = openConflictReview(

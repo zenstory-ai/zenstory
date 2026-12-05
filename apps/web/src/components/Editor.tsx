@@ -380,6 +380,7 @@ const EditorComponent: React.FC<EditorProps> = () => {
       projectId: currentProjectId || undefined,
       fileType: file.file_type,
       fileTitle: fileSync.editTitle,
+      baseRevision: file.revision,
       baseUpdatedAt: file.updated_at,
       savedContent: file.content ?? "",
       title: fileSync.editTitle,

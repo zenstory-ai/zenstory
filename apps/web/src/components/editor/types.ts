@@ -5,13 +5,14 @@ import type { DiffReviewState } from "../../types";
 export type SaveOutcome = "saved" | "conflict" | "failed";
 
 export type SaveResult =
-  | { outcome: "saved"; updatedAt: string }
+  | { outcome: "saved"; updatedAt: string; revision?: number }
   | { outcome: "conflict" | "failed" };
 
 export interface SaveSubmission {
   fileId?: string;
   title: string;
   content: string;
+  baseRevision?: number;
   baseUpdatedAt?: string;
   previousTitle: string;
   versionIntent?: FileUpdateVersionIntent;
@@ -22,6 +23,7 @@ export interface EditorServerBaseline {
   fileId: string;
   title: string;
   content: string;
+  revision?: number;
   updatedAt?: string;
 }
 
@@ -47,6 +49,7 @@ export interface SimpleEditorProps {
   projectId?: string;
   fileType?: string;
   fileTitle?: string;
+  baseRevision?: number;
   baseUpdatedAt?: string;
   /** The body of the server copy `baseUpdatedAt` belongs to (what is saved). */
   savedContent?: string;
@@ -72,7 +75,12 @@ export interface SimpleEditorProps {
    * away (leaving the project, closing the page) instead of the raw draft;
    * null when this comparison has no such draft.
    */
-  getReviewLeaveDraft?: () => { title: string; content: string; baseUpdatedAt?: string } | null;
+  getReviewLeaveDraft?: () => {
+    title: string;
+    content: string;
+    baseRevision?: number;
+    baseUpdatedAt?: string;
+  } | null;
   readOnly?: boolean;
   isStreaming?: boolean;
   /** Whether the chat agent is currently running a turn (disables editor-triggered AI actions). */

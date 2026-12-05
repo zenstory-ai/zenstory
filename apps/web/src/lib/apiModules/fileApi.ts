@@ -119,12 +119,16 @@ export interface FileUpdateVersionIntent {
    */
   word_count?: number;
   /**
-   * Optimistic-concurrency token: the `updated_at` this client saw when it
-   * loaded the content it is now saving.
+   * Monotonic integer optimistic-concurrency token: the `revision` this client
+   * saw when it loaded the content it is now saving.
    *
-   * When this field is present and the server-side `updated_at` has moved on,
-   * the backend answers 409 (`ERR_RESOURCE_CONFLICT`) with the current content
-   * instead of overwriting.
+   * Prioritized over `base_updated_at` on the server; nonmatching revisions
+   * return 409 (`ERR_RESOURCE_CONFLICT`) with `current_revision` and `current_content`.
+   */
+  base_revision?: number;
+  /**
+   * Legacy optimistic-concurrency token: the `updated_at` this client saw when it
+   * loaded the content it is now saving. Checked when `base_revision` is absent.
    */
   base_updated_at?: string;
 }
