@@ -80,7 +80,7 @@ function SourceTable({ rows }: { rows: UsageSourceRow[] }) {
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={row.source} className="cv-auto-table-row border-b border-[hsl(var(--separator-color))] last:border-0">
+            <tr key={row.source} className="border-b border-[hsl(var(--separator-color))] last:border-0">
               <td className={cellClass}>{t(`usage.sources.${row.source}`, row.source)}</td>
               <td className={numberCellClass}>{getNumberFormat(locale).format(row.calls)}</td>
               <td className={numberCellClass}>{getNumberFormat(locale).format(totalTokens(row))}</td>
@@ -114,7 +114,7 @@ function DailyTable({ rows, showUsers }: { rows: UsageDailyRow[]; showUsers?: bo
             const cost = Number(row.cost_cny) || 0;
             const width = maxCost > 0 ? Math.max(2, Math.round((cost / maxCost) * 100)) : 0;
             return (
-              <tr key={row.date} className="cv-auto-table-row border-b border-[hsl(var(--separator-color))] last:border-0">
+              <tr key={row.date} className="border-b border-[hsl(var(--separator-color))] last:border-0">
                 <td className={`${cellClass} whitespace-nowrap tabular-nums`}>{row.date}</td>
                 {showUsers && <td className={numberCellClass}>{getNumberFormat(locale).format(row.users ?? 0)}</td>}
                 <td className={numberCellClass}>{getNumberFormat(locale).format(row.calls)}</td>
@@ -175,7 +175,7 @@ function ModelMetricsTableRow({ label, row, emphasis }: { label: string; row: Mo
     ? na
     : getNumberFormat(locale, { style: "percent", maximumFractionDigits: 1 }).format(row.success_rate);
   return (
-    <tr className={`cv-auto-table-row border-b border-[hsl(var(--separator-color))] last:border-0 ${emphasis ? "font-semibold" : ""}`}>
+    <tr className={`border-b border-[hsl(var(--separator-color))] last:border-0 ${emphasis ? "font-semibold" : ""}`}>
       <td className={`${metricCellClass} whitespace-nowrap`}>{label}</td>
       <td className={metricNumberCellClass}>{intFmt.format(row.attempts)}</td>
       <td className={metricNumberCellClass}>

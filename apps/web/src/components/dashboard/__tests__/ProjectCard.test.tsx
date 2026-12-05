@@ -16,7 +16,7 @@ vi.mock('react-i18next', () => ({
           'projects.deleteProject': 'Delete project',
           'projectType.novel.name': 'Novel',
           'dashboard:projectProgress.chapters': 'chapters written',
-          'editor:wordCountHint': 'Counts Chinese characters and English words only',
+          'dashboard:projectProgress.wordCountHint': 'Counts Chinese characters and English words only',
         } as Record<string, string>
       )[key] ?? key,
     i18n: { language: 'zh' },

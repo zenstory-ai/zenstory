@@ -720,11 +720,11 @@ def test_13_process_table_cache_isolation_destructive_only_cte_and_gc():
         s.commit()
         assert get_enabled_announcement(s).title == "ViaCTE"
 
-        # Simulate READ COMMITTED pre-commit stale re-cache: write uncommitted, re-warm cache
-        # with stale data before commit, then commit -> post-commit hook must evict it.
+        # Simulate READ COMMITTED pre-commit stale re-cache AFTER Engine.commit fires
+        # (during DBAPI do_commit RTT): Session.after_commit must still evict it!
         s.exec(text("UPDATE announcement_config SET title = 'PostCommit'"))
         from services.features import announcement_service as ann_mod
-        from services.infra.process_table_cache import engine_cache_key
+        from services.infra.process_table_cache import _classify_write_statement, engine_cache_key
 
         ekey = engine_cache_key(s)
         stale = AnnouncementConfig(id=ANNOUNCEMENT_CONFIG_ID, enabled=True, title="StaleBeforeCommit", description="Body")
@@ -732,6 +732,12 @@ def test_13_process_table_cache_isolation_destructive_only_cte_and_gc():
         s.commit()
         assert ekey not in ann_mod._announcement_cache
         assert get_enabled_announcement(s).title == "PostCommit"
+
+        # Multi-CTE with UPDATE followed by DELETE must classify as destructive.
+        is_write, is_destructive, _, _ = _classify_write_statement(
+            "WITH u AS (UPDATE foo SET a = 1 RETURNING id) DELETE FROM activation_event WHERE id IN (SELECT id FROM u)"
+        )
+        assert is_write is True and is_destructive is True
 
     # Engine GC must evict its entries via weakref.finalize.
     def _populate_ephemeral_engine() -> int:

@@ -41,7 +41,6 @@ redis_pool = redis.ConnectionPool.from_url(
 )
 _redis_client_lock = threading.Lock()
 _redis_client: redis.Redis | None = None
-_redis_client_pool: object | None = None
 
 
 def get_redis_client() -> redis.Redis:
@@ -50,14 +49,15 @@ def get_redis_client() -> redis.Redis:
 
     Rebuilds automatically if ``redis_pool`` is replaced (e.g. in tests).
     """
-    global _redis_client, _redis_client_pool
+    global _redis_client
+    current_pool = redis_pool
     client = _redis_client
-    if client is not None and _redis_client_pool is redis_pool:
+    if client is not None and client.connection_pool is current_pool:
         return client
     with _redis_client_lock:
-        if _redis_client is None or _redis_client_pool is not redis_pool:
-            _redis_client = redis.Redis(connection_pool=redis_pool)
-            _redis_client_pool = redis_pool
+        current_pool = redis_pool
+        if _redis_client is None or _redis_client.connection_pool is not current_pool:
+            _redis_client = redis.Redis(connection_pool=current_pool)
         return _redis_client
 
 

@@ -10,7 +10,7 @@ interface ProjectProgressLineProps {
 
 /** "写到第几章 / 多少字", or a nudge when the outline is ready but nothing is written yet. */
 export const ProjectProgressLine: React.FC<ProjectProgressLineProps> = ({ progress, projectType }) => {
-  const { t, i18n } = useTranslation(["dashboard", "editor"]);
+  const { t, i18n } = useTranslation(["dashboard"]);
   if (!progress) return null;
 
   let label: string | null = null;
@@ -40,7 +40,7 @@ export const ProjectProgressLine: React.FC<ProjectProgressLineProps> = ({ progre
       {progress.written_units > 0 ? (
         <span
           data-testid="project-progress-words"
-          title={t("editor:wordCountHint")}
+          title={t("dashboard:projectProgress.wordCountHint")}
           className="min-w-0 truncate"
         >
           {label}

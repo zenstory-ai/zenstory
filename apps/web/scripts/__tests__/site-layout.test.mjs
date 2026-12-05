@@ -321,8 +321,8 @@ test('static privacy retains the same rights note and contact email as React', a
       assert.equal(privacy.split(email).length - 1, 1)
       assert.ok(privacy.indexOf(source.sections.contact.content) < privacy.indexOf(email))
     })
-    await t.test('unused controller metadata is not broadened into legal copy', () => {
-      assert.ok(!privacy.includes(source.sections.contact.controller))
+    await t.test('unused controller metadata stays absent from privacy source', () => {
+      assert.equal(source.sections.contact.controller, undefined)
     })
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })

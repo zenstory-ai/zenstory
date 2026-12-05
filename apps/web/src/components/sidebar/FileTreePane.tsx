@@ -5,7 +5,13 @@ import { useOptionalAuth } from "../../contexts/AuthContext";
 import { useMobileLayout } from "../../contexts/MobileLayoutContext";
 import { useMaterialAttachment, MAX_ATTACHED_MATERIALS } from "../../contexts/MaterialAttachmentContext";
 import { fileApi } from "../../lib/api";
-import { peekPreloadedFile, seedPreloadedFile } from "../../lib/preloadedFileCache";
+import { FILE_REMOVED_EVENT, isFileRemoved, type FileRemovedDetail } from "../../lib/fileRemovalEvents";
+import {
+  getPreloadedFileEpoch,
+  invalidatePreloadedFile,
+  peekPreloadedFile,
+  seedPreloadedFile,
+} from "../../lib/preloadedFileCache";
 import { toast } from "../../lib/toast";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Button } from "../ui/Button";
@@ -460,8 +466,20 @@ const FileTreePaneInner: React.FC<{
     }
   }, []);
 
+  useEffect(() => {
+    const handleFileRemoved = (event: Event) => {
+      const detail = (event as CustomEvent<FileRemovedDetail>).detail;
+      if (!detail?.fileId) return;
+      cancelPrefetchFile(detail.fileId);
+      invalidatePreloadedFile(queryClient, userId, detail.projectId, detail.fileId);
+    };
+    window.addEventListener(FILE_REMOVED_EVENT, handleFileRemoved);
+    return () => window.removeEventListener(FILE_REMOVED_EVENT, handleFileRemoved);
+  }, [cancelPrefetchFile, queryClient, userId]);
+
   const schedulePrefetchFile = useCallback((fileId: string) => {
     if (!queryClient || !currentProjectId || typeof fileApi?.get !== "function") return;
+    if (isFileRemoved(currentProjectId, fileId)) return;
     if (peekPreloadedFile(queryClient, userId, currentProjectId, fileId)) return;
     if (prefetchInFlightRef.current.has(fileId) || prefetchTimersRef.current.has(fileId)) return;
 
@@ -469,15 +487,18 @@ const FileTreePaneInner: React.FC<{
     const timer = setTimeout(() => {
       prefetchTimersRef.current.delete(fileId);
       if (!mountedRef.current || activeProjectIdRef.current !== projectIdAtSchedule) return;
+      if (isFileRemoved(projectIdAtSchedule, fileId)) return;
       if (peekPreloadedFile(queryClient, userId, projectIdAtSchedule, fileId)) return;
       if (prefetchInFlightRef.current.has(fileId)) return;
 
+      const epochAtFetch = getPreloadedFileEpoch(projectIdAtSchedule, fileId);
       prefetchInFlightRef.current.add(fileId);
       void fileApi.get(fileId)
         .then((file) => {
           if (!mountedRef.current || activeProjectIdRef.current !== projectIdAtSchedule) return;
+          if (isFileRemoved(projectIdAtSchedule, fileId)) return;
           if (file && file.project_id === projectIdAtSchedule) {
-            seedPreloadedFile(queryClient, userId, projectIdAtSchedule, file);
+            seedPreloadedFile(queryClient, userId, projectIdAtSchedule, file, Date.now(), epochAtFetch);
           }
         })
         .catch(() => {

@@ -35,11 +35,13 @@ class _FakeResult:
 
 
 class _RecordingConnection:
-    def __init__(self, *, index_rows=None):
+    def __init__(self, *, index_rows=None, fail_reset: bool = False):
         self.executed: list[str] = []
         self.nested_transactions = 0
         self.isolation_levels: list[str] = []
+        self.invalidated = False
         self._index_rows = list(index_rows or [])
+        self._fail_reset = fail_reset
 
     async def run_sync(self, _callable):
         return None
@@ -53,6 +55,9 @@ class _RecordingConnection:
             self.isolation_levels.append(kwargs["isolation_level"])
         return self
 
+    async def invalidate(self):
+        self.invalidated = True
+
     async def execute(self, statement, params=None):
         sql = str(statement)
         if "FROM pg_class c" in sql:
@@ -62,6 +67,8 @@ class _RecordingConnection:
                 return _FakeResult(matches)
             return _FakeResult(self._index_rows)
         self.executed.append(sql)
+        if self._fail_reset and sql == "RESET lock_timeout":
+            raise RuntimeError("connection dropped before RESET")
         if "broken_middle" in sql:
             raise RuntimeError("deliberate index failure")
         return _FakeResult()
@@ -128,6 +135,14 @@ async def test_init_db_isolates_each_optional_postgres_index(monkeypatch):
         "CREATE INDEX CONCURRENTLY IF NOT EXISTS later_index ON t (b)",
         "RESET lock_timeout",
     ]
+    assert index_conn.invalidated is False
+
+    # If RESET lock_timeout fails on a dropped connection, invalidate the connection
+    # instead of crashing startup or returning a tainted lock_timeout to the pool.
+    broken_reset_conn = _RecordingConnection(fail_reset=True)
+    monkeypatch.setattr(database, "async_engine", _RecordingEngine(_RecordingConnection(), broken_reset_conn))
+    await database.init_db()
+    assert broken_reset_conn.invalidated is True
 
 
 @pytest.mark.asyncio

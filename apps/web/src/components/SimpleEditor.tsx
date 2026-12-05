@@ -293,6 +293,18 @@ export const SimpleEditor = ({
     adjustTextareaHeight(true);
   };
 
+  const handleOpenVersionHistory = useCallback(() => {
+    setShowVersionHistory(true);
+  }, []);
+
+  const handleStartNaturalPolish = useCallback(() => {
+    void startNaturalPolish();
+  }, [startNaturalPolish]);
+
+  const handleStatusBarSave = useCallback(() => {
+    void handleSave();
+  }, [handleSave]);
+
   return (
     <div
       className="relative flex flex-col h-full bg-[hsl(var(--bg-canvas))]"
@@ -420,9 +432,9 @@ export const SimpleEditor = ({
           isNaturalPolishBusy={isNaturalPolishBusy}
           hasPolishableContent={hasPolishableContent}
           onResetZoom={resetZoom}
-          onOpenVersionHistory={() => setShowVersionHistory(true)}
-          onStartNaturalPolish={() => void startNaturalPolish()}
-          onSave={() => void handleSave()}
+          onOpenVersionHistory={handleOpenVersionHistory}
+          onStartNaturalPolish={handleStartNaturalPolish}
+          onSave={handleStatusBarSave}
         />
       )}
 

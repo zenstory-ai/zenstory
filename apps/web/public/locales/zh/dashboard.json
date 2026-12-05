@@ -296,7 +296,8 @@
     "episodes": "已写 {{count}} 集 · {{words}}",
     "shortWritten": "已写 {{words}}",
     "frameworkReady": "框架已就绪，可以开写了",
-    "words": "{{words}} 字"
+    "words": "{{words}} 字",
+    "wordCountHint": "字数按汉字和英文单词计，不含标点和数字，会比一些平台显示的少。"
   },
   "firstWork": {
     "title": "你的第一部作品已备好",

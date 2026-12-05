@@ -227,7 +227,7 @@ def _to_concurrent_postgres_index_sql(sql: str) -> str:
 
 def _extract_index_name(sql: str) -> str | None:
     match = _INDEX_NAME_RE.match(sql)
-    return match.group(1) if match else None
+    return match.group(1).lower() if match else None
 
 
 async def _load_postgres_index_states(conn) -> tuple[set[str], set[str]]:
@@ -346,7 +346,12 @@ async def init_db():
                                         autocommit_conn, index_name
                                     )
                     finally:
-                        await autocommit_conn.execute(text("RESET lock_timeout"))
+                        try:
+                            await autocommit_conn.execute(text("RESET lock_timeout"))
+                        except Exception:
+                            # Discard the connection rather than leaking lock_timeout into the
+                            # pool or crashing startup after optional index DDL dropped.
+                            await autocommit_conn.invalidate()
             log_with_context(
                 logger,
                 logging.INFO,
