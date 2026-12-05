@@ -7,483 +7,6 @@
   "framework": "vite",
   "redirects": [
     {
-      "source": "/",
-      "destination": "/zh",
-      "permanent": false,
-      "has": [
-        {
-          "type": "host",
-          "value": "zenstory\\.ai|geo-preview\\.zenstory\\.ai"
-        },
-        {
-          "type": "cookie",
-          "key": "zs_lang",
-          "value": "zh"
-        }
-      ]
-    },
-    {
-      "source": "/zh",
-      "destination": "/",
-      "permanent": false,
-      "has": [
-        {
-          "type": "host",
-          "value": "zenstory\\.ai|geo-preview\\.zenstory\\.ai"
-        },
-        {
-          "type": "cookie",
-          "key": "zs_lang",
-          "value": "en"
-        }
-      ]
-    },
-    {
-      "source": "/video-recap/subtitle-packaging-order",
-      "destination": "https://zenstory.ai/video-recap/subtitle-layout-and-line-breaks",
-      "permanent": true
-    },
-    {
-      "source": "/zh/video-recap/subtitle-packaging-order",
-      "destination": "https://zenstory.ai/zh/video-recap/subtitle-layout-and-line-breaks",
-      "permanent": true
-    },
-    {
-      "source": "/oh-story/write-a-novel-epilogue",
-      "destination": "https://zenstory.ai/oh-story/write-a-satisfying-novel-ending",
-      "permanent": true
-    },
-    {
-      "source": "/zh/oh-story/write-a-novel-epilogue",
-      "destination": "https://zenstory.ai/zh/oh-story/write-a-satisfying-novel-ending",
-      "permanent": true
-    },
-    {
-      "source": "/oh-story/choose-a-point-of-view-for-a-novel",
-      "destination": "https://zenstory.ai/oh-story/narrative-point-of-view",
-      "permanent": true
-    },
-    {
-      "source": "/zh/oh-story/choose-a-point-of-view-for-a-novel",
-      "destination": "https://zenstory.ai/zh/oh-story/narrative-point-of-view",
-      "permanent": true
-    },
-    {
-      "source": "/oh-story/write-a-novel-in-first-person",
-      "destination": "https://zenstory.ai/oh-story/narrative-point-of-view",
-      "permanent": true
-    },
-    {
-      "source": "/zh/oh-story/write-a-novel-in-first-person",
-      "destination": "https://zenstory.ai/zh/oh-story/narrative-point-of-view",
-      "permanent": true
-    },
-    {
-      "source": "/oh-story/avoid-head-hopping-in-fiction",
-      "destination": "https://zenstory.ai/oh-story/narrative-point-of-view",
-      "permanent": true
-    },
-    {
-      "source": "/zh/oh-story/avoid-head-hopping-in-fiction",
-      "destination": "https://zenstory.ai/zh/oh-story/narrative-point-of-view",
-      "permanent": true
-    },
-    {
-      "source": "/oh-story/write-a-novel-with-multiple-povs",
-      "destination": "https://zenstory.ai/oh-story/narrative-point-of-view",
-      "permanent": true
-    },
-    {
-      "source": "/zh/oh-story/write-a-novel-with-multiple-povs",
-      "destination": "https://zenstory.ai/zh/oh-story/narrative-point-of-view",
-      "permanent": true
-    },
-    {
-      "source": "/oh-story/write-natural-dialogue-in-fiction",
-      "destination": "https://zenstory.ai/oh-story/character-dialogue",
-      "permanent": true
-    },
-    {
-      "source": "/zh/oh-story/write-natural-dialogue-in-fiction",
-      "destination": "https://zenstory.ai/zh/oh-story/character-dialogue",
-      "permanent": true
-    },
-    {
-      "source": "/oh-story/give-each-character-a-distinct-voice",
-      "destination": "https://zenstory.ai/oh-story/character-dialogue",
-      "permanent": true
-    },
-    {
-      "source": "/zh/oh-story/give-each-character-a-distinct-voice",
-      "destination": "https://zenstory.ai/zh/oh-story/character-dialogue",
-      "permanent": true
-    },
-    {
-      "source": "/oh-story/write-believable-character-motivation",
-      "destination": "https://zenstory.ai/oh-story/character-motivation",
-      "permanent": true
-    },
-    {
-      "source": "/zh/oh-story/write-believable-character-motivation",
-      "destination": "https://zenstory.ai/zh/oh-story/character-motivation",
-      "permanent": true
-    },
-    {
-      "source": "/oh-story/write-a-book-blurb",
-      "destination": "https://zenstory.ai/oh-story/novel-blurb",
-      "permanent": true
-    },
-    {
-      "source": "/zh/oh-story/write-a-book-blurb",
-      "destination": "https://zenstory.ai/zh/oh-story/novel-blurb",
-      "permanent": true
-    },
-    {
-      "source": "/oh-story/write-a-first-page-readers-want-to-finish",
-      "destination": "https://zenstory.ai/oh-story/novel-opening",
-      "permanent": true
-    },
-    {
-      "source": "/zh/oh-story/write-a-first-page-readers-want-to-finish",
-      "destination": "https://zenstory.ai/zh/oh-story/novel-opening",
-      "permanent": true
-    },
-    {
-      "source": "/oh-story/write-a-memorable-opening-line",
-      "destination": "https://zenstory.ai/oh-story/novel-opening",
-      "permanent": true
-    },
-    {
-      "source": "/zh/oh-story/write-a-memorable-opening-line",
-      "destination": "https://zenstory.ai/zh/oh-story/novel-opening",
-      "permanent": true
-    },
-    {
-      "source": "/oh-story/avoid-info-dumps-in-novels",
-      "destination": "https://zenstory.ai/oh-story/worldbuilding-exposition",
-      "permanent": true
-    },
-    {
-      "source": "/zh/oh-story/avoid-info-dumps-in-novels",
-      "destination": "https://zenstory.ai/zh/oh-story/worldbuilding-exposition",
-      "permanent": true
-    },
-    {
-      "source": "/oh-story/write-better-chapter-transitions",
-      "destination": "https://zenstory.ai/oh-story/scene-transitions",
-      "permanent": true
-    },
-    {
-      "source": "/zh/oh-story/write-better-chapter-transitions",
-      "destination": "https://zenstory.ai/zh/oh-story/scene-transitions",
-      "permanent": true
-    },
-    {
-      "source": "/oh-story/write-fiction-description",
-      "destination": "https://zenstory.ai/oh-story/environment-description",
-      "permanent": true
-    },
-    {
-      "source": "/zh/oh-story/write-fiction-description",
-      "destination": "https://zenstory.ai/zh/oh-story/environment-description",
-      "permanent": true
-    },
-    {
-      "source": "/oh-story/write-a-short-story-from-idea-to-ending",
-      "destination": "https://zenstory.ai/oh-story/short-story-from-idea",
-      "permanent": true
-    },
-    {
-      "source": "/zh/oh-story/write-a-short-story-from-idea-to-ending",
-      "destination": "https://zenstory.ai/zh/oh-story/short-story-from-idea",
-      "permanent": true
-    },
-    {
-      "source": "/oh-story/write-a-character-profile",
-      "destination": "https://zenstory.ai/oh-story/story-bible-template",
-      "permanent": true
-    },
-    {
-      "source": "/zh/oh-story/write-a-character-profile",
-      "destination": "https://zenstory.ai/zh/oh-story/story-bible-template",
-      "permanent": true
-    },
-    {
-      "source": "/oh-story/plan-a-trilogy",
-      "destination": "https://zenstory.ai/oh-story/plan-a-novel-series",
-      "permanent": true
-    },
-    {
-      "source": "/zh/oh-story/plan-a-trilogy",
-      "destination": "https://zenstory.ai/zh/oh-story/plan-a-novel-series",
-      "permanent": true
-    },
-    {
-      "source": "/oh-story/outline-a-novel-series-arc",
-      "destination": "https://zenstory.ai/oh-story/plan-a-novel-series",
-      "permanent": true
-    },
-    {
-      "source": "/zh/oh-story/outline-a-novel-series-arc",
-      "destination": "https://zenstory.ai/zh/oh-story/plan-a-novel-series",
-      "permanent": true
-    },
-    {
-      "source": "/oh-story/write-a-character-arc-across-a-series",
-      "destination": "https://zenstory.ai/oh-story/plan-a-novel-series",
-      "permanent": true
-    },
-    {
-      "source": "/zh/oh-story/write-a-character-arc-across-a-series",
-      "destination": "https://zenstory.ai/zh/oh-story/plan-a-novel-series",
-      "permanent": true
-    },
-    {
-      "source": "/oh-story/use-foreshadowing-in-a-novel",
-      "destination": "https://zenstory.ai/oh-story/foreshadowing-and-suspense",
-      "permanent": true
-    },
-    {
-      "source": "/zh/oh-story/use-foreshadowing-in-a-novel",
-      "destination": "https://zenstory.ai/zh/oh-story/foreshadowing-and-suspense",
-      "permanent": true
-    },
-    {
-      "source": "/oh-story/write-a-character-arc-for-a-supporting-character",
-      "destination": "https://zenstory.ai/oh-story/character-arc",
-      "permanent": true
-    },
-    {
-      "source": "/zh/oh-story/write-a-character-arc-for-a-supporting-character",
-      "destination": "https://zenstory.ai/zh/oh-story/character-arc",
-      "permanent": true
-    },
-    {
-      "source": "/drama-skills/adapt-web-novel-into-short-drama",
-      "destination": "https://zenstory.ai/drama-skills/novel-to-short-drama",
-      "permanent": true
-    },
-    {
-      "source": "/zh/drama-skills/adapt-web-novel-into-short-drama",
-      "destination": "https://zenstory.ai/zh/drama-skills/novel-to-short-drama",
-      "permanent": true
-    },
-    {
-      "source": "/drama-skills/format-a-screenplay",
-      "destination": "https://zenstory.ai/drama-skills/vertical-drama-script-format",
-      "permanent": true
-    },
-    {
-      "source": "/zh/drama-skills/format-a-screenplay",
-      "destination": "https://zenstory.ai/zh/drama-skills/vertical-drama-script-format",
-      "permanent": true
-    },
-    {
-      "source": "/drama-skills/storyboard-a-dialogue-heavy-scene",
-      "destination": "https://zenstory.ai/drama-skills/script-to-storyboard",
-      "permanent": true
-    },
-    {
-      "source": "/zh/drama-skills/storyboard-a-dialogue-heavy-scene",
-      "destination": "https://zenstory.ai/zh/drama-skills/script-to-storyboard",
-      "permanent": true
-    },
-    {
-      "source": "/novel-to-game/write-a-branching-story",
-      "destination": "https://zenstory.ai/novel-to-game/meaningful-choices",
-      "permanent": true
-    },
-    {
-      "source": "/zh/novel-to-game/write-a-branching-story",
-      "destination": "https://zenstory.ai/zh/novel-to-game/meaningful-choices",
-      "permanent": true
-    },
-    {
-      "source": "/novel-to-game/write-choices-for-interactive-fiction",
-      "destination": "https://zenstory.ai/novel-to-game/meaningful-choices",
-      "permanent": true
-    },
-    {
-      "source": "/zh/novel-to-game/write-choices-for-interactive-fiction",
-      "destination": "https://zenstory.ai/zh/novel-to-game/meaningful-choices",
-      "permanent": true
-    },
-    {
-      "source": "/novel-to-game/adapt-a-novel-into-a-game",
-      "destination": "https://zenstory.ai/novel-to-game/quick-start",
-      "permanent": true
-    },
-    {
-      "source": "/zh/novel-to-game/adapt-a-novel-into-a-game",
-      "destination": "https://zenstory.ai/zh/novel-to-game/quick-start",
-      "permanent": true
-    },
-    {
-      "source": "/novel-to-game/adapt-a-web-novel-into-a-game",
-      "destination": "https://zenstory.ai/novel-to-game/quick-start",
-      "permanent": true
-    },
-    {
-      "source": "/zh/novel-to-game/adapt-a-web-novel-into-a-game",
-      "destination": "https://zenstory.ai/zh/novel-to-game/quick-start",
-      "permanent": true
-    },
-    {
-      "source": "/novel-to-game/adapt-a-web-serial-into-a-game",
-      "destination": "https://zenstory.ai/novel-to-game/quick-start",
-      "permanent": true
-    },
-    {
-      "source": "/zh/novel-to-game/adapt-a-web-serial-into-a-game",
-      "destination": "https://zenstory.ai/zh/novel-to-game/quick-start",
-      "permanent": true
-    },
-    {
-      "source": "/novel-to-game/choose-a-game-genre-for-a-novel-adaptation",
-      "destination": "https://zenstory.ai/novel-to-game/choose-gameplay",
-      "permanent": true
-    },
-    {
-      "source": "/zh/novel-to-game/choose-a-game-genre-for-a-novel-adaptation",
-      "destination": "https://zenstory.ai/zh/novel-to-game/choose-gameplay",
-      "permanent": true
-    },
-    {
-      "source": "/novel-to-game/adapt-a-short-story-into-a-visual-novel",
-      "destination": "https://zenstory.ai/novel-to-game/write-a-visual-novel-script",
-      "permanent": true
-    },
-    {
-      "source": "/zh/novel-to-game/adapt-a-short-story-into-a-visual-novel",
-      "destination": "https://zenstory.ai/zh/novel-to-game/write-a-visual-novel-script",
-      "permanent": true
-    },
-    {
-      "source": "/novel-to-game/turn-a-game-story-into-quests",
-      "destination": "https://zenstory.ai/novel-to-game/write-a-game-quest",
-      "permanent": true
-    },
-    {
-      "source": "/zh/novel-to-game/turn-a-game-story-into-quests",
-      "destination": "https://zenstory.ai/zh/novel-to-game/write-a-game-quest",
-      "permanent": true
-    },
-    {
-      "source": "/novel-to-game/turn-a-novel-scene-into-a-game-objective",
-      "destination": "https://zenstory.ai/novel-to-game/write-a-game-quest",
-      "permanent": true
-    },
-    {
-      "source": "/zh/novel-to-game/turn-a-novel-scene-into-a-game-objective",
-      "destination": "https://zenstory.ai/zh/novel-to-game/write-a-game-quest",
-      "permanent": true
-    },
-    {
-      "source": "/novel-to-game/create-a-game-story-that-rewards-exploration",
-      "destination": "https://zenstory.ai/novel-to-game/tell-a-game-story-through-the-environment",
-      "permanent": true
-    },
-    {
-      "source": "/zh/novel-to-game/create-a-game-story-that-rewards-exploration",
-      "destination": "https://zenstory.ai/zh/novel-to-game/tell-a-game-story-through-the-environment",
-      "permanent": true
-    },
-    {
-      "source": "/novel-to-game/adapt-a-novel-setting-for-gameplay",
-      "destination": "https://zenstory.ai/novel-to-game/tell-a-game-story-through-the-environment",
-      "permanent": true
-    },
-    {
-      "source": "/zh/novel-to-game/adapt-a-novel-setting-for-gameplay",
-      "destination": "https://zenstory.ai/zh/novel-to-game/tell-a-game-story-through-the-environment",
-      "permanent": true
-    },
-    {
-      "source": "/video-recap/repurpose-a-long-video-into-short-clips",
-      "destination": "https://zenstory.ai/video-recap/turn-a-long-video-into-short-clips",
-      "permanent": true
-    },
-    {
-      "source": "/zh/video-recap/repurpose-a-long-video-into-short-clips",
-      "destination": "https://zenstory.ai/zh/video-recap/turn-a-long-video-into-short-clips",
-      "permanent": true
-    },
-    {
-      "source": "/video-recap/write-a-voiceover-script-for-video",
-      "destination": "https://zenstory.ai/video-recap/recap-script",
-      "permanent": true
-    },
-    {
-      "source": "/zh/video-recap/write-a-voiceover-script-for-video",
-      "destination": "https://zenstory.ai/zh/video-recap/recap-script",
-      "permanent": true
-    },
-    {
-      "source": "/video-recap/write-a-video-script-for-existing-footage",
-      "destination": "https://zenstory.ai/video-recap/recap-script",
-      "permanent": true
-    },
-    {
-      "source": "/zh/video-recap/write-a-video-script-for-existing-footage",
-      "destination": "https://zenstory.ai/zh/video-recap/recap-script",
-      "permanent": true
-    },
-    {
-      "source": "/oh-story/write-a-story-with-an-unreliable-narrator",
-      "destination": "https://zenstory.ai/oh-story/write-an-unreliable-narrator",
-      "permanent": true
-    },
-    {
-      "source": "/zh/oh-story/write-a-story-with-an-unreliable-narrator",
-      "destination": "https://zenstory.ai/zh/oh-story/write-an-unreliable-narrator",
-      "permanent": true
-    },
-    {
-      "source": "/oh-story/write-a-character-backstory-that-affects-the-plot",
-      "destination": "https://zenstory.ai/oh-story/write-character-backstory",
-      "permanent": true
-    },
-    {
-      "source": "/zh/oh-story/write-a-character-backstory-that-affects-the-plot",
-      "destination": "https://zenstory.ai/zh/oh-story/write-character-backstory",
-      "permanent": true
-    },
-    {
-      "source": "/oh-story/write-a-story-theme",
-      "destination": "https://zenstory.ai/oh-story/write-theme-without-preaching",
-      "permanent": true
-    },
-    {
-      "source": "/zh/oh-story/write-a-story-theme",
-      "destination": "https://zenstory.ai/zh/oh-story/write-theme-without-preaching",
-      "permanent": true
-    },
-    {
-      "source": "/novel-to-game/scope-a-novel-game-adaptation-for-an-indie-team",
-      "destination": "https://zenstory.ai/novel-to-game/scope-a-novel-game-adaptation-for-a-small-team",
-      "permanent": true
-    },
-    {
-      "source": "/zh/novel-to-game/scope-a-novel-game-adaptation-for-an-indie-team",
-      "destination": "https://zenstory.ai/zh/novel-to-game/scope-a-novel-game-adaptation-for-a-small-team",
-      "permanent": true
-    },
-    {
-      "source": "/org-home",
-      "destination": "https://zenstory.ai/",
-      "permanent": true
-    },
-    {
-      "source": "/org-home/",
-      "destination": "https://zenstory.ai/",
-      "permanent": true
-    },
-    {
-      "source": "/org-home/index.html",
-      "destination": "https://zenstory.ai/",
-      "permanent": true
-    },
-    {
       "source": "/_app",
       "destination": "https://app.zenstory.ai/",
       "permanent": true
@@ -519,21 +42,6 @@
       "permanent": true
     },
     {
-      "source": "/_site/:path((?:docs|privacy-policy|terms-of-service)(?:/.*)?)",
-      "destination": "https://zenstory.ai/:path",
-      "permanent": true
-    },
-    {
-      "source": "/_site/robots.txt",
-      "destination": "https://zenstory.ai/robots.txt",
-      "permanent": true
-    },
-    {
-      "source": "/_site/sitemap.xml",
-      "destination": "https://zenstory.ai/sitemap.xml",
-      "permanent": true
-    },
-    {
       "source": "/index.html",
       "destination": "https://app.zenstory.ai/",
       "permanent": true,
@@ -543,22 +51,6 @@
           "value": "app\\.zenstory\\.ai|app-preview\\.zenstory\\.ai"
         }
       ]
-    },
-    {
-      "source": "/index.html",
-      "destination": "https://zenstory.ai/",
-      "permanent": true,
-      "has": [
-        {
-          "type": "host",
-          "value": "zenstory\\.ai|geo-preview\\.zenstory\\.ai|www\\.zenstory\\.ai"
-        }
-      ]
-    },
-    {
-      "source": "/:path((?:zh|projects|oh-story|drama-skills|novel-to-game|video-recap|dsh|workbench|guides|compare|glossary)(?:/.*)?)/index.html",
-      "destination": "https://zenstory.ai/:path",
-      "permanent": true
     },
     {
       "source": "/:path((?:docs|privacy-policy|terms-of-service)(?:/.*)?)/index.html",
@@ -579,39 +71,6 @@
         {
           "type": "host",
           "value": "app-preview\\.zenstory\\.ai"
-        }
-      ]
-    },
-    {
-      "source": "/:path((?:docs|privacy-policy|terms-of-service)(?:/.*)?)/index.html",
-      "destination": "https://zenstory.ai/:path",
-      "permanent": true,
-      "has": [
-        {
-          "type": "host",
-          "value": "zenstory\\.ai|geo-preview\\.zenstory\\.ai|www\\.zenstory\\.ai"
-        }
-      ]
-    },
-    {
-      "source": "/:path((?:login|register|forgot-password|verify-email|auth|onboarding|dashboard|project|materials|admin|pricing)(?:/.*)?)",
-      "destination": "https://app.zenstory.ai/:path",
-      "permanent": true,
-      "has": [
-        {
-          "type": "host",
-          "value": "zenstory\\.ai|www\\.zenstory\\.ai"
-        }
-      ]
-    },
-    {
-      "source": "/:path((?:login|register|forgot-password|verify-email|auth|onboarding|dashboard|project|materials|admin|pricing)(?:/.*)?)",
-      "destination": "https://app-preview.zenstory.ai/:path",
-      "permanent": true,
-      "has": [
-        {
-          "type": "host",
-          "value": "geo-preview\\.zenstory\\.ai"
         }
       ]
     },
@@ -636,17 +95,6 @@
           "value": "app-preview\\.zenstory\\.ai"
         }
       ]
-    },
-    {
-      "source": "/:path(.*)",
-      "destination": "https://zenstory.ai/:path",
-      "permanent": true,
-      "has": [
-        {
-          "type": "host",
-          "value": "www\\.zenstory\\.ai"
-        }
-      ]
     }
   ],
   "headers": [
@@ -655,7 +103,7 @@
       "has": [
         {
           "type": "host",
-          "value": "geo-preview\\.zenstory\\.ai|app-preview\\.zenstory\\.ai|.*\\.vercel\\.app"
+          "value": "app-preview\\.zenstory\\.ai|.*\\.vercel\\.app"
         }
       ],
       "headers": [
@@ -712,7 +160,7 @@
       ]
     },
     {
-      "source": "/:path((?:brand|org)/.*|favicon\\.svg)",
+      "source": "/:path(brand/.*|favicon\\.svg)",
       "headers": [
         {
           "key": "Cache-Control",
@@ -741,16 +189,12 @@
   ],
   "rewrites": [
     {
-      "source": "/1e4acbc11fe3407a8a641d69a13af696.txt",
-      "destination": "/api/indexnow-key"
-    },
-    {
       "source": "/:path(api(?:/.*)?)",
       "destination": "https://staging-api-staging-a289.up.railway.app/:path",
       "has": [
         {
           "type": "host",
-          "value": "geo-preview\\.zenstory\\.ai|app-preview\\.zenstory\\.ai|.*\\.vercel\\.app"
+          "value": "app-preview\\.zenstory\\.ai|.*\\.vercel\\.app"
         }
       ]
     },
@@ -760,21 +204,11 @@
     },
     {
       "source": "/",
-      "destination": "/org-home/index.html",
-      "has": [
-        {
-          "type": "host",
-          "value": "zenstory\\.ai|geo-preview\\.zenstory\\.ai|.*\\.vercel\\.app"
-        }
-      ]
-    },
-    {
-      "source": "/",
       "destination": "/_app/home.html",
       "has": [
         {
           "type": "host",
-          "value": "app\\.zenstory\\.ai|app-preview\\.zenstory\\.ai"
+          "value": "app\\.zenstory\\.ai|app-preview\\.zenstory\\.ai|.*\\.vercel\\.app"
         }
       ]
     },
@@ -789,32 +223,12 @@
       ]
     },
     {
-      "source": "/:path((?:docs|privacy-policy|terms-of-service)(?:/.*)?)",
-      "destination": "/_site/:path",
-      "has": [
-        {
-          "type": "host",
-          "value": "zenstory\\.ai|geo-preview\\.zenstory\\.ai|.*\\.vercel\\.app"
-        }
-      ]
-    },
-    {
       "source": "/robots.txt",
       "destination": "/_app/robots.txt",
       "has": [
         {
           "type": "host",
-          "value": "app\\.zenstory\\.ai|app-preview\\.zenstory\\.ai"
-        }
-      ]
-    },
-    {
-      "source": "/robots.txt",
-      "destination": "/_site/robots.txt",
-      "has": [
-        {
-          "type": "host",
-          "value": "zenstory\\.ai|geo-preview\\.zenstory\\.ai|.*\\.vercel\\.app"
+          "value": "app\\.zenstory\\.ai|app-preview\\.zenstory\\.ai|.*\\.vercel\\.app"
         }
       ]
     },
@@ -824,22 +238,12 @@
       "has": [
         {
           "type": "host",
-          "value": "app\\.zenstory\\.ai|app-preview\\.zenstory\\.ai"
+          "value": "app\\.zenstory\\.ai|app-preview\\.zenstory\\.ai|.*\\.vercel\\.app"
         }
       ]
     },
     {
-      "source": "/sitemap.xml",
-      "destination": "/_site/sitemap.xml",
-      "has": [
-        {
-          "type": "host",
-          "value": "zenstory\\.ai|geo-preview\\.zenstory\\.ai|.*\\.vercel\\.app"
-        }
-      ]
-    },
-    {
-      "source": "/:path((?!api(?:/|$)|assets(?:/|$)|fonts(?:/|$)|_app(?:/|$)|_site(?:/|$)|org-home(?:/|$)).*)",
+      "source": "/:path((?!api(?:/|$)|assets(?:/|$)|fonts(?:/|$)|_app(?:/|$)).*)",
       "destination": "/_app/index.html",
       "has": [
         {
