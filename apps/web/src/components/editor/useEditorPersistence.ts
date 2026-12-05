@@ -475,6 +475,13 @@ export function useEditorPersistence({
           updatedAt: result.updatedAt,
         };
       }
+      if (draftRef.current.fileId === submission.fileId) {
+        draftRef.current = {
+          ...draftRef.current,
+          baseRevision: result.revision ?? draftRef.current.baseRevision,
+          baseUpdatedAt: result.updatedAt ?? draftRef.current.baseUpdatedAt,
+        };
+      }
       if (latestFileIdRef.current === submission.fileId) {
         lastSavedContentRef.current = submission.content;
         lastSavedTitleRef.current = submission.title;

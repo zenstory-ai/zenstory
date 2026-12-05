@@ -147,6 +147,7 @@ def test_manual_creation_is_persistently_consumed_before_hard_delete(db_session)
     # Activation FK is independent of the durable initialization record.
     for event in db_session.exec(select(ActivationEvent)).all():
         db_session.delete(event)
+    db_session.flush()
     db_session.delete(manual)
     db_session.commit()
     assert service().initialize_first_work(db_session, user.id).status == "skipped_existing"

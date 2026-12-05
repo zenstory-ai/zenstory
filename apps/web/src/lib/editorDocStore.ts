@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 import type { File } from "../types";
 
 /**
@@ -329,11 +329,16 @@ export function createEditorDocStore(): EditorDocStore {
       const nextMinRev = Math.max(existing.minRevision, nextServerRev ?? 0);
       const savedContent = file.content ?? "";
 
-      // If no queued edits diverged from the saved payload, settle into `clean`;
-      // otherwise keep the newer local draft in `dirty` rebased onto the new revision.
-      const hadExistingDraft = existing.serverFile !== null || existing.phase === "dirty" || existing.phase === "saving";
-      const draftTitle = hadExistingDraft ? existing.draftTitle : file.title;
-      const draftContent = hadExistingDraft ? existing.draftContent : savedContent;
+      // If no tracked local draft diverged from the previous server snapshot, settle
+      // cleanly onto the saved payload; otherwise keep the newer local draft in `dirty`
+      // rebased onto the new revision.
+      const prevServerTitle = existing.serverFile?.title ?? "";
+      const prevServerContent = existing.serverFile?.content ?? "";
+      const hasDivergedDraft =
+        existing.serverFile !== null &&
+        (existing.draftTitle !== prevServerTitle || existing.draftContent !== prevServerContent);
+      const draftTitle = hasDivergedDraft ? existing.draftTitle : file.title;
+      const draftContent = hasDivergedDraft ? existing.draftContent : savedContent;
       const stillDirty = draftTitle !== file.title || draftContent !== savedContent;
 
       return commitRecord({
@@ -499,8 +504,13 @@ export function useEditorDoc(
   fileId: string | null | undefined,
   store: EditorDocStore = editorDocStore,
 ): EditorDocRecord | null {
+  const subscribe = useCallback(
+    (onStoreChange: () => void) =>
+      fileId ? store.subscribeFile(fileId, onStoreChange) : () => {},
+    [fileId, store],
+  );
   return useSyncExternalStore(
-    (onStoreChange) => (fileId ? store.subscribeFile(fileId, onStoreChange) : () => {}),
+    subscribe,
     () => store.getDoc(fileId),
     () => null,
   );

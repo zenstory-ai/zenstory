@@ -94,6 +94,20 @@ describe("editorDocStore FSM & monotonic revision guard", () => {
     expect(store.getDoc("file-a")?.serverRevision).toBe(4);
   });
 
+  it("settles cleanly on recordSaveSuccess when local draft has not diverged from previous serverFile", () => {
+    const store = createEditorDocStore();
+    store.setScope("user-1", "proj-1");
+
+    store.ingestServerFile(makeFile({ id: "file-a", revision: 1, content: "原文 A" }), { adoptDraft: true });
+    store.recordSaveStarted("proj-1", "file-a");
+    store.recordSaveSuccess(makeFile({ id: "file-a", revision: 2, content: "原文 AB" }));
+
+    const doc = store.getDoc("file-a")!;
+    expect(doc.phase).toBe("clean");
+    expect(doc.serverRevision).toBe(2);
+    expect(doc.draftContent).toBe("原文 AB");
+  });
+
   it("handles 409 conflict by advancing serverRevision while preserving local draft and baseRevision", () => {
     const store = createEditorDocStore();
     store.setScope("user-1", "proj-1");
