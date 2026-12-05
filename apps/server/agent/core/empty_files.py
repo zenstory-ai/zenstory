@@ -262,7 +262,7 @@ def _soft_delete_verified_empty_files(
 
 async def settle_empty_files_after_exhaustion(
     agent_type: str | None,
-    english: bool = False,
+    english: str | bool = False,
     *,
     request_context: AgentRequestContext | None = None,
 ) -> dict[str, list[dict[str, str]]]:
@@ -274,10 +274,13 @@ async def settle_empty_files_after_exhaustion(
     """
     if request_context is None:
         return {}
+    from agent.core.author_facing_text import untitled_label
+
+    fallback_untitled = untitled_label(english)
     unfinished: list[dict[str, str]] = []
     for entry in request_context.get_pending_empty_files():
         file_id = str(entry.get("file_id") or entry.get("id") or "")
-        title = str(entry.get("title") or ("Untitled" if english else "未命名"))
+        title = str(entry.get("title") or fallback_untitled)
         body_state = await asyncio.to_thread(
             probe_pending_file_body, file_id, request_context=request_context
         )
