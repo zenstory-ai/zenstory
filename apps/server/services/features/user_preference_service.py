@@ -29,7 +29,9 @@ def get_ui_language(session: Session, user_id: str) -> str | None:
     Uses a savepoint when already inside a transaction so a read failure rolls back
     only this lookup and preserves any outer transaction or row locks (e.g. FOR UPDATE).
     """
-    in_tx = session.in_transaction()
+    if not callable(getattr(session, "get", None)):
+        return None
+    in_tx = bool(callable(getattr(session, "in_transaction", None)) and session.in_transaction())
     try:
         if in_tx:
             with session.begin_nested():
@@ -47,7 +49,7 @@ def get_ui_language(session: Session, user_id: str) -> str | None:
             error_type=type(exc).__name__,
         )
         return None
-    return preference.ui_language if preference else None
+    return preference.ui_language if isinstance(preference, UserPreference) else None
 
 
 def set_ui_language(

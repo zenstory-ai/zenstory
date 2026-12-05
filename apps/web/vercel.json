@@ -230,7 +230,7 @@
       ]
     },
     {
-      "source": "/:path(api(?!/(?:v1/agent/stream|v1/materials/upload|indexnow-key)(?:/|$))(?:/.*)?)",
+      "source": "/:path(api(?!/(?:v1/agent/stream|v1/materials/upload)(?:/|$))(?:/.*)?)",
       "destination": "https://api.zenstory.ai/:path"
     },
     {

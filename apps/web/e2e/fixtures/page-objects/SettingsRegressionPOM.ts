@@ -39,18 +39,17 @@ export class SettingsRegressionPOM extends BasePage {
     return this.page.getByTestId('dashboard-open-settings-button').first();
   }
 
-  private quickLanguageButton(language: SupportedLanguage): Locator {
-    const testId = language === 'zh' ? 'dashboard-quick-language-zh' : 'dashboard-quick-language-en';
-    return this.page.getByTestId(testId).first();
+  private quickLanguageSelect(): Locator {
+    return this.page.getByTestId('dashboard-quick-language-select').first();
   }
 
   async openUserPanel(): Promise<void> {
-    if (await this.quickLanguageButton('zh').isVisible()) {
+    if (await this.quickLanguageSelect().isVisible()) {
       return;
     }
 
     await this.userPanelToggleButton().click();
-    await expect(this.quickLanguageButton('zh')).toBeVisible({ timeout: 5000 });
+    await expect(this.quickLanguageSelect()).toBeVisible({ timeout: 5000 });
   }
 
   async openSettings(): Promise<void> {

@@ -681,8 +681,8 @@ class MessageManager:
                 "- Keep every output consistent with the author's / manuscript's language: chat replies, "
                 "newly created file titles (outlines, character sheets, chapters, notes), file bodies "
                 "(`<file>` blocks, `edit_file` text, `create_file` content), AI memory (`update_project`), "
-                "and concise internal thinking. Never create Chinese filenames (such as 分集大纲 or 第一集) "
-                "or drift into Chinese reasoning/narration on non-Chinese turns, and never switch into a "
+                "and concise internal thinking. Never create Chinese template filenames or chapter/episode headings, "
+                "never drift into Chinese reasoning/narration on non-Chinese turns, and never switch into a "
                 "third language merely because the story's setting or characters are from another country "
                 "(e.g. a Japanese author writing a story set in Korea still wants Japanese unless they ask otherwise).",
                 "- Existing manuscripts keep their own language unless the author asks to translate or switch; "

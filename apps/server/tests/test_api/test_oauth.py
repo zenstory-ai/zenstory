@@ -620,8 +620,9 @@ async def test_google_oauth_login_normalizes_lang_param_in_state(client: AsyncCl
     ("state_extra", "email", "expected_lang"),
     [
         ({"lang": "en-US"}, "oauth_lang_en@example.com", "en"),
+        ({"lang": "ja"}, "oauth_lang_ja@example.com", "ja"),
         ({}, "oauth_lang_none@example.com", None),
-        ({"lang": "ja"}, "oauth_lang_invalid@example.com", None),
+        ({"lang": "de"}, "oauth_lang_invalid@example.com", None),
     ],
 )
 async def test_google_oauth_callback_persists_ui_language_for_new_user(

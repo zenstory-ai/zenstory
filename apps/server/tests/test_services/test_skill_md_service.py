@@ -55,10 +55,17 @@ def test_initialization_and_env_propagation(env, expected_version, expected_base
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("lang", ["zh", "fr", "", "EN", None])
-def test_non_english_languages_default_to_chinese(lang):
+@pytest.mark.parametrize("lang", ["zh", "zh-CN", "zh-TW", "", None])
+def test_chinese_and_empty_languages_return_chinese(lang):
     content = SkillMdService().generate_skill_md(lang=lang)
     assert "小说写作" in content and "## 认证说明" in content
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("lang", ["en", "EN", "id", "ja", "fr"])
+def test_non_chinese_languages_return_english(lang):
+    content = SkillMdService().generate_skill_md(lang=lang)
+    assert "## Authentication" in content and "## 认证说明" not in content
 
 
 @pytest.mark.unit
