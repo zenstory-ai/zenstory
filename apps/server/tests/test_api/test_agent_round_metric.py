@@ -277,6 +277,10 @@ async def test_stream_settlement_persists_round_metric_and_isolates_db_failures(
     assert "event: done" in resp.text
     run_id = resp.headers["X-Agent-Run-ID"]
 
+    from api.agent import wait_for_stream_cleanup
+
+    await wait_for_stream_cleanup(5.0)
+    db_session.expire_all()
     rows = list(db_session.exec(select(AgentRoundMetric).where(AgentRoundMetric.agent_run_id == run_id)).all())
     assert len(rows) == 1
     row = rows[0]
@@ -317,6 +321,7 @@ async def test_stream_settlement_persists_round_metric_and_isolates_db_failures(
         )
     assert resp_fault.status_code == 200
     assert "event: done" in resp_fault.text
+    await wait_for_stream_cleanup(5.0)
 
 
 def test_record_agent_round_metric_is_idempotent_on_duplicate_run_id(db_session: Session):

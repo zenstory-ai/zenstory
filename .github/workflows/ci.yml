@@ -459,6 +459,8 @@ jobs:
 
     - name: Register every production Prefect deployment
       working-directory: apps/server
+      env:
+        DATABASE_URL: postgresql://test:test@localhost:5433/zenstory_test
       run: |
         set -euo pipefail
         prefect server start --host 127.0.0.1 --port 4200 > /tmp/prefect-deploy.log 2>&1 &
