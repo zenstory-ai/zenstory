@@ -15,11 +15,15 @@ export interface EditorDraftSnapshot extends EditorDraftScope {
   schema: typeof EDITOR_DRAFT_RECOVERY_SCHEMA;
   title: string;
   content: string;
+  baseRevision?: number;
   baseUpdatedAt?: string;
   capturedAt: string;
   reason: "chunk-reload" | "page-exit" | "file-deleted";
   /** An unanswered conflict remains a separate copy beside newer edits. */
-  recoveryDraft?: Pick<EditorDraftSnapshot, "title" | "content" | "baseUpdatedAt" | "capturedAt">;
+  recoveryDraft?: Pick<
+    EditorDraftSnapshot,
+    "title" | "content" | "baseRevision" | "baseUpdatedAt" | "capturedAt"
+  >;
 }
 
 interface DraftStorage {
@@ -31,6 +35,7 @@ interface DraftStorage {
 interface ServerDraftState {
   title: string;
   content: string;
+  revision?: number;
   updatedAt?: string;
 }
 
@@ -51,6 +56,7 @@ export function createEditorDraftSnapshot(
   draft: EditorDraftScope & {
     title: string;
     content: string;
+    baseRevision?: number;
     baseUpdatedAt?: string;
     capturedAt?: string;
     reason?: EditorDraftSnapshot["reason"];
@@ -64,11 +70,18 @@ export function createEditorDraftSnapshot(
     fileId: draft.fileId,
     title: draft.title,
     content: draft.content,
+    ...(typeof draft.baseRevision === "number" && Number.isInteger(draft.baseRevision) && draft.baseRevision >= 1
+      ? { baseRevision: draft.baseRevision }
+      : {}),
     baseUpdatedAt: draft.baseUpdatedAt,
     capturedAt: draft.capturedAt ?? new Date().toISOString(),
     reason: draft.reason ?? "chunk-reload",
     ...(draft.recoveryDraft ? { recoveryDraft: draft.recoveryDraft } : {}),
   };
+}
+
+function isOptionalPositiveInt(value: unknown): boolean {
+  return value === undefined || (typeof value === "number" && Number.isInteger(value) && value >= 1);
 }
 
 function isSnapshotForScope(value: unknown, scope: EditorDraftScope): value is EditorDraftSnapshot {
@@ -80,12 +93,14 @@ function isSnapshotForScope(value: unknown, scope: EditorDraftScope): value is E
     && snapshot.fileId === scope.fileId
     && typeof snapshot.title === "string"
     && typeof snapshot.content === "string"
+    && isOptionalPositiveInt(snapshot.baseRevision)
     && (snapshot.baseUpdatedAt === undefined || typeof snapshot.baseUpdatedAt === "string")
     && (snapshot.recoveryDraft === undefined || (
       snapshot.recoveryDraft !== null && typeof snapshot.recoveryDraft === "object"
       && typeof snapshot.recoveryDraft.title === "string"
       && typeof snapshot.recoveryDraft.content === "string"
       && typeof snapshot.recoveryDraft.capturedAt === "string"
+      && isOptionalPositiveInt(snapshot.recoveryDraft.baseRevision)
       && (snapshot.recoveryDraft.baseUpdatedAt === undefined || typeof snapshot.recoveryDraft.baseUpdatedAt === "string")
     ))
     && typeof snapshot.capturedAt === "string"
@@ -167,6 +182,16 @@ export function resolveEditorDraftRecovery(
 ): EditorDraftRecoveryResolution {
   if (snapshot.title === server.title && snapshot.content === server.content) {
     return "identical";
+  }
+  if (
+    typeof snapshot.baseRevision === "number"
+    && Number.isInteger(snapshot.baseRevision)
+    && snapshot.baseRevision >= 1
+    && typeof server.revision === "number"
+    && Number.isInteger(server.revision)
+    && server.revision >= 1
+  ) {
+    return snapshot.baseRevision === server.revision ? "recover" : "conflict";
   }
   if (
     typeof snapshot.baseUpdatedAt === "string"

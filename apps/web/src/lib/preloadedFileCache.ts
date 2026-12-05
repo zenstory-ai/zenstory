@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { File } from "../types";
+import { editorDocStore } from "./editorDocStore";
 import { isFileRemoved } from "./fileRemovalEvents";
 
 /**
@@ -74,6 +75,7 @@ export function seedPreloadedFile(
   if (!queryClient || !hasCompleteFilePayload(file)) return;
   if (file.project_id !== projectId) return;
   if (isFileRemoved(projectId, file.id)) return;
+  if (editorDocStore.isStaleSnapshot(projectId, file)) return;
   if (expectedEpoch !== undefined && getPreloadedFileEpoch(projectId, file.id) !== expectedEpoch) {
     return;
   }
@@ -105,7 +107,8 @@ export function peekPreloadedFile(
     now - entry.fetchedAt > PRELOADED_FILE_MAX_AGE_MS ||
     entry.file.id !== fileId ||
     entry.file.project_id !== projectId ||
-    !hasCompleteFilePayload(entry.file)
+    !hasCompleteFilePayload(entry.file) ||
+    editorDocStore.isStaleSnapshot(projectId, entry.file)
   ) {
     queryClient.removeQueries({ queryKey: key, exact: true });
     return null;

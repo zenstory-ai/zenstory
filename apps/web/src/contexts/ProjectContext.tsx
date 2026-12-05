@@ -11,6 +11,7 @@ import {
   invalidatePreloadedFile,
   invalidatePreloadedProjectFiles,
 } from '../lib/preloadedFileCache';
+import { editorDocStore } from '../lib/editorDocStore';
 import {
   getCachedDiffReviewModule,
   loadDiffReviewModule,
@@ -261,7 +262,11 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
 
   // Trigger editor refresh (called when file is edited by AI)
   const triggerEditorRefresh = useCallback((fileId: string) => {
-    invalidatePreloadedFile(queryClient, authUserIdRef.current, currentProjectIdRef.current, fileId);
+    const projectId = currentProjectIdRef.current;
+    if (projectId) {
+      editorDocStore.markMutationFloor(projectId, fileId);
+    }
+    invalidatePreloadedFile(queryClient, authUserIdRef.current, projectId, fileId);
     rearmAiFileOpened(user?.id ?? null, fileId);
     setLastEditedFileId(fileId);
     setEditorRefreshVersion(v => v + 1);
@@ -269,7 +274,11 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
 
   // Start file streaming (called when file_created event received)
   const startFileStreaming = useCallback((fileId: string) => {
-    invalidatePreloadedFile(queryClient, authUserIdRef.current, currentProjectIdRef.current, fileId);
+    const projectId = currentProjectIdRef.current;
+    if (projectId) {
+      editorDocStore.startStreaming(projectId, fileId, '');
+    }
+    invalidatePreloadedFile(queryClient, authUserIdRef.current, projectId, fileId);
     const current = streamingFileIdRef.current;
 
     // If we already started streaming for this file (e.g. content arrived first), don't reset.
@@ -318,7 +327,12 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
 
   // Finish file streaming - clears streaming state
   const finishFileStreaming = useCallback((fileId: string): void => {
-    invalidatePreloadedFile(queryClient, authUserIdRef.current, currentProjectIdRef.current, fileId);
+    const projectId = currentProjectIdRef.current;
+    if (projectId) {
+      editorDocStore.endStreaming(projectId, fileId);
+      editorDocStore.markMutationFloor(projectId, fileId);
+    }
+    invalidatePreloadedFile(queryClient, authUserIdRef.current, projectId, fileId);
     const current = streamingFileIdRef.current;
     logger.log(`[Stream] Finishing stream for file ${fileId}`);
 
@@ -483,6 +497,7 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
     // 注意必须先比对 previousProjectId：loadProjects 在初始化时会用当前 id
     // 再调一次本函数，无差别重置会把正在进行的流式写入误伤掉。
     if (previousProjectId !== projectId) {
+      editorDocStore.setScope(authUserIdRef.current, projectId);
       setSelectedItem(null);
       clearTransientWorkspaceState();
     }
@@ -508,6 +523,7 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
       setProjects([]);
       setCurrentProjectIdState(null);
       currentProjectIdRef.current = null;
+      editorDocStore.reset();
       setLoading(false);
       return;
     }
@@ -527,6 +543,7 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
       // on initial mount (previousOwnerId === null), child route effects may already
       // have selected the route project and SWR-hydrated initial file.
       if (previousOwnerId !== null) {
+        editorDocStore.setScope(requestedUserId, null);
         setProjects([]);
         setCurrentProjectIdState(null);
         currentProjectIdRef.current = null;

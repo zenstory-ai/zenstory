@@ -57,6 +57,8 @@ export interface File {
   parent_id: string | null;
   order: number;
   file_metadata: string | null; // JSON string
+  /** Monotonic server optimistic-concurrency revision (>= 1 when provided by backend). */
+  revision?: number;
   created_at: string;
   updated_at: string;
   /**
@@ -90,6 +92,7 @@ export interface FileTreeNode {
   file_type: string;
   parent_id: string | null;
   order: number;
+  revision?: number;
   content?: string;
   metadata: Record<string, unknown> | null;
   children: FileTreeNode[];
@@ -393,6 +396,8 @@ export interface RollbackResponse {
   version_quota_exceeded: boolean;
   /** The chat edit card this undo came from was marked undone (absent on older servers). */
   undo_recorded?: boolean;
+  /** New monotonic file revision after rollback (absent on older servers). */
+  revision?: number | null;
 }
 
 /** Immutable provenance required to undo one specific AI file edit. */

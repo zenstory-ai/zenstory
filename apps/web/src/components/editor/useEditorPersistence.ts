@@ -21,6 +21,7 @@ interface UseEditorPersistenceOptions {
   userId?: string;
   fileId?: string;
   projectId?: string;
+  baseRevision?: number;
   baseUpdatedAt?: string;
   savedContent?: string;
   title: string;
@@ -31,7 +32,12 @@ interface UseEditorPersistenceOptions {
   onHistoryRestore?: () => Promise<void>;
   onFlushReady?: (flush: (() => Promise<SaveOutcome>) | null) => void;
   serverBaseline?: EditorServerBaseline;
-  getReviewLeaveDraft?: () => { title: string; content: string; baseUpdatedAt?: string } | null;
+  getReviewLeaveDraft?: () => {
+    title: string;
+    content: string;
+    baseRevision?: number;
+    baseUpdatedAt?: string;
+  } | null;
   isStreaming: boolean;
   isAiEditing: boolean;
   isReviewMode: boolean;
@@ -46,6 +52,7 @@ export function useEditorPersistence({
   userId,
   fileId,
   projectId,
+  baseRevision,
   baseUpdatedAt,
   savedContent,
   title,
@@ -89,6 +96,7 @@ export function useEditorPersistence({
     async () => "failed"
   );
   const latestFileIdRef = useRef<string | undefined>(fileId);
+  const latestBaseRevisionRef = useRef(baseRevision);
   const latestBaseUpdatedAtRef = useRef(baseUpdatedAt);
   const dirtyRef = useRef(false);
   const pendingSaveCountRef = useRef(0);
@@ -97,12 +105,13 @@ export function useEditorPersistence({
     fileId: string | undefined;
     title: string;
     content: string;
+    baseRevision: number | undefined;
     baseUpdatedAt: string | undefined;
     promise: Promise<SaveOutcome>;
   } | null>(null);
-  const draftRef = useRef({ fileId, title, content, baseUpdatedAt });
+  const draftRef = useRef({ fileId, title, content, baseRevision, baseUpdatedAt });
   // Only clean boundaries or this queue's confirmed PUT advance the draft token.
-  const persistedBaseRef = useRef({ fileId, updatedAt: baseUpdatedAt });
+  const persistedBaseRef = useRef({ fileId, revision: baseRevision, updatedAt: baseUpdatedAt });
   const isMountedRef = useRef(true);
   const suppressRecoveredAutoSaveRef = useRef(false);
   const appliedRecoveryRef = useRef<string | null>(null);
@@ -112,16 +121,17 @@ export function useEditorPersistence({
   const draftScopeRef = useRef({ userId, projectId });
   draftScopeRef.current = { userId, projectId };
   latestFileIdRef.current = fileId;
+  latestBaseRevisionRef.current = baseRevision;
   latestBaseUpdatedAtRef.current = baseUpdatedAt;
   const reviewLeaveDraftRef = useRef(getReviewLeaveDraft);
   reviewLeaveDraftRef.current = getReviewLeaveDraft;
 
   useEffect(() => {
     if (!dirtyRef.current && draftRef.current.fileId === fileId) {
-      draftRef.current = { fileId, title, content, baseUpdatedAt };
-      persistedBaseRef.current = { fileId, updatedAt: baseUpdatedAt };
+      draftRef.current = { fileId, title, content, baseRevision, baseUpdatedAt };
+      persistedBaseRef.current = { fileId, revision: baseRevision, updatedAt: baseUpdatedAt };
     }
-  }, [fileId, title, content, baseUpdatedAt]);
+  }, [fileId, title, content, baseRevision, baseUpdatedAt]);
 
   const appliedServerBaselineRef = useRef(serverBaseline?.version ?? 0);
   useEffect(() => {
@@ -137,11 +147,16 @@ export function useEditorPersistence({
     // 或把 AI 写的字算成作者新增的字数。
     lastSavedContentRef.current = serverBaseline.content;
     lastSavedTitleRef.current = serverBaseline.title;
-    persistedBaseRef.current = { fileId, updatedAt: serverBaseline.updatedAt };
+    persistedBaseRef.current = {
+      fileId,
+      revision: serverBaseline.revision,
+      updatedAt: serverBaseline.updatedAt,
+    };
     draftRef.current = {
       fileId,
       title: latestTitleRef.current,
       content: latestContentRef.current,
+      baseRevision: serverBaseline.revision,
       baseUpdatedAt: serverBaseline.updatedAt,
     };
     pendingBaselineSyncRef.current = false;
@@ -182,6 +197,7 @@ export function useEditorPersistence({
           fileId,
           title: currentDraft.title,
           content: currentDraft.content,
+          baseRevision: currentDraft.baseRevision,
           baseUpdatedAt: currentDraft.baseUpdatedAt,
           reason,
         })
@@ -227,10 +243,15 @@ export function useEditorPersistence({
       fileId,
       title: latestTitleRef.current,
       content: latestContentRef.current,
+      baseRevision: latestBaseRevisionRef.current,
       baseUpdatedAt: latestBaseUpdatedAtRef.current,
     };
 
-    persistedBaseRef.current = { fileId, updatedAt: latestBaseUpdatedAtRef.current };
+    persistedBaseRef.current = {
+      fileId,
+      revision: latestBaseRevisionRef.current,
+      updatedAt: latestBaseUpdatedAtRef.current,
+    };
     // Reset save/dirty state for the new file and sync baseline on first content load.
     setIsDirty(false);
     dirtyRef.current = false;
@@ -253,8 +274,8 @@ export function useEditorPersistence({
       appliedRecoveryRef.current = null;
       lastSavedTitleRef.current = title;
       lastSavedContentRef.current = content;
-      draftRef.current = { fileId, title, content, baseUpdatedAt };
-      persistedBaseRef.current = { fileId, updatedAt: baseUpdatedAt };
+      draftRef.current = { fileId, title, content, baseRevision, baseUpdatedAt };
+      persistedBaseRef.current = { fileId, revision: baseRevision, updatedAt: baseUpdatedAt };
       suppressRecoveredAutoSaveRef.current = false;
       dirtyRef.current = false;
       setIsDirty(false);
@@ -265,13 +286,13 @@ export function useEditorPersistence({
     appliedRecoveryRef.current = recoveryKey;
     lastSavedTitleRef.current = recoveredDraft.serverTitle;
     lastSavedContentRef.current = recoveredDraft.serverContent;
-    draftRef.current = { fileId, title, content, baseUpdatedAt };
-    persistedBaseRef.current = { fileId, updatedAt: baseUpdatedAt };
+    draftRef.current = { fileId, title, content, baseRevision, baseUpdatedAt };
+    persistedBaseRef.current = { fileId, revision: baseRevision, updatedAt: baseUpdatedAt };
     pendingBaselineSyncRef.current = false;
     suppressRecoveredAutoSaveRef.current = true;
     dirtyRef.current = true;
     setIsDirty(true);
-  }, [recoveredDraft, fileId, title, content, baseUpdatedAt]);
+  }, [recoveredDraft, fileId, title, content, baseRevision, baseUpdatedAt]);
 
   // Some file switches load content asynchronously after fileId changes.
   // Sync baseline once when the new content arrives so dirty/version diff is correct.
@@ -292,8 +313,8 @@ export function useEditorPersistence({
     lastSavedTitleRef.current = title;
     pendingBaselineSyncRef.current = false;
     pendingHistoryRestoreTokenRef.current = null;
-    persistedBaseRef.current = { fileId, updatedAt: baseUpdatedAt };
-  }, [content, title, fileId, isDirty, baseUpdatedAt]);
+    persistedBaseRef.current = { fileId, revision: baseRevision, updatedAt: baseUpdatedAt };
+  }, [content, title, fileId, isDirty, baseRevision, baseUpdatedAt]);
 
   // Re-adjust textarea height and sync baseline when exiting review mode
   const prevReviewModeRef = useRef(isReviewMode);
@@ -314,8 +335,8 @@ export function useEditorPersistence({
         lastSavedContentRef.current = content;
         lastSavedTitleRef.current = title;
         dirtyRef.current = false;
-        persistedBaseRef.current = { fileId, updatedAt: baseUpdatedAt };
-        draftRef.current = { fileId, title, content, baseUpdatedAt };
+        persistedBaseRef.current = { fileId, revision: baseRevision, updatedAt: baseUpdatedAt };
+        draftRef.current = { fileId, title, content, baseRevision, baseUpdatedAt };
         setIsDirty(false);
         setLastSaved(new Date());
       }
@@ -330,6 +351,7 @@ export function useEditorPersistence({
     fileId,
     title,
     content,
+    baseRevision,
     baseUpdatedAt,
     savedContent,
     onReviewExitHeightAdjust,
@@ -385,6 +407,10 @@ export function useEditorPersistence({
     // Retain the old-file baseline when a switch flushes its immutable draft.
     const queuedBaselineContent = lastSavedContentRef.current;
     const queuedBaselineTitle = lastSavedTitleRef.current;
+    const queuedBaseRevision =
+      persistedBaseRef.current.fileId === draft.fileId
+        ? persistedBaseRef.current.revision
+        : draft.baseRevision;
     const queuedBaseUpdatedAt =
       persistedBaseRef.current.fileId === draft.fileId
         ? persistedBaseRef.current.updatedAt
@@ -395,6 +421,7 @@ export function useEditorPersistence({
       activeSave.fileId === draft.fileId &&
       activeSave.title === draft.title &&
       activeSave.content === draft.content &&
+      activeSave.baseRevision === draft.baseRevision &&
       activeSave.baseUpdatedAt === draft.baseUpdatedAt
     ) {
       return activeSave.promise;
@@ -422,6 +449,10 @@ export function useEditorPersistence({
         ...draft,
         previousTitle,
         versionIntent,
+        baseRevision:
+          persistedBaseRef.current.fileId === draft.fileId
+            ? persistedBaseRef.current.revision
+            : queuedBaseRevision,
         baseUpdatedAt:
           persistedBaseRef.current.fileId === draft.fileId
             ? persistedBaseRef.current.updatedAt
@@ -436,7 +467,11 @@ export function useEditorPersistence({
       }
 
       if (persistedBaseRef.current.fileId === submission.fileId) {
-        persistedBaseRef.current = { fileId: submission.fileId, updatedAt: result.updatedAt };
+        persistedBaseRef.current = {
+          fileId: submission.fileId,
+          revision: result.revision ?? persistedBaseRef.current.revision,
+          updatedAt: result.updatedAt,
+        };
       }
       if (latestFileIdRef.current === submission.fileId) {
         lastSavedContentRef.current = submission.content;
@@ -466,6 +501,7 @@ export function useEditorPersistence({
       fileId: draft.fileId,
       title: draft.title,
       content: draft.content,
+      baseRevision: draft.baseRevision,
       baseUpdatedAt: draft.baseUpdatedAt,
       promise: Promise.resolve("failed" as SaveOutcome),
     };
@@ -520,6 +556,7 @@ export function useEditorPersistence({
             fileId: draft.fileId,
             title: draft.title,
             content: draft.content,
+            baseRevision: draft.baseRevision,
             baseUpdatedAt: draft.baseUpdatedAt,
             reason: "page-exit",
           })

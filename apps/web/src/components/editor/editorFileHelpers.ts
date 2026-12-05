@@ -51,6 +51,7 @@ export interface ServerBaselineState {
   fileId: string;
   title: string;
   content: string;
+  revision?: number;
   updatedAt?: string;
 }
 
