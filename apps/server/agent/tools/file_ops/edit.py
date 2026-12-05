@@ -97,14 +97,15 @@ BATCH_REPLACE_SNIPPET_CONTEXT_CHARS = 35
 # Failure-only paragraph/line-number prefix stripping (minimax-code edit-line-number-retry safety contract).
 # Uses `[ \t]*` after `]` instead of `\s*` so Chinese full-width indentation (`\u3000\u3000`) is preserved.
 _PARAGRAPH_MARKER_PREFIX_RE = re.compile(
-    r"^(?:\[P\d+(?:\s*·\s*\d+(?:字|w))?\][ \t]*|[ \t]*\d+→)"
+    r"^(?:\[P\d+(?:\s*·\s*(?:\d+(?:字|w)|start_char=\d+))?\][ \t]*|[ \t]*\d+→)"
 )
 
-# Exact prefix emitted by `content_range.format_paragraph_stats`: `[P01 · 84字] ` or `[P01 · 84w] `.
+# Exact prefix emitted by `content_range.format_paragraph_stats` (`[P01 · 84字] ` / `[P01 · 84w] `)
+# or large-file suggestion locations (`[P130 · start_char=12345] `).
 # Intentionally does NOT match authentic prose markers like `[P1]`, `[P05]`, `[P05 备注]`,
 # and only consumes the single ASCII space after `]` so Chinese full-width indent `\u3000\u3000` survives.
-_PARAGRAPH_STATS_MARKER_LINE_RE = re.compile(r"^\[P\d+ · \d+(?:字|w)\] ")
-_PARAGRAPH_STATS_MARKER_CONTAINS_RE = re.compile(r"\[P\d+ · \d+(?:字|w)\] ")
+_PARAGRAPH_STATS_MARKER_LINE_RE = re.compile(r"^\[P\d+ · (?:\d+(?:字|w)|start_char=\d+)\] ")
+_PARAGRAPH_STATS_MARKER_CONTAINS_RE = re.compile(r"\[P\d+ · (?:\d+(?:字|w)|start_char=\d+)\] ")
 
 
 def _all_non_empty_lines_have_marker_prefix(text: str) -> bool:
@@ -701,6 +702,22 @@ def _crlf_hint_if_applicable(content: str, pattern: str) -> str:
     return ""
 
 
+_LARGE_FILE_LOCATION_HINT_CHARS = 10_000
+
+
+def _is_orphan_dollar_text_edit(edit: Any) -> bool:
+    """Detect MiniMax XML-bridge orphan ``{"$text": "..."}`` list items inside ``edits``."""
+    return isinstance(edit, dict) and set(edit.keys()) == {"$text"}
+
+
+def _orphan_dollar_text_error(edit_index: int) -> EditFileError:
+    return EditFileError(
+        f"Edit {edit_index}: 检测到孤立的 $text 元素（参数结构错位），"
+        "请将完整修改写成 {op, anchor, text} 或 {op, old, new} 对象放入 edits 数组。",
+        error_type=EDIT_ERROR_INVALID_EDIT,
+    )
+
+
 def _exact_miss_candidates(content: str, pattern: str, ignore_punct_whitespace: bool) -> str:
     """Bounded similar-paragraph candidates for a strict ``exact_normalized`` miss.
 
@@ -710,6 +727,7 @@ def _exact_miss_candidates(content: str, pattern: str, ignore_punct_whitespace: 
         content,
         pattern,
         ignore_punct_whitespace=ignore_punct_whitespace,
+        include_locations=len(content) > _LARGE_FILE_LOCATION_HINT_CHARS,
     )
     if not suggestions:
         return ""
@@ -1526,6 +1544,8 @@ class FileEditor:
                 # op 缺失时不按 position 等字样猜编辑类型。只有 old + new、没有 anchor / text 这一种字段
                 # 形状只可能是 replace，照 replace 执行并留告警；其余缺 op 的组合报缺 op，让模型带上 op 重发。
                 if not op:
+                    if _is_orphan_dollar_text_edit(edit):
+                        raise _orphan_dollar_text_error(i)
                     # Ignore completely empty edits (common trailing null/empty item)
                     if not any(v for v in edit.values() if v not in (None, "", [], {})):
                         warnings.append(f"Edit {i}: empty edit ignored")
@@ -2574,6 +2594,8 @@ class FileEditor:
         allow_approx_with_marker_prefix: bool,
     ) -> tuple[str, bool]:
         """Execute one edit attempt. Returns ``(new_content, already_matched_noop)``."""
+        if _is_orphan_dollar_text_edit(active_edit):
+            raise _orphan_dollar_text_error(edit_index)
         old_field = active_edit.get("old")
         if (
             op == "replace"
@@ -3376,7 +3398,7 @@ class FileEditor:
                     if occurrence is not None and occurrence != 1:
                         raise EditFileError(
                             f"Edit {edit_index}: 近似匹配只找到 1 处，"
-                            f"occurrence out of range (1..1)"
+                            "occurrence out of range (1..1)；请去掉 occurrence 或改为 occurrence=1"
                         )
                     # 近似匹配同样在去标点的归一化空间里比较，边缘标点要一并纳入。
                     start, end = self._extend_fuzzy_span(
@@ -3419,6 +3441,7 @@ class FileEditor:
                     content,
                     old_text,
                     ignore_punct_whitespace=ignore_punct_whitespace,
+                    include_locations=len(content) > _LARGE_FILE_LOCATION_HINT_CHARS,
                 )
                 raise _not_found(
                     f"Edit {edit_index}: 找不到要替换的原文片段。"
@@ -3741,7 +3764,7 @@ class FileEditor:
                 if occurrence is not None and occurrence != 1:
                     raise ValueError(
                         f"Edit {edit_index}: 近似匹配只找到 1 处锚点，"
-                        f"occurrence out of range (1..1)"
+                        "occurrence out of range (1..1)；请去掉 occurrence 或改为 occurrence=1"
                     )
                 if after:
                     # 锚点以句号/引号收尾时，插入点要越过原文对应的标点，不能插在「冷」和「。」之间。
@@ -3775,7 +3798,7 @@ class FileEditor:
                 if occurrence is not None and occurrence != 1:
                     raise ValueError(
                         f"Edit {edit_index}: 段落兜底只找到 1 处锚点，"
-                        f"occurrence out of range (1..1)"
+                        "occurrence out of range (1..1)；请去掉 occurrence 或改为 occurrence=1"
                     )
                 # fuzzy_paragraph 是「最像的整段」而不是逐字命中，必须把
                 # 置信度与兜底性质写进详情，否则模型只看到 match_count=1，
@@ -3792,6 +3815,7 @@ class FileEditor:
             content,
             anchor,
             ignore_punct_whitespace=ignore_punct_whitespace,
+            include_locations=len(content) > _LARGE_FILE_LOCATION_HINT_CHARS,
         )
         raise _not_found(
             f"Edit {edit_index}: 找不到插入锚点。"
@@ -3994,7 +4018,7 @@ class FileEditor:
                     if occurrence is not None and occurrence != 1:
                         raise EditFileError(
                             f"Edit {edit_index}: 近似匹配只找到 1 处，"
-                            f"occurrence out of range (1..1)"
+                            "occurrence out of range (1..1)；请去掉 occurrence 或改为 occurrence=1"
                         )
                     start, end = self._extend_fuzzy_span(content, start, end, old_text)
                     self._check_approximate_edges(
@@ -4024,6 +4048,7 @@ class FileEditor:
                     content,
                     old_text,
                     ignore_punct_whitespace=ignore_punct_whitespace,
+                    include_locations=len(content) > _LARGE_FILE_LOCATION_HINT_CHARS,
                 )
                 raise _not_found(
                     f"Edit {edit_index}: 找不到要删除的原文片段。"

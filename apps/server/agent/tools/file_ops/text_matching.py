@@ -247,13 +247,14 @@ def _block_similarity(norm_pattern: str, norm_block: str) -> float:
     """段落级相似度：带长度比约束的包含捷径 + SequenceMatcher 兜底。
 
     包含关系只有在两段长度接近时才视为「同一段」（0.999）；长度悬殊时退回
-    SequenceMatcher，其比值天然会因长度差惩罚短块，短标题不会再冒充目标段落。
+    SequenceMatcher（禁用 autojunk，避免 >=200 字符的外文/高频字文本被误判为垃圾字符），
+    其比值天然会因长度差惩罚短块，短标题不会再冒充目标段落。
     """
     if (norm_pattern in norm_block or norm_block in norm_pattern) and _length_ratio_ok(
         norm_pattern, norm_block
     ):
         return 0.999
-    return SequenceMatcher(None, norm_pattern, norm_block).ratio()
+    return SequenceMatcher(None, norm_pattern, norm_block, autojunk=False).ratio()
 
 
 def normalize_for_fuzzy_match(
@@ -594,11 +595,11 @@ def _full_approximate_scan(
     pattern_char_set = set(norm_pattern)
     min_common = len(pattern_char_set) * 0.5
 
-    # Reuse a single SequenceMatcher with a fixed second sequence so its
-    # autojunk/b2j index is built once instead of per-window, and gate the
-    # expensive ratio() behind the cheap real_quick_ratio()/quick_ratio()
-    # upper bounds.
-    matcher = SequenceMatcher(None)
+    # Reuse a single SequenceMatcher with a fixed second sequence so its b2j index is
+    # built once instead of per-window, disable autojunk (on >=200-char Latin/multilingual
+    # normalized passages autojunk marks nearly the entire alphabet as junk and collapses
+    # ratio() below 0.3), and gate ratio() behind real_quick_ratio()/quick_ratio().
+    matcher = SequenceMatcher(None, autojunk=False)
     matcher.set_seq2(norm_pattern)
 
     # Collect every window at/above the similarity threshold, then decide the best
@@ -740,7 +741,7 @@ def _seeded_approximate_scan(
         for start, end in spans:
             if not window_min <= end - start <= window_max:
                 continue
-            score = SequenceMatcher(None, norm_content[start:end], norm_pattern).ratio()
+            score = SequenceMatcher(None, norm_content[start:end], norm_pattern, autojunk=False).ratio()
             if score < min_similarity:
                 continue
             if break_prefix and break_prefix[end] - break_prefix[start + 1] > allowed_breaks:
@@ -962,12 +963,151 @@ def build_span_previews(
 # 段落按任意连续换行切分：只用单个换行分段的文件（网文常见）也要逐段比较，
 # 不能整篇当成一段。
 _PARAGRAPH_BREAKS = re.compile(r"\n+")
+_PARAGRAPH_SPAN_RE = re.compile(r"[^\n]+")
 # 候选片段的相似度下限：低于它的段落与 old/anchor 无关，列出来只会误导模型。
 _SUGGEST_MIN_SCORE = 0.3
+# 短锚点落在大段落内部时的最小归一化长度（仅用于只读候选提示，绝不自动套用）。
+_SUGGEST_SUBSTRING_MIN_LEN = 6
+# 候选检索与唯一段落兜底的墙钟超时与单次 SequenceMatcher 比较长度上限，
+# 避免在超长多语种文本上因 autojunk=False 的 O(N*P) 退化阻塞事件循环。
+_SUGGEST_MAX_SECONDS = 0.25
+_SUGGEST_MAX_COMPARE_CHARS = 320
+_UNIQUE_LINE_MAX_SECONDS = 0.35
+
+# 轻量零依赖繁体→简体常用字折叠表（每项严格为 2 字「繁简」对，避免错位）：
+# 仅用于只读候选片段检索（suggest_similar_lines），绝不改变精确/模糊写入匹配，
+# 防止误改作者有意的繁简替换。
+_TRAD_TO_SIMP_TOKENS = (
+    "萬万 與与 醜丑 專专 業业 叢丛 東东 絲丝 丟丢 兩两 嚴严 喪丧 個个 臨临 為为 麗丽 舉举 義义 "
+    "烏乌 樂乐 喬乔 習习 鄉乡 書书 買买 亂乱 爭争 於于 虧亏 雲云 亞亚 產产 畝亩 親亲 億亿 僅仅 "
+    "從从 倉仓 儀仪 們们 價价 眾众 優优 夥伙 會会 傘伞 偉伟 傳传 傷伤 倫伦 偽伪 體体 餘余 來来 "
+    "俠侠 侶侣 側侧 偵侦 償偿 儲储 兒儿 兌兑 黨党 蘭兰 關关 興兴 養养 內内 岡冈 冊册 寫写 軍军 "
+    "農农 沖冲 決决 況况 凍冻 淨净 準准 減减 湊凑 幾几 鳳凤 憑凭 凱凯 擊击 劃划 劉刘 則则 剛刚 "
+    "創创 刪删 別别 劑剂 劍剑 剝剥 劇剧 勸劝 辦办 務务 動动 勵励 勁劲 勞劳 勢势 勳勋 匯汇 區区 "
+    "醫医 華华 協协 單单 賣卖 衛卫 卻却 廠厂 廳厅 歷历 厲厉 壓压 厭厌 廁厕 廂厢 廈厦 廚厨 縣县 "
+    "參参 雙双 發发 變变 敘叙 疊叠 葉叶 號号 嘆叹 嚇吓 呂吕 嗎吗 噸吨 聽听 啟启 吳吴 吶呐 嘔呕 "
+    "員员 嗆呛 嗚呜 喚唤 啞哑 問问 團团 園园 國国 圍围 圖图 圓圆 聖圣 場场 塊块 堅坚 壇坛 壩坝 "
+    "墳坟 墜坠 墮堕 牆墙 壘垒 壞坏 壟垄 壯壮 聲声 處处 備备 復复 夠够 頭头 誇夸 夾夹 奪夺 奮奋 "
+    "獎奖 奧奥 妝妆 婦妇 媽妈 娛娱 嬌娇 學学 寧宁 寶宝 實实 審审 寬宽 寵宠 將将 尊尊 尋寻 對对 "
+    "導导 層层 屆届 屬属 歲岁 豈岂 崗岗 島岛 峽峡 嶽岳 嶺岭 嶼屿 巔巅 鞏巩 幣币 帥帅 師师 帳帐 "
+    "帶带 幫帮 幹干 並并 廣广 莊庄 慶庆 廬庐 庫库 應应 廟庙 龐庞 廢废 開开 異异 棄弃 張张 彌弥 "
+    "彎弯 彈弹 強强 歸归 當当 錄录 彥彦 徹彻 徑径 憶忆 憂忧 態态 慘惨 慚惭 慣惯 慮虑 憲宪 憾憾 "
+    "懶懒 懷怀 懸悬 懼惧 戀恋 戲戏 戰战 戶户 執执 擴扩 掃扫 揚扬 擾扰 撫抚 拋抛 擬拟 擁拥 攔拦 "
+    "擰拧 撥拨 擇择 掛挂 挾挟 捆捆 損损 撿捡 換换 據据 捲卷 撐撑 撤撤 撲扑 擋挡 擠挤 擺摆 攜携 "
+    "攝摄 攢攒 攤摊 數数 敵敌 齋斋 斷断 舊旧 時时 晉晋 曬晒 曉晓 暫暂 暢畅 曆历 曇昙 曠旷 術术 "
+    "殺杀 雜杂 權权 條条 楊杨 傑杰 極极 構构 槍枪 楓枫 標标 棧栈 棟栋 欄栏 樹树 樣样 檔档 橋桥 "
+    "槳桨 樁桩 夢梦 檢检 棲栖 業业 榮荣 樓楼 樞枢 橫横 櫃柜 檻槛 歡欢 歐欧 歎叹 殘残 殼壳 毀毁 "
+    "氣气 漢汉 湯汤 溝沟 淚泪 淺浅 測测 濟济 渾浑 濃浓 淨净 淪沦 淵渊 漸渐 漁渔 滲渗 溫温 湧涌 "
+    "濕湿 滅灭 滾滚 滯滞 滿满 濾滤 濫滥 濱滨 灘滩 漲涨 潔洁 潛潜 潤润 潰溃 澀涩 澆浇 澤泽 濁浊 "
+    "濤涛 濺溅 瀉泻 灑洒 灣湾 燈灯 靈灵 災灾 燦灿 爐炉 點点 煩烦 燒烧 熱热 煙烟 燙烫 營营 燭烛 "
+    "爛烂 爭争 愛爱 爺爷 犧牺 狀状 獨独 狹狭 豬猪 貓猫 獻献 猶犹 獄狱 獅狮 獲获 獵猎 獸兽 環环 "
+    "現现 瑣琐 瑤瑶 瑪玛 瓊琼 產产 電电 畫画 異异 療疗 瘋疯 癱瘫 皺皱 盡尽 監监 盤盘 盧卢 著着 "
+    "睜睁 瞞瞒 瞭了 礦矿 碼码 磚砖 確确 碩硕 礎础 礙碍 禮礼 禦御 稅税 種种 稱称 穀谷 積积 穩稳 "
+    "窮穷 窯窑 窺窥 竄窜 競竞 筆笔 簽签 簡简 築筑 節节 範范 篤笃 篩筛 籠笼 籌筹 籃篮 類类 糧粮 "
+    "糾纠 紅红 約约 級级 紀纪 純纯 紙纸 紛纷 緊紧 細细 紳绅 紹绍 終终 組组 結结 絕绝 絞绞 絡络 "
+    "給给 統统 經经 綁绑 綜综 綠绿 維维 綱纲 網网 綿绵 緒绪 線线 緣缘 編编 緩缓 緬缅 緯纬 練练 "
+    "縛缚 縮缩 縱纵 總总 績绩 繁繁 織织 繞绕 繪绘 繳缴 繼继 續续 纏缠 纖纤 纜缆 羅罗 罰罚 罵骂 "
+    "罷罢 義义 聯联 聰聪 職职 脫脱 臉脸 臘腊 腦脑 腫肿 腳脚 腸肠 騰腾 膚肤 膠胶 膩腻 膽胆 臥卧 "
+    "臺台 艦舰 艱艰 豔艳 藝艺 蒼苍 蘇苏 藥药 莊庄 萊莱 蓮莲 瑩莹 華华 落落 葉叶 葬葬 蔥葱 蔣蒋 "
+    "藍蓝 藏藏 蘊蕴 虛虚 蟲虫 雖虽 蝦虾 蝕蚀 衛卫 衝冲 裝装 裡里 補补 製制 複复 褲裤 覆覆 見见 "
+    "觀观 規规 視视 覽览 覺觉 觸触 訂订 計计 訊讯 討讨 訓训 託托 記记 訛讹 訝讶 訟讼 訣诀 訪访 "
+    "設设 許许 訴诉 診诊 註注 證证 評评 詛诅 詞词 詠咏 詢询 試试 詩诗 話话 該该 詳详 誇夸 誌志 "
+    "認认 誕诞 誘诱 語语 誠诚 誡诫 誣诬 誤误 說说 誰谁 課课 誼谊 調调 談谈 請请 諒谅 論论 諸诸 "
+    "諺谚 諾诺 謀谋 謂谓 謎谜 講讲 謝谢 謠谣 謹谨 識识 譜谱 警警 譯译 議议 護护 譽誉 讀读 讓让 "
+    "讚赞 豐丰 貝贝 貞贞 負负 財财 貢贡 貧贫 貨货 販贩 貪贪 貫贯 責责 貴贵 買买 貸贷 費费 貼贴 "
+    "貿贸 賀贺 資资 賈贾 賊贼 賓宾 賜赐 賞赏 賠赔 賢贤 賤贱 賦赋 質质 賬账 賭赌 賴赖 賺赚 購购 "
+    "賽赛 贊赞 贈赠 贏赢 趕赶 趙赵 趨趋 跡迹 蹤踪 躍跃 軌轨 軒轩 軟软 較较 載载 輔辅 輕轻 輛辆 "
+    "輝辉 輩辈 輪轮 輯辑 輸输 轉转 轟轰 辭辞 辯辩 邊边 遼辽 達达 遷迁 過过 邁迈 運运 還还 "
+    "這这 進进 遠远 違违 連连 遲迟 適适 遺遗 遙遥 遜逊 遞递 鄰邻 鄭郑 鄉乡 釀酿 釋释 針针 釘钉 "
+    "釣钓 鈍钝 鈔钞 鈕钮 鉤钩 鈴铃 銀银 銅铜 銘铭 銳锐 銷销 鎖锁 鍋锅 鋒锋 錯错 錢钱 錦锦 錫锡 "
+    "鍵键 鍾钟 鎮镇 鏡镜 鏈链 鐵铁 鑑鉴 長长 門门 閃闪 閉闭 閒闲 間间 悶闷 閘闸 鬧闹 聞闻 閩闽 "
+    "閣阁 閥阀 閱阅 閹阉 閻阎 闆板 闊阔 闡阐 闢辟 陽阳 陰阴 陣阵 階阶 際际 陸陆 陳陈 險险 隊队 "
+    "隨随 隱隐 隸隶 隻只 雞鸡 離离 難难 霧雾 靂雳 靜静 鞏巩 韋韦 韓韩 韻韵 響响 頁页 頂顶 頃顷 "
+    "項项 順顺 須须 預预 頑顽 頓顿 頒颁 頌颂 領领 頗颇 頸颈 頻频 題题 額额 顏颜 願愿 顛颠 顧顾 "
+    "顯显 風风 飄飘 飛飞 飢饥 飯饭 飲饮 飽饱 飾饰 餅饼 館馆 馬马 馮冯 馳驰 馴驯 駁驳 駐驻 駒驹 "
+    "駕驾 駛驶 駝驼 驕骄 駱骆 駭骇 驗验 駿骏 騎骑 騙骗 騷骚 驅驱 騾骡 驀蓦 驚惊 驛驿 驟骤 髮发 "
+    "鬆松 鬍胡 鬥斗 鬱郁 魅魅 魚鱼 魯鲁 鮮鲜 鳥鸟 鳴鸣 鴉鸦 鴨鸭 鴻鸿 鵝鹅 鶴鹤 鷹鹰 麥麦 麵面 "
+    "麼么 黃黄 齊齐 齒齿 齡龄 龍龙 龜龟"
+)
+_TRAD_TO_SIMP_MAP: dict[str, str] = {
+    tok[0]: tok[1]
+    for tok in _TRAD_TO_SIMP_TOKENS.split()
+    if len(tok) == 2 and tok[0] != tok[1]
+}
+_TRAD_TO_SIMP_TABLE = str.maketrans(_TRAD_TO_SIMP_MAP)
+
+
+def _fold_trad_to_simp(text: str) -> str:
+    return text.translate(_TRAD_TO_SIMP_TABLE)
 
 
 def _paragraph_blocks(content: str) -> list[str]:
     return [b for b in _PARAGRAPH_BREAKS.split(content) if b.strip()]
+
+
+def _paragraph_spans(content: str) -> list[tuple[int, int, str]]:
+    """Return ``[(para_num_1based, char_start, stripped_text), ...]`` for non-empty paragraphs."""
+    result: list[tuple[int, int, str]] = []
+    para_num = 0
+    for match in _PARAGRAPH_SPAN_RE.finditer(content):
+        raw = match.group(0)
+        stripped = raw.strip()
+        if not stripped:
+            continue
+        para_num += 1
+        leading_ws = len(raw) - len(raw.lstrip())
+        result.append((para_num, match.start() + leading_ws, stripped))
+    return result
+
+
+def _centered_snippet(snippet: str, norm_index: int, norm_len: int, map_b: list[int], max_len: int = 160) -> str:
+    """Return a <=max_len window of ``snippet`` centered around a normalized match."""
+    if len(snippet) <= max_len:
+        return snippet
+    if not map_b or norm_index < 0 or norm_index >= len(map_b):
+        return snippet[:max_len] + "..."
+    hit_start = map_b[norm_index]
+    end_idx = min(norm_index + max(norm_len, 1) - 1, len(map_b) - 1)
+    hit_end = map_b[end_idx] + 1
+    center = (hit_start + hit_end) // 2
+    left = max(0, center - max_len // 2)
+    right = min(len(snippet), left + max_len)
+    if right - left < max_len:
+        left = max(0, right - max_len)
+    prefix = "..." if left > 0 else ""
+    suffix = "..." if right < len(snippet) else ""
+    return f"{prefix}{snippet[left:right]}{suffix}"
+
+
+def _fast_block_similarity(
+    norm_pattern: str,
+    norm_block: str,
+    min_score: float,
+    *,
+    matcher: SequenceMatcher | None = None,
+    max_compare_chars: int = _SUGGEST_MAX_COMPARE_CHARS,
+) -> float:
+    """``_block_similarity`` with cheap ``quick_ratio`` pruning & bounded comparison length."""
+    if (norm_pattern in norm_block or norm_block in norm_pattern) and _length_ratio_ok(
+        norm_pattern, norm_block
+    ):
+        return 0.999
+    pat_cmp = norm_pattern[:max_compare_chars] if len(norm_pattern) > max_compare_chars else norm_pattern
+    blk_cmp = norm_block[:max_compare_chars] if len(norm_block) > max_compare_chars else norm_block
+    if matcher is not None:
+        matcher.set_seq1(blk_cmp)
+        m = matcher
+    else:
+        m = SequenceMatcher(None, blk_cmp, pat_cmp, autojunk=False)
+    if m.real_quick_ratio() < min_score or m.quick_ratio() < min_score:
+        return 0.0
+    return m.ratio()
+
+
+def _format_suggestion(snippet: str, para_num: int, char_start: int, include_locations: bool) -> str:
+    if not include_locations:
+        return snippet
+    return f"[P{para_num} · start_char={char_start}] {snippet}"
 
 
 def suggest_similar_lines(
@@ -976,20 +1116,17 @@ def suggest_similar_lines(
     *,
     ignore_punct_whitespace: bool = True,
     max_items: int = 3,
+    include_locations: bool = False,
 ) -> list[str]:
     """Suggest similar lines/paragraphs when direct match fails.
 
-    This function helps provide helpful suggestions when a match fails,
-    by finding paragraphs that are similar to the pattern.
-
-    Args:
-        content: The content to search
-        pattern: The pattern that failed to match
-        ignore_punct_whitespace: If True, ignore punctuation/whitespace
-        max_items: Maximum number of suggestions to return
-
-    Returns:
-        List of similar paragraph snippets
+    Handles single-paragraph patterns, multi-paragraph patterns (comparing first/last
+    lines and adjacent paragraph windows), short anchors inside long outline paragraphs,
+    and read-only Traditional<->Simplified Chinese drift. Bounded by a wall-clock deadline
+    (``_SUGGEST_MAX_SECONDS``) and comparison length cap (``_SUGGEST_MAX_COMPARE_CHARS``)
+    so huge multilingual files never stall the event loop. When ``include_locations=True``
+    (used by ``edit_file`` on large files), prefixes each candidate with
+    ``[P{idx} · start_char={offset}]`` so the model can locate or jump directly.
     """
     norm_pat, _ = normalize_for_fuzzy_match(
         pattern,
@@ -998,31 +1135,135 @@ def suggest_similar_lines(
     if not norm_pat:
         return []
 
-    # Use paragraphs first (more stable for novels)
-    blocks = _paragraph_blocks(content)
-    candidates: list[tuple[float, str]] = []
-
-    for b in blocks:
-        snippet = b.strip()
-        if not snippet:
-            continue
-        norm_b, _ = normalize_for_fuzzy_match(
+    deadline = time.monotonic() + _SUGGEST_MAX_SECONDS
+    para_entries: list[tuple[int, int, str, str, list[int]]] = []
+    for para_num, char_start, snippet in _paragraph_spans(content):
+        norm_b, map_b = normalize_for_fuzzy_match(
             snippet,
             ignore_punct_whitespace=ignore_punct_whitespace,
         )
-        if not norm_b:
-            continue
+        if norm_b:
+            para_entries.append((para_num, char_start, snippet, norm_b, map_b))
+    if not para_entries:
+        return []
 
-        # 与 find_unique_line_span 共用同一套打分：包含捷径必须过长度比约束，
-        # 否则一个 3 字的章节标题会把真正相关的长段落挤出建议列表。
-        score = _block_similarity(norm_pat, norm_b)
+    # Key by para_num so each paragraph keeps its best score & snippet.
+    best_by_para: dict[int, tuple[float, int, str]] = {}
 
+    def _record(para_num: int, char_start: int, score: float, text: str) -> None:
         if score < _SUGGEST_MIN_SCORE:
-            continue
-        candidates.append((score, snippet[:160] + ("..." if len(snippet) > 160 else "")))
+            return
+        prev = best_by_para.get(para_num)
+        if prev is None or score > prev[0]:
+            best_by_para[para_num] = (score, char_start, text)
 
-    candidates.sort(key=lambda x: x[0], reverse=True)
-    return [c[1] for c in candidates[: max_items]]
+    pat_cmp = norm_pat[:_SUGGEST_MAX_COMPARE_CHARS]
+    pat_matcher = SequenceMatcher(None, autojunk=False)
+    pat_matcher.set_seq2(pat_cmp)
+
+    # Pass 1: Standard single-paragraph comparison + short-anchor-inside-long-paragraph substring.
+    for idx, (para_num, char_start, snippet, norm_b, map_b) in enumerate(para_entries):
+        if (idx & 0x1F) == 0 and time.monotonic() > deadline:
+            break
+        score = _fast_block_similarity(norm_pat, norm_b, _SUGGEST_MIN_SCORE, matcher=pat_matcher)
+        if score >= _SUGGEST_MIN_SCORE:
+            preview = snippet[:160] + ("..." if len(snippet) > 160 else "")
+            _record(para_num, char_start, score, preview)
+        # Only boost when the pattern itself is contained inside a longer paragraph
+        # (never boost a tiny heading contained inside a long pattern — preserves BUG-21).
+        if len(norm_pat) >= _SUGGEST_SUBSTRING_MIN_LEN and len(norm_b) > len(norm_pat):
+            sub_idx = norm_b.find(norm_pat)
+            if sub_idx >= 0:
+                window = _centered_snippet(snippet, sub_idx, len(norm_pat), map_b, max_len=160)
+                _record(para_num, char_start, 0.85, window)
+
+    # Pass 2: Multi-paragraph patterns — match first/last lines and short consecutive windows.
+    pat_lines = [ln.strip() for ln in pattern.splitlines() if ln.strip()]
+    if len(pat_lines) >= 2 and time.monotonic() <= deadline:
+        edge_matchers: list[tuple[str, SequenceMatcher]] = []
+        seen_edges: set[str] = set()
+        for edge_line in (pat_lines[0], pat_lines[-1]):
+            norm_edge, _ = normalize_for_fuzzy_match(
+                edge_line, ignore_punct_whitespace=ignore_punct_whitespace
+            )
+            if len(norm_edge) >= 4 and norm_edge not in seen_edges:
+                seen_edges.add(norm_edge)
+                em = SequenceMatcher(None, autojunk=False)
+                em.set_seq2(norm_edge[:_SUGGEST_MAX_COMPARE_CHARS])
+                edge_matchers.append((norm_edge, em))
+
+        edge_hits: list[tuple[float, int]] = []
+        for idx, (para_num, char_start, snippet, norm_b, _map_b) in enumerate(para_entries):
+            if (idx & 0x1F) == 0 and time.monotonic() > deadline:
+                break
+            best_edge = 0.0
+            for norm_edge, em in edge_matchers:
+                es = _fast_block_similarity(norm_edge, norm_b, _SUGGEST_MIN_SCORE, matcher=em)
+                if es > best_edge:
+                    best_edge = es
+                if (
+                    len(norm_edge) >= _SUGGEST_SUBSTRING_MIN_LEN
+                    and len(norm_b) > len(norm_edge)
+                    and norm_edge in norm_b
+                ):
+                    best_edge = max(best_edge, 0.82)
+            if best_edge >= _SUGGEST_MIN_SCORE:
+                edge_hits.append((best_edge, idx))
+                preview = snippet[:160] + ("..." if len(snippet) > 160 else "")
+                _record(para_num, char_start, best_edge * 0.92, preview)
+
+        # Also score multi-paragraph windows anchored at the top edge-line hits.
+        window_paras = min(len(pat_lines), 4)
+        edge_hits.sort(reverse=True)
+        seen_starts: set[int] = set()
+        for _, hit_idx in edge_hits[:6]:
+            if time.monotonic() > deadline:
+                break
+            for start_idx in (hit_idx, max(0, hit_idx - window_paras + 1)):
+                if start_idx in seen_starts:
+                    continue
+                seen_starts.add(start_idx)
+                end_idx = min(len(para_entries), start_idx + window_paras)
+                if end_idx - start_idx < 2:
+                    continue
+                win_norm = "".join(e[3] for e in para_entries[start_idx:end_idx])
+                win_score = _fast_block_similarity(
+                    norm_pat, win_norm, _SUGGEST_MIN_SCORE, matcher=pat_matcher
+                )
+                if win_score >= _SUGGEST_MIN_SCORE:
+                    p_num, c_start, _, _, _ = para_entries[start_idx]
+                    joined = "\n".join(e[2] for e in para_entries[start_idx:end_idx])
+                    preview = joined[:180] + ("..." if len(joined) > 180 else "")
+                    _record(p_num, c_start, win_score * 0.98, preview)
+
+    # Pass 3: Read-only Traditional<->Simplified Chinese fallback when standard passes are sparse.
+    top_score = max((v[0] for v in best_by_para.values()), default=0.0)
+    if (len(best_by_para) < max_items or top_score < 0.75) and time.monotonic() <= deadline:
+        simp_pat = _fold_trad_to_simp(norm_pat)
+        pat_changed = simp_pat != norm_pat
+        simp_matcher = SequenceMatcher(None, autojunk=False)
+        simp_matcher.set_seq2(simp_pat[:_SUGGEST_MAX_COMPARE_CHARS])
+        for idx, (para_num, char_start, snippet, norm_b, map_b) in enumerate(para_entries):
+            if (idx & 0x1F) == 0 and time.monotonic() > deadline:
+                break
+            simp_b = _fold_trad_to_simp(norm_b)
+            if not pat_changed and simp_b == norm_b:
+                continue
+            s_score = _fast_block_similarity(simp_pat, simp_b, _SUGGEST_MIN_SCORE, matcher=simp_matcher)
+            if s_score >= _SUGGEST_MIN_SCORE:
+                preview = snippet[:160] + ("..." if len(snippet) > 160 else "")
+                _record(para_num, char_start, s_score * 0.95, preview)
+            if len(simp_pat) >= _SUGGEST_SUBSTRING_MIN_LEN and len(simp_b) > len(simp_pat):
+                sub_idx = simp_b.find(simp_pat)
+                if sub_idx >= 0:
+                    window = _centered_snippet(snippet, sub_idx, len(simp_pat), map_b, max_len=160)
+                    _record(para_num, char_start, 0.80, window)
+
+    ranked = sorted(best_by_para.items(), key=lambda kv: kv[1][0], reverse=True)
+    return [
+        _format_suggestion(text, para_num, char_start, include_locations)
+        for para_num, (_score, char_start, text) in ranked[:max_items]
+    ]
 
 
 def find_unique_line_span(
@@ -1063,15 +1304,34 @@ def find_unique_line_span(
     if not blocks:
         return None
 
+    # Any block scoring strictly below (min_score - min_gap) can neither qualify as best
+    # (>= min_score) nor disqualify a qualifying best via ambiguity gap (best - second < min_gap).
+    gate = max(0.0, min_score - min_gap)
+    deadline = time.monotonic() + _UNIQUE_LINE_MAX_SECONDS
+    matcher = SequenceMatcher(None, autojunk=False)
+    matcher.set_seq2(norm_anchor)
+
     scored: list[tuple[float, str]] = []
-    for b in blocks:
+    for idx, b in enumerate(blocks):
+        if (idx & 0xF) == 0 and time.monotonic() > deadline:
+            return None
         norm_b, _ = normalize_for_fuzzy_match(
             b,
             ignore_punct_whitespace=ignore_punct_whitespace,
         )
         if not norm_b:
             continue
-        score = _block_similarity(norm_anchor, norm_b)
+        if (norm_anchor in norm_b or norm_b in norm_anchor) and _length_ratio_ok(
+            norm_anchor, norm_b
+        ):
+            score = 0.999
+        else:
+            matcher.set_seq1(norm_b)
+            if matcher.real_quick_ratio() < gate or matcher.quick_ratio() < gate:
+                continue
+            score = matcher.ratio()
+            if score < gate:
+                continue
         scored.append((score, b))
 
     if not scored:
