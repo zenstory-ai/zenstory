@@ -96,6 +96,8 @@ def _resolve_reminder_language(
     normalized = normalize_ui_language(ui_language)
     if normalized:
         return normalized
+    if isinstance(ui_language, str) and ui_language.strip():
+        return "en"
 
     latest_paid_order = session.exec(
         select(PaymentOrder)

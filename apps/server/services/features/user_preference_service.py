@@ -49,7 +49,10 @@ def get_ui_language(session: Session, user_id: str) -> str | None:
             error_type=type(exc).__name__,
         )
         return None
-    return preference.ui_language if isinstance(preference, UserPreference) else None
+    raw = preference.ui_language if isinstance(preference, UserPreference) else None
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    return normalize_ui_language(raw) or "en"
 
 
 def set_ui_language(

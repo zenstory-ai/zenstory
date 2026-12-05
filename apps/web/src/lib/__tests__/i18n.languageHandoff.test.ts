@@ -112,4 +112,17 @@ describe('app language handoff from zenstory.ai', () => {
     browserLanguages(['ja']);
     expect(await languageAt('/dashboard')).toBe('zh');
   });
+
+  it('safely falls back retired ru query, stored preference, and browser languages to en', async () => {
+    browserLanguages(['ru-RU', 'ru']);
+    expect(await languageAt('/?lang=ru')).toBe('en');
+
+    localStorage.setItem('zenstory-language', 'ru');
+    browserLanguages(['ru-RU', 'ru']);
+    expect(await languageAt('/dashboard')).toBe('en');
+
+    localStorage.clear();
+    browserLanguages(['ru-RU', 'ru']);
+    expect(await languageAt('/login')).toBe('en');
+  });
 });

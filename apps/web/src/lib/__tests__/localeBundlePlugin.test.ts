@@ -124,10 +124,12 @@ describe('locale bundle Vite plugin', () => {
     expect(resolveId.call(context, 'virtual:zenstory-locale-zh')).toBeNull();
     expect(resolveId.call(context, 'virtual:zenstory-locale-zh-common')).toBeNull();
     expect(resolveId.call(context, 'virtual:zenstory-locale-fr-core')).toBeNull();
+    expect(resolveId.call(context, 'virtual:zenstory-locale-ru-core')).toBeNull();
     expect(resolveId.call(context, 'virtual:zenstory-locale-zh-unknown')).toBeNull();
     expect(resolveId.call(context, './ordinary-module')).toBeNull();
 
     expect(load.call(context, '\0virtual:zenstory-locale-fr-core')).toBeNull();
+    expect(load.call(context, '\0virtual:zenstory-locale-ru-core')).toBeNull();
     expect(load.call(context, '\0virtual:zenstory-locale-zh-unknown')).toBeNull();
     expect(load.call(context, '/ordinary-module')).toBeNull();
   });

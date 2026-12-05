@@ -11,7 +11,9 @@ import { truncateNovelText } from '../novelChapterSplit';
 import { sanitizeThinkingForDisplay } from '../thinkingDisplay';
 
 describe('multilingual adaptation regressions', () => {
-  it('resolves all 10 supported locales and preserves Traditional Chinese variants', () => {
+  it('resolves all 9 supported locales (without ru) and preserves Traditional Chinese variants', () => {
+    expect(LOCALE_LANGUAGES).toHaveLength(9);
+    expect(LOCALE_LANGUAGES).not.toContain('ru');
     for (const code of LOCALE_LANGUAGES) {
       expect(resolveSupportedLocale(code)).toBe(code);
     }
@@ -21,12 +23,15 @@ describe('multilingual adaptation regressions', () => {
     expect(resolveSupportedLocale('zh-CN')).toBe('zh');
     expect(resolveSupportedLocale('id-ID')).toBe('id');
     expect(resolveSupportedLocale('pt-BR')).toBe('pt');
+    expect(resolveSupportedLocale('ru')).toBeNull();
+    expect(resolveSupportedLocale('ru-RU')).toBeNull();
     expect(resolveSupportedLocale('de-DE')).toBeNull();
     expect(isZhLocale('zh')).toBe(true);
     expect(isZhLocale('zh-TW')).toBe(true);
     expect(isZhLocale('ja')).toBe(false);
     expect(getBcp47Locale('zh-TW')).toBe('zh-TW');
     expect(getBcp47Locale('id')).toBe('id-ID');
+    expect(getBcp47Locale('ru')).toBe('en-US');
   });
 
   it('infers folder file types from deterministic ID suffixes and Traditional Chinese titles', () => {
@@ -54,6 +59,9 @@ describe('multilingual adaptation regressions', () => {
 
     const bnText = `পর্ব ১: প্রথম দিন\n${body}\n\nপর্ব ২: দ্বিতীয় দিন\n${body}`;
     expect(truncateNovelText(bnText, 1).totalChapters).toBe(2);
+
+    const ruText = `Глава 1: Начало\n${body}\n\nГлава 2: Продолжение\n${body}`;
+    expect(truncateNovelText(ruText, 1).totalChapters).toBe(2);
   });
 
   it('localizes legacy Chinese persisted thinking truncation markers on non-Chinese UI', () => {

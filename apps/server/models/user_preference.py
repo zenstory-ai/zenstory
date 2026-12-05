@@ -12,7 +12,6 @@ SUPPORTED_UI_LANGUAGES = (
     "id",
     "pt",
     "es",
-    "ru",
     "ja",
     "ko",
     "vi",
