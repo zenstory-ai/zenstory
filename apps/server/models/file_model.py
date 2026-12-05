@@ -74,6 +74,15 @@ class File(SQLModel, table=True):
         default=None, description="JSON元数据：存储类型特定的扩展字段"
     )
 
+    # Optimistic concurrency revision (monotonic integer, bumped automatically on
+    # content/title/soft-delete mutations via SQLAlchemy before_update listener).
+    revision: int = Field(
+        default=1,
+        nullable=False,
+        sa_column_kwargs={"server_default": "1"},
+        description="单调递增乐观锁修订号",
+    )
+
     # Timestamps
     created_at: datetime = Field(default_factory=datetime.utcnow)
     updated_at: datetime = Field(default_factory=datetime.utcnow)
@@ -182,8 +191,21 @@ _WORD_COUNTED_FILE_TYPES = frozenset(CONTENT_FILE_TYPES)
 
 
 @event.listens_for(File, "before_update")
-def _stamp_word_count_on_update(_mapper, _connection, target: "File") -> None:
-    if target.file_type in _WORD_COUNTED_FILE_TYPES and inspect(target).attrs.content.history.has_changes():
+def _on_file_before_update(_mapper, _connection, target: "File") -> None:
+    state = inspect(target)
+    content_changed = state.attrs.content.history.has_changes()
+    title_changed = state.attrs.title.history.has_changes()
+    deleted_changed = state.attrs.is_deleted.history.has_changes()
+
+    if (
+        (content_changed or title_changed or deleted_changed)
+        and not state.attrs.revision.history.has_changes()
+        and "revision" not in state.unloaded
+    ):
+        current_rev = target.revision if isinstance(target.revision, int) and target.revision >= 1 else 1
+        target.revision = current_rev + 1
+
+    if target.file_type in _WORD_COUNTED_FILE_TYPES and content_changed:
         precomputed = getattr(target, "_precomputed_word_count", None)
         if precomputed is not None and precomputed[0] is target.content:
             stamp_word_count(target, precomputed_word_count=precomputed[1])
