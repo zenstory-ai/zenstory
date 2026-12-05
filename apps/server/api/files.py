@@ -349,12 +349,19 @@ class FileUpdate(BaseModel):
             "version inside USER_VERSION_COALESCE_WINDOW_SECONDS."
         ),
     )
+    base_revision: int | None = Field(
+        default=None,
+        ge=1,
+        description=(
+            "单调递增整型乐观锁令牌：客户端加载这份正文时拿到的 revision。"
+            "优先于 base_updated_at 校验；服务端当前 revision 与之不等时返回 409。"
+        ),
+    )
     base_updated_at: datetime | None = Field(
         default=None,
         description=(
-            "乐观并发令牌：客户端加载这份正文时拿到的 updated_at。"
-            "服务端发现文件在此之后被改过（例如 agent 的 edit_file），则返回 409，"
-            "避免编辑器的防抖自动保存用陈旧整篇快照静默覆盖 AI 的编辑结果。"
+            "兼容旧客户端的乐观并发令牌：客户端加载这份正文时拿到的 updated_at。"
+            "仅在未传 base_revision 时生效。"
         ),
     )
 
@@ -381,6 +388,7 @@ class FileResponse(BaseModel):
     parent_id: str | None
     order: int
     file_metadata: str | None
+    revision: int = Field(default=1, description="单调递增乐观锁修订号")
     created_at: datetime
     updated_at: datetime
     version_quota_exceeded: bool = Field(
@@ -448,20 +456,59 @@ def _assert_not_stale_write(
     file: File,
     base_updated_at: datetime | None,
     *,
+    base_revision: int | None = None,
     change_type: str = CHANGE_TYPE_EDIT,
 ) -> None:
     """
     乐观并发校验：客户端提交的是「整篇正文快照」，纯加锁挡不住丢更新——
     锁只保证串行，陈旧快照照样会在拿到锁之后原样覆盖别人刚写完的内容。
 
-    因此当客户端带了加载时的 updated_at、而服务端的 updated_at 已经更新
-    （典型场景：用户编辑器 3 秒防抖自动保存待发时，agent 的 edit_file 先落库），
-    直接返回 409 并把服务端当前正文回带，交给前端刷新/合并。
+    优先比对单调整型 revision（无时钟回拨/微秒撞车/时区序列化歧义）；
+    旧客户端未传 base_revision 时退回到 base_updated_at 比较，并在 409 detail
+    中一并返回 current_revision，便于前端平滑收敛到单一 revision 状态机。
     """
+    current_revision = file.revision if isinstance(file.revision, int) and file.revision >= 1 else 1
+    current = normalize_datetime_to_utc(file.updated_at)
+
+    if base_revision is not None:
+        if current_revision == base_revision:
+            return
+
+        process_conflict_count = _record_stale_write_conflict(change_type)
+        log_with_context(
+            logger,
+            logging.WARNING,
+            "Editor save conflict 409",
+            event="editor_save_conflict_409",
+            project_id=file.project_id,
+            file_id=file.id,
+            change_type=change_type,
+            reason="stale_write",
+            base_revision=base_revision,
+            current_revision=current_revision,
+            process_conflict_count=process_conflict_count,
+        )
+
+        detail: dict[str, Any] = {
+            "reason": "stale_write",
+            "file_id": file.id,
+            "current_content": file.content or "",
+            "current_revision": current_revision,
+            "base_revision": base_revision,
+            "current_updated_at": current.isoformat(),
+        }
+        if base_updated_at is not None:
+            detail["base_updated_at"] = normalize_datetime_to_utc(base_updated_at).isoformat()
+
+        raise APIException(
+            error_code=ErrorCode.RESOURCE_CONFLICT,
+            status_code=409,
+            detail=detail,
+        )
+
     if base_updated_at is None:
         return
 
-    current = normalize_datetime_to_utc(file.updated_at)
     base = normalize_datetime_to_utc(base_updated_at)
     if current <= base:
         return
@@ -476,6 +523,7 @@ def _assert_not_stale_write(
         file_id=file.id,
         change_type=change_type,
         reason="stale_write",
+        current_revision=current_revision,
         stale_delta_ms=max(0, int((current - base).total_seconds() * 1000)),
         process_conflict_count=process_conflict_count,
     )
@@ -487,6 +535,7 @@ def _assert_not_stale_write(
             "reason": "stale_write",
             "file_id": file.id,
             "current_content": file.content or "",
+            "current_revision": current_revision,
             "current_updated_at": current.isoformat(),
             "base_updated_at": base.isoformat(),
         },
@@ -736,6 +785,7 @@ def get_files(
                 File.parent_id,
                 File.order,
                 File.file_metadata,
+                File.revision,
                 File.created_at,
                 File.updated_at,
             )
@@ -885,7 +935,12 @@ def update_file(
         verify_project_ownership(file.project_id, current_user, session)
 
         # 陈旧写入检测：必须在拿到锁、读到最新行之后做，否则校验的是过期快照。
-        _assert_not_stale_write(file, file_data.base_updated_at, change_type=change_type)
+        _assert_not_stale_write(
+            file,
+            file_data.base_updated_at,
+            base_revision=file_data.base_revision,
+            change_type=change_type,
+        )
 
         _reject_renamed_title_too_long(file_data.title, file.title)
         prospective_title = file_data.title if file_data.title is not None else file.title
@@ -960,8 +1015,10 @@ def update_file(
                     error_code=ErrorCode.VALIDATION_ERROR, status_code=400, message=str(exc),
                 ) from exc
 
-        file.title = prospective_title
-        file.content = prospective_content
+        if prospective_title != file.title:
+            file.title = prospective_title
+        if content_changed:
+            file.content = prospective_content
         if computed_word_count is not None:
             file._precomputed_word_count = (prospective_content, computed_word_count)  # type: ignore[attr-defined]
         file.parent_id = prospective_parent_id
@@ -1466,6 +1523,7 @@ def build_project_file_tree(
                 File.parent_id,
                 File.order,
                 File.file_metadata,
+                File.revision,
                 File.created_at,
             )
         )
@@ -1490,6 +1548,7 @@ def build_project_file_tree(
             "file_type": f.file_type,
             "parent_id": f.parent_id,
             "order": f.order,
+            "revision": f.revision,
             "created_at": f.created_at.isoformat() if f.created_at else "",
             "content": f.content if include_content else "",
             "metadata": metadata,

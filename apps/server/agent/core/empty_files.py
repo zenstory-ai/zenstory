@@ -225,6 +225,7 @@ def soft_delete_empty_file_if_unchanged(
             is_deleted=True,
             deleted_at=now,
             updated_at=advance_timestamp(updated_at, now=now),
+            revision=File.revision + 1,
         )
     )
     return result.rowcount == 1, str(title or "")

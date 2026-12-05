@@ -141,6 +141,7 @@ class RollbackResponse(BaseModel):
     version_quota_exceeded: bool
     # 这次撤销对应的聊天修改卡已标成已撤销（请求带了卡片 id 且锚点一致时）。
     undo_recorded: bool = False
+    revision: int | None = None
 
 
 class RollbackRequest(BaseModel):
@@ -522,6 +523,7 @@ def rollback_to_version(
             snapshot_created=new_version is not None,
             version_quota_exceeded=version_quota_exceeded,
             undo_recorded=undo_recorded,
+            revision=updated_file.revision,
         )
     except APIException:
         session.rollback()

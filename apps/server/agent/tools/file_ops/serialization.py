@@ -30,13 +30,13 @@ QUERY_FILES_LARGE_LISTING_REFERENCE_PREVIEW_CHARS = 100
 # query_files(ids=[...]) 单次批量读取的最大文件数。
 QUERY_FILES_MAX_BATCH_IDS = 5
 
-# query_files 返回行省略模型与前端均不读取的 5 个数据库元字段；
+# query_files 返回行省略模型与前端均不读取的数据库元字段；
 # create_file / write_chapter 保留 updated_at（StreamAdapter 用作 baseline_updated_at）。
 QUERY_FILES_OMITTED_FIELDS: frozenset[str] = frozenset(
-    {"project_id", "created_at", "updated_at", "is_deleted", "deleted_at"}
+    {"project_id", "created_at", "updated_at", "is_deleted", "deleted_at", "revision"}
 )
 WRITE_FILE_OMITTED_FIELDS: frozenset[str] = frozenset(
-    {"project_id", "created_at", "is_deleted", "deleted_at"}
+    {"project_id", "created_at", "is_deleted", "deleted_at", "revision"}
 )
 _REDUNDANT_METADATA_KEYS: frozenset[str] = frozenset({"word_count", "word_count_rev"})
 
