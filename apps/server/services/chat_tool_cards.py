@@ -17,7 +17,6 @@ from config.datetime_utils import normalize_datetime_to_utc
 from models import ChatMessage, ChatMessageArchive, ChatSession
 from models.chat_message_archive import has_chat_message_archive_table
 from services.infra.redis_client import delete_agent_wire_prefix_cache
-from utils.file_write_lock import acquire_file_write_lock
 from utils.logger import get_logger, log_with_context
 
 logger = get_logger(__name__)
@@ -170,16 +169,13 @@ def _mutate_locked_card(
     mutate: Callable[[dict[str, Any]], bool],
 ) -> bool:
     """锁住消息行后从最新值改写匹配的工具卡（populate_existing：不用身份映射里的旧对象）。"""
-    from database import is_postgres
-
     try:
         verified = _verify_assistant_message(
             session, user_id=user_id, project_id=project_id, message_id=message_id
         )
         if verified is None:
             return False
-        lock_ctx = contextlib.nullcontext() if is_postgres else acquire_file_write_lock(message_id)
-        with lock_ctx:
+        with contextlib.nullcontext():
             locked: ChatMessage | ChatMessageArchive | None = None
             if isinstance(verified, ChatMessage):
                 locked = session.exec(

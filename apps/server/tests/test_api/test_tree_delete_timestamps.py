@@ -37,18 +37,24 @@ def test_delete_advances_only_deleted_rows_and_preserves_nonrecursive_children(
     from agent.tools.file_ops import crud as crud_module
 
     user = User(username="delete-clock", email="delete-clock@example.test", hashed_password="unused")
+    db_session.add(user)
+    db_session.flush()
     project = Project(name="Delete clock", owner_id=user.id)
     previous = NOW + timedelta(seconds=offset)
-    root = File(project_id=project.id, title="Folder", file_type="folder", updated_at=previous)
-    child = File(
-        project_id=project.id, title="Child", parent_id=root.id, content="Kept body",
-        updated_at=previous,
-    )
     key = AgentApiKey(
         user_id=user.id, key_prefix="delclock", key_hash=f"delete-clock-{user.id}", name="Delete", scopes=["write"],
     )
     ephemeral_keys.append(key.id)
-    db_session.add_all([user, project, root, child, key])
+    db_session.add_all([project, key])
+    db_session.flush()
+    root = File(project_id=project.id, title="Folder", file_type="folder", updated_at=previous)
+    db_session.add(root)
+    db_session.flush()
+    child = File(
+        project_id=project.id, title="Child", parent_id=root.id, content="Kept body",
+        updated_at=previous,
+    )
+    db_session.add(child)
     db_session.commit()
     for module in [files_api, crud_module, agent_api]:
         monkeypatch.setattr(module, "utcnow", lambda: NOW)

@@ -29,7 +29,9 @@ async def test_author_save_after_capture_baseline_blocks_stream_finalization(
         email_verified=True,
     )
     project = Project(name="Stream race", owner_id=user.id)
-    db_session.add_all([user, project])
+    db_session.add(user)
+    db_session.flush()
+    db_session.add(project)
     db_session.commit()
     target = File(project_id=project.id, title="第一章", file_type="draft", content="")
     db_session.add(target)

@@ -61,7 +61,9 @@ def owner_project(db_session, monkeypatch):
         is_active=True,
     )
     project = Project(name="工具契约治理", owner_id=user.id, project_type="novel")
-    db_session.add_all([user, project])
+    db_session.add(user)
+    db_session.flush()
+    db_session.add(project)
     db_session.commit()
     db_session.refresh(user)
     db_session.refresh(project)

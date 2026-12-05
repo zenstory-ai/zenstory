@@ -86,6 +86,20 @@ def test_resolve_change_type_raises_validation_errors():
 
 
 def _create_project(db_session: Session, name: str = "Files helper project") -> Project:
+    from models import User
+
+    if db_session.get(User, "owner-1") is None:
+        db_session.add(
+            User(
+                id="owner-1",
+                username="files_helper_owner_1",
+                email="files_helper_owner_1@example.test",
+                hashed_password="unused",
+                email_verified=True,
+                is_active=True,
+            )
+        )
+        db_session.flush()
     project = make_project(db_session, "owner-1", name=name)
     return project
 

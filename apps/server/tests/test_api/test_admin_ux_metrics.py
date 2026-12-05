@@ -771,14 +771,13 @@ def test_ux_health_and_votes_stream_multi_mb_rows_with_yield_per(
 
     unbackfilled_payload = get_ux_health_dashboard(db_session, days=7, now=NOW)
     assert any(opt.get("yield_per") == ux_svc._STREAM_CHAT_BATCH_SIZE for opt in recorded_exec_options)
-    assert any(opt.get("yield_per") == ux_svc._STREAM_SCALAR_BATCH_SIZE for opt in recorded_exec_options)
+    assert any(opt.get("yield_per") == ux_svc._STREAM_PG_PROJECTED_BATCH_SIZE for opt in recorded_exec_options)
     assert metadata_queries_with_tool_calls == []
     assert len(seen_tool_call_values) == 1
     assert seen_tool_call_values[0] is not None
     assert unbackfilled_payload["current"]["metrics"] == payload["current"]["metrics"]
 
     # Verify PostgreSQL projection path falls back cleanly on DataError (e.g. corrupt JSON row)
-    monkeypatch.setattr(ux_svc, "_is_postgres_session", lambda _s: True)
     pg_attempts = 0
 
     def fail_pg_projected_exec(stmt, *args, **kwargs):

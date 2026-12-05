@@ -5,36 +5,34 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 
 import pytest
-from sqlalchemy import create_engine, event
+from sqlalchemy import event
 from sqlmodel import Session, SQLModel
 
 from agent.suggest_service import SuggestService
 from models import ChatMessage, ChatSession, Project, User
+from tests._pg_test_utils import isolated_pg_schema_engine
 
 pytestmark = pytest.mark.unit
 
 
 @pytest.fixture
-def message_engine(tmp_path):
-    engine = create_engine(f"sqlite:///{tmp_path / 'messages.db'}")
-    SQLModel.metadata.create_all(engine)
-    with Session(engine) as session:
-        session.add_all([
-            User(id="owner", username="owner", email="owner@example.invalid", hashed_password="unused"),
-            User(id="other", username="other", email="other@example.invalid", hashed_password="unused"),
-        ])
-        session.flush()
-        session.add(Project(id="project", name="Projection", owner_id="owner"))
-        session.flush()
-        session.add_all([
-            ChatSession(id="active", user_id="owner", project_id="project"),
-            ChatSession(id="archived", user_id="owner", project_id="project", is_active=False),
-        ])
-        session.commit()
-    try:
+def message_engine():
+    with isolated_pg_schema_engine() as engine:
+        SQLModel.metadata.create_all(engine)
+        with Session(engine) as session:
+            session.add_all([
+                User(id="owner", username="owner", email="owner@example.invalid", hashed_password="unused"),
+                User(id="other", username="other", email="other@example.invalid", hashed_password="unused"),
+            ])
+            session.flush()
+            session.add(Project(id="project", name="Projection", owner_id="owner"))
+            session.flush()
+            session.add_all([
+                ChatSession(id="active", user_id="owner", project_id="project"),
+                ChatSession(id="archived", user_id="owner", project_id="project", is_active=False),
+            ])
+            session.commit()
         yield engine
-    finally:
-        engine.dispose()
 
 
 @contextmanager

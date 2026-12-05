@@ -352,7 +352,9 @@ async def test_admin_feedback_update_status_not_found(client: AsyncClient, db_se
 
 
 @pytest.mark.integration
-async def test_admin_feedback_update_status_owner_not_found(client: AsyncClient, db_session: Session):
+async def test_admin_feedback_update_status_owner_not_found(
+    client: AsyncClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
+):
     """Status update should return 404 when feedback owner is missing."""
     admin = await create_user(db_session, "admin_feedback_12", "admin_feedback_12@example.com", is_superuser=True)
     target_user = await create_user(db_session, "writer_feedback_12", "writer_feedback_12@example.com")
@@ -362,10 +364,16 @@ async def test_admin_feedback_update_status_owner_not_found(client: AsyncClient,
         issue_text="Status update owner missing",
         status="open",
     )
-    feedback.user_id = "missing-feedback-owner-for-status"
-    db_session.add(feedback)
-    db_session.commit()
     token = await login_user(client, admin.username)
+
+    orig_get = db_session.get
+
+    def _get_without_owner(entity, ident, *args, **kwargs):
+        if entity is User and ident == target_user.id:
+            return None
+        return orig_get(entity, ident, *args, **kwargs)
+
+    monkeypatch.setattr(db_session, "get", _get_without_owner)
 
     response = await client.patch(
         f"/api/admin/feedback/{feedback.id}/status",

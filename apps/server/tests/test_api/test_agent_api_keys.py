@@ -84,7 +84,7 @@ async def test_api_key(db_session: Session, auth_headers):
 
     # Get user from DB to get the ID
     user_result = db_session.exec(
-        sql_text("SELECT id FROM user WHERE email = 'test@example.com'")
+        sql_text('SELECT id FROM "user" WHERE email = \'test@example.com\'')
     ).first()
     user_id = user_result[0] if user_result else None
 
@@ -267,7 +267,7 @@ class TestListApiKeys:
 
         # Get user ID
         user_result = db_session.exec(
-            sql_text("SELECT id FROM user WHERE email = 'test@example.com'")
+            sql_text('SELECT id FROM "user" WHERE email = \'test@example.com\'')
         ).first()
         user_id = user_result[0] if user_result else None
 
@@ -313,7 +313,7 @@ class TestListApiKeys:
 
         # Get user ID
         user_result = db_session.exec(
-            sql_text("SELECT id FROM user WHERE email = 'test@example.com'")
+            sql_text('SELECT id FROM "user" WHERE email = \'test@example.com\'')
         ).first()
         user_id = user_result[0] if user_result else None
 

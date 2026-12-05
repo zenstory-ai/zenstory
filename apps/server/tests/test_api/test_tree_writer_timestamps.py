@@ -22,10 +22,14 @@ def owned_tree(db_session):
         hashed_password="unused",
         email_verified=True,
     )
+    db_session.add(user)
+    db_session.flush()
     project = Project(name="Tree writer timestamps", owner_id=user.id)
+    db_session.add(project)
+    db_session.flush()
     source = File(project_id=project.id, title="Source", file_type="folder")
     target = File(project_id=project.id, title="Target", file_type="folder")
-    db_session.add_all([user, project, source, target])
+    db_session.add_all([source, target])
     db_session.commit()
     return user, project, source, target
 
@@ -119,14 +123,18 @@ def screenplay_tree(db_session):
         hashed_password="unused",
         email_verified=True,
     )
+    db_session.add(user)
+    db_session.flush()
     project = Project(name="Screenplay writer timestamps", owner_id=user.id, project_type="screenplay")
+    db_session.add(project)
+    db_session.flush()
     folder = File(
         id=f"{project.id}-script-folder",
         project_id=project.id,
         title="剧本",
         file_type="folder",
     )
-    db_session.add_all([user, project, folder])
+    db_session.add(folder)
     db_session.commit()
     return user, project, folder
 

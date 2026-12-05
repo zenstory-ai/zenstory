@@ -75,7 +75,9 @@ def _make_user_and_project(db_session: Session, monkeypatch, *, tag: str) -> tup
         is_active=True,
     )
     project = Project(name=f"测试作品-{suffix}", owner_id=user.id, project_type="novel")
-    db_session.add_all([user, project])
+    db_session.add(user)
+    db_session.flush()
+    db_session.add(project)
     db_session.commit()
     db_session.refresh(user)
     db_session.refresh(project)

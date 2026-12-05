@@ -277,7 +277,9 @@ def workspace(db_session: Session, monkeypatch):
         email_verified=True,
     )
     project = Project(name="合成作品", owner_id=user.id, project_type="novel")
-    db_session.add_all([user, project])
+    db_session.add(user)
+    db_session.flush()
+    db_session.add(project)
     db_session.commit()
     return SimpleNamespace(user=user, project=project, session=db_session)
 

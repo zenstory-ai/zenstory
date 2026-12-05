@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from pathlib import Path
 
 import pytest
 import sqlalchemy as sa
@@ -16,6 +15,7 @@ from models import File
 from models.agent_api_key import AgentApiKey
 from services.agent_auth_service import generate_api_key, hash_api_key
 from tests._factories import auth_headers_for, make_file, make_project, make_user
+from tests._pg_test_utils import isolated_pg_database_url, to_psycopg_sqlalchemy_url
 from tests.test_models.test_payment_order_migration import _alembic, _version
 
 
@@ -263,37 +263,36 @@ def test_core_empty_file_soft_delete_bumps_revision(db_session: Session):
     assert row.revision == 2
 
 
-def test_alembic_add_file_revision_upgrade_and_downgrade(tmp_path: Path):
-    db_file = tmp_path / "file_revision_migration.db"
-    db_url = f"sqlite:///{db_file}"
-    engine = sa.create_engine(db_url)
-    try:
-        with engine.begin() as conn:
-            conn.execute(sa.text("CREATE TABLE file (id VARCHAR(64) PRIMARY KEY, title VARCHAR(255))"))
-            conn.execute(sa.text("INSERT INTO file (id, title) VALUES ('f1', 'Chapter 1')"))
+def test_alembic_add_file_revision_upgrade_and_downgrade():
+    with isolated_pg_database_url() as db_url:
+        engine = sa.create_engine(to_psycopg_sqlalchemy_url(db_url))
+        try:
+            with engine.begin() as conn:
+                conn.execute(sa.text("CREATE TABLE file (id VARCHAR(64) PRIMARY KEY, title VARCHAR(255))"))
+                conn.execute(sa.text("INSERT INTO file (id, title) VALUES ('f1', 'Chapter 1')"))
 
-        _alembic(db_url, "stamp", "20261201_000000")
-        assert _version(engine) == "20261201_000000"
+            _alembic(db_url, "stamp", "20261201_000000")
+            assert _version(engine) == "20261201_000000"
 
-        _alembic(db_url, "upgrade", "20261205_000000")
-        assert _version(engine) == "20261205_000000"
+            _alembic(db_url, "upgrade", "20261205_000000")
+            assert _version(engine) == "20261205_000000"
 
-        with engine.connect() as conn:
-            cols = {c["name"] for c in sa.inspect(conn).get_columns("file")}
-            assert "revision" in cols
-            rev_val = conn.execute(sa.text("SELECT revision FROM file WHERE id = 'f1'")).scalar_one()
-            assert rev_val == 1
+            with engine.connect() as conn:
+                cols = {c["name"] for c in sa.inspect(conn).get_columns("file")}
+                assert "revision" in cols
+                rev_val = conn.execute(sa.text("SELECT revision FROM file WHERE id = 'f1'")).scalar_one()
+                assert rev_val == 1
 
-        _alembic(db_url, "downgrade", "20261201_000000")
-        assert _version(engine) == "20261201_000000"
-        with engine.connect() as conn:
-            cols_after = {c["name"] for c in sa.inspect(conn).get_columns("file")}
-            assert "revision" not in cols_after
+            _alembic(db_url, "downgrade", "20261201_000000")
+            assert _version(engine) == "20261201_000000"
+            with engine.connect() as conn:
+                cols_after = {c["name"] for c in sa.inspect(conn).get_columns("file")}
+                assert "revision" not in cols_after
 
-        _alembic(db_url, "upgrade", "20261205_000000")
-        assert _version(engine) == "20261205_000000"
-        with engine.connect() as conn:
-            rev_val = conn.execute(sa.text("SELECT revision FROM file WHERE id = 'f1'")).scalar_one()
-            assert rev_val == 1
-    finally:
-        engine.dispose()
+            _alembic(db_url, "upgrade", "20261205_000000")
+            assert _version(engine) == "20261205_000000"
+            with engine.connect() as conn:
+                rev_val = conn.execute(sa.text("SELECT revision FROM file WHERE id = 'f1'")).scalar_one()
+                assert rev_val == 1
+        finally:
+            engine.dispose()

@@ -168,16 +168,11 @@ class FileVersionService:
         # row is the serialization point; SQLite REST callers use the same striped
         # process lock around this service call.
         if enforce_user_quota:
-            from database import is_postgres
-
-            if is_postgres:
-                file = session.exec(
-                    select(File)
-                    .where(File.id == file_id)
-                    .with_for_update(key_share=True)
-                ).first()
-            else:
-                file = session.get(File, file_id, populate_existing=True)
+            file = session.exec(
+                select(File)
+                .where(File.id == file_id)
+                .with_for_update(key_share=True)
+            ).first()
         else:
             file = session.get(File, file_id)
 
@@ -707,24 +702,13 @@ class FileVersionService:
             version_quota_exceeded). When user version quota is full the content
             is still restored, but no snapshot is added.
         """
-        # 回滚同样是「读旧内容 -> 整篇覆盖 File.content」的用户侧写入，必须和
-        # agent 的 edit_file 走同一条串行化通道；否则 agent 的写入会插在读版本
-        # 与提交之间，版本链和正文对不上。
-        from database import is_postgres
-        from utils.file_write_lock import file_write_lock
-
-        lock_ctx = contextlib.nullcontext() if is_postgres else file_write_lock(file_id)
-
-        with lock_ctx:
-            # Get the file（PG 取行锁，SQLite 强制重新 SELECT，避免用到 identity
-            # map 里的陈旧副本）
-            if is_postgres:
-                file = session.exec(
-                    select(File).where(File.id == file_id).with_for_update(key_share=True)
-                    .execution_options(populate_existing=True)
-                ).first()
-            else:
-                file = session.get(File, file_id, populate_existing=True)
+        # 回滚同样是「读旧内容 -> 整篇覆盖 File.content」的用户侧写入，由 PostgreSQL
+        # FOR NO KEY UPDATE 行锁与 agent 的 edit_file 走同一条串行化通道。
+        with contextlib.nullcontext():
+            file = session.exec(
+                select(File).where(File.id == file_id).with_for_update(key_share=True)
+                .execution_options(populate_existing=True)
+            ).first()
             if not file or file.is_deleted:
                 raise FileLookupNotFoundError(f"File {file_id} not found")
 

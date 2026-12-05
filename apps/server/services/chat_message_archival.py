@@ -28,7 +28,6 @@ from typing import Any
 from sqlalchemy import and_, delete, func, or_, text
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlmodel import Session, col, select
 
 from agent.core.chat_storage import (
@@ -195,57 +194,25 @@ def _upsert_archive_rows(
     """
     if not archive_rows:
         return 0, 0
-    dialect = _dialect_name(session)
     existing_ids = _verify_archived_ids(session, [row["id"] for row in archive_rows])
     overwritten_count = len(existing_ids)
     written_total = 0
 
     for idx in range(0, len(archive_rows), _INSERT_CHUNK_SIZE):
         chunk = archive_rows[idx : idx + _INSERT_CHUNK_SIZE]
-        if dialect == "postgresql":
-            base_stmt = pg_insert(_ARCHIVE_TABLE).values(chunk)
-            stmt = base_stmt.on_conflict_do_update(
-                index_elements=["id"],
-                set_={
-                    col_name: getattr(base_stmt.excluded, col_name)
-                    for col_name in _ARCHIVE_UPSERT_COLUMNS
-                },
-            )
-            res = session.exec(stmt)  # type: ignore[arg-type]
-            if res.rowcount is not None and res.rowcount >= 0:
-                written_total += int(res.rowcount)
-            else:
-                written_total += len(chunk)
-        elif dialect == "sqlite":
-            base_stmt = sqlite_insert(_ARCHIVE_TABLE).values(chunk)
-            stmt = base_stmt.on_conflict_do_update(
-                index_elements=["id"],
-                set_={
-                    col_name: getattr(base_stmt.excluded, col_name)
-                    for col_name in _ARCHIVE_UPSERT_COLUMNS
-                },
-            )
-            res = session.exec(stmt)  # type: ignore[arg-type]
-            if res.rowcount is not None and res.rowcount >= 0:
-                written_total += int(res.rowcount)
-            else:
-                written_total += len(chunk)
+        base_stmt = pg_insert(_ARCHIVE_TABLE).values(chunk)
+        stmt = base_stmt.on_conflict_do_update(
+            index_elements=["id"],
+            set_={
+                col_name: getattr(base_stmt.excluded, col_name)
+                for col_name in _ARCHIVE_UPSERT_COLUMNS
+            },
+        )
+        res = session.exec(stmt)  # type: ignore[arg-type]
+        if res.rowcount is not None and res.rowcount >= 0:
+            written_total += int(res.rowcount)
         else:
-            missing: list[dict[str, Any]] = []
-            for row in chunk:
-                if row["id"] in existing_ids:
-                    update_values = {col_name: row[col_name] for col_name in _ARCHIVE_UPSERT_COLUMNS}
-                    session.exec(
-                        _ARCHIVE_TABLE.update()
-                        .where(_ARCHIVE_TABLE.c.id == row["id"])
-                        .values(**update_values)  # type: ignore[arg-type]
-                    )
-                    written_total += 1
-                else:
-                    missing.append(row)
-            if missing:
-                session.exec(_ARCHIVE_TABLE.insert().values(missing))  # type: ignore[arg-type]
-                written_total += len(missing)
+            written_total += len(chunk)
 
     return written_total, overwritten_count
 
@@ -306,42 +273,18 @@ def _insert_ux_summary_rows_idempotent(
     """Backfill missing ``chat_message_ux_summary`` rows with ``ON CONFLICT DO NOTHING``."""
     if not summary_rows:
         return 0
-    dialect = _dialect_name(session)
     inserted_total = 0
 
     for idx in range(0, len(summary_rows), _INSERT_CHUNK_SIZE):
         chunk = summary_rows[idx : idx + _INSERT_CHUNK_SIZE]
-        if dialect == "postgresql":
-            stmt = (
-                pg_insert(_SUMMARY_TABLE)
-                .values(chunk)
-                .on_conflict_do_nothing(index_elements=["message_id"])
-            )
-            res = session.exec(stmt)  # type: ignore[arg-type]
-            if res.rowcount is not None and res.rowcount >= 0:
-                inserted_total += int(res.rowcount)
-        elif dialect == "sqlite":
-            stmt = (
-                sqlite_insert(_SUMMARY_TABLE)
-                .values(chunk)
-                .on_conflict_do_nothing(index_elements=["message_id"])
-            )
-            res = session.exec(stmt)  # type: ignore[arg-type]
-            if res.rowcount is not None and res.rowcount >= 0:
-                inserted_total += int(res.rowcount)
-        else:
-            chunk_ids = [row["message_id"] for row in chunk]
-            existing = set(
-                session.exec(
-                    select(ChatMessageUxSummary.message_id).where(
-                        col(ChatMessageUxSummary.message_id).in_(chunk_ids)
-                    )
-                ).all()
-            )
-            missing = [row for row in chunk if row["message_id"] not in existing]
-            if missing:
-                session.exec(_SUMMARY_TABLE.insert().values(missing))  # type: ignore[arg-type]
-                inserted_total += len(missing)
+        stmt = (
+            pg_insert(_SUMMARY_TABLE)
+            .values(chunk)
+            .on_conflict_do_nothing(index_elements=["message_id"])
+        )
+        res = session.exec(stmt)  # type: ignore[arg-type]
+        if res.rowcount is not None and res.rowcount >= 0:
+            inserted_total += int(res.rowcount)
 
     return inserted_total
 

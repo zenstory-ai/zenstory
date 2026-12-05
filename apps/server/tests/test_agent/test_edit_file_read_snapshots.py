@@ -34,7 +34,9 @@ CHAPTER = (
 def owner_project(db_session, monkeypatch):
     user = User(username="snap-owner", email="snap-owner@example.test", hashed_password="unused", email_verified=True)
     project = Project(name="澜溪镇", owner_id=user.id)
-    db_session.add_all([user, project])
+    db_session.add(user)
+    db_session.flush()
+    db_session.add(project)
     db_session.commit()
     monkeypatch.setattr(activation_event_service, "record_ai_write_accepted", lambda *_a, **_kw: None)
     monkeypatch.setattr(activation_event_service, "record_once", lambda *_a, **_kw: None)

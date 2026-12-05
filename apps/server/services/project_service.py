@@ -38,20 +38,9 @@ _DEFAULT_LANG = "zh"
 
 @contextmanager
 def project_metadata_write_lock(project_id: str) -> Iterator[None]:
-    """SQLite metadata writers share one in-process gate; PostgreSQL uses row locks.
-
-    Reuse the existing bounded striped lock implementation. As with SQLite file
-    writes, this does not serialize writers in separate processes.
-    """
-    from database import is_postgres
-
-    if is_postgres:
-        yield
-    else:
-        from utils.file_write_lock import acquire_file_write_lock
-
-        with acquire_file_write_lock(f"project:{project_id}"):
-            yield
+    """No-op gate: PostgreSQL row locks serialize project metadata writers."""
+    del project_id
+    yield
 
 
 def resolve_template_lang(accept_language: str | None) -> str:

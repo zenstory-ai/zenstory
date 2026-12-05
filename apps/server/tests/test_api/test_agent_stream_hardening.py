@@ -1391,7 +1391,7 @@ async def test_stop_refund_survives_the_request_being_cancelled_while_it_is_queu
     with (
         patch("api.agent.get_agent_service", return_value=_FakeService(frames, message_id)),
         patch("api.agent.quota_service.reserve_ai_conversation", return_value=_CHARGED_PERIOD),
-        patch("api.agent._refund_quota", side_effect=slow_refund),
+        patch("api.agent._refund_quota_independent", side_effect=slow_refund),
         patch("api.agent.log_with_context") as log_spy,
     ):
         response = await _stream(db_session, user, project, None)
@@ -1537,7 +1537,7 @@ async def test_deadline_terminal_precedes_edge_even_when_cleanup_is_pending(clie
             return_value=_FakeService(frames, message_id=None, provider_attempted=has_body),
         ),
         patch("api.agent.quota_service.reserve_ai_conversation", return_value=_CHARGED_PERIOD),
-        patch("api.agent._refund_quota", new=AsyncMock(side_effect=refund)) as refund_call,
+        patch("api.agent._refund_quota_independent", new=AsyncMock(side_effect=refund)) as refund_call,
         patch("api.agent.log_with_context", new=capture_log),
     ):
         response = await _stream(db_session, user, project, None)
@@ -1631,7 +1631,7 @@ async def test_timeout_terminal_precedes_slow_refund_and_keeps_its_final_result(
     with (
         patch("api.agent.get_agent_service", return_value=_FakeService(frames)),
         patch("api.agent.quota_service.reserve_ai_conversation", return_value=_CHARGED_PERIOD),
-        patch("api.agent._refund_quota", new=AsyncMock(side_effect=refund)) as refund_call,
+        patch("api.agent._refund_quota_independent", new=AsyncMock(side_effect=refund)) as refund_call,
         patch("api.agent.log_with_context", new=capture_log),
     ):
         response = await _stream(db_session, user, project, None)
@@ -1685,7 +1685,7 @@ async def test_queued_terminal_cannot_suppress_delivered_deadline_terminal(clien
     with (
         patch("api.agent.get_agent_service", return_value=_FakeService(frames)),
         patch("api.agent.quota_service.reserve_ai_conversation", return_value=_CHARGED_PERIOD),
-        patch("api.agent._refund_quota", new=AsyncMock(return_value=True)) as refund,
+        patch("api.agent._refund_quota_independent", new=AsyncMock(return_value=True)) as refund,
     ):
         response = await _stream(db_session, user, project, None)
         iterator = response.body_iterator
@@ -1730,7 +1730,7 @@ async def test_delivered_terminal_is_not_duplicated_after_consumer_deadline(clie
     with (
         patch("api.agent.get_agent_service", return_value=_FakeService(frames)),
         patch("api.agent.quota_service.reserve_ai_conversation", return_value=_CHARGED_PERIOD),
-        patch("api.agent._refund_quota", new=AsyncMock(return_value=True)),
+        patch("api.agent._refund_quota_independent", new=AsyncMock(return_value=True)),
     ):
         response = await _stream(db_session, user, project, None)
         iterator = response.body_iterator
@@ -3096,7 +3096,7 @@ async def test_deadline_after_a_clean_done_records_the_completed_receipt(client,
     with (
         patch("api.agent.get_agent_service", return_value=_FakeService(frames, message_id)),
         patch("api.agent.quota_service.reserve_ai_conversation", return_value=_CHARGED_PERIOD),
-        patch("api.agent._refund_quota", new=refund),
+        patch("api.agent._refund_quota_independent", new=refund),
     ):
         response = await _stream(db_session, user, project, None)
         text = "".join([frame async for frame in response.body_iterator])

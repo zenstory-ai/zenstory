@@ -235,7 +235,7 @@ async def test_agent_stream_error_refunds_quota(client: AsyncClient, db_session:
     assert response.status_code == 200
     mock_consume.assert_called_once()
     mock_refund.assert_called_once_with(
-        db_session,
+        ANY,
         user.id,
         period_start=_CHARGED_PERIOD,
         reservation_id=ANY,

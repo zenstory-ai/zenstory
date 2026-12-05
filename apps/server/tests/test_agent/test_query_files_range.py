@@ -163,7 +163,9 @@ def test_content_range_error_carries_structured_reason():
 def owner_project(db_session, monkeypatch):
     user = User(username="range-owner", email="range-owner@example.test", hashed_password="x", email_verified=True)
     project = Project(name="范围读取", owner_id=user.id)
-    db_session.add_all([user, project])
+    db_session.add(user)
+    db_session.flush()
+    db_session.add(project)
     db_session.commit()
     monkeypatch.setattr(activation_event_service, "record_ai_write_accepted", lambda *_a, **_kw: None)
     return user, project

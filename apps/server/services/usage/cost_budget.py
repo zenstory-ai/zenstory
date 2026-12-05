@@ -166,8 +166,8 @@ def _log_budget(message: str, *, user_id: str, day: Any, charged_units: int, **e
 
 
 def _begin_locked(session: Any) -> None:
-    if session.get_bind().dialect.name == "sqlite":
-        session.execute(text("BEGIN IMMEDIATE"))
+    """No-op on PostgreSQL: concurrency is enforced via row-level FOR UPDATE locks."""
+    del session
 
 
 def _has_non_free_entitlement(session: Any, user_id: str, now: datetime) -> bool:

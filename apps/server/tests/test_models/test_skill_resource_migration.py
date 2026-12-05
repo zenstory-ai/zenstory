@@ -1,5 +1,5 @@
 """
-Alembic 迁移 b7e4c2a9d1f3（skill_resource + skill_metadata + description 1024）在 SQLite 上的升降级。
+Alembic 迁移 b7e4c2a9d1f3（skill_resource + skill_metadata + description 1024）在 PostgreSQL 上的升降级。
 
 历史迁移无法在空库上从头跑通（初始表由 create_all 建立），所以这里先用当前模型建库、
 stamp 到本迁移，再验证 downgrade -1 → upgrade 本迁移 的往返（head 之后的迁移不参与）。alembic 在子进程里跑：
@@ -17,6 +17,7 @@ from sqlalchemy import create_engine, inspect, text
 from sqlmodel import SQLModel
 
 import models  # noqa: F401  (register all tables)
+from tests._pg_test_utils import isolated_pg_database_url, to_psycopg_sqlalchemy_url
 
 SERVER_DIR = Path(__file__).resolve().parents[2]
 REVISION = "b7e4c2a9d1f3"
@@ -52,72 +53,73 @@ def _columns(engine, table: str) -> dict[str, object]:
 
 @pytest.mark.integration
 @pytest.mark.slow
-def test_skill_resource_migration_downgrade_and_upgrade_on_sqlite(tmp_path: Path):
-    db_url = f"sqlite:///{tmp_path / 'migration.db'}"
-    engine = create_engine(db_url)
-    SQLModel.metadata.create_all(engine)
-    with engine.begin() as conn:
-        conn.execute(text(
-            "INSERT INTO user (id, email, username, hashed_password, is_active, email_verified, "
-            "is_superuser, created_at, updated_at) VALUES "
-            "('u1', 'm@example.com', 'm', 'x', 1, 1, 0, '2026-01-01', '2026-01-01')"
-        ))
-        conn.execute(text(
-            "INSERT INTO user_skill (id, user_id, name, description, triggers, instructions, "
-            "skill_metadata, is_active, is_shared, created_at, updated_at) VALUES "
-            "('s1', 'u1', '技能', :description, '[]', '方法', '{\"license\": \"MIT\"}', 1, 0, "
-            "'2026-01-01', '2026-01-01')"
-        ), {"description": "长" * 800})
-    engine.dispose()
-
-    _alembic(db_url, "stamp", REVISION)
-    _alembic(db_url, "downgrade", "-1")
-
-    engine = create_engine(db_url)
-    try:
-        inspector = inspect(engine)
-        assert "skill_resource" not in inspector.get_table_names()
-        for table in ("user_skill", "public_skill"):
-            columns = _columns(engine, table)
-            assert "skill_metadata" not in columns
-            assert columns["description"]["type"].length == 500
-        with engine.connect() as conn:
-            row = conn.execute(text("SELECT name, description FROM user_skill WHERE id = 's1'")).one()
-            version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-        # 降级前截断超长描述，数据行本身保留
-        assert row.name == "技能"
-        assert len(row.description) == 500
-        assert version == DOWN_REVISION
-    finally:
-        engine.dispose()
-
-    _alembic(db_url, "upgrade", REVISION)
-
-    engine = create_engine(db_url)
-    try:
-        inspector = inspect(engine)
-        assert "skill_resource" in inspector.get_table_names()
-        resource_columns = set(_columns(engine, "skill_resource"))
-        assert resource_columns == {
-            "id", "user_skill_id", "public_skill_id", "path", "content", "size", "created_at", "updated_at",
-        }
-        unique_names = {item["name"] for item in inspector.get_unique_constraints("skill_resource")}
-        assert unique_names == {"uq_skill_resource_user_skill_path", "uq_skill_resource_public_skill_path"}
-        for table in ("user_skill", "public_skill"):
-            columns = _columns(engine, table)
-            assert "skill_metadata" in columns
-            assert columns["description"]["type"].length == 1024
+def test_skill_resource_migration_downgrade_and_upgrade_on_postgres():
+    with isolated_pg_database_url() as db_url:
+        sa_url = to_psycopg_sqlalchemy_url(db_url)
+        engine = create_engine(sa_url)
+        SQLModel.metadata.create_all(engine)
         with engine.begin() as conn:
-            row = conn.execute(text("SELECT skill_metadata FROM user_skill WHERE id = 's1'")).one()
-            assert row.skill_metadata == "{}"
-            version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-            assert version == REVISION
-            # 恰好一个 owner 的检查约束生效
-            with pytest.raises(Exception, match="CHECK"):
-                conn.execute(text(
-                    "INSERT INTO skill_resource (id, user_skill_id, public_skill_id, path, content, size, "
-                    "created_at, updated_at) VALUES ('r1', NULL, NULL, 'references/a.md', 'a', 1, "
-                    "'2026-01-01', '2026-01-01')"
-                ))
-    finally:
+            conn.execute(text(
+                'INSERT INTO "user" (id, email, username, hashed_password, is_active, email_verified, '
+                "is_superuser, created_at, updated_at) VALUES "
+                "('u1', 'm@example.com', 'm', 'x', true, true, false, '2026-01-01', '2026-01-01')"
+            ))
+            conn.execute(text(
+                "INSERT INTO user_skill (id, user_id, name, description, triggers, instructions, "
+                "skill_metadata, is_active, is_shared, created_at, updated_at) VALUES "
+                "('s1', 'u1', '技能', :description, '[]', '方法', '{\"license\": \"MIT\"}', true, false, "
+                "'2026-01-01', '2026-01-01')"
+            ), {"description": "长" * 800})
         engine.dispose()
+
+        _alembic(db_url, "stamp", REVISION)
+        _alembic(db_url, "downgrade", "-1")
+
+        engine = create_engine(sa_url)
+        try:
+            inspector = inspect(engine)
+            assert "skill_resource" not in inspector.get_table_names()
+            for table in ("user_skill", "public_skill"):
+                columns = _columns(engine, table)
+                assert "skill_metadata" not in columns
+                assert columns["description"]["type"].length == 500
+            with engine.connect() as conn:
+                row = conn.execute(text("SELECT name, description FROM user_skill WHERE id = 's1'")).one()
+                version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+            # 降级前截断超长描述，数据行本身保留
+            assert row.name == "技能"
+            assert len(row.description) == 500
+            assert version == DOWN_REVISION
+        finally:
+            engine.dispose()
+
+        _alembic(db_url, "upgrade", REVISION)
+
+        engine = create_engine(sa_url)
+        try:
+            inspector = inspect(engine)
+            assert "skill_resource" in inspector.get_table_names()
+            resource_columns = set(_columns(engine, "skill_resource"))
+            assert resource_columns == {
+                "id", "user_skill_id", "public_skill_id", "path", "content", "size", "created_at", "updated_at",
+            }
+            unique_names = {item["name"] for item in inspector.get_unique_constraints("skill_resource")}
+            assert unique_names == {"uq_skill_resource_user_skill_path", "uq_skill_resource_public_skill_path"}
+            for table in ("user_skill", "public_skill"):
+                columns = _columns(engine, table)
+                assert "skill_metadata" in columns
+                assert columns["description"]["type"].length == 1024
+            with engine.begin() as conn:
+                row = conn.execute(text("SELECT skill_metadata FROM user_skill WHERE id = 's1'")).one()
+                assert row.skill_metadata == "{}"
+                version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+                assert version == REVISION
+                # 恰好一个 owner 的检查约束生效
+                with pytest.raises(Exception, match="(?i)check"):
+                    conn.execute(text(
+                        "INSERT INTO skill_resource (id, user_skill_id, public_skill_id, path, content, size, "
+                        "created_at, updated_at) VALUES ('r1', NULL, NULL, 'references/a.md', 'a', 1, "
+                        "'2026-01-01', '2026-01-01')"
+                    ))
+        finally:
+            engine.dispose()

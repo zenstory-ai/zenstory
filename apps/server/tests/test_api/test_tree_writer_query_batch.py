@@ -11,10 +11,14 @@ def test_partial_reorder_loads_requested_rows_in_one_query(db_session):
         username="reorder-query-owner", email="reorder-query-owner@example.test",
         hashed_password="unused", email_verified=True,
     )
+    db_session.add(owner)
+    db_session.flush()
     project = Project(name="Reorder query", owner_id=owner.id)
+    db_session.add(project)
+    db_session.flush()
     rows = [File(project_id=project.id, title=f"Item {index}", order=100 + index) for index in range(50)]
     unlisted = File(project_id=project.id, title="Unlisted", order=999)
-    db_session.add_all([owner, project, *rows, unlisted])
+    db_session.add_all([*rows, unlisted])
     db_session.commit()
     user_id, project_id = owner.id, project.id
     ids = [row.id for row in reversed(rows)]

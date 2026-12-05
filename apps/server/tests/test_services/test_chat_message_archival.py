@@ -1152,143 +1152,145 @@ def _run_alembic(db_url: str, *args: str) -> None:
 
 @pytest.mark.integration
 @pytest.mark.slow
-def test_alembic_chat_message_archive_migration_drops_ux_fk_and_round_trips(tmp_path: Path) -> None:
-    db_url = f"sqlite:///{tmp_path / 'chat-archive-migration.db'}"
-    engine = create_engine(db_url)
-    SQLModel.metadata.create_all(engine)
-    engine.dispose()
+def test_alembic_chat_message_archive_migration_drops_ux_fk_and_round_trips() -> None:
+    from tests._pg_test_utils import isolated_pg_database_url, to_psycopg_sqlalchemy_url
 
-    # Stamp head, then step back before 20261124_000000 and upgrade to 20261124_180000 so
-    # chat_message_ux_summary is created by the REAL 20261124_000000 DDL (with unnamed inline CASCADE FK).
-    _run_alembic(db_url, "stamp", "head")
-    _run_alembic(db_url, "downgrade", PRE_SUMMARY_REVISION)
-    _run_alembic(db_url, "upgrade", PREV_REVISION)
+    with isolated_pg_database_url() as db_url:
+        sa_url = to_psycopg_sqlalchemy_url(db_url)
+        engine = create_engine(sa_url)
+        SQLModel.metadata.create_all(engine)
+        engine.dispose()
 
-    engine = create_engine(db_url)
-    inspector = inspect(engine)
-    assert "chat_message_archive" not in inspector.get_table_names()
-    pre_fks = inspector.get_foreign_keys("chat_message_ux_summary")
-    assert any(fk.get("referred_table") == "chat_message" for fk in pre_fks)
+        # Stamp head, then step back before 20261124_000000 and upgrade to 20261124_180000 so
+        # chat_message_ux_summary is created by the REAL 20261124_000000 DDL (with inline CASCADE FK).
+        _run_alembic(db_url, "stamp", "head")
+        _run_alembic(db_url, "downgrade", PRE_SUMMARY_REVISION)
+        _run_alembic(db_url, "upgrade", PREV_REVISION)
 
-    # Seed user, project, session, message, and summary row BEFORE upgrade.
-    now_str = datetime.utcnow().isoformat(sep=" ")
-    with engine.begin() as conn:
-        conn.execute(
-            text(
-                "INSERT INTO user (id, username, email, email_verified, hashed_password, is_active, is_superuser, created_at, updated_at) "
-                "VALUES ('u-mig', 'mig_user', 'mig@example.com', 1, 'hash', 1, 0, :now, :now)"
-            ),
-            {"now": now_str},
+        engine = create_engine(sa_url)
+        inspector = inspect(engine)
+        assert "chat_message_archive" not in inspector.get_table_names()
+        pre_fks = inspector.get_foreign_keys("chat_message_ux_summary")
+        assert any(fk.get("referred_table") == "chat_message" for fk in pre_fks)
+
+        # Seed user, project, session, message, and summary row BEFORE upgrade.
+        now_dt = datetime.utcnow()
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    'INSERT INTO "user" (id, username, email, email_verified, hashed_password, is_active, is_superuser, created_at, updated_at) '
+                    "VALUES ('u-mig', 'mig_user', 'mig@example.com', true, 'hash', true, false, :now, :now)"
+                ),
+                {"now": now_dt},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO project (id, name, owner_id, created_at, updated_at, is_deleted, project_type) "
+                    "VALUES ('p-mig', 'Mig Project', 'u-mig', :now, :now, false, 'novel')"
+                ),
+                {"now": now_dt},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO chat_session (id, user_id, project_id, title, is_active, message_count, created_at, updated_at) "
+                    "VALUES ('s-mig', 'u-mig', 'p-mig', 'Mig Session', true, 1, :now, :now)"
+                ),
+                {"now": now_dt},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO chat_message (id, session_id, role, content, created_at) "
+                    "VALUES ('m-mig', 's-mig', 'assistant', 'hello', :now)"
+                ),
+                {"now": now_dt},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO chat_message_ux_summary "
+                    "(message_id, session_id, created_at, round_category, ai_edit_cards, ai_edit_undone, ai_delete_cards, ai_delete_restored) "
+                    "VALUES ('m-mig', 's-mig', :now, 'healthy', 1, 0, 0, 0)"
+                ),
+                {"now": now_dt},
+            )
+        engine.dispose()
+
+        # Upgrade to 20261126_000000: creates chat_message_archive and drops CASCADE FK on chat_message_ux_summary.
+        _run_alembic(db_url, "upgrade", ARCHIVE_REVISION)
+
+        engine = create_engine(sa_url)
+        inspector = inspect(engine)
+        assert "chat_message_archive" in inspector.get_table_names()
+        archive_indexes = {idx["name"] for idx in inspector.get_indexes("chat_message_archive")}
+        assert "ix_chat_message_archive_session_created_at_id" in archive_indexes
+        assert "ix_chat_message_archive_archived_at" in archive_indexes
+
+        archive_fks = inspector.get_foreign_keys("chat_message_archive")
+        assert any(
+            fk.get("referred_table") == "chat_session"
+            and fk.get("options", {}).get("ondelete", "").upper() == "CASCADE"
+            for fk in archive_fks
         )
-        conn.execute(
-            text(
-                "INSERT INTO project (id, name, owner_id, created_at, updated_at, is_deleted, project_type) "
-                "VALUES ('p-mig', 'Mig Project', 'u-mig', :now, :now, 0, 'novel')"
-            ),
-            {"now": now_str},
+
+        # FK on chat_message_ux_summary MUST be completely gone.
+        post_fks = inspector.get_foreign_keys("chat_message_ux_summary")
+        assert post_fks == []
+
+        # Deleting chat_message MUST NOT cascade-delete chat_message_ux_summary!
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM chat_message WHERE id = 'm-mig'"))
+            surviving = conn.execute(
+                text("SELECT COUNT(*) FROM chat_message_ux_summary WHERE message_id = 'm-mig'")
+            ).scalar_one()
+            assert surviving == 1
+        engine.dispose()
+
+        # Downgrade MUST refuse when chat_message_archive is non-empty (protecting cold data).
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO chat_message_archive "
+                    "(id, session_id, role, content, created_at, archived_at) "
+                    "VALUES ('m-cold-keep', 's-mig', 'assistant', 'archived reply', :now, :now)"
+                ),
+                {"now": now_dt},
+            )
+        engine.dispose()
+
+        blocked_downgrade = subprocess.run(
+            [_alembic_executable(), "downgrade", PREV_REVISION],
+            cwd=SERVER_DIR,
+            env={**os.environ, "DATABASE_URL": db_url},
+            capture_output=True,
+            text=True,
+            timeout=180,
         )
-        conn.execute(
-            text(
-                "INSERT INTO chat_session (id, user_id, project_id, title, is_active, message_count, created_at, updated_at) "
-                "VALUES ('s-mig', 'u-mig', 'p-mig', 'Mig Session', 1, 1, :now, :now)"
-            ),
-            {"now": now_str},
+        assert blocked_downgrade.returncode != 0
+        assert "Refusing to drop non-empty chat_message_archive" in (
+            blocked_downgrade.stdout + blocked_downgrade.stderr
         )
-        conn.execute(
-            text(
-                "INSERT INTO chat_message (id, session_id, role, content, created_at) "
-                "VALUES ('m-mig', 's-mig', 'assistant', 'hello', :now)"
-            ),
-            {"now": now_str},
-        )
-        conn.execute(
-            text(
-                "INSERT INTO chat_message_ux_summary "
-                "(message_id, session_id, created_at, round_category, ai_edit_cards, ai_edit_undone, ai_delete_cards, ai_delete_restored) "
-                "VALUES ('m-mig', 's-mig', :now, 'healthy', 1, 0, 0, 0)"
-            ),
-            {"now": now_str},
-        )
-    engine.dispose()
 
-    # Upgrade to 20261126_000000: creates chat_message_archive and drops CASCADE FK on chat_message_ux_summary.
-    _run_alembic(db_url, "upgrade", ARCHIVE_REVISION)
+        engine = create_engine(sa_url)
+        inspector = inspect(engine)
+        assert "chat_message_archive" in inspector.get_table_names()
+        assert "ix_chat_message_archive_session_created_at_id" in {
+            idx["name"] for idx in inspector.get_indexes("chat_message_archive")
+        }
+        with engine.begin() as conn:
+            kept = conn.execute(
+                text("SELECT COUNT(*) FROM chat_message_archive WHERE id = 'm-cold-keep'")
+            ).scalar_one()
+            assert kept == 1
+            # Now empty the archive table so empty-table downgrade round-trip can proceed.
+            conn.execute(text("DELETE FROM chat_message_archive"))
+        engine.dispose()
 
-    engine = create_engine(db_url)
-    inspector = inspect(engine)
-    assert "chat_message_archive" in inspector.get_table_names()
-    archive_indexes = {idx["name"] for idx in inspector.get_indexes("chat_message_archive")}
-    assert "ix_chat_message_archive_session_created_at_id" in archive_indexes
-    assert "ix_chat_message_archive_archived_at" in archive_indexes
-
-    archive_fks = inspector.get_foreign_keys("chat_message_archive")
-    assert any(
-        fk.get("referred_table") == "chat_session"
-        and fk.get("options", {}).get("ondelete", "").upper() == "CASCADE"
-        for fk in archive_fks
-    )
-
-    # FK on chat_message_ux_summary MUST be completely gone.
-    post_fks = inspector.get_foreign_keys("chat_message_ux_summary")
-    assert post_fks == []
-
-    # With PRAGMA foreign_keys = ON, deleting chat_message MUST NOT cascade-delete chat_message_ux_summary!
-    with engine.begin() as conn:
-        conn.execute(text("PRAGMA foreign_keys = ON"))
-        conn.execute(text("DELETE FROM chat_message WHERE id = 'm-mig'"))
-        surviving = conn.execute(
-            text("SELECT COUNT(*) FROM chat_message_ux_summary WHERE message_id = 'm-mig'")
-        ).scalar_one()
-        assert surviving == 1
-    engine.dispose()
-
-    # Downgrade MUST refuse when chat_message_archive is non-empty (protecting cold data).
-    with engine.begin() as conn:
-        conn.execute(
-            text(
-                "INSERT INTO chat_message_archive "
-                "(id, session_id, role, content, created_at, archived_at) "
-                "VALUES ('m-cold-keep', 's-mig', 'assistant', 'archived reply', :now, :now)"
-            ),
-            {"now": now_str},
-        )
-    engine.dispose()
-
-    blocked_downgrade = subprocess.run(
-        [_alembic_executable(), "downgrade", PREV_REVISION],
-        cwd=SERVER_DIR,
-        env={**os.environ, "DATABASE_URL": db_url},
-        capture_output=True,
-        text=True,
-        timeout=180,
-    )
-    assert blocked_downgrade.returncode != 0
-    assert "Refusing to drop non-empty chat_message_archive" in (
-        blocked_downgrade.stdout + blocked_downgrade.stderr
-    )
-
-    engine = create_engine(db_url)
-    inspector = inspect(engine)
-    assert "chat_message_archive" in inspector.get_table_names()
-    assert "ix_chat_message_archive_session_created_at_id" in {
-        idx["name"] for idx in inspector.get_indexes("chat_message_archive")
-    }
-    with engine.begin() as conn:
-        kept = conn.execute(
-            text("SELECT COUNT(*) FROM chat_message_archive WHERE id = 'm-cold-keep'")
-        ).scalar_one()
-        assert kept == 1
-        # Now empty the archive table so empty-table downgrade round-trip can proceed.
-        conn.execute(text("DELETE FROM chat_message_archive"))
-    engine.dispose()
-
-    # Downgrade back to 20261124_180000 succeeds cleanly when archive table is empty,
-    # even with orphan summary row, and drops chat_message_archive.
-    _run_alembic(db_url, "downgrade", PREV_REVISION)
-    engine = create_engine(db_url)
-    inspector = inspect(engine)
-    assert "chat_message_archive" not in inspector.get_table_names()
-    engine.dispose()
+        # Downgrade back to 20261124_180000 succeeds cleanly when archive table is empty,
+        # even with orphan summary row, and drops chat_message_archive.
+        _run_alembic(db_url, "downgrade", PREV_REVISION)
+        engine = create_engine(sa_url)
+        inspector = inspect(engine)
+        assert "chat_message_archive" not in inspector.get_table_names()
+        engine.dispose()
 
 
 # ---------------------------------------------------------------------------
@@ -1298,60 +1300,59 @@ def test_alembic_chat_message_archive_migration_drops_ux_fk_and_round_trips(tmp_
 
 @pytest.mark.integration
 @pytest.mark.slow
-def test_archive_fails_closed_when_ux_summary_fk_still_references_chat_message(
-    tmp_path: Path,
-) -> None:
-    """P0-1: init_db() create_all() without alembic upgrade head MUST fail closed without deleting."""
-    db_url = f"sqlite:///{tmp_path / 'chat-archive-fk-guard.db'}"
-    engine = create_engine(db_url)
-    SQLModel.metadata.create_all(engine)
-    engine.dispose()
+def test_archive_fails_closed_when_ux_summary_fk_still_references_chat_message() -> None:
+    """P0-1: create_all() without alembic upgrade head MUST fail closed without deleting."""
+    from tests._pg_test_utils import isolated_pg_database_url, to_psycopg_sqlalchemy_url
 
-    # Build a DB at PREV_REVISION (chat_message_ux_summary still has CASCADE FK to chat_message).
-    _run_alembic(db_url, "stamp", "head")
-    _run_alembic(db_url, "downgrade", PRE_SUMMARY_REVISION)
-    _run_alembic(db_url, "upgrade", PREV_REVISION)
+    with isolated_pg_database_url() as db_url:
+        sa_url = to_psycopg_sqlalchemy_url(db_url)
+        engine = create_engine(sa_url)
+        SQLModel.metadata.create_all(engine)
+        engine.dispose()
 
-    # Simulate new container startup calling init_db() -> SQLModel.metadata.create_all(),
-    # which creates chat_message_archive WITHOUT dropping chat_message_ux_summary's FK.
-    engine = create_engine(db_url)
-    SQLModel.metadata.create_all(engine)
+        # Build a DB at PREV_REVISION (chat_message_ux_summary still has CASCADE FK to chat_message).
+        _run_alembic(db_url, "stamp", "head")
+        _run_alembic(db_url, "downgrade", PRE_SUMMARY_REVISION)
+        _run_alembic(db_url, "upgrade", PREV_REVISION)
 
-    inspector = inspect(engine)
-    assert "chat_message_archive" in inspector.get_table_names()
-    assert any(
-        fk.get("referred_table") == "chat_message"
-        for fk in inspector.get_foreign_keys("chat_message_ux_summary")
-    )
+        # Simulate create_all(), which creates chat_message_archive WITHOUT dropping chat_message_ux_summary's FK.
+        engine = create_engine(sa_url)
+        SQLModel.metadata.create_all(engine)
 
-    cutoff = datetime(2026, 11, 19, 0, 0, 0)
-    old_ts = cutoff - timedelta(days=3)
-    with Session(engine) as session:
-        session.exec(text("PRAGMA foreign_keys = ON"))
-        _user, _project, chat = _seed_user_project_session(session)
-        old_msg = ChatMessage(
-            id=f"fk-guard-{uuid4().hex[:6]}",
-            session_id=chat.id,
-            role="assistant",
-            content="旧助手消息",
-            message_metadata=json.dumps({"stop_reason": "end_turn"}, ensure_ascii=False),
-            created_at=old_ts,
+        inspector = inspect(engine)
+        assert "chat_message_archive" in inspector.get_table_names()
+        assert any(
+            fk.get("referred_table") == "chat_message"
+            for fk in inspector.get_foreign_keys("chat_message_ux_summary")
         )
-        session.add(old_msg)
-        session.commit()
 
-        for dry_run in (True, False):
-            with pytest.raises(RuntimeError, match="chat_message_ux_summary"):
-                archive_chat_messages_batch(
-                    session, cutoff=cutoff, batch_size=10, dry_run=dry_run
-                )
+        cutoff = datetime(2026, 11, 19, 0, 0, 0)
+        old_ts = cutoff - timedelta(days=3)
+        with Session(engine) as session:
+            _user, _project, chat = _seed_user_project_session(session)
+            old_msg = ChatMessage(
+                id=f"fk-guard-{uuid4().hex[:6]}",
+                session_id=chat.id,
+                role="assistant",
+                content="旧助手消息",
+                message_metadata=json.dumps({"stop_reason": "end_turn"}, ensure_ascii=False),
+                created_at=old_ts,
+            )
+            session.add(old_msg)
+            session.commit()
 
-        session.expire_all()
-        assert session.get(ChatMessage, old_msg.id) is not None
-        assert session.get(ChatMessageArchive, old_msg.id) is None
-        assert session.get(ChatMessageUxSummary, old_msg.id) is not None
+            for dry_run in (True, False):
+                with pytest.raises(RuntimeError, match="chat_message_ux_summary"):
+                    archive_chat_messages_batch(
+                        session, cutoff=cutoff, batch_size=10, dry_run=dry_run
+                    )
 
-    engine.dispose()
+            session.expire_all()
+            assert session.get(ChatMessage, old_msg.id) is not None
+            assert session.get(ChatMessageArchive, old_msg.id) is None
+            assert session.get(ChatMessageUxSummary, old_msg.id) is not None
+
+        engine.dispose()
 
 
 @pytest.mark.integration
@@ -2411,8 +2412,8 @@ def test_archival_service_and_archive_model_edge_branches(db_session: Session) -
     with patch("services.chat_message_archival.has_chat_message_ux_summary_table", return_value=False):
         assert _ensure_assistant_ux_summaries(db_session, []) == (True, 0, 0)
 
-    # _run_postgres_vacuum_analyze returns False on non-PG (SQLite)
-    assert _run_postgres_vacuum_analyze(db_session) is False
+    # _run_postgres_vacuum_analyze executes VACUUM ANALYZE on PostgreSQL
+    assert _run_postgres_vacuum_analyze(db_session) is True
 
     # _delete_hot_rows fallback when driver returns rowcount=None
     fake_del_sess = MagicMock(spec=Session)
@@ -2457,16 +2458,6 @@ def test_archival_service_and_archive_model_edge_branches(db_session: Session) -
         assert _upsert_archive_rows(pg_sess, [sample_archive_row]) == (1, 1)
     pg_sess.exec.return_value.rowcount = 1
     assert _insert_ux_summary_rows_idempotent(pg_sess, [sample_summary_row]) == 1
-
-    # Generic fallback dialect branch (update existing + insert missing)
-    gen_sess = MagicMock(spec=Session)
-    gen_sess.get_bind.return_value.dialect.name = "mysql"
-    row_new = {**sample_archive_row, "id": "m-dialect-2"}
-    with patch("services.chat_message_archival._verify_archived_ids", return_value={"m-dialect-1"}):
-        assert _upsert_archive_rows(gen_sess, [sample_archive_row, row_new]) == (2, 1)
-    gen_sess.exec.return_value.all.return_value = ["m-dialect-1"]
-    row_sum_new = {**sample_summary_row, "message_id": "m-dialect-2"}
-    assert _insert_ux_summary_rows_idempotent(gen_sess, [sample_summary_row, row_sum_new]) == 1
 
     # PG FOR UPDATE SKIP LOCKED branch in archive_chat_messages_batch
     pg_live_sess = MagicMock(spec=Session)

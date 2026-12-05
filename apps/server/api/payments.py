@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlmodel import Session
 
 from config.payment_settings import get_creem_settings, get_payment_settings
-from database import get_session
+from database import get_session, session_scope
 from middleware.rate_limit import check_rate_limit
 from models.entities import User
 from services.core.auth_service import get_current_active_user
@@ -284,17 +284,21 @@ def zpay_notify(request: Request, session: Session = Depends(get_session)):
 
 
 @router.post("/creem/webhook")
-async def creem_webhook(request: Request, session: Session = Depends(get_session)):
+async def creem_webhook(request: Request):
     raw_body = await request.body()
     signature = request.headers.get("creem-signature")
+
+    def _handle_in_short_session():
+        with session_scope() as session:
+            return creem_service.handle_webhook(
+                session,
+                raw_body=raw_body,
+                signature=signature,
+                settings=get_creem_settings(),
+            )
+
     try:
-        return await run_in_threadpool(
-            creem_service.handle_webhook,
-            session,
-            raw_body=raw_body,
-            signature=signature,
-            settings=get_creem_settings(),
-        )
+        return await run_in_threadpool(_handle_in_short_session)
     except CallbackError as exc:
         level = logging.ERROR if exc.reason in ALERTING_CALLBACK_REASONS else logging.WARNING
         if exc.reason in {"fulfillment_failed", "refund_processing_failed"}:

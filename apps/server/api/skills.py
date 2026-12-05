@@ -41,7 +41,7 @@ from core.error_codes import ErrorCode
 from core.error_handler import APIException
 from core.i18n import get_accept_language
 from core.permissions import require_custom_skill_slot
-from database import get_session
+from database import get_session, session_scope
 from models import PublicSkill, User, UserAddedSkill, UserSkill
 from services import skill_package_service
 from services.core.auth_service import get_current_active_user
@@ -861,13 +861,13 @@ def _batch_update_skills_sync(
 
 
 @router.post("/batch-update", response_model=BatchUpdateResponse)
-async def batch_update_skills(
+def batch_update_skills(
     request: BatchUpdateRequest,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_active_user),
 ) -> BatchUpdateResponse:
-    """Batch update skills (enable/disable/delete), offloading sync DB work off the event loop."""
-    return await run_in_threadpool(_batch_update_skills_sync, request, session, current_user)
+    """Batch update skills (enable/disable/delete) in FastAPI's worker threadpool."""
+    return _batch_update_skills_sync(request, session, current_user)
 
 
 # ==================== Skill Package Endpoints ====================
@@ -940,7 +940,6 @@ class _ImportUploadRoute(APIRoute):
 
 async def import_skill(
     file: UploadFile = File(...),
-    session: Session = Depends(get_session),
     current_user: User = Depends(get_current_active_user),
 ) -> ImportSkillResponse:
     """Import a standard skill package (.zip) or a single SKILL.md (.md).
@@ -953,24 +952,26 @@ async def import_skill(
         raise skill_package_service.package_error_to_api(exc) from exc
     data = await file.read(skill_package_service.MAX_UPLOAD_READ_BYTES)
     # 解压、YAML 解析、校验都是纯 CPU 工作，放到线程池里跑，不阻塞事件循环；
-    # 落库只有几条 INSERT，沿用本文件其他端点的做法留在请求 session 上。
+    # 落库在线程池里打开短生命周期 session_scope()，避免跨 await 占用连接池槽位。
     parsed = await run_in_threadpool(
         skill_package_service.parse_skill_upload, file.filename, data
     )
+
     def _persist_import() -> ImportSkillResponse:
-        require_custom_skill_slot(session, current_user.id)
-        db_skill, warnings = skill_package_service.import_skill_package(
-            session, current_user.id, file.filename, data, parsed=parsed
-        )
-        user_resource_counts, _ = skill_package_service.count_resources(
-            session, user_skill_ids=[db_skill.id]
-        )
-        return ImportSkillResponse(
-            skill=_build_user_skill_response(
-                db_skill, resource_count=user_resource_counts.get(db_skill.id, 0)
-            ),
-            warnings=warnings,
-        )
+        with session_scope() as session:
+            require_custom_skill_slot(session, current_user.id)
+            db_skill, warnings = skill_package_service.import_skill_package(
+                session, current_user.id, file.filename, data, parsed=parsed
+            )
+            user_resource_counts, _ = skill_package_service.count_resources(
+                session, user_skill_ids=[db_skill.id]
+            )
+            return ImportSkillResponse(
+                skill=_build_user_skill_response(
+                    db_skill, resource_count=user_resource_counts.get(db_skill.id, 0)
+                ),
+                warnings=warnings,
+            )
 
     return await run_in_threadpool(_persist_import)
 

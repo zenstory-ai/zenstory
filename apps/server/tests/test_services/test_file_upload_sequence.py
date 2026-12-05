@@ -25,8 +25,10 @@ def _owned_project(db_session, suffix: str) -> tuple[User, Project]:
         hashed_password="unused",
         email_verified=True,
     )
+    db_session.add(user)
+    db_session.flush()
     project = Project(name="Upload sequence", owner_id=user.id)
-    db_session.add_all([user, project])
+    db_session.add(project)
     db_session.commit()
     return user, project
 

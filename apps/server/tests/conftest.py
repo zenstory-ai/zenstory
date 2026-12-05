@@ -1,23 +1,33 @@
-# Pytest configuration and shared fixtures
-
-# Test database URL (use file-based database for testing)
-# Temporary file database to avoid connection isolation issues with in-memory DB
+# Pytest configuration and shared fixtures (PostgreSQL-only per-worker isolated DBs)
+import atexit
 import os
-import tempfile
 
-import pytest
-from httpx import ASGITransport, AsyncClient
-from sqlalchemy import create_engine
-from sqlalchemy import text as Custom
-from sqlalchemy.engine import make_url
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import NullPool
-from sqlmodel import Session, SQLModel
+from tests._pg_test_utils import (
+    create_worker_postgres_db,
+    drop_postgres_db,
+    to_psycopg_sqlalchemy_url,
+    truncate_all_tables,
+)
 
-from database import get_session
-from flows import database_session as flows_database_session
-from main import app
-from middleware.rate_limit import _rate_limit_store
+# Provision an isolated PostgreSQL database for this pytest worker BEFORE importing
+# `database` / `main` so sync_engine, flows, and Alembic all target real PostgreSQL.
+_WORKER_DB_URL, _WORKER_ADMIN_URL, _WORKER_DB_NAME = create_worker_postgres_db()
+os.environ["DATABASE_URL"] = _WORKER_DB_URL
+
+import pytest  # noqa: E402
+from httpx import ASGITransport, AsyncClient  # noqa: E402
+from sqlalchemy import create_engine  # noqa: E402
+from sqlalchemy import text as Custom  # noqa: E402
+from sqlalchemy.engine import make_url  # noqa: E402
+from sqlalchemy.orm import sessionmaker  # noqa: E402
+from sqlalchemy.pool import NullPool  # noqa: E402
+from sqlmodel import Session, SQLModel  # noqa: E402
+
+import database as _database_module  # noqa: E402
+from database import get_session  # noqa: E402
+from flows import database_session as flows_database_session  # noqa: E402
+from main import app  # noqa: E402
+from middleware.rate_limit import _rate_limit_store  # noqa: E402
 
 # Tests should not depend on external Redis availability.
 os.environ.setdefault("RATE_LIMIT_BACKEND", "memory")
@@ -30,17 +40,41 @@ os.environ.setdefault("RATE_LIMIT_BACKEND", "memory")
 if os.getenv("ZENSTORY_TEST_KEEP_REDIS_URL") != "1":
     os.environ.pop("REDIS_URL", None)
 
-temp_db_file = tempfile.NamedTemporaryFile(delete=False, suffix=".db")
-temp_db_path = temp_db_file.name
-temp_db_file.close()
-TEST_DATABASE_URL = f"sqlite:///{temp_db_path}"
+TEST_DATABASE_URL = _WORKER_DB_URL
 
-# Create sync engine for testing
+# Create sync PostgreSQL engine for testing (UTC session timezone matching production;
+# bounded small pool so 8+ xdist workers stay well under PostgreSQL max_connections).
 test_engine = create_engine(
-    TEST_DATABASE_URL,
-    echo=False,  # Set to True for SQL query debugging
-    connect_args={"check_same_thread": False}
+    to_psycopg_sqlalchemy_url(TEST_DATABASE_URL),
+    echo=False,
+    connect_args={"options": "-c timezone=UTC"},
+    pool_size=2,
+    max_overflow=3,
+    pool_pre_ping=True,
 )
+# Unify database.sync_engine with test_engine so create_session() / session_scope()
+# share the same bounded pool and process_table_cache engine key as db_session.
+_database_module.sync_engine.dispose()
+_database_module.sync_engine = test_engine
+
+
+def _cleanup_worker_postgres_db() -> None:
+    try:
+        test_engine.dispose()
+    except Exception:
+        pass
+    try:
+        _database_module.sync_engine.dispose()
+    except Exception:
+        pass
+    try:
+        flows_database_session._prefect_engine.dispose()
+    except Exception:
+        pass
+    drop_postgres_db(_WORKER_ADMIN_URL, _WORKER_DB_NAME)
+
+
+atexit.register(_cleanup_worker_postgres_db)
 
 # Create sync session factory
 TestSessionLocal = sessionmaker(
@@ -48,7 +82,7 @@ TestSessionLocal = sessionmaker(
     autocommit=False,
     autoflush=False,
     class_=Session,
-    expire_on_commit=False
+    expire_on_commit=False,
 )
 
 
@@ -100,94 +134,22 @@ def isolated_runtime_prompt_source(monkeypatch):
 @pytest.fixture(scope="function")
 def db_session():
     """
-    Create a new database session for a test.
-    Automatically cleans up all data at the end of the test.
+    Create a new PostgreSQL database session for a test.
+    Truncates all tables cleanly at the end of each test (<2ms on PG).
     """
-    # Create tables (idempotent, safe to call multiple times)
     SQLModel.metadata.create_all(test_engine)
     _rate_limit_store.clear()
 
-    # Create a new session
     session = TestSessionLocal()
 
     yield session
 
-    # Clean up: delete all data after the test
-    # This is more reliable than nested transactions for SQLite
     session.rollback()
     session.close()
 
-    # Create a new session to clean up data
-    cleanup_session = TestSessionLocal()
-    try:
-        # Delete all data from all tables in reverse dependency order
-        # Material library tables (must come first due to foreign key constraints)
-        cleanup_session.exec(Custom("DELETE FROM event_timelines"))
-        cleanup_session.exec(Custom("DELETE FROM process_checkpoints"))
-        cleanup_session.exec(Custom("DELETE FROM character_mentions"))
-        cleanup_session.exec(Custom("DELETE FROM story_plot_links"))
-        cleanup_session.exec(Custom("DELETE FROM stories"))
-        cleanup_session.exec(Custom("DELETE FROM plots"))
-        cleanup_session.exec(Custom("DELETE FROM chapters"))
-        cleanup_session.exec(Custom("DELETE FROM character_relationships"))
-        cleanup_session.exec(Custom("DELETE FROM characters"))
-        cleanup_session.exec(Custom("DELETE FROM golden_fingers"))
-        cleanup_session.exec(Custom("DELETE FROM story_lines"))
-        cleanup_session.exec(Custom("DELETE FROM world_views"))
-        cleanup_session.exec(Custom("DELETE FROM ingestion_jobs"))
-        cleanup_session.exec(Custom("DELETE FROM novels"))
-        # Referral system tables (must come before user due to foreign key constraints)
-        cleanup_session.exec(Custom("DELETE FROM user_reward"))
-        cleanup_session.exec(Custom("DELETE FROM referral"))
-        cleanup_session.exec(Custom("DELETE FROM user_stats"))
-        cleanup_session.exec(Custom("DELETE FROM invite_code"))
-        # Points and check-in tables (must come before user due to foreign key constraints)
-        cleanup_session.exec(Custom("DELETE FROM points_transaction"))
-        cleanup_session.exec(Custom("DELETE FROM check_in_record"))
-        # Subscription system tables (must come before user due to foreign key constraints)
-        cleanup_session.exec(Custom("DELETE FROM payment_order"))
-        cleanup_session.exec(Custom("DELETE FROM agent_round_metric"))
-        cleanup_session.exec(Custom("DELETE FROM llm_usage_event"))
-        cleanup_session.exec(Custom("DELETE FROM ai_cost_reservation"))
-        cleanup_session.exec(Custom("DELETE FROM ai_cost_daily_budget"))
-        cleanup_session.exec(Custom("DELETE FROM admin_audit_log"))
-        cleanup_session.exec(Custom("DELETE FROM announcement_config"))
-        cleanup_session.exec(Custom("DELETE FROM subscription_history"))
-        cleanup_session.exec(Custom("DELETE FROM upgrade_funnel_event"))
-        # Activation milestones are written by agent tools and auth flows;
-        # leftovers skew funnel assertions in later tests on the same worker.
-        cleanup_session.exec(Custom("DELETE FROM activation_event"))
-        cleanup_session.exec(Custom("DELETE FROM free_ai_network_reservation"))
-        cleanup_session.exec(Custom("DELETE FROM usage_quota"))
-        cleanup_session.exec(Custom("DELETE FROM redemption_code"))
-        cleanup_session.exec(Custom("DELETE FROM user_subscription"))
-        cleanup_session.exec(Custom("DELETE FROM subscription_plan"))
-        # Core tables
-        cleanup_session.exec(Custom("DELETE FROM skill_resource"))
-        cleanup_session.exec(Custom("DELETE FROM user_added_skill"))
-        cleanup_session.exec(Custom("DELETE FROM public_skill"))
-        cleanup_session.exec(Custom("DELETE FROM user_skill"))
-        cleanup_session.exec(Custom("DELETE FROM chat_message_ux_summary"))
-        cleanup_session.exec(Custom("DELETE FROM chat_message_archive"))
-        cleanup_session.exec(Custom("DELETE FROM chat_message"))
-        cleanup_session.exec(Custom("DELETE FROM agent_artifact_ledger"))
-        cleanup_session.exec(Custom("DELETE FROM chat_session"))
-        cleanup_session.exec(Custom("DELETE FROM file_version"))
-        cleanup_session.exec(Custom("DELETE FROM file"))
-        cleanup_session.exec(Custom("DELETE FROM snapshot"))
-        cleanup_session.exec(Custom("DELETE FROM inspiration"))
-        cleanup_session.exec(Custom("DELETE FROM user_feedback"))
-        cleanup_session.exec(Custom("DELETE FROM agent_api_key"))
-        cleanup_session.exec(Custom("DELETE FROM refresh_token_record"))
-        cleanup_session.exec(Custom("DELETE FROM user_persona_profile"))
-        cleanup_session.exec(Custom("DELETE FROM workspace_onboarding"))
-        cleanup_session.exec(Custom("DELETE FROM project"))
-        cleanup_session.exec(Custom("DELETE FROM system_prompt_config"))
-        cleanup_session.exec(Custom("DELETE FROM user"))
-        cleanup_session.commit()
-        _rate_limit_store.clear()
-    finally:
-        cleanup_session.close()
+    table_names = [table.name for table in SQLModel.metadata.sorted_tables]
+    truncate_all_tables(test_engine, table_names)
+    _rate_limit_store.clear()
 
 
 @pytest.fixture

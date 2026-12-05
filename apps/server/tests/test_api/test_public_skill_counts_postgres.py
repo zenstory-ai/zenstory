@@ -1,6 +1,5 @@
 """Real-transaction collection counters; optional locally, mandatory when PG URL is set."""
 
-import asyncio
 import json
 import os
 import threading
@@ -82,11 +81,11 @@ def snapshot(storage):
 
 def invoke(session, user, skill_id, action, link_ids=()):
     if action == "add":
-        return asyncio.run(public_skills.add_skill_to_collection(skill_id, session, user))
+        return public_skills.add_skill_to_collection(skill_id, session, user)
     if action == "remove":
-        return asyncio.run(public_skills.remove_skill_from_collection(skill_id, session, user))
-    return asyncio.run(
-        skills.batch_update_skills(skills.BatchUpdateRequest(skill_ids=list(link_ids), action=action), session, user)
+        return public_skills.remove_skill_from_collection(skill_id, session, user)
+    return skills.batch_update_skills(
+        skills.BatchUpdateRequest(skill_ids=list(link_ids), action=action), session, user
     )
 
 

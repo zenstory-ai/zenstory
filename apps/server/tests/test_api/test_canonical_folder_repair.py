@@ -24,11 +24,17 @@ OFFSETS = [timedelta(seconds=-1), timedelta(0), timedelta(seconds=1)]
 
 def _seed(session, kind, *, deleted=True, offset=timedelta(0), nested=False):
     user = User(username="canonical-owner", email="canonical@example.test", hashed_password="unused")
+    session.add(user)
+    session.flush()
     project = Project(
         name="Canonical recovery", owner_id=user.id,
         project_type="screenplay" if kind == "script" else "novel",
     )
+    session.add(project)
+    session.flush()
     ancestor = File(project_id=project.id, title="Ancestor", file_type="folder")
+    session.add(ancestor)
+    session.flush()
     folder = File(
         id=f"{project.id}-{kind}-folder", project_id=project.id,
         title="Preserved localized title", file_type="folder", content="Preserved folder body",
@@ -36,7 +42,7 @@ def _seed(session, kind, *, deleted=True, offset=timedelta(0), nested=False):
         updated_at=NOW + offset, is_deleted=deleted,
         deleted_at=NOW - timedelta(days=1) if deleted else None,
     )
-    session.add_all([user, project, ancestor, folder])
+    session.add(folder)
     session.commit()
     return user, project, folder
 

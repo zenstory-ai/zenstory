@@ -13,7 +13,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import create_engine
 from sqlalchemy.engine import make_url
-from sqlalchemy.pool import NullPool, StaticPool
+from sqlalchemy.pool import NullPool
 from sqlmodel import Session, SQLModel, select
 
 from database import get_session
@@ -238,17 +238,6 @@ def make_pro_user(
         )
         db_session.commit()
     return user, headers
-
-
-def make_sqlite_engine(url: str = "sqlite:///:memory:", *, create_all: bool = True):
-    """Create a thread-safe SQLite SQLAlchemy engine for isolated unit tests."""
-    kwargs: dict[str, Any] = {"connect_args": {"check_same_thread": False}}
-    if url == "sqlite:///:memory:":
-        kwargs["poolclass"] = StaticPool
-    engine = create_engine(url, **kwargs)
-    if create_all:
-        SQLModel.metadata.create_all(engine)
-    return engine
 
 
 @contextmanager

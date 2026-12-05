@@ -24,8 +24,10 @@ async def creation_context(client, db_session, monkeypatch):
         email_verified=True,
         is_active=True,
     )
+    db_session.add(user)
+    db_session.flush()
     project = Project(name="Creation baseline", owner_id=user.id)
-    db_session.add_all([user, project])
+    db_session.add(project)
     db_session.commit()
     response = await client.post(
         "/api/auth/login",

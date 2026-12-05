@@ -14,8 +14,7 @@ from unittest.mock import patch
 
 import pytest
 from sqlalchemy import event
-from sqlalchemy.pool import StaticPool
-from sqlmodel import Session, SQLModel, create_engine, text
+from sqlmodel import Session, SQLModel, text
 
 import database as db_module
 import middleware.rate_limit as rl_mod
@@ -75,6 +74,7 @@ from services.usage.admin_ux_metrics_service import (
     _query_w1_retention_pair,
     list_chat_feedback_votes,
 )
+from tests._pg_test_utils import create_isolated_pg_schema_engine
 from utils.text_metrics import count_words
 
 
@@ -94,11 +94,7 @@ def _count_sql(engine):
 
 
 def _fresh_engine():
-    engine = create_engine(
-        "sqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
+    engine = create_isolated_pg_schema_engine()
     SQLModel.metadata.create_all(engine)
     return engine
 
@@ -109,7 +105,9 @@ def test_1_ai_draft_survival_exact_counts_and_single_query():
     created = now - timedelta(days=3)
     with Session(engine) as s:
         s.add(User(id="u1", username="u1", email="u1@example.com", hashed_password="x", is_superuser=False))
+        s.flush()
         s.add(Project(id="p1", name="P1", owner_id="u1", is_deleted=False))
+        s.flush()
         # f_ai_coedit: AI v1 -> user v2 (survived + co_edited)
         # f_ai_only: AI v1 only (survived, not co_edited)
         # f_ai_deleted: AI v1, file deleted (deleted_or_reverted)
@@ -136,6 +134,7 @@ def test_1_ai_draft_survival_exact_counts_and_single_query():
                     created_at=created,
                 )
             )
+            s.flush()
             for idx, (src, ctype, words) in enumerate(vers, start=1):
                 s.add(
                     FileVersion(
@@ -172,6 +171,7 @@ def test_2_growth_dashboard_query_budget_and_exact_metrics():
         u2 = User(id="u2", username="u2", email="u2@e.com", hashed_password="x", is_superuser=False, created_at=now - timedelta(days=2))
         u_prev = User(id="u3", username="u3", email="u3@e.com", hashed_password="x", is_superuser=False, created_at=now - timedelta(days=9))
         s.add_all([u1, u2, u_prev])
+        s.flush()
         # Multiple LLM events for u1 (must NOT inflate cohort activation count!)
         for k in range(5):
             s.add(
@@ -224,7 +224,8 @@ def test_2_growth_dashboard_query_budget_and_exact_metrics():
         with _count_sql(engine) as q:
             res = get_growth_dashboard(s, days=7, now=now)
 
-    assert q["count"] == 4
+    select_sqls = [sql for sql in q["sqls"] if not sql.lstrip().upper().startswith("SET LOCAL")]
+    assert len(select_sqls) == 4
     curr = res["current"]["metrics"]
     assert curr["new_users"] == 2
     assert curr["ai_active_users"] == 1
@@ -252,22 +253,18 @@ def test_3_event_loop_unblocking_route_signatures():
         skills_api.get_skill_resource_content,
         skills_api.upsert_skill_resource,
         skills_api.delete_skill_resource,
+        skills_api.batch_update_skills,
         public_skills_api.get_categories,
         public_skills_api.list_public_skills,
         public_skills_api.get_public_skill,
+        public_skills_api.add_skill_to_collection,
+        public_skills_api.remove_skill_from_collection,
         auth_api.login,
+        auth_api.get_current_user_info,
         verification_api.check_verification,
     ]
     for fn in sync_routes:
         assert not inspect.iscoroutinefunction(fn), f"{fn.__module__}.{fn.__name__} must be sync def"
-
-    # Routes kept async for direct-call compatibility still offload via asyncio.to_thread.
-    for fn in (
-        skills_api.batch_update_skills,
-        public_skills_api.add_skill_to_collection,
-        public_skills_api.remove_skill_from_collection,
-    ):
-        assert inspect.iscoroutinefunction(fn)
 
 
 def test_4_ux_metrics_paired_queries_match_single_period_and_summary_votes():
@@ -275,9 +272,12 @@ def test_4_ux_metrics_paired_queries_match_single_period_and_summary_votes():
     now = datetime(2026, 12, 4, 12, 0, 0)
     with Session(engine) as s:
         s.add(User(id="u1", username="writer1", email="w1@e.com", hashed_password="x", is_superuser=False, created_at=now - timedelta(days=30)))
+        s.flush()
         s.add(Project(id="p1", name="P1", owner_id="u1", is_deleted=False))
+        s.flush()
         s.add(ChatSession(id="cs1", user_id="u1", project_id="p1", is_active=True))
         s.add(File(id="f1", project_id="p1", title="Ch1", file_type="draft", content="hello", is_deleted=False, created_at=now - timedelta(days=25)))
+        s.flush()
         # Versions spanning prior-prior week, prior week, and current week
         for idx, (days_ago, words) in enumerate([(18, 100), (10, 300), (2, 750)], start=1):
             s.add(
@@ -350,9 +350,13 @@ def test_5_editor_autosave_single_diff_pass_single_word_count_and_activation_cac
     clear_recorded_events_cache()
     with Session(engine) as s:
         u = User(id="u1", username="u1", email="u1@e.com", hashed_password="x")
+        s.add(u)
+        s.flush()
         p = Project(id="p1", name="P1", owner_id="u1", is_deleted=False)
+        s.add(p)
+        s.flush()
         f = File(id="f1", project_id="p1", title="Ch1", file_type="draft", content="第一段正文。", is_deleted=False)
-        s.add_all([u, p, f])
+        s.add(f)
         s.commit()
         svc.create_version(s, "f1", "第一段正文。", change_type="create", change_source="user", skip_quota=True)
         svc.create_version(s, "f1", "第一段正文。\n第二段。", change_type="edit", change_source="user", skip_quota=True)
@@ -502,9 +506,14 @@ def test_8_file_tree_restore_batch_conflict_and_descendant_cte():
     engine = _fresh_engine()
     with Session(engine) as s:
         u = User(id="u1", username="u1", email="u1@e.com", hashed_password="x")
+        s.add(u)
+        s.flush()
         p = Project(id="p1", name="P1", owner_id="u1", is_deleted=False)
+        s.add(p)
+        s.flush()
         fld = File(id="fld1", project_id="p1", title="Vol1", file_type="folder", content="", is_deleted=False)
-        s.add_all([u, p, fld])
+        s.add(fld)
+        s.flush()
         for i in range(25):
             s.add(File(id=f"c_{i}", project_id="p1", parent_id="fld1", title=f"Ch {i}", file_type="draft", content="prose" * 500, is_deleted=False))
         s.commit()
@@ -604,15 +613,19 @@ def test_11_materials_summary_union_all_and_batch_import_savepoints():
     now = datetime(2026, 12, 4, 12, 0, 0)
     with Session(engine) as s:
         u = User(id="u1", username="u1", email="u1@e.com", hashed_password="x")
+        s.add(u)
+        s.flush()
         p = Project(id="p1", name="P1", owner_id="u1", is_deleted=False)
         nov = Novel(id=1, user_id="u1", title="Novel 1", author="Auth", created_at=now)
-        s.add_all([u, p, nov])
+        s.add_all([p, nov])
+        s.flush()
         s.add(IngestionJob(novel_id=1, source_path="a.txt", status="failed", created_at=now - timedelta(hours=2)))
         s.add(IngestionJob(novel_id=1, source_path="a.txt", status="completed", created_at=now - timedelta(hours=1)))
         s.add(Character(id=11, novel_id=1, name="Hero", description="brave"))
         s.add(Character(id=12, novel_id=1, name="Villain", description="dark"))
         s.add(GoldenFinger(id=21, novel_id=1, name="System", description="op"))
         s.add(StoryLine(id=31, novel_id=1, title="Main", description="arc"))
+        s.flush()
         s.add(Story(id=41, novel_id=1, story_line_id=31, title="Ep1", summary="start"))
         s.add(WorldView(id=51, novel_id=1, power_system="qi"))
         s.add(CharacterRelationship(id=61, novel_id=1, character_a_id=11, character_b_id=12, relationship_type="rival"))
@@ -786,8 +799,11 @@ def test_15_feedback_votes_missing_summary_table_and_chunked_ids():
     now = datetime(2026, 12, 4, 12, 0, 0)
     with Session(engine) as s:
         s.add(User(id="u1", username="u1", email="u1@e.com", hashed_password="x", is_superuser=False))
+        s.flush()
         s.add(Project(id="p1", name="P1", owner_id="u1", is_deleted=False))
+        s.flush()
         s.add(ChatSession(id="cs1", project_id="p1", user_id="u1", title="S1"))
+        s.flush()
         # 520 voted messages (> _MISSING_ID_CHUNK_SIZE=500) to exercise chunked PK hydration.
         for i in range(520):
             mid = f"m-{i:04d}"
@@ -849,9 +865,12 @@ def test_17_batch_import_sqlite_savepoint_rolls_back_auto_created_folder_on_erro
     now = datetime(2026, 12, 4, 12, 0, 0)
     with Session(engine) as s:
         u = User(id="u1", username="u1", email="u1@e.com", hashed_password="x")
+        s.add(u)
+        s.flush()
         p = Project(id="p1", name="P1", owner_id="u1", is_deleted=False)
         nov = Novel(id=1, user_id="u1", title="Novel 1", author="Auth", created_at=now)
-        s.add_all([u, p, nov])
+        s.add_all([p, nov])
+        s.flush()
         s.add(Character(id=11, novel_id=1, name="Hero", description="brave"))
         s.commit()
 

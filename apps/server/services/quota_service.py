@@ -765,13 +765,7 @@ class QuotaService:
             monthly_period_end=self._get_next_month_start(now),
         )
 
-        dialect_name = session.get_bind().dialect.name
-        if dialect_name == "postgresql":
-            from sqlalchemy.dialects.postgresql import insert as dialect_insert
-        elif dialect_name == "sqlite":
-            from sqlalchemy.dialects.sqlite import insert as dialect_insert
-        else:
-            raise RuntimeError(f"Unsupported quota database dialect: {dialect_name}")
+        from sqlalchemy.dialects.postgresql import insert as dialect_insert
 
         values = {
             column.name: getattr(candidate, column.name)

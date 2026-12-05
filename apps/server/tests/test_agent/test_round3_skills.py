@@ -219,9 +219,14 @@ class TestSkillCatalogL1:
         assert "使用技能" not in catalog
         assert "需显式调用" not in catalog
 
-    def test_long_description_is_truncated(self, db_session: Session, skill_user: User):
+    def test_long_description_is_truncated(
+        self, db_session: Session, skill_user: User, monkeypatch: pytest.MonkeyPatch
+    ):
+        import agent.skills.context_injector as injector_mod
+
         assert CATALOG_DESCRIPTION_MAX_CHARS == 1024
-        _add_user_skills(db_session, skill_user.id, count=1, description_chars=1200)
+        monkeypatch.setattr(injector_mod, "CATALOG_DESCRIPTION_MAX_CHARS", 80)
+        _add_user_skills(db_session, skill_user.id, count=1, description_chars=200)
 
         catalog = SkillContextInjector().build_skill_catalog(db_session, skill_user.id)
 
@@ -229,7 +234,7 @@ class TestSkillCatalogL1:
         line = next(line for line in catalog.split("\n") if line.startswith("- **技能00**"))
         description = line.split(": ", 1)[1]
         assert description.endswith("…")
-        assert len(description) <= CATALOG_DESCRIPTION_MAX_CHARS + 1
+        assert len(description) <= 80 + 1
 
     def test_description_up_to_1024_chars_is_preserved_verbatim(
         self, db_session: Session, skill_user: User

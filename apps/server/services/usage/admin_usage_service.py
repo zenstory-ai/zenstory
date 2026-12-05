@@ -32,9 +32,6 @@ from services.infra.admin_analytics_cache import admin_read_statement_timeout
 from services.usage.admin_metrics_common import (
     basic_distribution as _distribution,
 )
-from services.usage.admin_metrics_common import (
-    is_postgres as _is_postgres,
-)
 from services.usage.pricing import (
     BEIJING_TZ_NAME,
     CHINA_PUBLIC_HOLIDAY_RANGES,
@@ -674,28 +671,9 @@ def get_model_metrics(
         )
         by_model = {row.model: row for row in by_model_rows}
 
-        if _is_postgres(session):
-            timings_by_model, pooled_timing = _query_model_timings_postgres(
-                session, period, source=source
-            )
-        else:
-            timings: dict[str, _ModelTimings] = {model: _ModelTimings([], []) for model in by_model}
-            pooled = _ModelTimings([], [])
-            timing_rows = session.exec(
-                select(EVENTS.model, EVENTS.duration_ms, EVENTS.ttft_ms, EVENTS.output_tokens).where(
-                    *conditions,
-                    EVENTS.outcome == CALL_OUTCOME_SUCCESS,
-                    EVENTS.duration_ms.is_not(None),
-                )
-            ).all()
-            for row in timing_rows:
-                duration = int(row.duration_ms)
-                ttft = int(row.ttft_ms) if row.ttft_ms is not None else None
-                output = int(row.output_tokens or 0)
-                timings.setdefault(row.model, _ModelTimings([], [])).add(duration, ttft, output)
-                pooled.add(duration, ttft, output)
-            timings_by_model = {model: t.payload() for model, t in timings.items()}
-            pooled_timing = pooled.payload()
+        timings_by_model, pooled_timing = _query_model_timings_postgres(
+            session, period, source=source
+        )
 
     items = [
         {

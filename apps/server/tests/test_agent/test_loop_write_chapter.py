@@ -45,7 +45,9 @@ def workspace(db_session, monkeypatch):
     monkeypatch.setattr(activation_event_service, "record_ai_write_accepted", lambda *_a, **_k: None)
     user = User(username="loop-write-chapter", email="loop-write-chapter@example.test", hashed_password="unused", email_verified=True)
     project = Project(name="合成作品", owner_id=user.id, project_type="novel")
-    db_session.add_all([user, project])
+    db_session.add(user)
+    db_session.flush()
+    db_session.add(project)
     db_session.commit()
     return SimpleNamespace(user=user, project=project, session=db_session)
 
@@ -801,7 +803,9 @@ def screenplay_tools(workspace):
     project.project_type = "screenplay"
     script_folder = File(id=f"{project.id}-script-folder", project_id=project.id, title="剧本", file_type="folder")
     notes_folder = File(id=f"{project.id}-material-folder", project_id=project.id, title="素材", file_type="folder")
-    workspace.session.add_all([project, script_folder, notes_folder])
+    workspace.session.add(project)
+    workspace.session.flush()
+    workspace.session.add_all([script_folder, notes_folder])
     workspace.session.commit()
     episode = File(
         project_id=project.id, title="第3集 雨夜", content="合成第三集。", file_type="script", parent_id=script_folder.id

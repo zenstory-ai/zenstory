@@ -156,6 +156,19 @@ jobs:
           targets: tests --ignore=tests/test_api
 
     services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: zenstory_test
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
       redis:
         image: redis:7-alpine
         ports:
@@ -194,6 +207,8 @@ jobs:
 
     - name: Run unit tests with pytest
       env:
+        DATABASE_URL: postgresql://test:test@localhost:5433/zenstory_test
+        ZENSTORY_TEST_POSTGRES_ADMIN_URL: postgresql://test:test@localhost:5433/zenstory_test
         ZENSTORY_TEST_REDIS_URL: redis://localhost:6380/1
         COVERAGE_FILE: .coverage.${{ matrix.shard }}
         SHARD_TARGETS: ${{ matrix.targets }}

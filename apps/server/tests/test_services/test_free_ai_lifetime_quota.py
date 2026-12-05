@@ -236,127 +236,132 @@ def test_release_midstream_plan_change_preserves_lifetime_accounting(db_session:
     assert qs.get_user_quota(db_session, u2.id).ai_conversations_lifetime_used == 3
 
 
-def test_migration_20261129_backfills_messages_and_archive_and_downgrades(tmp_path) -> None:
-    db_url = f"sqlite:///{tmp_path / 'free-lifetime.db'}"
-    engine = create_engine(db_url)
-    with engine.begin() as conn:
-        conn.execute(sa.text('CREATE TABLE "user" (id TEXT PRIMARY KEY)'))
-        conn.execute(
-            sa.text(
-                """
-                CREATE TABLE subscription_plan (
-                    id TEXT PRIMARY KEY,
-                    name TEXT NOT NULL,
-                    features JSON,
-                    updated_at TIMESTAMP
+def test_migration_20261129_backfills_messages_and_archive_and_downgrades() -> None:
+    from tests._pg_test_utils import isolated_pg_database_url, to_psycopg_sqlalchemy_url
+
+    with isolated_pg_database_url() as db_url:
+        engine = create_engine(to_psycopg_sqlalchemy_url(db_url))
+        try:
+            with engine.begin() as conn:
+                conn.execute(sa.text('CREATE TABLE "user" (id TEXT PRIMARY KEY)'))
+                conn.execute(
+                    sa.text(
+                        """
+                        CREATE TABLE subscription_plan (
+                            id TEXT PRIMARY KEY,
+                            name TEXT NOT NULL,
+                            features JSON,
+                            updated_at TIMESTAMP
+                        )
+                        """
+                    )
                 )
-                """
-            )
-        )
-        conn.execute(
-            sa.text(
-                """
-                CREATE TABLE usage_quota (
-                    id TEXT PRIMARY KEY,
-                    user_id TEXT NOT NULL UNIQUE,
-                    period_start TIMESTAMP,
-                    period_end TIMESTAMP,
-                    ai_conversations_used INTEGER NOT NULL DEFAULT 0,
-                    last_reset_at TIMESTAMP,
-                    material_uploads_used INTEGER NOT NULL DEFAULT 0,
-                    material_decompositions_used INTEGER NOT NULL DEFAULT 0,
-                    skill_creates_used INTEGER NOT NULL DEFAULT 0,
-                    inspiration_copies_used INTEGER NOT NULL DEFAULT 0,
-                    material_trial_charged_units INTEGER NOT NULL DEFAULT 0,
-                    monthly_period_start TIMESTAMP,
-                    monthly_period_end TIMESTAMP,
-                    created_at TIMESTAMP,
-                    updated_at TIMESTAMP
+                conn.execute(
+                    sa.text(
+                        """
+                        CREATE TABLE usage_quota (
+                            id TEXT PRIMARY KEY,
+                            user_id TEXT NOT NULL UNIQUE,
+                            period_start TIMESTAMP,
+                            period_end TIMESTAMP,
+                            ai_conversations_used INTEGER NOT NULL DEFAULT 0,
+                            last_reset_at TIMESTAMP,
+                            material_uploads_used INTEGER NOT NULL DEFAULT 0,
+                            material_decompositions_used INTEGER NOT NULL DEFAULT 0,
+                            skill_creates_used INTEGER NOT NULL DEFAULT 0,
+                            inspiration_copies_used INTEGER NOT NULL DEFAULT 0,
+                            material_trial_charged_units INTEGER NOT NULL DEFAULT 0,
+                            monthly_period_start TIMESTAMP,
+                            monthly_period_end TIMESTAMP,
+                            created_at TIMESTAMP,
+                            updated_at TIMESTAMP
+                        )
+                        """
+                    )
                 )
-                """
-            )
-        )
-        conn.execute(
-            sa.text("CREATE TABLE chat_session (id TEXT PRIMARY KEY, user_id TEXT NOT NULL)")
-        )
-        conn.execute(
-            sa.text("CREATE TABLE chat_message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, role TEXT NOT NULL)")
-        )
-        conn.execute(
-            sa.text("CREATE TABLE chat_message_archive (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, role TEXT NOT NULL)")
-        )
-        conn.execute(
-            sa.text("INSERT INTO subscription_plan VALUES ('p-free', 'free', '{\"ai_conversations_per_day\": 3}', CURRENT_TIMESTAMP)")
-        )
-        conn.execute(
-            sa.text("INSERT INTO subscription_plan VALUES ('p-pro', 'pro', '{\"ai_conversations_per_day\": -1}', CURRENT_TIMESTAMP)")
-        )
-        for uid in ("u-heavy", "u-inflight", "u-legacy-no-quota"):
-            conn.execute(sa.text('INSERT INTO "user" VALUES (:uid)'), {"uid": uid})
-        conn.execute(
-            sa.text(
-                "INSERT INTO usage_quota (id, user_id, ai_conversations_used) VALUES ('q1', 'u-heavy', 2)"
-            )
-        )
-        conn.execute(
-            sa.text(
-                "INSERT INTO usage_quota (id, user_id, ai_conversations_used) VALUES ('q2', 'u-inflight', 3)"
-            )
-        )
-        conn.execute(sa.text("INSERT INTO chat_session VALUES ('s1', 'u-heavy')"))
-        for i in range(10):
-            conn.execute(sa.text(f"INSERT INTO chat_message VALUES ('m{i}', 's1', 'user')"))
-        conn.execute(sa.text("INSERT INTO chat_message VALUES ('ma', 's1', 'assistant')"))
-        for i in range(5):
-            conn.execute(sa.text(f"INSERT INTO chat_message_archive VALUES ('a{i}', 's1', 'user')"))
-        # Legacy user who sent 14 messages before usage_quota row existed
-        conn.execute(sa.text("INSERT INTO chat_session VALUES ('s-legacy', 'u-legacy-no-quota')"))
-        for i in range(14):
-            conn.execute(sa.text(f"INSERT INTO chat_message VALUES ('ml{i}', 's-legacy', 'user')"))
+                conn.execute(
+                    sa.text("CREATE TABLE chat_session (id TEXT PRIMARY KEY, user_id TEXT NOT NULL)")
+                )
+                conn.execute(
+                    sa.text("CREATE TABLE chat_message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, role TEXT NOT NULL)")
+                )
+                conn.execute(
+                    sa.text("CREATE TABLE chat_message_archive (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, role TEXT NOT NULL)")
+                )
+                conn.execute(
+                    sa.text("INSERT INTO subscription_plan VALUES ('p-free', 'free', '{\"ai_conversations_per_day\": 3}', CURRENT_TIMESTAMP)")
+                )
+                conn.execute(
+                    sa.text("INSERT INTO subscription_plan VALUES ('p-pro', 'pro', '{\"ai_conversations_per_day\": -1}', CURRENT_TIMESTAMP)")
+                )
+                for uid in ("u-heavy", "u-inflight", "u-legacy-no-quota"):
+                    conn.execute(sa.text('INSERT INTO "user" VALUES (:uid)'), {"uid": uid})
+                conn.execute(
+                    sa.text(
+                        "INSERT INTO usage_quota (id, user_id, ai_conversations_used) VALUES ('q1', 'u-heavy', 2)"
+                    )
+                )
+                conn.execute(
+                    sa.text(
+                        "INSERT INTO usage_quota (id, user_id, ai_conversations_used) VALUES ('q2', 'u-inflight', 3)"
+                    )
+                )
+                conn.execute(sa.text("INSERT INTO chat_session VALUES ('s1', 'u-heavy')"))
+                for i in range(10):
+                    conn.execute(sa.text(f"INSERT INTO chat_message VALUES ('m{i}', 's1', 'user')"))
+                conn.execute(sa.text("INSERT INTO chat_message VALUES ('ma', 's1', 'assistant')"))
+                for i in range(5):
+                    conn.execute(sa.text(f"INSERT INTO chat_message_archive VALUES ('a{i}', 's1', 'user')"))
+                # Legacy user who sent 14 messages before usage_quota row existed
+                conn.execute(sa.text("INSERT INTO chat_session VALUES ('s-legacy', 'u-legacy-no-quota')"))
+                for i in range(14):
+                    conn.execute(sa.text(f"INSERT INTO chat_message VALUES ('ml{i}', 's-legacy', 'user')"))
 
-    _alembic(db_url, "stamp", "20261126_000000")
-    _alembic(db_url, "upgrade", "20261129_000000")
+            _alembic(db_url, "stamp", "20261126_000000")
+            _alembic(db_url, "upgrade", "20261129_000000")
 
-    with engine.connect() as conn:
-        assert _version(engine) == "20261129_000000"
-        heavy_used = conn.execute(
-            sa.text("SELECT ai_conversations_lifetime_used FROM usage_quota WHERE user_id = 'u-heavy'")
-        ).scalar_one()
-        inflight_used = conn.execute(
-            sa.text("SELECT ai_conversations_lifetime_used FROM usage_quota WHERE user_id = 'u-inflight'")
-        ).scalar_one()
-        legacy_row = conn.execute(
-            sa.text(
-                "SELECT ai_conversations_lifetime_used, ai_conversations_used, period_start, period_end "
-                "FROM usage_quota WHERE user_id = 'u-legacy-no-quota'"
-            )
-        ).one()
-        free_features = conn.execute(
-            sa.text("SELECT features FROM subscription_plan WHERE name = 'free'")
-        ).scalar_one()
-        pro_features = conn.execute(
-            sa.text("SELECT features FROM subscription_plan WHERE name = 'pro'")
-        ).scalar_one()
+            with engine.connect() as conn:
+                assert _version(engine) == "20261129_000000"
+                heavy_used = conn.execute(
+                    sa.text("SELECT ai_conversations_lifetime_used FROM usage_quota WHERE user_id = 'u-heavy'")
+                ).scalar_one()
+                inflight_used = conn.execute(
+                    sa.text("SELECT ai_conversations_lifetime_used FROM usage_quota WHERE user_id = 'u-inflight'")
+                ).scalar_one()
+                legacy_row = conn.execute(
+                    sa.text(
+                        "SELECT ai_conversations_lifetime_used, ai_conversations_used, period_start, period_end "
+                        "FROM usage_quota WHERE user_id = 'u-legacy-no-quota'"
+                    )
+                ).one()
+                free_features = conn.execute(
+                    sa.text("SELECT features FROM subscription_plan WHERE name = 'free'")
+                ).scalar_one()
+                pro_features = conn.execute(
+                    sa.text("SELECT features FROM subscription_plan WHERE name = 'pro'")
+                ).scalar_one()
 
-        # 10 active + 5 archived user msgs = 15 (assistant msg ignored)
-        assert heavy_used == 15
-        # No chat rows yet, so falls back to current daily ai_conversations_used = 3
-        assert inflight_used == 3
-        # Legacy user without prior usage_quota row is backfilled with 14 lifetime msgs & valid bounds
-        assert legacy_row[0] == 14
-        assert legacy_row[1] == 0
-        assert legacy_row[2] is not None and legacy_row[3] is not None
-        assert '"ai_conversations_lifetime": 12' in str(free_features) or (
-            isinstance(free_features, dict) and free_features["ai_conversations_lifetime"] == 12
-        )
-        assert "ai_conversations_lifetime" not in str(pro_features)
+                # 10 active + 5 archived user msgs = 15 (assistant msg ignored)
+                assert heavy_used == 15
+                # No chat rows yet, so falls back to current daily ai_conversations_used = 3
+                assert inflight_used == 3
+                # Legacy user without prior usage_quota row is backfilled with 14 lifetime msgs & valid bounds
+                assert legacy_row[0] == 14
+                assert legacy_row[1] == 0
+                assert legacy_row[2] is not None and legacy_row[3] is not None
+                assert '"ai_conversations_lifetime": 12' in str(free_features) or (
+                    isinstance(free_features, dict) and free_features["ai_conversations_lifetime"] == 12
+                )
+                assert "ai_conversations_lifetime" not in str(pro_features)
 
-    _alembic(db_url, "downgrade", "20261126_000000")
-    with engine.connect() as conn:
-        assert _version(engine) == "20261126_000000"
-        cols = [c["name"] for c in sa.inspect(conn).get_columns("usage_quota")]
-        assert "ai_conversations_lifetime_used" not in cols
-        free_after = conn.execute(
-            sa.text("SELECT features FROM subscription_plan WHERE name = 'free'")
-        ).scalar_one()
-        assert "ai_conversations_lifetime" not in str(free_after)
+            _alembic(db_url, "downgrade", "20261126_000000")
+            with engine.connect() as conn:
+                assert _version(engine) == "20261126_000000"
+                cols = [c["name"] for c in sa.inspect(conn).get_columns("usage_quota")]
+                assert "ai_conversations_lifetime_used" not in cols
+                free_after = conn.execute(
+                    sa.text("SELECT features FROM subscription_plan WHERE name = 'free'")
+                ).scalar_one()
+                assert "ai_conversations_lifetime" not in str(free_after)
+        finally:
+            engine.dispose()

@@ -83,9 +83,6 @@ from services.usage.admin_metrics_common import (
     is_postgres as _is_postgres,
 )
 from services.usage.admin_metrics_common import (
-    percentile as _percentile,
-)
-from services.usage.admin_metrics_common import (
     period_key_for_ts as _period_key_for_ts,
 )
 from services.usage.admin_metrics_common import (
@@ -244,135 +241,80 @@ def _query_llm_metrics(
     prev_start, prev_end = previous.naive_bounds
     results = {"current": _empty_llm_stats(), "previous": _empty_llm_stats()}
 
-    if _is_postgres(session):
-        period_rows = session.execute(
-            text(
-                """
-                SELECT
-                    CASE
-                        WHEN l.occurred_at >= :curr_start AND l.occurred_at < :curr_end THEN 'current'
-                        ELSE 'previous'
-                    END AS period_key,
-                    COALESCE(SUM(l.cache_hit_tokens), 0) AS cache_hit_tokens,
-                    COALESCE(SUM(l.cache_miss_tokens), 0) AS cache_miss_tokens,
-                    COUNT(l.ttft_ms) FILTER (WHERE l.outcome = :success AND l.ttft_ms IS NOT NULL) AS ttft_samples,
-                    COUNT(*) FILTER (WHERE l.outcome = :success AND l.ttft_ms >= :slow_ms) AS ttft_slow_tail_count,
-                    percentile_disc(0.5) WITHIN GROUP (ORDER BY l.ttft_ms)
-                        FILTER (WHERE l.outcome = :success AND l.ttft_ms IS NOT NULL) AS ttft_p50_ms,
-                    percentile_disc(0.95) WITHIN GROUP (ORDER BY l.ttft_ms)
-                        FILTER (WHERE l.outcome = :success AND l.ttft_ms IS NOT NULL) AS ttft_p95_ms,
-                    COUNT(l.duration_ms) FILTER (WHERE l.outcome = :success AND l.duration_ms IS NOT NULL) AS duration_samples,
-                    COUNT(*) FILTER (WHERE l.outcome = :success AND l.duration_ms >= :slow_ms) AS duration_slow_tail_count
-                FROM llm_usage_event l
-                JOIN "user" u ON u.id = l.user_id
-                WHERE u.is_superuser IS FALSE
-                  AND l.is_backfilled IS FALSE
-                  AND (
-                      (l.occurred_at >= :prev_start AND l.occurred_at < :prev_end)
-                      OR (l.occurred_at >= :curr_start AND l.occurred_at < :curr_end)
-                  )
-                GROUP BY 1
-                """
-            ),
-            {
-                "curr_start": curr_start,
-                "curr_end": curr_end,
-                "prev_start": prev_start,
-                "prev_end": prev_end,
-                "success": CALL_OUTCOME_SUCCESS,
-                "slow_ms": SLOW_TAIL_THRESHOLD_MS,
-            },
-        ).all()
-        for row in period_rows:
-            results[row.period_key] = {
-                "ttft_p50_ms": int(row.ttft_p50_ms) if row.ttft_p50_ms is not None else None,
-                "ttft_p95_ms": int(row.ttft_p95_ms) if row.ttft_p95_ms is not None else None,
-                "ttft_samples": int(row.ttft_samples or 0),
-                "ttft_slow_tail_count": int(row.ttft_slow_tail_count or 0),
-                "duration_samples": int(row.duration_samples or 0),
-                "duration_slow_tail_count": int(row.duration_slow_tail_count or 0),
-                "cache_hit_tokens": int(row.cache_hit_tokens or 0),
-                "cache_miss_tokens": int(row.cache_miss_tokens or 0),
-            }
-
-        if day_list:
-            day_expr = beijing_day_bucket_case(LLMUsageEvent.occurred_at, day_list, end_utc=current.end)
-            daily_ttft_rows = session.exec(
-                select(
-                    day_expr.label("day"),
-                    func.percentile_disc(0.95)
-                    .within_group(LLMUsageEvent.ttft_ms)
-                    .label("ttft_p95_ms"),
-                )
-                .join(User, User.id == LLMUsageEvent.user_id)
-                .where(
-                    User.is_superuser.is_(False),
-                    LLMUsageEvent.is_backfilled.is_(False),
-                    LLMUsageEvent.outcome == CALL_OUTCOME_SUCCESS,
-                    LLMUsageEvent.ttft_ms.is_not(None),
-                    LLMUsageEvent.occurred_at >= curr_start,
-                    LLMUsageEvent.occurred_at < curr_end,
-                )
-                .group_by(day_expr)
-            ).all()
-            for day_key, p95 in daily_ttft_rows:
-                bucket = daily_buckets.get(day_key)
-                if bucket is not None and p95 is not None:
-                    bucket["ttft_p95_ms"] = int(p95)
-        return results
-
-    usage_rows = session.exec(
-        select(
-            LLMUsageEvent.occurred_at,
-            LLMUsageEvent.outcome,
-            LLMUsageEvent.ttft_ms,
-            LLMUsageEvent.duration_ms,
-            LLMUsageEvent.cache_hit_tokens,
-            LLMUsageEvent.cache_miss_tokens,
-        )
-        .join(User, User.id == LLMUsageEvent.user_id)
-        .where(
-            User.is_superuser.is_(False),
-            LLMUsageEvent.is_backfilled.is_(False),
-            _two_period_condition(LLMUsageEvent.occurred_at, curr_start, curr_end, prev_start, prev_end),
+    period_rows = session.execute(
+        text(
+            """
+            SELECT
+                CASE
+                    WHEN l.occurred_at >= :curr_start AND l.occurred_at < :curr_end THEN 'current'
+                    ELSE 'previous'
+                END AS period_key,
+                COALESCE(SUM(l.cache_hit_tokens), 0) AS cache_hit_tokens,
+                COALESCE(SUM(l.cache_miss_tokens), 0) AS cache_miss_tokens,
+                COUNT(l.ttft_ms) FILTER (WHERE l.outcome = :success AND l.ttft_ms IS NOT NULL) AS ttft_samples,
+                COUNT(*) FILTER (WHERE l.outcome = :success AND l.ttft_ms >= :slow_ms) AS ttft_slow_tail_count,
+                percentile_disc(0.5) WITHIN GROUP (ORDER BY l.ttft_ms)
+                    FILTER (WHERE l.outcome = :success AND l.ttft_ms IS NOT NULL) AS ttft_p50_ms,
+                percentile_disc(0.95) WITHIN GROUP (ORDER BY l.ttft_ms)
+                    FILTER (WHERE l.outcome = :success AND l.ttft_ms IS NOT NULL) AS ttft_p95_ms,
+                COUNT(l.duration_ms) FILTER (WHERE l.outcome = :success AND l.duration_ms IS NOT NULL) AS duration_samples,
+                COUNT(*) FILTER (WHERE l.outcome = :success AND l.duration_ms >= :slow_ms) AS duration_slow_tail_count
+            FROM llm_usage_event l
+            JOIN "user" u ON u.id = l.user_id
+            WHERE u.is_superuser IS FALSE
+              AND l.is_backfilled IS FALSE
+              AND (
+                  (l.occurred_at >= :prev_start AND l.occurred_at < :prev_end)
+                  OR (l.occurred_at >= :curr_start AND l.occurred_at < :curr_end)
+              )
+            GROUP BY 1
+            """
         ),
-        execution_options={"yield_per": _STREAM_SCALAR_BATCH_SIZE},
-    )
+        {
+            "curr_start": curr_start,
+            "curr_end": curr_end,
+            "prev_start": prev_start,
+            "prev_end": prev_end,
+            "success": CALL_OUTCOME_SUCCESS,
+            "slow_ms": SLOW_TAIL_THRESHOLD_MS,
+        },
+    ).all()
+    for row in period_rows:
+        results[row.period_key] = {
+            "ttft_p50_ms": int(row.ttft_p50_ms) if row.ttft_p50_ms is not None else None,
+            "ttft_p95_ms": int(row.ttft_p95_ms) if row.ttft_p95_ms is not None else None,
+            "ttft_samples": int(row.ttft_samples or 0),
+            "ttft_slow_tail_count": int(row.ttft_slow_tail_count or 0),
+            "duration_samples": int(row.duration_samples or 0),
+            "duration_slow_tail_count": int(row.duration_slow_tail_count or 0),
+            "cache_hit_tokens": int(row.cache_hit_tokens or 0),
+            "cache_miss_tokens": int(row.cache_miss_tokens or 0),
+        }
 
-    ttft_lists: dict[str, list[int]] = {"current": [], "previous": []}
-    try:
-        for occurred_at, outcome, ttft_ms, duration_ms, hit_tokens, miss_tokens in usage_rows:
-            period_key = _period_key_for_ts(occurred_at, curr_start, curr_end, prev_start, prev_end)
-            if period_key is None:
-                continue
-            target = results[period_key]
-            target["cache_hit_tokens"] += int(hit_tokens or 0)
-            target["cache_miss_tokens"] += int(miss_tokens or 0)
-            if outcome == CALL_OUTCOME_SUCCESS:
-                if ttft_ms is not None:
-                    ttft_int = int(ttft_ms)
-                    ttft_lists[period_key].append(ttft_int)
-                    if ttft_int >= SLOW_TAIL_THRESHOLD_MS:
-                        target["ttft_slow_tail_count"] += 1
-                    if period_key == "current":
-                        bucket = daily_buckets.get(_beijing_day_iso(occurred_at))
-                        if bucket is not None:
-                            bucket["ttft_values"].append(ttft_int)
-                if duration_ms is not None:
-                    target["duration_samples"] += 1
-                    if int(duration_ms) >= SLOW_TAIL_THRESHOLD_MS:
-                        target["duration_slow_tail_count"] += 1
-    finally:
-        usage_rows.close()
-
-    for key in ("current", "previous"):
-        values = ttft_lists[key]
-        results[key]["ttft_samples"] = len(values)
-        results[key]["ttft_p50_ms"] = _percentile(values, 0.5)
-        results[key]["ttft_p95_ms"] = _percentile(values, 0.95)
-    for bucket in daily_buckets.values():
-        if bucket["ttft_values"]:
-            bucket["ttft_p95_ms"] = _percentile(bucket["ttft_values"], 0.95)
+    if day_list:
+        day_expr = beijing_day_bucket_case(LLMUsageEvent.occurred_at, day_list, end_utc=current.end)
+        daily_ttft_rows = session.exec(
+            select(
+                day_expr.label("day"),
+                func.percentile_disc(0.95)
+                .within_group(LLMUsageEvent.ttft_ms)
+                .label("ttft_p95_ms"),
+            )
+            .join(User, User.id == LLMUsageEvent.user_id)
+            .where(
+                User.is_superuser.is_(False),
+                LLMUsageEvent.is_backfilled.is_(False),
+                LLMUsageEvent.outcome == CALL_OUTCOME_SUCCESS,
+                LLMUsageEvent.ttft_ms.is_not(None),
+                LLMUsageEvent.occurred_at >= curr_start,
+                LLMUsageEvent.occurred_at < curr_end,
+            )
+            .group_by(day_expr)
+        ).all()
+        for day_key, p95 in daily_ttft_rows:
+            bucket = daily_buckets.get(day_key)
+            if bucket is not None and p95 is not None:
+                bucket["ttft_p95_ms"] = int(p95)
     return results
 
 
@@ -464,20 +406,19 @@ def _merge_missing_round_and_tool_metrics(
     for offset in range(0, len(missing_ids), _MISSING_ID_CHUNK_SIZE):
         id_chunk = missing_ids[offset : offset + _MISSING_ID_CHUNK_SIZE]
 
-        # Metadata scan (never touches tool_calls).
+        # Metadata scan (never touches tool_calls); falls back on malformed JSONB cast.
         meta_result: tuple[dict[str, dict[str, Any]], dict[str, list[int]]] | None = None
-        if _is_postgres_session(session):
-            pg_meta_stmt = select(
-                ChatMessage.created_at,
-                literal_column(_PG_PROJECTED_METADATA_SQL).label("projected_metadata"),
-            ).where(col(ChatMessage.id).in_(id_chunk))
-            try:
-                with session.begin_nested():
-                    meta_result = _run_metadata_scan(
-                        pg_meta_stmt, yield_per=_STREAM_PG_PROJECTED_BATCH_SIZE
-                    )
-            except DataError:
-                meta_result = None
+        pg_meta_stmt = select(
+            ChatMessage.created_at,
+            literal_column(_PG_PROJECTED_METADATA_SQL).label("projected_metadata"),
+        ).where(col(ChatMessage.id).in_(id_chunk))
+        try:
+            with session.begin_nested():
+                meta_result = _run_metadata_scan(
+                    pg_meta_stmt, yield_per=_STREAM_PG_PROJECTED_BATCH_SIZE
+                )
+        except DataError:
+            meta_result = None
 
         if meta_result is None:
             portable_meta_stmt = select(
@@ -1124,79 +1065,45 @@ def _query_device_split(
     prev_start, prev_end = previous.naive_bounds
     result = {"current": (0, 0), "previous": (0, 0)}
 
-    if _is_postgres(session):
-        rows = session.execute(
-            text(
-                """
-                WITH latest_device AS (
-                    SELECT DISTINCT ON (period_key, ae.user_id)
-                        CASE
-                            WHEN ae.created_at >= :curr_start AND ae.created_at < :curr_end THEN 'current'
-                            ELSE 'previous'
-                        END AS period_key,
-                        ae.user_id,
-                        (ae.event_metadata ->> 'is_mobile')::boolean AS is_mobile
-                    FROM activation_event ae
-                    JOIN "user" u ON u.id = ae.user_id
-                    WHERE u.is_superuser IS FALSE
-                      AND (
-                          (ae.created_at >= :prev_start AND ae.created_at < :prev_end)
-                          OR (ae.created_at >= :curr_start AND ae.created_at < :curr_end)
-                      )
-                      AND ae.event_metadata IS NOT NULL
-                      AND json_typeof(ae.event_metadata -> 'is_mobile') = 'boolean'
-                    ORDER BY period_key, ae.user_id, ae.created_at DESC, ae.id DESC
-                )
-                SELECT
-                    period_key,
-                    COUNT(*) FILTER (WHERE is_mobile IS TRUE) AS mobile_users,
-                    COUNT(*) FILTER (WHERE is_mobile IS FALSE) AS desktop_users
-                FROM latest_device
-                GROUP BY period_key
-                """
-            ),
-            {
-                "curr_start": curr_start,
-                "curr_end": curr_end,
-                "prev_start": prev_start,
-                "prev_end": prev_end,
-            },
-        ).all()
-        for row in rows:
-            result[row.period_key] = (int(row.mobile_users or 0), int(row.desktop_users or 0))
-        return result
-
-    device_rows = session.exec(
-        select(
-            ActivationEvent.created_at,
-            ActivationEvent.user_id,
-            ActivationEvent.event_metadata,
-        )
-        .join(User, User.id == ActivationEvent.user_id)
-        .where(
-            User.is_superuser.is_(False),
-            _two_period_condition(ActivationEvent.created_at, curr_start, curr_end, prev_start, prev_end),
-        )
-        .order_by(col(ActivationEvent.created_at).asc(), col(ActivationEvent.id).asc()),
-        execution_options={"yield_per": _STREAM_SCALAR_BATCH_SIZE},
-    )
-
-    by_period: dict[str, dict[str, bool]] = {"current": {}, "previous": {}}
-    try:
-        for created_at, user_id, event_metadata in device_rows:
-            period_key = _period_key_for_ts(created_at, curr_start, curr_end, prev_start, prev_end)
-            if period_key is None:
-                continue
-            if isinstance(event_metadata, dict) and isinstance(event_metadata.get("is_mobile"), bool):
-                by_period[period_key][user_id] = event_metadata["is_mobile"]
-    finally:
-        device_rows.close()
-
-    for key in ("current", "previous"):
-        mapping = by_period[key]
-        mobile = sum(1 for is_mobile in mapping.values() if is_mobile)
-        desktop = len(mapping) - mobile
-        result[key] = (mobile, desktop)
+    rows = session.execute(
+        text(
+            """
+            WITH latest_device AS (
+                SELECT DISTINCT ON (period_key, ae.user_id)
+                    CASE
+                        WHEN ae.created_at >= :curr_start AND ae.created_at < :curr_end THEN 'current'
+                        ELSE 'previous'
+                    END AS period_key,
+                    ae.user_id,
+                    (ae.event_metadata ->> 'is_mobile')::boolean AS is_mobile
+                FROM activation_event ae
+                JOIN "user" u ON u.id = ae.user_id
+                WHERE u.is_superuser IS FALSE
+                  AND (
+                      (ae.created_at >= :prev_start AND ae.created_at < :prev_end)
+                      OR (ae.created_at >= :curr_start AND ae.created_at < :curr_end)
+                  )
+                  AND ae.event_metadata IS NOT NULL
+                  AND json_typeof(ae.event_metadata -> 'is_mobile') = 'boolean'
+                ORDER BY period_key, ae.user_id, ae.created_at DESC, ae.id DESC
+            )
+            SELECT
+                period_key,
+                COUNT(*) FILTER (WHERE is_mobile IS TRUE) AS mobile_users,
+                COUNT(*) FILTER (WHERE is_mobile IS FALSE) AS desktop_users
+            FROM latest_device
+            GROUP BY period_key
+            """
+        ),
+        {
+            "curr_start": curr_start,
+            "curr_end": curr_end,
+            "prev_start": prev_start,
+            "prev_end": prev_end,
+        },
+    ).all()
+    for row in rows:
+        result[row.period_key] = (int(row.mobile_users or 0), int(row.desktop_users or 0))
     return result
 
 
@@ -1499,26 +1406,25 @@ def list_chat_feedback_votes(
         filters: tuple[Any, ...],
     ) -> tuple[int, int, Counter[str], list[dict[str, Any]], set[str]]:
         scanned: tuple[int, int, Counter[str], list[dict[str, Any]], set[str]] | None = None
-        if _is_postgres_session(session):
-            pg_stmt = (
-                select(
-                    model.id,
-                    model.created_at,
-                    literal_column(_pg_projected_feedback_sql(model.__tablename__)).label(
-                        "projected_feedback"
-                    ),
-                    User.id,
-                    User.username,
-                )
-                .join(ChatSession, ChatSession.id == model.session_id)
-                .join(User, User.id == ChatSession.user_id)
-                .where(*filters)
+        pg_stmt = (
+            select(
+                model.id,
+                model.created_at,
+                literal_column(_pg_projected_feedback_sql(model.__tablename__)).label(
+                    "projected_feedback"
+                ),
+                User.id,
+                User.username,
             )
-            try:
-                with session.begin_nested():
-                    scanned = _scan_votes(pg_stmt, yield_per=_STREAM_PG_PROJECTED_BATCH_SIZE)
-            except DataError:
-                scanned = None
+            .join(ChatSession, ChatSession.id == model.session_id)
+            .join(User, User.id == ChatSession.user_id)
+            .where(*filters)
+        )
+        try:
+            with session.begin_nested():
+                scanned = _scan_votes(pg_stmt, yield_per=_STREAM_PG_PROJECTED_BATCH_SIZE)
+        except DataError:
+            scanned = None
         if scanned is None:
             portable_stmt = (
                 select(
@@ -1538,11 +1444,7 @@ def list_chat_feedback_votes(
     def _window_feedback_filters(
         model: type[ChatMessage] | type[ChatMessageArchive],
     ) -> tuple[Any, ...]:
-        feedback_match = (
-            func.strpos(model.message_metadata, '"feedback"') > 0
-            if _is_postgres(session)
-            else col(model.message_metadata).contains('"feedback"')
-        )
+        feedback_match = func.strpos(model.message_metadata, '"feedback"') > 0
         return (
             User.is_superuser.is_(False),
             model.role == "assistant",

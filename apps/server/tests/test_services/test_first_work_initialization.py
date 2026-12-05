@@ -109,6 +109,7 @@ def test_deleted_first_work_is_never_recreated(db_session, hard_delete):
     if hard_delete:
         for file in db_session.exec(select(File)).all():
             db_session.delete(file)
+        db_session.flush()
         db_session.delete(project)
     else:
         project.is_deleted = True
