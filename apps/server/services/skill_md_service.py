@@ -317,7 +317,7 @@ API 返回标准化的错误响应格式：
 
 ---
 
-如有问题或建议，请联系技术支持或访问 API 文档：{self.api_base.rsplit("/api/v1", 1)[0]}/docs
+如有问题或建议，请联系技术支持或访问工作台文档：https://zenstory.ai/zh/workbench
 '''
 
     def _generate_english(self) -> str:
@@ -518,7 +518,7 @@ Tiered rate limits by endpoint type:
 
 ---
 
-For questions or suggestions, contact support or visit API docs: {self.api_base.rsplit("/api/v1", 1)[0]}/docs
+For questions or suggestions, contact support or visit workbench docs: https://zenstory.ai/workbench
 '''
 
 
