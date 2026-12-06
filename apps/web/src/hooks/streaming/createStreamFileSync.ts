@@ -13,7 +13,12 @@ import { logger } from "../../lib/logger";
 import { toast } from "../../lib/toast";
 import { fileApi } from "../../lib/api";
 import { findAncestorFolderIds } from "../../lib/lastOpenedFile";
-import { isFileRemoved, notifyFileRemoved } from "../../lib/fileRemovalEvents";
+import {
+  hasKnownProjectTreeTitleMismatch,
+  isFileInKnownProjectTree,
+  isFileRemoved,
+  notifyFileRemoved,
+} from "../../lib/fileRemovalEvents";
 import { rearmAiFileOpened } from "../../lib/activationEvents";
 import { dispatchProjectStatusUpdated } from "../../lib/projectStatusEvents";
 import type { EditProgress, UseChatStreamingDependencies } from "./types";
@@ -29,6 +34,8 @@ const AI_MEMORY_STATUS_FIELDS = new Set([
 export interface StreamFileSyncRefs {
   fileContentEndByFileIdRef: MutableRefObject<Set<string>>;
   fileEditMetaByIdRef: MutableRefObject<Map<string, { title: string; fileType?: string }>>;
+  /** Files whose open editor has already been refreshed after their latest write in this round. */
+  refreshedFileIdsRef?: MutableRefObject<Set<string>>;
   /** Tracks which file currently owns the AI autosave lock (`aiEditingFileId`). */
   aiEditingTargetRef: MutableRefObject<string | null>;
   pendingFileTreeRefreshRef: MutableRefObject<boolean>;
@@ -90,8 +97,20 @@ export function createStreamFileSyncHandlers(
     activeProjectId,
     currentUserId,
     onProjectRenamed,
+    isFileInKnownTree,
     t,
   } = deps;
+
+  const hasKnownFileInTree = (fileId?: string | null): boolean => {
+    if (!fileId) return false;
+    if (isFileInKnownTree) return isFileInKnownTree(fileId);
+    return isFileInKnownProjectTree(activeProjectId, fileId);
+  };
+
+  const triggerAndTrackEditorRefresh = (fileId: string) => {
+    refs.refreshedFileIdsRef?.current.add(fileId);
+    triggerEditorRefresh(fileId);
+  };
 
   const scheduleFileTreeRefresh = (delayMs = FILE_TREE_REFRESH_DEBOUNCE_MS) => {
     refs.pendingFileTreeRefreshRef.current = true;
@@ -127,13 +146,13 @@ export function createStreamFileSyncHandlers(
           notifyFileRemoved(activeProjectId, selected.id);
           if (getCurrentSelectedItem?.()?.id === selected.id) setSelectedItem(null);
         } else {
-          triggerEditorRefresh(selected.id);
+          triggerAndTrackEditorRefresh(selected.id);
         }
       }).catch(() => {
         // A failed tree request is not deletion evidence; the editor still
         // distinguishes one terminal 404 from recoverable read failures.
         if (getCurrentSelectedItem?.()?.id === selected.id && !isFileRemoved(activeProjectId, selected.id)) {
-          triggerEditorRefresh(selected.id);
+          triggerAndTrackEditorRefresh(selected.id);
         }
       }).finally(() => {
         if (refs.deletionTreeCheckRef.current === pending) refs.deletionTreeCheckRef.current = null;
@@ -142,7 +161,7 @@ export function createStreamFileSyncHandlers(
     }
     const activeStreamFileId = getCurrentStreamingFileId?.() ?? null;
     if (activeStreamFileId && activeStreamFileId === selected.id) return;
-    triggerEditorRefresh(selected.id);
+    triggerAndTrackEditorRefresh(selected.id);
   };
 
   const flushFileTreeRefresh = () => {
@@ -158,6 +177,7 @@ export function createStreamFileSyncHandlers(
   const resetFileSyncState = () => {
     refs.fileContentEndByFileIdRef.current.clear();
     refs.fileEditMetaByIdRef.current.clear();
+    refs.refreshedFileIdsRef?.current.clear();
     refs.aiEditingTargetRef.current = null;
     refs.roundWroteFilesRef.current = false;
     refs.roundMayDeleteFilesRef.current = false;
@@ -189,15 +209,26 @@ export function createStreamFileSyncHandlers(
           `[Stream] Missing file_content_end for ${latestStreamingFileId}, forcing final refresh ${missingEndReason}`,
         );
         refs.pendingFileTreeRefreshRef.current = true;
+        refs.refreshedFileIdsRef?.current.delete(latestStreamingFileId);
       }
       finishFileStreaming(latestStreamingFileId);
       refs.fileContentEndByFileIdRef.current.delete(latestStreamingFileId);
     }
     flushFileTreeRefresh();
     // 收尾兜底：本轮写过文件（或服务端确认有改动）时，让打开着的文件再对一次
-    // 服务端版本，保证编辑器停在本轮最后一次写入之后。
+    // 服务端版本，保证编辑器停在本轮最后一次写入之后；如果本轮已由 file_edit_end
+    // 等针对同一文件的刷新处理过且无后续写入/删文风险，则跳过重复 GET。
     if (refs.roundWroteFilesRef.current || forceRefreshOpenFile) {
-      refreshOpenFileFromServer();
+      const selected = getCurrentSelectedItem?.() ?? null;
+      const alreadyRefreshedSelected =
+        Boolean(
+          selected &&
+            selected.type !== "folder" &&
+            refs.refreshedFileIdsRef?.current.has(selected.id),
+        ) && !refs.roundMayDeleteFilesRef.current;
+      if (!alreadyRefreshedSelected) {
+        refreshOpenFileFromServer();
+      }
     }
   };
 
@@ -207,18 +238,46 @@ export function createStreamFileSyncHandlers(
     result?: Record<string, unknown>,
     _error?: string,
   ) => {
-    if (
-      status === "success" &&
-      [
-        "create_file",
-        "delete_file",
-        "edit_file",
-        "rename_file",
-        "write_chapter",
-      ].includes(toolName)
-    ) {
-      // Coalesce multiple tool/file events into one refresh.
+    if (status === "success" && ["create_file", "delete_file", "rename_file"].includes(toolName)) {
+      // Structural tree mutations always require refreshing the file tree.
       scheduleFileTreeRefresh();
+      if (toolName === "rename_file" || toolName === "delete_file") {
+        const payload = (result?.data ?? result) as Record<string, unknown> | undefined;
+        const rawFileId = payload?.file_id ?? payload?.id;
+        const targetFileId =
+          typeof rawFileId === "string" && rawFileId.trim().length > 0 ? rawFileId : null;
+        if (targetFileId) {
+          refs.refreshedFileIdsRef?.current.delete(targetFileId);
+        } else {
+          refs.refreshedFileIdsRef?.current.clear();
+        }
+      }
+      refs.roundWroteFilesRef.current = true;
+    } else if (status === "success" && ["edit_file", "write_chapter"].includes(toolName)) {
+      const payload = (result?.data ?? result) as Record<string, unknown> | undefined;
+      const rawFileId = payload?.file_id ?? payload?.id;
+      const targetFileId =
+        typeof rawFileId === "string" && rawFileId.trim().length > 0 ? rawFileId : null;
+      const reportedTitle = typeof payload?.title === "string" ? payload.title : null;
+      const undoPayload =
+        payload?.undo && typeof payload.undo === "object"
+          ? (payload.undo as Record<string, unknown>)
+          : undefined;
+      const isStructuralWrite =
+        payload?.created === true ||
+        payload?.action === "created" ||
+        payload?.title_changed === true ||
+        Boolean(undoPayload?.before_title) ||
+        !hasKnownFileInTree(targetFileId) ||
+        hasKnownProjectTreeTitleMismatch(activeProjectId, targetFileId, reportedTitle);
+      if (isStructuralWrite) {
+        scheduleFileTreeRefresh();
+      }
+      // `edit_file` emits tool_result before `file_edit_end`: mark target unrefreshed
+      // until `onFileEditEnd` runs (if it never arrives, cleanup still refreshes it).
+      if (toolName === "edit_file" && targetFileId) {
+        refs.refreshedFileIdsRef?.current.delete(targetFileId);
+      }
       refs.roundWroteFilesRef.current = true;
     }
 
@@ -237,7 +296,14 @@ export function createStreamFileSyncHandlers(
           : modifiedFiles.length;
       const mutated = !isDryRun && (payload?.mutation_applied === true || filesModified > 0);
       if (mutated) {
-        scheduleFileTreeRefresh();
+        const allModifiedKnown =
+          modifiedFiles.length > 0 &&
+          modifiedFiles.every(
+            (file) => typeof file?.id === "string" && hasKnownFileInTree(file.id),
+          );
+        if (!allModifiedKnown) {
+          scheduleFileTreeRefresh();
+        }
         refs.roundWroteFilesRef.current = true;
         const selectedId = getCurrentSelectedItem?.()?.id;
         if (
@@ -245,7 +311,7 @@ export function createStreamFileSyncHandlers(
           (modifiedFiles.length === 0 ||
             modifiedFiles.some((file) => file?.id === selectedId))
         ) {
-          triggerEditorRefresh(selectedId);
+          triggerAndTrackEditorRefresh(selectedId);
         }
       }
     }
@@ -324,6 +390,7 @@ export function createStreamFileSyncHandlers(
   const onFileCreated = (fileId: string, fileType: string, title: string) => {
     // Auto-select newly created file so the editor can show streaming output
     refs.roundWroteFilesRef.current = true;
+    refs.refreshedFileIdsRef?.current.delete(fileId);
     scheduleFileTreeRefresh();
     startFileStreaming(fileId);
     refs.fileContentEndByFileIdRef.current.delete(fileId);
@@ -332,6 +399,7 @@ export function createStreamFileSyncHandlers(
 
   const onFileContent = (fileId: string, chunk: string) => {
     // Append content chunk to streaming state
+    refs.refreshedFileIdsRef?.current.delete(fileId);
     appendFileContent(fileId, chunk);
   };
 
@@ -340,11 +408,14 @@ export function createStreamFileSyncHandlers(
     // Always ask ProjectContext to finish the stream for this file.
     // ProjectContext guards mismatched file IDs internally.
     finishFileStreaming(fileId);
-    scheduleFileTreeRefresh();
+    if (!hasKnownFileInTree(fileId)) {
+      scheduleFileTreeRefresh();
+    }
   };
 
   const onFileEditStart = (fileId: string, title: string, totalEdits: number, fileType?: string) => {
     refs.fileEditMetaByIdRef.current.set(fileId, { title, fileType });
+    refs.refreshedFileIdsRef?.current.delete(fileId);
     // 仅当目标文件是当前打开文件（或尚未选中文件）时挂起自动保存，
     // 避免 batch_replace_files 批量回放未打开文件时闪烁 aiEditingFileId。
     const currentSelected = getCurrentSelectedItem?.() ?? null;
@@ -395,7 +466,12 @@ export function createStreamFileSyncHandlers(
       setAiEditingFileId?.(null);
     }
     if (appliedWrite) {
-      scheduleFileTreeRefresh();
+      if (
+        !hasKnownFileInTree(fileId) ||
+        hasKnownProjectTreeTitleMismatch(activeProjectId, fileId, title)
+      ) {
+        scheduleFileTreeRefresh();
+      }
       // Direct edit_file can fill a create_file placeholder without <file>
       // chunks or file_content_end. Its committed body now owns the editor.
       finishFileStreaming(fileId);
@@ -427,7 +503,10 @@ export function createStreamFileSyncHandlers(
     // server-sync path still opens a conflict comparison when the author has unsaved text.
     const currentSelected = getCurrentSelectedItem?.() ?? null;
     let switchedSelection = false;
-    if (newContent && originalContent && newContent !== originalContent) {
+    const contentChanged =
+      outcome?.contentChanged === true ||
+      Boolean(newContent && originalContent && newContent !== originalContent);
+    if (contentChanged) {
       const trackedMeta = refs.fileEditMetaByIdRef.current.get(fileId);
       const resolvedType =
         (fileType as FileType | undefined)
@@ -449,7 +528,7 @@ export function createStreamFileSyncHandlers(
     // 多文件 batch_replace_files 会连续发出 [f1, f2, ..., fN] 的 file_edit_end；
     // 如果当前已打开 f1，不能让后续未选中的 f2..fN 覆写 lastEditedFileId 而取消 f1 的 100ms 刷新定时器。
     if (!currentSelected || currentSelected.id === fileId || switchedSelection) {
-      triggerEditorRefresh(fileId);
+      triggerAndTrackEditorRefresh(fileId);
     } else {
       rearmAiFileOpened(currentUserId, fileId);
     }

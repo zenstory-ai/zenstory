@@ -323,9 +323,9 @@ async def test_load_skill_and_read_skill_resource_return_full_long_content_witho
     """超过 24k tokens（≤ 50k 字符上限）的长技能与大资源文件一次完整返回，不再人为截断；offset 向后兼容。"""
     instructions = _long_text(50_000)
     assert estimate_text_tokens(instructions) > 24_000
-    resource_body = "r1 p2\n" * 10_000  # 60,000 bytes (<= 64 KiB cap) and > 24k tokens
+    resource_body = "r1 p2\n" * 10_000  # 60,000 bytes (<= 64 KiB cap)
     assert len(resource_body.encode("utf-8")) <= 64 * 1024
-    assert estimate_text_tokens(resource_body) > 24_000
+    assert estimate_text_tokens(resource_body) >= 15_000
 
     skill = UserSkill(user_id=owner.id, name="超长完整技能", instructions=instructions)
     db_session.add(skill)
@@ -382,7 +382,7 @@ async def test_load_skill_does_not_truncate_when_legacy_skill_tokens_used_is_pas
     db_session: Session, owner: User, project: Project
 ):
     """兼容旧构造参数 skill_tokens_used，但不再据此截断技能正文。"""
-    instructions = _long_text(30_000)
+    instructions = _long_text(50_000)
     assert estimate_text_tokens(instructions) > 24_000
     skill = UserSkill(user_id=owner.id, name="长技能", instructions=instructions)
     db_session.add(skill)

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { materialsApi, type MaterialNovel } from "../../lib/materialsApi";
@@ -25,6 +25,23 @@ export interface FolderQueryMeta {
   refetch: () => Promise<unknown>;
 }
 
+const MATERIAL_POLL_BACKOFF_MS = [3000, 6000, 10000] as const;
+
+function buildMaterialProgressSignature(material: MaterialNovel): string {
+  return [
+    material.status ?? "",
+    material.updated_at ?? "",
+    material.chapters_count ?? "",
+    material.characters_count ?? "",
+    material.plots_count ?? "",
+    material.stories_count ?? "",
+    material.story_lines_count ?? "",
+    material.relationships_count ?? "",
+    material.golden_fingers_count ?? "",
+    material.has_world_view ?? "",
+  ].join(":");
+}
+
 export function useMaterialDetailState(novelId: string | undefined, isMobile: boolean) {
   const { t } = useTranslation(["materials", "common"]);
   const queryClient = useQueryClient();
@@ -38,6 +55,18 @@ export function useMaterialDetailState(novelId: string | undefined, isMobile: bo
   const [isRetrying, setIsRetrying] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
 
+  const pollStateRef = useRef<{
+    novelId: string | undefined;
+    lastDataUpdatedAt: number;
+    lastSignature: string;
+    unchangedPolls: number;
+  }>({
+    novelId: undefined,
+    lastDataUpdatedAt: 0,
+    lastSignature: "",
+    unchangedPolls: 0,
+  });
+
   // Fetch material details
   const {
     data: material,
@@ -49,11 +78,50 @@ export function useMaterialDetailState(novelId: string | undefined, isMobile: bo
     queryFn: () => materialsApi.get(novelId!),
     enabled: !!novelId,
     staleTime: 30 * 1000,
+    refetchIntervalInBackground: false,
     refetchInterval: (query) => {
+      if (typeof document !== "undefined" && document.hidden) return false;
       const data = query.state.data as MaterialNovel | undefined;
-      return data && isActiveMaterialStatus(data.status) ? 3000 : false;
+      if (!data || !isActiveMaterialStatus(data.status)) return false;
+
+      const signature = buildMaterialProgressSignature(data);
+      const updatedAt = query.state.dataUpdatedAt;
+      const state = pollStateRef.current;
+      if (state.novelId !== novelId) {
+        state.novelId = novelId;
+        state.lastDataUpdatedAt = updatedAt;
+        state.lastSignature = signature;
+        state.unchangedPolls = 0;
+      } else if (updatedAt !== state.lastDataUpdatedAt) {
+        if (signature === state.lastSignature) {
+          state.unchangedPolls += 1;
+        } else {
+          state.lastSignature = signature;
+          state.unchangedPolls = 0;
+        }
+        state.lastDataUpdatedAt = updatedAt;
+      }
+
+      const backoffIndex = Math.min(state.unchangedPolls, MATERIAL_POLL_BACKOFF_MS.length - 1);
+      return MATERIAL_POLL_BACKOFF_MS[backoffIndex];
     },
   });
+
+  // Resume polling immediately when the user returns to a hidden tab during active decomposition.
+  const isActiveMaterial = Boolean(material && isActiveMaterialStatus(material.status));
+  useEffect(() => {
+    if (!isActiveMaterial || typeof document === "undefined") return;
+    const handleVisibilityChange = () => {
+      if (!document.hidden) {
+        pollStateRef.current.unchangedPolls = 0;
+        void refetchMaterial();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [isActiveMaterial, refetchMaterial]);
 
   // Retrying charges a monthly breakdown: a free-trial author can only get 402.
   const { data: subscriptionStatus } = useQuery({
@@ -78,6 +146,19 @@ export function useMaterialDetailState(novelId: string | undefined, isMobile: bo
         }),
       );
       void queryClient.invalidateQueries({ queryKey: ["materials"] });
+      for (const prefix of [
+        "material-chapters",
+        "material-chapter",
+        "material-characters",
+        "material-stories",
+        "material-plots",
+        "material-storylines",
+        "material-relationships",
+        "material-goldenfingers",
+        "material-worldview",
+      ]) {
+        void queryClient.invalidateQueries({ queryKey: [prefix, novelId] });
+      }
       void queryClient.invalidateQueries({ queryKey: subscriptionQueryKeys.quota() });
       await refetchMaterial();
     } catch (err) {
@@ -104,21 +185,19 @@ export function useMaterialDetailState(novelId: string | undefined, isMobile: bo
     }
   };
 
-  // Progress changes create fresh query identities; late older reads stay in their own cache.
-  const materialVersion = material
-    ? [
-        material.status,
-        material.updated_at,
-        material.chapters_count,
-        material.characters_count,
-        material.plots_count,
-        material.stories_count,
-        material.story_lines_count,
-        material.relationships_count,
-        material.golden_fingers_count,
-        material.has_world_view,
-      ].join(":")
-    : "";
+  // Key each folder stably by its own stage count/flag + status so progress in one
+  // stage does not force all other expanded folders to refetch every poll cycle, while
+  // status transitions (e.g. processing -> completed) still give fresh query identities.
+  const folderStageKey = (countOrFlag: number | boolean | undefined) =>
+    material ? `${material.status ?? ""}:${String(countOrFlag ?? "")}` : "";
+  const chaptersStageKey = folderStageKey(material?.chapters_count);
+  const charactersStageKey = folderStageKey(material?.characters_count);
+  const storiesStageKey = folderStageKey(material?.stories_count);
+  const plotsStageKey = folderStageKey(material?.plots_count);
+  const storylinesStageKey = folderStageKey(material?.story_lines_count);
+  const relationshipsStageKey = folderStageKey(material?.relationships_count);
+  const goldenfingersStageKey = folderStageKey(material?.golden_fingers_count);
+  const worldviewStageKey = folderStageKey(material?.has_world_view);
 
   const enabledStages = material?.enabled_stages;
   const folderVisibility: Record<string, boolean> = {
@@ -159,7 +238,7 @@ export function useMaterialDetailState(novelId: string | undefined, isMobile: bo
     );
 
   const chaptersQuery = useQuery({
-    queryKey: ["material-chapters", novelId, materialVersion],
+    queryKey: ["material-chapters", novelId, chaptersStageKey],
     queryFn: async () => {
       const tree = await materialsApi.getTree(novelId!);
       return tree.tree.filter((node) => node.type === "chapter");
@@ -170,7 +249,7 @@ export function useMaterialDetailState(novelId: string | undefined, isMobile: bo
   });
 
   const charactersQuery = useQuery({
-    queryKey: ["material-characters", novelId, materialVersion],
+    queryKey: ["material-characters", novelId, charactersStageKey],
     queryFn: () => materialsApi.getCharacters(novelId!),
     enabled: shouldLoadFolder("characters"),
     placeholderData: keepPreviousData,
@@ -178,7 +257,7 @@ export function useMaterialDetailState(novelId: string | undefined, isMobile: bo
   });
 
   const storiesQuery = useQuery({
-    queryKey: ["material-stories", novelId, materialVersion],
+    queryKey: ["material-stories", novelId, storiesStageKey],
     queryFn: () => materialsApi.getStories(novelId!),
     enabled: shouldLoadFolder("stories"),
     placeholderData: keepPreviousData,
@@ -186,7 +265,7 @@ export function useMaterialDetailState(novelId: string | undefined, isMobile: bo
   });
 
   const plotsQuery = useQuery({
-    queryKey: ["material-plots", novelId, materialVersion],
+    queryKey: ["material-plots", novelId, plotsStageKey],
     queryFn: () => materialsApi.getPlots(novelId!),
     enabled: shouldLoadFolder("plots"),
     placeholderData: keepPreviousData,
@@ -194,7 +273,7 @@ export function useMaterialDetailState(novelId: string | undefined, isMobile: bo
   });
 
   const storylinesQuery = useQuery({
-    queryKey: ["material-storylines", novelId, materialVersion],
+    queryKey: ["material-storylines", novelId, storylinesStageKey],
     queryFn: () => materialsApi.getStoryLines(novelId!),
     enabled: shouldLoadFolder("storylines"),
     placeholderData: keepPreviousData,
@@ -202,7 +281,7 @@ export function useMaterialDetailState(novelId: string | undefined, isMobile: bo
   });
 
   const relationshipsQuery = useQuery({
-    queryKey: ["material-relationships", novelId, materialVersion],
+    queryKey: ["material-relationships", novelId, relationshipsStageKey],
     queryFn: () => materialsApi.getRelationships(novelId!),
     enabled: shouldLoadFolder("relationships"),
     placeholderData: keepPreviousData,
@@ -210,7 +289,7 @@ export function useMaterialDetailState(novelId: string | undefined, isMobile: bo
   });
 
   const goldenfingersQuery = useQuery({
-    queryKey: ["material-goldenfingers", novelId, materialVersion],
+    queryKey: ["material-goldenfingers", novelId, goldenfingersStageKey],
     queryFn: () => materialsApi.getGoldenFingers(novelId!),
     enabled: shouldLoadFolder("goldenfingers"),
     placeholderData: keepPreviousData,
@@ -218,7 +297,7 @@ export function useMaterialDetailState(novelId: string | undefined, isMobile: bo
   });
 
   const worldviewQuery = useQuery({
-    queryKey: ["material-worldview", novelId, materialVersion],
+    queryKey: ["material-worldview", novelId, worldviewStageKey],
     queryFn: () => materialsApi.getWorldView(novelId!),
     enabled: shouldLoadFolder("worldview"),
     placeholderData: keepPreviousData,
@@ -227,7 +306,7 @@ export function useMaterialDetailState(novelId: string | undefined, isMobile: bo
 
   const selectedChapterId = selectedItem?.type === "chapter" ? selectedItem.id : null;
   const selectedChapterQuery = useQuery({
-    queryKey: ["material-chapter", novelId, selectedChapterId, materialVersion],
+    queryKey: ["material-chapter", novelId, selectedChapterId, chaptersStageKey],
     queryFn: () => materialsApi.getChapter(novelId!, selectedChapterId!),
     enabled: Boolean(novelId && selectedChapterId),
     staleTime: 30 * 1000,

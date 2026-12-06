@@ -246,7 +246,15 @@ describe('api', () => {
             name === 'file_saved' && (props as { file_id?: string }).file_id === 'throttled-file')
 
         await fileApi.update('throttled-file', { content: 'a' })
-        await fileApi.update('throttled-file', { content: 'ab' })
+        expect(mockApi.put).toHaveBeenCalledWith(
+          '/api/v1/files/throttled-file?include_content=false',
+          { content: 'a' },
+        )
+        await fileApi.update('throttled-file', { content: 'ab' }, { includeContent: true })
+        expect(mockApi.put).toHaveBeenLastCalledWith(
+          '/api/v1/files/throttled-file',
+          { content: 'ab' },
+        )
         vi.setSystemTime(new Date('2026-10-05T00:04:59Z'))
         await fileApi.update('throttled-file', { content: 'abc' })
         expect(fileSavedCalls()).toHaveLength(1)
@@ -260,6 +268,25 @@ describe('api', () => {
       } finally {
         vi.useRealTimers()
       }
+    })
+
+    it('passes include_instructions query parameter on skillsApi.list and skillsApi.mySkills', async () => {
+      mockApi.get.mockResolvedValue({ skills: [], total: 0 })
+      await skillsApi.list({ includeInstructions: false })
+      expect(mockApi.get).toHaveBeenLastCalledWith('/api/v1/skills?include_instructions=false')
+
+      await skillsApi.list({ includeInstructions: true })
+      expect(mockApi.get).toHaveBeenLastCalledWith('/api/v1/skills?include_instructions=true')
+
+      mockApi.get.mockResolvedValue({ user_skills: [], added_skills: [], total: 0 })
+      await skillsApi.mySkills({ search: 'plot', includeInstructions: false })
+      expect(mockApi.get).toHaveBeenLastCalledWith(
+        '/api/v1/skills/my-skills?search=plot&include_instructions=false',
+      )
+
+      mockApi.get.mockResolvedValue({ id: 'skill-1', instructions: 'full' })
+      await skillsApi.get('skill-1')
+      expect(mockApi.get).toHaveBeenLastCalledWith('/api/v1/skills/skill-1')
     })
 
     it('uploads txt/md files and rejects invalid type, oversized file, or server error', async () => {

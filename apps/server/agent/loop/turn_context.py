@@ -36,6 +36,7 @@ PROJECT_FILES_CLOSE = "</project_files>"
 PROJECT_FILES_UNCHANGED_MARKER = '<project_files unchanged="true"/>'
 AUTHOR_EDITS_UNCHANGED_MARKER = '<author_edits unchanged="true"/>'
 PROJECT_FILES_MANIFEST_MAX_FILES = 150
+SSE_CONTEXT_PREVIEW_MAX_CHARS = 500
 # 仅对达到一定长度的全文文件做温缓存跨轮去重，避免替几十字短条目标注占位符反而增加冗余。
 _WARM_DEDUP_FILE_MIN_CHARS = 500
 _WARM_DEDUP_MAX_TRACKED_FILES = 20
@@ -73,6 +74,52 @@ _PREAMBLE_EN = (
 
 def _sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def is_auto_focus_only_context_item(item: dict[str, Any]) -> bool:
+    """Match frontend ``isAutoFocusOnlyContextItem`` (messageHelpers.ts) exactly.
+
+    Auto-injected open editor tab items (not explicitly attached, library material,
+    or quoted) are hidden by the frontend context card, so omit them from SSE.
+    """
+    meta = item.get("metadata")
+    if not isinstance(meta, dict) or meta.get("is_focus") is not True:
+        return False
+    if (
+        meta.get("attached") is True
+        or meta.get("library_material") is True
+        or meta.get("relation") == "attached"
+    ):
+        return False
+    return not (item.get("type") == "quote" or meta.get("is_quote") is True)
+
+
+def project_sse_context_items(
+    items: list[dict[str, Any]],
+    *,
+    max_preview_chars: int = SSE_CONTEXT_PREVIEW_MAX_CHARS,
+) -> list[dict[str, Any]]:
+    """Project turn context items for SSE ``event: context`` only.
+
+    Leaves ``LoopTurnContext.items``, prompt assembly, and ``read_snapshots`` intact:
+    - omits auto-focus-only items (discarded by the frontend);
+    - caps each remaining item's ``content`` to ``max_preview_chars`` chars (+ ``…`` when truncated).
+    """
+    if not items:
+        return []
+    limit = max(0, int(max_preview_chars))
+    projected: list[dict[str, Any]] = []
+    for item in items:
+        if not isinstance(item, dict) or is_auto_focus_only_context_item(item):
+            continue
+        content = item.get("content")
+        if isinstance(content, str) and len(content) > limit:
+            slim_item = dict(item)
+            slim_item["content"] = content[:limit] + "…"
+            projected.append(slim_item)
+        else:
+            projected.append(dict(item))
+    return projected
 
 
 @dataclass

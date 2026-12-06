@@ -183,6 +183,7 @@ def _build_user_skill_response(
     resource_count: int = 0,
     share_status: str | None = None,
     triggers: list[str] | None = None,
+    include_instructions: bool = True,
 ) -> SkillResponse:
     parsed_triggers = (
         triggers
@@ -198,7 +199,7 @@ def _build_user_skill_response(
         name=db_skill.name,
         description=db_skill.description,
         triggers=parsed_triggers,
-        instructions=db_skill.instructions,
+        instructions=db_skill.instructions if include_instructions else "",
         source="user",
         is_active=db_skill.is_active,
         resource_count=resource_count,
@@ -217,6 +218,7 @@ def _build_public_skill_response(
     localized_desc: str | None = None,
     resource_count: int = 0,
     is_active: bool | None = None,
+    include_instructions: bool = True,
 ) -> SkillResponse:
     if display_name is None:
         loc_name, loc_desc = localized_skill_text(
@@ -239,7 +241,7 @@ def _build_public_skill_response(
         name=display_name,
         description=localized_desc,
         triggers=triggers,
-        instructions="" if hidden else public.instructions,
+        instructions="" if (hidden or not include_instructions) else public.instructions,
         instructions_hidden=hidden,
         source="added",
         is_active=resolved_active,
@@ -254,6 +256,7 @@ def _query_user_skill_sets(
     language: str,
     *,
     order_custom: bool = False,
+    include_instructions: bool = True,
 ) -> tuple[
     list[UserSkill],
     list[tuple[UserAddedSkill, PublicSkill]],
@@ -261,7 +264,14 @@ def _query_user_skill_sets(
 ]:
     search_pattern = f"%{search}%" if search else None
 
-    user_stmt = select(UserSkill).where(UserSkill.user_id == user_id)
+    user_options = [defer(UserSkill.skill_metadata)]
+    if not include_instructions:
+        user_options.append(defer(UserSkill.instructions))
+    user_stmt = (
+        select(UserSkill)
+        .options(*user_options)
+        .where(UserSkill.user_id == user_id)
+    )
     if order_custom:
         user_stmt = user_stmt.order_by(UserSkill.created_at, UserSkill.id)
     if search_pattern:
@@ -270,9 +280,12 @@ def _query_user_skill_sets(
         )
     user_skills = list(session.exec(user_stmt).all())
 
+    community_options = [defer(PublicSkill.skill_metadata)]
+    if not include_instructions:
+        community_options.append(defer(PublicSkill.instructions))
     community_stmt = (
         select(UserAddedSkill, PublicSkill)
-        .options(defer(PublicSkill.skill_metadata))
+        .options(*community_options)
         .join(PublicSkill, UserAddedSkill.public_skill_id == PublicSkill.id)
         .where(
             UserAddedSkill.user_id == user_id,
@@ -318,10 +331,19 @@ def list_skills(
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_active_user),
     language: str = Depends(_resolve_request_language),
+    include_instructions: Annotated[
+        bool,
+        Query(description="Whether to include full skill instructions in list items (default: true)"),
+    ] = True,
 ) -> SkillListResponse:
     """List all skills for current user (custom + added community + active official)."""
     user_skills, community_results, official_entries = _query_user_skill_sets(
-        session, current_user.id, search, language, order_custom=True
+        session,
+        current_user.id,
+        search,
+        language,
+        order_custom=True,
+        include_instructions=include_instructions,
     )
     user_resource_counts, public_resource_counts = skill_package_service.count_resources(
         session,
@@ -338,6 +360,7 @@ def list_skills(
             db_skill,
             resource_count=user_resource_counts.get(db_skill.id, 0),
             share_status=share_statuses.get(db_skill.id),
+            include_instructions=include_instructions,
         )
         for db_skill in user_skills
     ]
@@ -347,6 +370,7 @@ def list_skills(
             link=added,
             language=language,
             resource_count=public_resource_counts.get(public.id, 0),
+            include_instructions=include_instructions,
         )
         for added, public in community_results
     )
@@ -358,6 +382,7 @@ def list_skills(
             localized_desc=localized_desc,
             resource_count=public_resource_counts.get(public.id, 0),
             is_active=True,
+            include_instructions=include_instructions,
         )
         for public, link, display_name, localized_desc in official_entries
     )
@@ -545,10 +570,18 @@ def get_my_skills(
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_active_user),
     language: str = Depends(_resolve_request_language),
+    include_instructions: Annotated[
+        bool,
+        Query(description="Whether to include full skill instructions in list items (default: true)"),
+    ] = True,
 ) -> MySkillsResponse:
     """Get all skills for current user (custom + added from public)."""
     user_skills_db, community_results, official_entries = _query_user_skill_sets(
-        session, current_user.id, search, language
+        session,
+        current_user.id,
+        search,
+        language,
+        include_instructions=include_instructions,
     )
     user_resource_counts, _ = skill_package_service.count_resources(
         session, user_skill_ids=[db_skill.id for db_skill in user_skills_db]
@@ -560,6 +593,7 @@ def get_my_skills(
             db_skill,
             resource_count=user_resource_counts.get(db_skill.id, 0),
             share_status=share_statuses.get(db_skill.id),
+            include_instructions=include_instructions,
         )
         for db_skill in user_skills_db
     ]
@@ -575,7 +609,7 @@ def get_my_skills(
             public_skill_id=public.id,
             name=added.custom_name or name,
             description=description,
-            instructions="" if hidden else public.instructions,
+            instructions="" if (hidden or not include_instructions) else public.instructions,
             instructions_hidden=hidden,
             category=public.category,
             source="added",
@@ -589,7 +623,7 @@ def get_my_skills(
             public_skill_id=public.id,
             name=display_name,
             description=localized_desc,
-            instructions="" if hidden else public.instructions,
+            instructions="" if (hidden or not include_instructions) else public.instructions,
             instructions_hidden=hidden,
             category=public.category,
             source="added",
@@ -600,6 +634,40 @@ def get_my_skills(
     total = len(user_skills) + len(added_skills)
     log_with_context(logger, 20, "My skills listed", user_id=current_user.id, total=total)
     return MySkillsResponse(user_skills=user_skills, added_skills=added_skills, total=total)
+
+
+@router.get("/{skill_id}", response_model=SkillResponse)
+def get_skill(
+    skill_id: str,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_active_user),
+    language: str = Depends(_resolve_request_language),
+) -> SkillResponse:
+    """Get full details (including visible instructions) for an own or added skill."""
+    owned = skill_package_service.resolve_owned_skill(session, current_user.id, skill_id)
+    if owned.user_skill is not None:
+        db_skill = owned.user_skill
+        user_resource_counts, _ = skill_package_service.count_resources(
+            session, user_skill_ids=[db_skill.id]
+        )
+        share_statuses = skill_package_service.get_share_statuses(session, [db_skill])
+        return _build_user_skill_response(
+            db_skill,
+            resource_count=user_resource_counts.get(db_skill.id, 0),
+            share_status=share_statuses.get(db_skill.id),
+        )
+
+    assert owned.public_skill is not None
+    public = owned.public_skill
+    _, public_resource_counts = skill_package_service.count_resources(
+        session, public_skill_ids=[public.id]
+    )
+    return _build_public_skill_response(
+        public,
+        link=owned.added,
+        language=language,
+        resource_count=public_resource_counts.get(public.id, 0),
+    )
 
 
 # ==================== Share Skill Endpoints ====================

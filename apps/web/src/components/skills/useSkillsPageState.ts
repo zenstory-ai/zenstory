@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { publicSkillsApi, skillsApi } from "../../lib/api";
+import { skillsQueryKeys } from "../../hooks/useSkillsQuery";
 import { ApiError } from "../../lib/apiClient";
 import { logger } from "../../lib/logger";
 import { toast } from "../../lib/toast";
@@ -27,7 +29,14 @@ import {
 
 export function useSkillsPageState() {
   const { t } = useTranslation(["skills", "common"]);
+  const queryClient = useContext(QueryClientContext);
   const skillCreateUpgradePrompt = getUpgradePromptDefinition("skill_create_quota_blocked");
+
+  const invalidateSharedSkillsCache = useCallback(() => {
+    if (queryClient) {
+      void queryClient.invalidateQueries({ queryKey: skillsQueryKeys.all() });
+    }
+  }, [queryClient]);
 
   // Tab state - default to discover tab
   const [activeTab, setActiveTab] = useState<SkillsTabType>("discover");
@@ -274,6 +283,7 @@ export function useSkillsPageState() {
 
       if (result.success || result.added_skill_id) {
         setAddedPublicIds((prev) => new Set([...prev, skillId]));
+        invalidateSharedSkillsCache();
         // Refresh my skills to keep "my skills" and discover state in sync.
         await loadSkills();
       }
@@ -293,7 +303,7 @@ export function useSkillsPageState() {
   };
 
   const handleEdit = (skill: Skill) => {
-    formRequestRef.current += 1;
+    const requestId = ++formRequestRef.current;
     setFormData({
       name: skill.name,
       description: skill.description || "",
@@ -302,6 +312,34 @@ export function useSkillsPageState() {
     });
     setEditingSkill(skill);
     setIsCreating(true);
+
+    // Guardrail: if summary-only skill metadata ever enters edit mode with empty
+    // instructions, hydrate full instructions before allowing the user to edit/save.
+    if (!skill.instructions_hidden && !skill.instructions.trim()) {
+      const fetchFull =
+        typeof skillsApi.get === "function"
+          ? skillsApi.get(skill.id)
+          : typeof skillsApi.list === "function"
+            ? skillsApi
+                .list({ includeInstructions: true })
+                .then((res) => res.skills?.find((item) => item.id === skill.id) ?? null)
+            : null;
+      if (fetchFull) {
+        void fetchFull
+          .then((full) => {
+            if (formRequestRef.current !== requestId) return;
+            if (full?.instructions) {
+              setEditingSkill(full);
+              setFormData((prev) =>
+                prev.instructions.trim() ? prev : { ...prev, instructions: full.instructions },
+              );
+            }
+          })
+          .catch((error) => {
+            logger.error("Failed to hydrate skill instructions for edit:", error);
+          });
+      }
+    }
   };
 
   const handleSave = async () => {
@@ -346,6 +384,7 @@ export function useSkillsPageState() {
         await skillsApi.create(createData);
       }
       if (owner !== ownerRef.current) return;
+      invalidateSharedSkillsCache();
       await loadSkills();
       if (owner === ownerRef.current && formRequestId === formRequestRef.current) {
         setIsCreating(false);
@@ -376,6 +415,7 @@ export function useSkillsPageState() {
     setDeletingSkill(true);
     try {
       await skillsApi.delete(id);
+      invalidateSharedSkillsCache();
       await loadSkills();
       setDeletingId(null);
     } catch (error) {
@@ -410,6 +450,7 @@ export function useSkillsPageState() {
       if (owner !== ownerRef.current) return;
       setImportResult({ skillName: result.skill.name, warnings: result.warnings ?? [] });
       setActiveTab("my-skills");
+      invalidateSharedSkillsCache();
       await loadSkills();
     } catch (error) {
       logger.error("Failed to import skill:", error);
@@ -451,6 +492,7 @@ export function useSkillsPageState() {
     try {
       setRemovingId(publicSkillId);
       await publicSkillsApi.remove(publicSkillId);
+      invalidateSharedSkillsCache();
       await loadSkills();
     } catch (error) {
       logger.error("Failed to remove skill:", error);
@@ -500,6 +542,7 @@ export function useSkillsPageState() {
     try {
       setBatchOperating(true);
       await skillsApi.batchUpdate(Array.from(selectedSkillIds), "delete");
+      invalidateSharedSkillsCache();
       await loadSkills();
       setSelectedSkillIds(new Set());
       setBatchDeleting(false);

@@ -254,8 +254,7 @@ describe("frontend performance regression & benchmark invariants", () => {
     expect(LAZY_LOCALE_NAMESPACES).toContain("versions");
   });
 
-  it("#6 ProjectCard debounces hover intent prefetch and cancels when pointer leaves early", () => {
-    vi.useFakeTimers();
+  it("#6 ProjectCard prefetches on primary pointerDown and ignores hover or secondary button", () => {
     const onPrefetch = vi.fn();
     const project = {
       id: "proj-42",
@@ -279,13 +278,10 @@ describe("frontend performance regression & benchmark invariants", () => {
 
     const card = screen.getByTestId("perf-project-card");
     fireEvent.pointerEnter(card);
-    vi.advanceTimersByTime(50);
-    fireEvent.pointerLeave(card);
-    vi.advanceTimersByTime(100);
+    fireEvent.pointerDown(card, { button: 2 });
     expect(onPrefetch).not.toHaveBeenCalled();
 
-    fireEvent.pointerEnter(card);
-    vi.advanceTimersByTime(80);
+    fireEvent.pointerDown(card, { button: 0 });
     expect(onPrefetch).toHaveBeenCalledTimes(1);
     expect(onPrefetch).toHaveBeenCalledWith("proj-42");
   });

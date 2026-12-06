@@ -83,7 +83,9 @@ def intelligent_chunking_task(
         # 在会话内提取需要的数据
         novel_title = novel.title
 
-        chapters_orm = ChaptersService().list_by_novel_ordered(db, novel_id)
+        chapters_orm = ChaptersService().list_by_novel_ordered(
+            db, novel_id, include_content=False
+        )
 
         if not chapters_orm:
             raise ValueError(f"小说无章节: {novel_id}")

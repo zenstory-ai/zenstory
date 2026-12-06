@@ -459,6 +459,43 @@ class FileResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+_FILE_REFRESH_WITHOUT_CONTENT_ATTRS: tuple[str, ...] = (
+    "id",
+    "project_id",
+    "title",
+    "file_type",
+    "parent_id",
+    "order",
+    "file_metadata",
+    "revision",
+    "created_at",
+    "updated_at",
+)
+
+
+def _build_file_response(
+    file: File,
+    *,
+    include_content: bool = True,
+    version_quota_exceeded: bool = False,
+) -> FileResponse:
+    """Construct FileResponse without triggering deferred File.content loads when excluded."""
+    return FileResponse(
+        id=file.id,
+        project_id=file.project_id,
+        title=file.title,
+        content=file.content if include_content else "",
+        file_type=file.file_type,
+        parent_id=file.parent_id,
+        order=file.order,
+        file_metadata=file.file_metadata,
+        revision=file.revision,
+        created_at=file.created_at,
+        updated_at=file.updated_at,
+        version_quota_exceeded=version_quota_exceeded,
+    )
+
+
 def _resolve_change_type(change_type: str | None) -> str:
     if change_type is None:
         return CHANGE_TYPE_EDIT
@@ -981,6 +1018,10 @@ def update_file(
     current_user: User = Depends(get_current_active_user),
     session: Session = Depends(get_session),
     accept_language: Annotated[str | None, Header(alias="Accept-Language")] = None,
+    include_content: Annotated[
+        bool,
+        Query(description="Whether to include full file content in the response (default: true)"),
+    ] = True,
 ):
     """Update an existing file."""
     # 请求参数校验必须先于任何写入：change_type/change_source 非法时若等到正文
@@ -997,7 +1038,9 @@ def update_file(
 
     if "parent_id" in file_data.model_fields_set:
         # Structural writers lock Project before File.
-        target = session.get(File, file_id)
+        target = session.exec(
+            select(File).options(defer(File.content)).where(File.id == file_id)
+        ).first()
         if not target or target.is_deleted:
             raise APIException(error_code=ErrorCode.FILE_NOT_FOUND, status_code=404)
         verify_project_ownership(target.project_id, current_user, session)
@@ -1005,7 +1048,8 @@ def update_file(
 
     # PostgreSQL FOR NO KEY UPDATE row lock in _load_file_for_write serializes with agent edits.
     with contextlib.nullcontext():
-        file = _load_file_for_write(session, file_id)
+        defer_content = not include_content and file_data.content is None
+        file = _load_file_for_write(session, file_id, defer_content=defer_content)
         if not file or file.is_deleted:
             raise APIException(error_code=ErrorCode.FILE_NOT_FOUND, status_code=404)
 
@@ -1024,9 +1068,14 @@ def update_file(
             resolved_lang = resolve_user_language(session, current_user.id, accept_language)
             _reject_renamed_title_too_long(file_data.title, file.title, lang=resolved_lang)
         prospective_title = file_data.title if file_data.title is not None else file.title
-        prospective_content = file_data.content if file_data.content is not None else file.content
-        pre_save_content = file.content
-        content_changed = file_data.content is not None and file_data.content != file.content
+        if file_data.content is not None:
+            pre_save_content = file.content
+            prospective_content = file_data.content
+            content_changed = file_data.content != pre_save_content
+        else:
+            pre_save_content = ""
+            prospective_content = ""
+            content_changed = False
         prospective_parent_id = file.parent_id
         if "parent_id" in file_data.model_fields_set:
             prospective_parent_id = _validate_parent_assignment(
@@ -1207,7 +1256,15 @@ def update_file(
 
             record_first_work_action(session, current_user.id, file.project_id, "manual_write")
         session.commit()
-        session.refresh(file)
+        if include_content:
+            session.refresh(file)
+        else:
+            session.refresh(file, attribute_names=_FILE_REFRESH_WITHOUT_CONTENT_ATTRS)
+        response = _build_file_response(
+            file,
+            include_content=include_content,
+            version_quota_exceeded=version_quota_exceeded,
+        )
 
     if content_changed:
         if change_source == CHANGE_SOURCE_USER:
@@ -1215,10 +1272,10 @@ def update_file(
                 session,
                 user_id=current_user.id,
                 event_name=ACTIVATION_EVENT_FIRST_FILE_SAVED,
-                project_id=file.project_id,
+                project_id=response.project_id,
                 event_metadata={
-                    "file_id": file.id,
-                    "file_type": file.file_type,
+                    "file_id": response.id,
+                    "file_type": response.file_type,
                 },
             )
 
@@ -1227,16 +1284,13 @@ def update_file(
                 session,
                 user_id=current_user.id,
                 event_name=ACTIVATION_EVENT_FIRST_AI_ACTION_ACCEPTED,
-                project_id=file.project_id,
+                project_id=response.project_id,
                 event_metadata={
-                    "file_id": file.id,
-                    "file_type": file.file_type,
+                    "file_id": response.id,
+                    "file_type": response.file_type,
                 },
             )
 
-
-    response = FileResponse.model_validate(file)
-    response.version_quota_exceeded = version_quota_exceeded
     return response
 
 
@@ -1351,7 +1405,11 @@ def move_file(
     file_id: str,
     request: MoveFileRequest,
     current_user: User = Depends(get_current_active_user),
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_session),
+    include_content: Annotated[
+        bool,
+        Query(description="Whether to include full file content in the response (default: true)"),
+    ] = True,
 ):
     """
     Move a file to a new parent folder.
@@ -1360,7 +1418,9 @@ def move_file(
     - Prevents moving a folder into its own descendants
     - Updates parent_id and timestamps
     """
-    file = session.get(File, file_id)
+    file = session.exec(
+        select(File).options(defer(File.content)).where(File.id == file_id)
+    ).first()
     if not file or file.is_deleted:
         raise APIException(error_code=ErrorCode.FILE_NOT_FOUND, status_code=404)
 
@@ -1369,7 +1429,7 @@ def move_file(
 
     lock_project_for_files(session, file.project_id, exclusive=True)
     with contextlib.nullcontext():
-        file = _load_file_for_write(session, file_id)
+        file = _load_file_for_write(session, file_id, defer_content=not include_content)
         if not file or file.is_deleted:
             raise APIException(error_code=ErrorCode.FILE_NOT_FOUND, status_code=404)
         verify_project_ownership(file.project_id, current_user, session)
@@ -1385,7 +1445,11 @@ def move_file(
 
         session.add(file)
         session.commit()
-        session.refresh(file)
+        if include_content:
+            session.refresh(file)
+        else:
+            session.refresh(file, attribute_names=_FILE_REFRESH_WITHOUT_CONTENT_ATTRS)
+        response = _build_file_response(file, include_content=include_content)
 
     log_with_context(
         logger,
@@ -1393,11 +1457,10 @@ def move_file(
         "File moved successfully",
         user_id=current_user.id,
         file_id=file_id,
-        new_parent_id=file.parent_id,
+        new_parent_id=response.parent_id,
     )
 
-
-    return file
+    return response
 
 
 @router.post("/projects/{project_id}/files/reorder")
@@ -1823,6 +1886,10 @@ def upload_drafts(
     current_user: User = Depends(get_current_active_user),
     session: Session = Depends(get_session),
     accept_language: str | None = Header(default=None),
+    include_content: Annotated[
+        bool,
+        Query(description="Whether to include full file content in returned file objects (default: true)"),
+    ] = True,
 ):
     """
     Upload .txt/.md files as draft(s) in the project.
@@ -1989,7 +2056,10 @@ def upload_drafts(
         for created_file in created_files:
             version_service.create_initial_version(session, created_file)
         session.flush()
-        file_responses = [FileResponse.model_validate(f) for f in created_files]
+        file_responses = [
+            _build_file_response(f, include_content=include_content)
+            for f in created_files
+        ]
     session.commit()
 
     return UploadDraftsResponse(

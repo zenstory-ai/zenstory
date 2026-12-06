@@ -72,6 +72,7 @@ export function useChatStreaming(): UseChatStreamingReturn {
   const fileEditMetaByIdRef = useRef<Map<string, { title: string; fileType?: string }>>(
     new Map(),
   );
+  const refreshedFileIdsRef = useRef<Set<string>>(new Set());
   const aiEditingTargetRef = useRef<string | null>(null);
   const pendingFileTreeRefreshRef = useRef(false);
   const roundWroteFilesRef = useRef(false);
@@ -96,6 +97,7 @@ export function useChatStreaming(): UseChatStreamingReturn {
         {
           fileContentEndByFileIdRef,
           fileEditMetaByIdRef,
+          refreshedFileIdsRef,
           aiEditingTargetRef,
           pendingFileTreeRefreshRef,
           roundWroteFilesRef,

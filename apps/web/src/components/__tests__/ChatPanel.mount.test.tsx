@@ -751,6 +751,46 @@ describe('ChatPanel mount smoke', () => {
     })
   })
 
+  it('skips post-turn getRecentMessages hydration when SSE done already provides assistantMessageId and createdAt', async () => {
+    render(<ChatPanel />)
+
+    await waitFor(() => {
+      expect(vi.mocked(getRecentMessages)).toHaveBeenCalledTimes(1)
+      expect(capturedUseAgentStream.options).not.toBeNull()
+    })
+
+    const options = capturedUseAgentStream.options as {
+      onComplete?: (
+        segments: Array<{ id: string; type: 'content'; content: string }>,
+        meta?: { assistantMessageId?: string; createdAt?: string; sessionId?: string },
+      ) => void
+    }
+
+    await act(async () => {
+      options.onComplete?.(
+        [{ id: 'seg-1', type: 'content', content: '直接完成的回复' }],
+        {
+          assistantMessageId: 'assistant-direct-1',
+          createdAt: '2026-12-06T03:05:00Z',
+          sessionId: 'session-1',
+        },
+      )
+    })
+
+    await waitFor(() => {
+      const calls = mockMessageList.mock.calls
+      const lastProps = calls[calls.length - 1]?.[0] as {
+        messages?: Array<{ backendMessageId?: string; timestamp?: Date; content?: string }>
+      }
+      const msg = lastProps.messages?.find((m) => m.backendMessageId === 'assistant-direct-1')
+      expect(msg).toBeDefined()
+      expect(msg?.timestamp?.toISOString()).toBe('2026-12-06T03:05:00.000Z')
+    })
+
+    // Only the initial mount history load happened — no redundant post-turn hydration call.
+    expect(vi.mocked(getRecentMessages)).toHaveBeenCalledTimes(1)
+  })
+
   it('names the file getting its text in the waiting line, through a refused step and the correction rerun', async () => {
     mockAgentStreamState.isStreaming = true
     render(<ChatPanel />)

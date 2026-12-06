@@ -238,7 +238,7 @@ class TestNovelIngestionResume:
                 job_id=job.id,
             )
 
-    @pytest.mark.parametrize("persisted_contents", [[], [None]])
+    @pytest.mark.parametrize("persisted_contents", [[], [None], [""]])
     def test_empty_or_content_missing_chapters_still_require_original_file(
         self, monkeypatch, db_session, tmp_path, persisted_contents
     ):
@@ -731,3 +731,189 @@ class TestJobIdentity:
         db_session.refresh(job)
         assert job.status == "failed"
         assert job.error_message == "ERR_MATERIAL_DISPATCH_TIMEOUT"
+
+    def test_persisted_resume_checks_presence_in_sql_without_loading_original_content(
+        self, monkeypatch, db_session, tmp_path
+    ):
+        from sqlalchemy import event
+
+        from models.material_models import Chapter, IngestionJob, Novel
+
+        novel = Novel(user_id="owner-1", title="lightweight resume")
+        db_session.add(novel)
+        db_session.flush()
+        ch1 = Chapter(
+            novel_id=novel.id,
+            chapter_number=1,
+            title="ch1",
+            original_content="正文内容" * 2_000,
+        )
+        ch2 = Chapter(
+            novel_id=novel.id,
+            chapter_number=2,
+            title="ch2",
+            original_content="正文内容" * 2_000,
+        )
+        db_session.add_all([ch1, ch2])
+        db_session.flush()
+        job = IngestionJob(
+            novel_id=novel.id,
+            source_path=str(tmp_path / "missing.txt"),
+            status="pending",
+            total_chapters=2,
+        )
+        db_session.add(job)
+        db_session.commit()
+
+        monkeypatch.setattr(
+            flow_mod, "get_prefect_db_session", lambda: _FakeSessionCtx(db_session)
+        )
+        monkeypatch.setattr(flow_mod, "get_run_logger", MagicMock(return_value=MagicMock()))
+        monkeypatch.setattr(flow_mod, "ProgressPublisher", MagicMock())
+        monkeypatch.setattr(flow_mod, "create_checkpoint_manager", MagicMock())
+
+        class _DoneExecutor:
+            def __init__(self, **_kwargs):
+                pass
+
+            def record_enabled_stages(self):
+                return {}
+
+            def execute_stage1(self):
+                return {}
+
+            def execute_stage2(self, _stage1, _start):
+                return {"novel_id": novel.id, "status": "completed", "elapsed_ms": 1}
+
+        monkeypatch.setattr(flow_mod, "StageExecutor", _DoneExecutor)
+
+        statements: list[str] = []
+        engine = db_session.get_bind()
+
+        def _on_exec(_conn, _cursor, statement, _parameters, _context, _executemany):
+            statements.append(statement)
+
+        event.listen(engine, "before_cursor_execute", _on_exec)
+        try:
+            res = flow_mod.novel_ingestion_v3.fn(
+                file_path=job.source_path,
+                user_id="owner-1",
+                novel_id=novel.id,
+                job_id=job.id,
+            )
+        finally:
+            event.remove(engine, "before_cursor_execute", _on_exec)
+
+        assert res["status"] == "completed"
+        chapter_selects = [
+            sql
+            for sql in statements
+            if sql.lstrip().upper().startswith("SELECT") and "FROM chapters" in sql
+        ]
+        assert chapter_selects
+        for sql in chapter_selects:
+            proj = sql.split("FROM chapters", 1)[0].lower()
+            assert "length(" in proj
+
+    def test_intelligent_chunking_and_aggregation_defer_original_content(
+        self, monkeypatch, db_session
+    ):
+        import importlib
+        import json as _json
+
+        from sqlalchemy import event
+
+        from flows.atomic_tasks.narrative import (
+            intelligent_chunking as chunk_mod,
+        )
+        from flows.atomic_tasks.narrative import (
+            summary_based_aggregation as agg_mod,
+        )
+        from flows.utils.clients.llm import LLMResponse, MaterialLLMClient
+        from models.material_models import Chapter, Novel
+
+        decorator_mod = importlib.import_module("flows.utils.decorators.prefect")
+
+        novel = Novel(user_id="owner-1", title="Deferred Chunking")
+        db_session.add(novel)
+        db_session.flush()
+        chapters = [
+            Chapter(
+                novel_id=novel.id,
+                chapter_number=i,
+                title=f"第{i}章",
+                summary=f"第{i}章摘要",
+                original_content="超长原文不应进入分块或聚合查询。" * 1_000,
+            )
+            for i in range(1, 4)
+        ]
+        db_session.add_all(chapters)
+        db_session.commit()
+        db_session.expire_all()
+
+        monkeypatch.setattr(decorator_mod, "get_run_logger", lambda: MagicMock())
+        monkeypatch.setattr(chunk_mod, "get_db_session", lambda: _FakeSessionCtx(db_session))
+        monkeypatch.setattr(chunk_mod, "get_run_logger", lambda: MagicMock())
+        monkeypatch.setattr(agg_mod, "get_db_session", lambda: _FakeSessionCtx(db_session))
+        monkeypatch.setattr(agg_mod, "get_run_logger", lambda: MagicMock())
+        monkeypatch.setattr(
+            agg_mod, "intelligent_chunking_task", chunk_mod.intelligent_chunking_task.fn
+        )
+        monkeypatch.setattr(
+            agg_mod,
+            "identify_story_frameworks_from_summaries",
+            agg_mod.identify_story_frameworks_from_summaries.fn,
+        )
+        monkeypatch.setattr(
+            agg_mod,
+            "_merge_cross_chunk_stories",
+            lambda frameworks, _chunks, novel_id=None: frameworks,
+        )
+        monkeypatch.setattr(
+            agg_mod,
+            "call_material_llm",
+            lambda **_kwargs: LLMResponse(
+                content=_json.dumps(
+                    {
+                        "story_frameworks": [
+                            {
+                                "title": "主线",
+                                "chapter_ids": [c.id for c in chapters],
+                            }
+                        ]
+                    }
+                ),
+                usage={},
+                model="mock",
+                finish_reason="stop",
+            ),
+        )
+        monkeypatch.setattr(
+            agg_mod,
+            "get_material_llm_client",
+            lambda: MaterialLLMClient.__new__(MaterialLLMClient),
+        )
+
+        statements: list[str] = []
+        engine = db_session.get_bind()
+
+        def _on_exec(_conn, _cursor, statement, _parameters, _context, _executemany):
+            statements.append(statement)
+
+        event.listen(engine, "before_cursor_execute", _on_exec)
+        try:
+            result = agg_mod.identify_story_frameworks_with_chunking.fn(novel_id=novel.id)
+        finally:
+            event.remove(engine, "before_cursor_execute", _on_exec)
+
+        assert len(result["story_frameworks"]) == 1
+        chapter_selects = [
+            sql
+            for sql in statements
+            if sql.lstrip().upper().startswith("SELECT") and "FROM chapters" in sql
+        ]
+        assert len(chapter_selects) >= 3
+        assert all(
+            "original_content" not in sql.split("FROM chapters", 1)[0].lower()
+            for sql in chapter_selects
+        )

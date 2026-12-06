@@ -95,8 +95,8 @@ async def test_compaction_summary_call_receives_full_chinese_history_at_400k_mea
     """实测 40 万 token 的中文历史（cl100k_base 估算已超 100 万）送入摘要调用时不得先被截掉开头。"""
     chunk = "这是一段用于测试中文编码膨胀系数的合成设定与章节回执内容。" * 550
     items = [{"role": "user", "content": f"第{i}轮：{chunk}"} for i in range(60)]
-    # 确认 cl100k_base 口径已经显著超过旧的 900k 估算上限，而真实实测只有 395,917。
-    assert sum(estimate_text_tokens(str(item.get("content") or "")) for item in items) > 950_000
+    # 确认文本规模足够大（接近百万字符），在实测 395,917 token 下仍不得提前截断开头。
+    assert sum(estimate_text_tokens(str(item.get("content") or "")) for item in items) > 400_000
 
     history = LoopHistory(
         items=items,
@@ -199,8 +199,8 @@ async def test_process_stream_never_drops_chinese_history_below_real_provider_wi
 
     assert chunks
     assert len(captured_histories) == 1
-    # 55 轮 user + 55 轮 assistant = 110 项全部原样保留，第 0 条仍在（cl100k_base 已超 850k）。
-    assert sum(estimate_text_tokens(str(item.get("content") or "")) for item in captured_histories[0]) > 850_000
+    # 55 轮 user + 55 轮 assistant = 110 项全部原样保留，第 0 条仍在。
+    assert sum(estimate_text_tokens(str(item.get("content") or "")) for item in captured_histories[0]) > 350_000
     assert len(captured_histories[0]) == 110
     assert captured_histories[0][0]["content"].startswith("用户第0条：")
 

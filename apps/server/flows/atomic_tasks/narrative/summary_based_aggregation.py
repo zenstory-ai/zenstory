@@ -91,7 +91,9 @@ def identify_story_frameworks_with_chunking(
     # 优化: 一次性获取所有章节,避免循环中重复查询数据库
     from services.material.chapters_service import ChaptersService
     with get_db_session() as db:
-        all_chapters = ChaptersService().list_by_novel_ordered(db, novel_id)
+        all_chapters = ChaptersService().list_by_novel_ordered(
+            db, novel_id, include_content=False
+        )
         chapter_map = {ch.chapter_number: ch.id for ch in all_chapters}
 
     for chunk in chunks:
@@ -164,7 +166,9 @@ def identify_story_frameworks_from_summaries(
     # 获取章节摘要 - 已修复: 在会话内立即转换为字典,避免 DetachedInstanceError
     from services.material.chapters_service import ChaptersService
     with get_db_session() as db:
-        chapters = ChaptersService().list_by_novel_ordered(db, novel_id, chapter_ids)
+        chapters = ChaptersService().list_by_novel_ordered(
+            db, novel_id, chapter_ids, include_content=False
+        )
         chapter_summaries = [
             {
                 "id": c.id,

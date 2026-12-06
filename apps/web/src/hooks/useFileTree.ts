@@ -8,7 +8,11 @@ import { fileApi } from "../lib/api";
 import { isFileTitleTooLong } from "../lib/fileTitle";
 import { inferFolderFileType, MATERIAL_FOLDER_NAMES } from "../lib/folderTypeMap";
 import { findAncestorFolderIds } from "../lib/lastOpenedFile";
-import { clearLiveTreeRemoved, notifyFileRemoved } from "../lib/fileRemovalEvents";
+import {
+  clearLiveTreeRemoved,
+  notifyFileRemoved,
+  recordKnownProjectTree,
+} from "../lib/fileRemovalEvents";
 import { logger } from "../lib/logger";
 import { toast } from "../lib/toast";
 import { readWorkbenchSwr } from "../lib/workbenchSwrCache";
@@ -138,6 +142,7 @@ export function useFileTree(options: UseFileTreeOptions = {}) {
           nextTree = response.tree || [];
         }
         clearLiveTreeRemoved(currentProjectId, nextTree);
+        recordKnownProjectTree(currentProjectId, nextTree);
         setTree(nextTree);
         setLoadError(false);
         if (
@@ -220,6 +225,7 @@ export function useFileTree(options: UseFileTreeOptions = {}) {
       const swrEntry = readWorkbenchSwr(userId, currentProjectId);
       if (swrEntry) {
         const cachedTree = swrEntry.files || [];
+        recordKnownProjectTree(currentProjectId, cachedTree);
         setTree(cachedTree);
         const rootFolderIds = cachedTree
           .filter((node) => node.file_type === "folder")

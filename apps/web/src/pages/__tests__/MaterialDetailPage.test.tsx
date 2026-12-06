@@ -693,6 +693,96 @@ describe("MaterialDetailPage", () => {
       }
       expect(screen.getByText("Late Hero")).toBeInTheDocument();
     });
+
+    it("keeps unaffected expanded folders cached when another stage progresses during processing", async () => {
+      const active = { ...referenceMaterial, id: "novel-1", status: "processing", chapters_count: 1, characters_count: 1 };
+      mockGet.mockReset().mockResolvedValue(active);
+      mockGetTree.mockClear();
+      mockGetCharacters.mockClear();
+
+      const { queryClient } = renderPage(Infinity);
+      fireEvent.click(await screen.findByRole("button", { name: folderRe("chapters") }));
+      fireEvent.click(screen.getByRole("button", { name: folderRe("characters") }));
+      await waitFor(() => {
+        expect(mockGetTree).toHaveBeenCalledTimes(1);
+        expect(mockGetCharacters).toHaveBeenCalledTimes(1);
+      });
+
+      // Only chapters_count and updated_at change: chapters refreshes, characters stays cached
+      await act(async () => {
+        queryClient.setQueryData(["material", "novel-1"], {
+          ...active,
+          chapters_count: 2,
+          updated_at: "2026-01-01T00:00:06Z",
+        });
+      });
+
+      await waitFor(() => expect(mockGetTree).toHaveBeenCalledTimes(2));
+      expect(mockGetCharacters).toHaveBeenCalledTimes(1);
+    });
+
+    it("pauses active polling while document is hidden and backs off 3s -> 6s -> 10s when progress is unchanged", async () => {
+      vi.useFakeTimers();
+      try {
+        const unchanged = baseMaterial({
+          title: "Slow Novel",
+          status: "processing",
+          chapters_count: 1,
+          updated_at: "2026-01-01T00:00:00Z",
+        });
+        const advanced = baseMaterial({
+          title: "Slow Novel",
+          status: "processing",
+          chapters_count: 2,
+          updated_at: "2026-01-01T00:00:25Z",
+        });
+        mockGet.mockReset()
+          .mockResolvedValueOnce(unchanged) // initial (t=0) -> next at 3s
+          .mockResolvedValueOnce(unchanged) // poll 1 (t=3s, unchanged -> backoff 6s)
+          .mockResolvedValueOnce(unchanged) // poll 2 (t=9s, unchanged -> backoff 10s)
+          .mockResolvedValueOnce(advanced)  // poll 3 (t=19s, changed -> resets to 3s)
+          .mockResolvedValue(baseMaterial({ title: "Slow Novel", status: "completed", chapters_count: 2 }));
+
+        renderPage(Infinity);
+        await act(async () => { await Promise.resolve(); });
+        expect(mockGet).toHaveBeenCalledTimes(1);
+
+        // 3s -> poll 1 fires
+        await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+        expect(mockGet).toHaveBeenCalledTimes(2);
+
+        // Backed off to 6s: after 3s more, no poll yet; at +6s total, poll 2 fires
+        await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+        expect(mockGet).toHaveBeenCalledTimes(2);
+        await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+        expect(mockGet).toHaveBeenCalledTimes(3);
+
+        // Backed off to 10s: after 6s more, no poll yet; at +10s total, poll 3 fires with progress
+        await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+        expect(mockGet).toHaveBeenCalledTimes(3);
+        await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+        expect(mockGet).toHaveBeenCalledTimes(4);
+
+        // Hide document -> polling pauses completely
+        Object.defineProperty(document, "hidden", { configurable: true, value: true });
+        await act(async () => {
+          document.dispatchEvent(new Event("visibilitychange"));
+          await vi.advanceTimersByTimeAsync(30000);
+        });
+        expect(mockGet).toHaveBeenCalledTimes(4);
+
+        // Returning to visible resumes immediately and completes
+        Object.defineProperty(document, "hidden", { configurable: true, value: false });
+        await act(async () => {
+          document.dispatchEvent(new Event("visibilitychange"));
+          await Promise.resolve();
+        });
+        expect(mockGet).toHaveBeenCalledTimes(5);
+      } finally {
+        Object.defineProperty(document, "hidden", { configurable: true, value: false });
+        vi.useRealTimers();
+      }
+    });
   });
 
   describe("Export & surface hierarchy", () => {

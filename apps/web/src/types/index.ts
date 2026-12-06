@@ -81,6 +81,8 @@ export interface FileEditOutcome {
   partialSuccess: boolean;
   allFailed: boolean;
   warnings: string[];
+  /** Present on slim SSE `file_edit_end` payloads when full before/after text is omitted. */
+  contentChanged?: boolean;
 }
 
 /**

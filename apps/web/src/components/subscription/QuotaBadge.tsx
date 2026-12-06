@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { CalendarClock } from "lucide-react";
 import { aiQuotaPeriodKey, isAiMessageLifetimeQuotaExhausted } from "../../hooks/useAiMessageQuota";
 import { useMobileLayout } from "../../contexts/MobileLayoutContext";
@@ -5,9 +6,9 @@ import { useIsMobile } from "../../hooks/useMediaQuery";
 import { useOnlineCheckoutKnownOff } from "../../hooks/useOnlineCheckoutKnownOff";
 import { usePaidPlanWhenOpen } from "../../hooks/usePaidPlanWhenOpen";
 import { useUpgradeExposure } from "../../hooks/useUpgradeExposure";
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { subscriptionApi, subscriptionQueryKeys } from '../../lib/subscriptionApi';
-import { formatBeijingMonthDay } from "../../lib/dateUtils";
+import { formatBeijingMonthDay, isDifferentBeijingDay, msUntilNextBeijingMidnightReset } from "../../lib/dateUtils";
 import { useTranslation } from 'react-i18next';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -19,6 +20,7 @@ import {
 } from "../../lib/upgradeTriggerStrategy";
 
 const EDITOR_RENEWAL_SOURCE = "renewal_reminder_editor";
+const QUOTA_VISIBILITY_STALE_MS = 15 * 60 * 1000;
 
 interface QuotaBadgeProps {
   /**
@@ -32,12 +34,54 @@ interface QuotaBadgeProps {
 
 export function QuotaBadge({ compact = false }: QuotaBadgeProps = {}) {
   const { t } = useTranslation('settings');
+  const queryClient = useQueryClient();
   const settingsUpgradePrompt = getUpgradePromptDefinition("settings_subscription_upgrade");
   const { data: quota } = useQuery({
     queryKey: subscriptionQueryKeys.quota(),
     queryFn: () => subscriptionApi.getQuota(),
-    refetchInterval: 60000,
   });
+
+  // Invalidate quota once at the next Beijing midnight (00:00:05 UTC+8) so daily
+  // resets reflect automatically without 60s idle polling.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleNextReset = () => {
+      const delayMs = msUntilNextBeijingMidnightReset(Date.now());
+      timer = setTimeout(() => {
+        timer = null;
+        void queryClient.invalidateQueries({ queryKey: subscriptionQueryKeys.quota() });
+        scheduleNextReset();
+      }, delayMs);
+    };
+    scheduleNextReset();
+    return () => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+  }, [queryClient]);
+
+  // Refetch on tab return only when cached quota is older than 15 minutes.
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== "visible") return;
+      const queryKey = subscriptionQueryKeys.quota();
+      const state = queryClient.getQueryState(queryKey);
+      const updatedAt = state?.dataUpdatedAt ?? 0;
+      const nowMs = Date.now();
+      if (
+        updatedAt > 0 &&
+        (nowMs - updatedAt >= QUOTA_VISIBILITY_STALE_MS || isDifferentBeijingDay(updatedAt, nowMs))
+      ) {
+        void queryClient.invalidateQueries({ queryKey });
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [queryClient]);
   // In the compact workbench chat header, check subscription status to surface
   // subtle Pro expiry countdown (<= 7 days) or recent post-expiry renew cue.
   const { data: subscriptionStatus } = useQuery({

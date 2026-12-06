@@ -28,7 +28,7 @@ from sqlmodel import Session, and_, select
 
 from config import agent_runtime
 from config.agent_runtime import AGENT_LOOP_RUN_HISTORY_MAX_TOKENS
-from config.datetime_utils import utcnow
+from config.datetime_utils import normalize_datetime_to_utc, utcnow
 from database import create_session
 from services.chat_session_service import latest_active_chat_session
 from utils.logger import get_logger, log_with_context
@@ -102,7 +102,11 @@ from .loop.history import (
     valid_compaction,
     valid_tool_archive_compaction,
 )
-from .loop.turn_context import LoopTurnContext, build_loop_turn_context
+from .loop.turn_context import (
+    LoopTurnContext,
+    build_loop_turn_context,
+    project_sse_context_items,
+)
 from .loop.ui_actions import UIAction
 from .loop.wire_prefix_cache import (
     ainvalidate_wire_prefix,
@@ -1907,8 +1911,9 @@ class AgentService:
                 loop_history, loop_turn, selected_skills, system_prompt = self._prepare_loop_turn(
                     session, **loop_kwargs
                 )
-            if loop_turn.items:
-                yield context_event(items=loop_turn.items, token_count=0).to_sse()
+            sse_context_items = project_sse_context_items(loop_turn.items)
+            if sse_context_items:
+                yield context_event(items=sse_context_items, token_count=0).to_sse()
             for selected in selected_skills:
                 yield skill_matched_event(
                     skill_id=selected["id"],
@@ -2852,11 +2857,18 @@ class AgentService:
                     if user_id and session_id and history_saved and not stored_wire_prefix:
                         await ainvalidate_wire_prefix(session_id)
                     if pending_done_payload is not None:
+                        saved_created_at = getattr(message_manager, "last_saved_assistant_created_at", None)
+                        assistant_created_at_iso = (
+                            normalize_datetime_to_utc(saved_created_at).isoformat()
+                            if assistant_message_id and isinstance(saved_created_at, datetime)
+                            else None
+                        )
                         yield done_event(
                             assistant_message_id=assistant_message_id,
                             session_id=session_id,
                             file_mutated=pending_done_payload.get("file_mutated") is True,
                             unconsumed_steering=_unconsumed_steering() or None,
+                            created_at=assistant_created_at_iso,
                         ).to_sse()
                 finally:
                     request_context.clear()
