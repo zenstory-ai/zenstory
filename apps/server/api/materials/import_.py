@@ -13,6 +13,7 @@ from sqlmodel import Session, col, select
 
 from core.error_codes import ErrorCode
 from core.error_handler import APIException
+from core.messages import get_message
 from database import get_session
 from models import User
 from models.file_model import MAX_FILE_TITLE_LENGTH
@@ -21,7 +22,7 @@ from services.features.file_version_service import get_file_version_service
 from services.file_tree_rules import begin_file_creation_savepoint, lock_project_for_files
 from utils.logger import get_logger
 
-from .helpers import _get_novel_or_404
+from .helpers import _get_novel_or_404, _resolve_lang
 from .preview import _build_material_preview, get_material_preview
 from .schemas import (
     BatchImportRequest,
@@ -38,11 +39,11 @@ router = APIRouter()
 
 
 def _resolve_folder_title_candidates(project_type: str, file_type: str) -> list[str]:
-    """Resolve possible folder titles for a target file type across zh/en templates."""
-    from config.project_templates import get_file_type_mapping
+    """Resolve possible folder titles for a target file type across all localized templates."""
+    from config.project_templates import PROJECT_TEMPLATES_BY_LANG, get_file_type_mapping
 
     candidates: list[str] = []
-    for lang in ("zh", "en"):
+    for lang in PROJECT_TEMPLATES_BY_LANG:
         mapping = get_file_type_mapping(project_type, lang)
         candidates.extend(
             folder_title
@@ -131,10 +132,13 @@ def import_material(
     # Use provided file_name or suggested
     file_name = request.file_name or preview.suggested_file_name
     if len(file_name) > MAX_FILE_TITLE_LENGTH:
+        resolved_lang = _resolve_lang(accept_language, session=session, user_id=current_user.id)
         raise APIException(
             error_code=ErrorCode.VALIDATION_ERROR,
             status_code=422,
-            detail=f"文件标题最多 {MAX_FILE_TITLE_LENGTH} 个字符",
+            detail=get_message("file_title_too_long", resolved_lang).format(
+                max_length=MAX_FILE_TITLE_LENGTH
+            ),
         )
 
     # Find or create target folder (use flush instead of commit to keep in same transaction)
@@ -337,14 +341,20 @@ def batch_import_materials(
                     item.entity_type,
                     item.entity_id,
                     accept_language=accept_language,
+                    user_id=current_user.id,
                 )
 
                 file_name = preview.suggested_file_name
                 if len(file_name) > MAX_FILE_TITLE_LENGTH:
+                    resolved_lang = _resolve_lang(
+                        accept_language, session=session, user_id=current_user.id
+                    )
                     raise APIException(
                         error_code=ErrorCode.VALIDATION_ERROR,
                         status_code=422,
-                        detail=f"文件标题最多 {MAX_FILE_TITLE_LENGTH} 个字符",
+                        detail=get_message("file_title_too_long", resolved_lang).format(
+                            max_length=MAX_FILE_TITLE_LENGTH
+                        ),
                     )
 
                 folder_title_candidates = list(

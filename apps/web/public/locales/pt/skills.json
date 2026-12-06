@@ -33,7 +33,7 @@
   "officialUsageHint": "Adicione habilidades oficiais para usá-las. A IA as aciona quando fazem sentido.",
   "community": "Comunidade",
   "addCount": "adições",
-  "addToMine": "Adicionar às minhas habilidades",
+  "addToMine": "Adicionar às minhas",
   "alreadyAdded": "Já adicionada",
   "createSkill": "Criar habilidade",
   "editSkill": "Editar habilidade",
@@ -64,6 +64,7 @@
     "instructionsPlaceholder": "Escreva o método. A IA o seguirá ao usar esta habilidade.",
     "instructionsHint": "Use títulos e listas (Markdown aceito)",
     "triggersTooLong": "Até {{count}} tags, cada uma com no máximo {{max}} caracteres",
+    "triggersTooLong_one": "Até {{count}} tag, cada uma com no máximo {{max}} caracteres",
     "requiredFieldsHint": "Digite um nome e as instruções da habilidade primeiro"
   },
   "deleteConfirm": {
@@ -79,9 +80,9 @@
   },
   "quota": {
     "createTitle": "Limite de habilidades personalizadas atingido",
-    "createDescription": "Exclua uma habilidade que você não usa ou assine o Pro para ter mais habilidades personalizadas.",
+    "createDescription": "Exclua uma habilidade que você não usa ou ative o Pro para ter mais habilidades personalizadas.",
     "createPaidDescription": "Exclua uma habilidade que você não usa para liberar espaço.",
-    "upgradePrimary": "Assinar Pro",
+    "upgradePrimary": "Obter Pro",
     "upgradeSecondary": "Comparar planos"
   },
   "import": {

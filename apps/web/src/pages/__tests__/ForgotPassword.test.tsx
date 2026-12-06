@@ -94,6 +94,7 @@ function fillResetForm(code: string, password: string, confirm = password) {
 describe('ForgotPassword', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    localStorage.setItem('zenstory-language', 'zh')
     mockLocationState.current = null
     flags.forgotPasswordEnabled = true
     mockRequestCode.mockResolvedValue({ message: 'ok' })
@@ -101,6 +102,7 @@ describe('ForgotPassword', () => {
   })
 
   afterEach(() => {
+    localStorage.removeItem('zenstory-language')
     vi.useRealTimers()
   })
 
@@ -231,4 +233,16 @@ describe('ForgotPassword', () => {
 
     expect(screen.getByTestId('navigate')).toHaveTextContent('/login')
   })
+
+  it.each(['zh', 'zh-TW', 'en', 'id', 'pt', 'es', 'ja', 'ko', 'vi'] as const)(
+    'sends full 9-locale language "%s" when requesting a reset code',
+    async (locale) => {
+      localStorage.setItem('zenstory-language', locale)
+      render(<ForgotPassword />)
+
+      await sendCodeFor()
+
+      expect(mockRequestCode).toHaveBeenCalledWith(EMAIL, locale)
+    },
+  )
 })

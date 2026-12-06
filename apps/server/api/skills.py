@@ -17,7 +17,7 @@ from collections.abc import Callable, Coroutine
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, File, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Header, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from fastapi.routing import APIRoute
@@ -39,7 +39,7 @@ from config.datetime_utils import utcnow
 from config.official_skill_translations import localized_skill_text
 from core.error_codes import ErrorCode
 from core.error_handler import APIException
-from core.i18n import get_accept_language
+from core.i18n import resolve_user_language
 from core.permissions import require_custom_skill_slot
 from database import get_session, session_scope
 from models import PublicSkill, User, UserAddedSkill, UserSkill
@@ -120,6 +120,15 @@ class UpdateSkillRequest(BaseModel):
 
 
 # ==================== Helpers ====================
+
+
+def _resolve_request_language(
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_active_user),
+    accept_language: str | None = Header(None, alias="Accept-Language"),
+) -> str:
+    """Resolve response language from Accept-Language header with authenticated ui_language fallback."""
+    return resolve_user_language(session, getattr(current_user, "id", None), accept_language)
 
 
 def _matches_skill_search(search: str | None, *fields: str | None) -> bool:
@@ -308,7 +317,7 @@ def list_skills(
     search: str | None = None,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_active_user),
-    language: str = Depends(get_accept_language),
+    language: str = Depends(_resolve_request_language),
 ) -> SkillListResponse:
     """List all skills for current user (custom + added community + active official)."""
     user_skills, community_results, official_entries = _query_user_skill_sets(
@@ -386,7 +395,7 @@ def update_skill(
     request: UpdateSkillRequest,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_active_user),
-    language: str = Depends(get_accept_language),
+    language: str = Depends(_resolve_request_language),
 ) -> SkillResponse:
     """Update a user skill, or toggle is_active for a built-in official skill."""
     stmt = select(UserSkill).where(
@@ -535,7 +544,7 @@ def get_my_skills(
     search: str | None = None,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_active_user),
-    language: str = Depends(get_accept_language),
+    language: str = Depends(_resolve_request_language),
 ) -> MySkillsResponse:
     """Get all skills for current user (custom + added from public)."""
     user_skills_db, community_results, official_entries = _query_user_skill_sets(

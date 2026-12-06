@@ -407,7 +407,7 @@
       "delete_inspiration": "Hapus inspirasi",
       "update_feedback_status": "Perbarui status masukan",
       "create_prompt": "Buat prompt",
-      "update_prompt": "Edit prompt",
+      "update_prompt": "Ubah prompt",
       "delete_prompt": "Hapus prompt"
     }
   },
@@ -447,10 +447,10 @@
       "file_versions_per_file": "Versi File per File",
       "max_projects": "Maks. Proyek",
       "export_formats": "Format Ekspor",
-      "material_decompositions_monthly": "Bedah Bahan / Bulan",
+      "material_decompositions_monthly": "Bedah Novel / Bulan",
       "custom_skills": "Skill Kustom",
       "inspiration_copies_monthly": "Salinan Inspirasi / Bulan",
-      "materials_library_access": "Pustaka Bahan",
+      "materials_library_access": "Pustaka Referensi",
       "effectiveHint": "Menampilkan hak akses yang benar-benar diterima dan diberlakukan kepada pengguna. Kotak edit menyimpan konfigurasi tersimpan; kunci yang tidak berpengaruh tidak ditampilkan.",
       "freeDailyPolicy": "Gratis mencakup {{count}} pesan AI per hari. Kebijakan ini bersifat hanya-baca di sini dan memerlukan rilis kode untuk mengubahnya.",
       "freeLifetimePolicy": "Gratis mencakup total {{count}} pesan AI. Kebijakan ini bersifat hanya-baca di sini dan memerlukan rilis kode untuk mengubahnya.",
@@ -472,7 +472,7 @@
     "types": {
       "check_in": "Hadiah Check-in",
       "check_in_streak": "Bonus Beruntun Check-in",
-      "referral": "Hadiah Rujukan",
+      "referral": "Hadiah Undang Teman",
       "skill_contribution": "Kontribusi Skill",
       "inspiration_contribution": "Kontribusi Inspirasi",
       "profile_complete": "Kelengkapan Profil",
@@ -487,7 +487,7 @@
   "quota": {
     "aiConversations": "Percakapan AI",
     "inspirationCopy": "Salinan Inspirasi",
-    "materialDecompositions": "Bedah bahan",
+    "materialDecompositions": "Bedah novel",
     "customSkills": "Skill kustom",
     "resetsAt": "Diatur ulang",
     "usedUnlimited": "{{used}} terpakai · tanpa batas",
@@ -568,8 +568,8 @@
     "activeUsers": "Pengguna aktif",
     "tokenSplit": "Token (hit / miss / output)",
     "tokens": "Token",
-    "cacheHit": "Cache hit",
-    "cacheMiss": "Cache miss",
+    "cacheHit": "Hit cache",
+    "cacheMiss": "Miss cache",
     "output": "Output",
     "peak": "Sibuk",
     "offpeak": "Non-sibuk",
@@ -586,8 +586,8 @@
       "agent": "Asisten menulis",
       "router": "Perutean niat",
       "suggest": "Saran",
-      "polish": "Naturalisasi",
-      "material": "Analisis bahan"
+      "polish": "Hilangkan Gaya AI",
+      "material": "Bedah novel"
     },
     "sortBy": "Urutkan",
     "sort": {
@@ -630,9 +630,9 @@
         "attempts": "Percobaan: jika penyedia utama gagal lalu cadangan menjawab, itu dihitung dua percobaan di bawah model masing-masing. Untuk akun berbayar, klien OpenAI dapat mengulang hingga 2 kali dalam satu percobaan (panggilan akun gratis tidak diulang otomatis); klik Coba lagi oleh penulis menjadi percobaan baru; penolakan kuota internal kami bukan percobaan. Panggilan model yang berhasil belum tentu berarti putaran menulis selesai.",
         "successRate": "Tingkat keberhasilan = berhasil ÷ (berhasil + gagal + timeout). Percobaan yang dibatalkan (dihentikan penulis, koneksi putus, batas waktu putaran, tenggat saran) dan yang tidak tercatat tidak masuk penyebut dan ditampilkan terpisah.",
         "latency": "Total waktu: sejak memulai panggilan hingga balasan penuh (akhir stream untuk streaming), khusus percobaan berhasil; untuk akun gratis mencakup juga dua transaksi basis data untuk reservasi biaya sebelum panggilan dan penyelesaian setelahnya. Persentil memakai nearest-rank atas seluruh sampel; baris Semua model menggabungkan semua sampel, bukan merata-ratakan antar model.",
-        "ttft": "Token pertama: sejak memulai panggilan hingga konten pertama dihasilkan (teks, penalaran, atau argumen tool); peristiwa tanpa konten seperti pembukaan koneksi tidak dihitung, dan untuk akun gratis mencakup reservasi biaya sebelum panggilan. Hanya asisten menulis streaming yang memilikinya; perutean niat, saran, dan naturalisasi tidak di-stream sehingga tampil N/A.",
+        "ttft": "Token pertama: sejak memulai panggilan hingga konten pertama dihasilkan (teks, penalaran, atau argumen tool); peristiwa tanpa konten seperti pembukaan koneksi tidak dihitung, dan untuk akun gratis mencakup reservasi biaya sebelum panggilan. Hanya asisten menulis streaming yang memilikinya; perutean niat, saran, dan perhalus gaya tidak di-stream sehingga tampil N/A.",
         "decode": "Kecepatan decode = total token output ÷ total waktu generasi (token pertama hingga akhir stream), bukan rata-rata kecepatan per panggilan. Token output dilaporkan oleh penyedia dan mencakup penalaran serta argumen tool; jika penyedia tidak men-stream penalaran, waktunya masuk ke token pertama sehingga kecepatannya tampak tinggi. Panggilan tanpa laporan penggunaan dikecualikan.",
-        "notRecorded": "Tidak tercatat: panggilan sebelum metrik ini ada, riwayat obrolan hasil backfill (satu baris per putaran), dan bedah bahan tidak memiliki status hasil atau waktu; semuanya tetap dihitung pada percobaan, token, dan biaya, tetapi tidak pada tingkat keberhasilan dan tidak pernah dihitung nol. Percobaan gagal dan batal jarang melaporkan penggunaan, sehingga token dan biaya merupakan batas bawah."
+        "notRecorded": "Tidak tercatat: panggilan sebelum metrik ini ada, riwayat obrolan hasil backfill (satu baris per putaran), dan bedah novel tidak memiliki status hasil atau waktu; semuanya tetap dihitung pada percobaan, token, dan biaya, tetapi tidak pada tingkat keberhasilan dan tidak pernah dihitung nol. Percobaan gagal dan batal jarang melaporkan penggunaan, sehingga token dan biaya merupakan batas bawah."
       }
     },
     "stageLatency": {
@@ -733,7 +733,7 @@
     "signups": "Pendaftar",
     "activated": "Memakai AI",
     "paid": "Berbayar",
-    "note": "Sumber adalah kunjungan pertama yang membawa informasi sumber dalam 30 hari sebelum pendaftaran. Hanya menghitung pendaftaran, bukan kunjungan. \"Tidak tercatat\" mencakup akun yang dibuat sebelum pelacakan sumber aktif atau di peramban yang memblokir penyimpanan lokal. Memakai AI dan berbayar dihitung sejak pendaftaran hingga sekarang.",
+    "note": "Sumber adalah kunjungan pertama yang membawa informasi sumber dalam 30 hari sebelum pendaftaran. Hanya menghitung pendaftaran, bukan kunjungan. \"Tidak tercatat\" mencakup akun yang dibuat sebelum pelacakan sumber aktif atau di browser yang memblokir penyimpanan lokal. Memakai AI dan berbayar dihitung sejak pendaftaran hingga sekarang.",
     "channels": {
       "search": "Mesin pencari",
       "ai": "Asisten AI",
@@ -759,7 +759,7 @@
       "ttft": "TTFT penyedia (p50 / p95)",
       "ttftDetail": "TTFT ≥10 dtk {{ttftSlow}} · Durasi ≥10 dtk {{durSlow}}",
       "cacheHit": "Rasio cache hit prompt",
-      "cacheDetail": "Hit {{hit}} / Input {{total}}",
+      "cacheDetail": "Hit cache {{hit}} / Masukan {{total}}",
       "healthyRounds": "Penyelesaian putaran sehat",
       "healthyDetail": "Sehat {{healthy}} / {{total}} putaran",
       "userStopped": "Henti pengguna di tengah stream",
@@ -797,7 +797,7 @@
       "tool_failure_circuit_open": "Pemutus kegagalan tool aktif",
       "terminal_model_failure": "Kegagalan fatal model",
       "upstream_model_error": "Kesalahan model hulu",
-      "max_turns_exceeded": "Batas giliran terlampaui",
+      "max_turns_exceeded": "Batas putaran terlampaui",
       "repetition_loop": "Pengulangan berantai",
       "runaway_stop": "Penghentian tak terkendali",
       "unexecuted_tool_text": "Teks tool tidak dieksekusi",

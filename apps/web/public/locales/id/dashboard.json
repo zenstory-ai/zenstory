@@ -2,7 +2,7 @@
   "nav": {
     "home": "Beranda",
     "projects": "Proyek Saya",
-    "materials": "Bahan",
+    "materials": "Referensi",
     "skills": "Skill",
     "billing": "Paket & Manfaat",
     "logout": "Keluar",
@@ -23,9 +23,9 @@
   "billing": {
     "title": "Paket & Manfaat",
     "subtitle": "Lihat paket dan penggunaan Anda saat ini. Upgrade kapan saja saat butuh lebih banyak.",
-    "subtitleRedeemOnly": "Lihat paket dan penggunaan Anda saat ini. Pembayaran daring sedang tidak tersedia.",
+    "subtitleRedeemOnly": "Lihat paket dan penggunaan Anda saat ini. Pembayaran online sedang tidak tersedia.",
     "subtitlePaid": "Lihat paket dan penggunaan Anda saat ini. Perpanjang Pro kapan saja Anda perlukan.",
-    "subtitlePaidRedeemOnly": "Lihat paket dan penggunaan Anda saat ini. Pembayaran daring sedang tidak tersedia.",
+    "subtitlePaidRedeemOnly": "Lihat paket dan penggunaan Anda saat ini. Pembayaran online sedang tidak tersedia.",
     "subtitleNeutral": "Lihat paket dan penggunaan Anda.",
     "currentPlan": "Paket Saat Ini",
     "unknownPlan": "Belum berlangganan",
@@ -72,7 +72,7 @@
     "projectsUnit": "proyek",
     "skillsUnit": "skill",
     "versionsUnit": "versi",
-    "metricMaterialDecompositions": "Bedah bahan",
+    "metricMaterialDecompositions": "Bedah novel",
     "metricMaterialDecompositionsOutcome": "Membedah novel referensi menjadi karakter, alur, dan poin penting lainnya",
     "metricCustomSkills": "Skill kustom",
     "metricCustomSkillsOutcome": "Simpan instruksi penulisan andalan Anda sebagai skill untuk dipakai ulang",
@@ -83,7 +83,7 @@
     "ctaBuyPro": "Dapatkan Pro",
     "paymentTitle": "Dapatkan Pro",
     "paymentTitleRenew": "Perpanjang Pro",
-    "paymentBenefits": "Pesan AI tanpa batas · Proyek tanpa batas · {{limit}} bedah bahan per bulan",
+    "paymentBenefits": "Pesan AI tanpa batas · Proyek tanpa batas · {{limit}} bedah novel per bulan",
     "paymentBenefitsBase": "Pesan AI tanpa batas · Proyek tanpa batas",
     "monthlyDuration": "Bulanan · 30 hari",
     "yearlyDuration": "Tahunan · 365 hari",
@@ -95,9 +95,9 @@
     "paymentNoAutoRenew": "Pembayaran satu kali, tanpa perpanjangan otomatis. Jika memperpanjang lebih awal, sisa hari akan ditambahkan ke tanggal berakhir Anda.",
     "paymentPriceLoading": "Memuat harga…",
     "paymentPriceUnavailable": "Gagal memastikan harga. Muat ulang halaman dan coba lagi.",
-    "paymentUnavailable": "Pembayaran daring tidak tersedia. Coba lagi nanti atau lihat informasi kontak di halaman Paket & Manfaat.",
-    "paymentUnavailableOnPage": "Pembayaran daring tidak tersedia. Coba lagi nanti atau lihat informasi kontak di bagian bawah halaman ini.",
-    "checkoutUnavailableNotice": "Pembayaran daring sedang tidak tersedia. Punya kode penukaran? Gunakan \"Tukar Kode\" untuk mengaktifkan Pro.",
+    "paymentUnavailable": "Pembayaran online tidak tersedia. Coba lagi nanti atau lihat informasi kontak di halaman Paket & Manfaat.",
+    "paymentUnavailableOnPage": "Pembayaran online tidak tersedia. Coba lagi nanti atau lihat informasi kontak di bagian bawah halaman ini.",
+    "checkoutUnavailableNotice": "Pembayaran online sedang tidak tersedia. Punya kode penukaran? Gunakan \"Tukar Kode\" untuk mengaktifkan Pro.",
     "paymentUnavailableOpenBilling": "Buka Paket & Manfaat",
     "paymentInvalidCheckout": "Gagal membuka Alipay. Muat ulang halaman dan coba lagi.",
     "paymentInvalidCheckoutCard": "Gagal membuka halaman pembayaran. Muat ulang halaman dan coba lagi.",
@@ -149,14 +149,14 @@
     "startWriting": "Mulai menulis",
     "paidLimitReached": "Anda telah menggunakan seluruh kuota ini pada paket Anda saat ini.",
     "gotIt": "Mengerti",
-    "checkoutHelpNotice": "Pembayaran daring tidak tersedia. Coba lagi nanti atau temukan informasi kontak di Bantuan & dukungan di bagian bawah halaman ini.",
+    "checkoutHelpNotice": "Pembayaran online tidak tersedia. Coba lagi nanti atau temukan informasi kontak di Bantuan & dukungan di bagian bawah halaman ini.",
     "helpAndSupport": "Bantuan & dukungan",
     "paymentAiUnlimited": "Pesan AI tanpa batas",
     "paymentAiFinite": "{{limit}} pesan AI per hari",
     "paymentProjectsUnlimited": "Proyek tanpa batas",
     "paymentProjectsFinite": "Hingga {{limit}} proyek",
-    "paymentMaterialsUnlimited": "Bedah bahan tanpa batas",
-    "paymentMaterialsFinite": "{{limit}} bedah bahan per bulan"
+    "paymentMaterialsUnlimited": "Bedah novel tanpa batas",
+    "paymentMaterialsFinite": "{{limit}} bedah novel per bulan"
   },
   "renewalReminder": {
     "regionLabel": "Pengingat perpanjangan Pro",
@@ -276,7 +276,7 @@
   "folders": {
     "worldBuilding": "Dunia Cerita",
     "characters": "Karakter",
-    "materials": "Bahan",
+    "materials": "Referensi",
     "outlines": "Kerangka",
     "drafts": "Naskah",
     "people": "Karakter",
@@ -286,9 +286,9 @@
     "scripts": "Skrip"
   },
   "defaults": {
-    "novel": "Novel Saya",
-    "short": "Cerpen Saya",
-    "screenplay": "Drama Saya",
+    "novel": "Novel Baru",
+    "short": "Cerpen Baru",
+    "screenplay": "Drama Pendek Baru",
     "untitled": "Tanpa judul"
   },
   "projectProgress": {

@@ -14,7 +14,7 @@
   "viewContentFailed": "이 버전을 불러오지 못했어요. 다시 시도해 주세요.",
   "rollbackHistoryNotSaved": "본문은 복원되었지만 이번 복원 내역은 버전 기록에 남기지 못했어요.",
   "undoStaleWrite": "이 파일은 해당 수정 이후 다시 변경되어 최신 본문을 덮어쓰지 않고는 바로 실행 취소할 수 없어요. 이전 상태로 돌아가려면 파일을 열고 에디터 아래의 \"버전 기록\"에서 원하는 버전을 복원해 주세요.",
-  "rollbackConfirm": "버전 {{version}}으로 복원할까요? 현재 본문을 먼저 새 버전으로 백업한 뒤 이 버전의 내용으로 바꿉니다.",
+  "rollbackConfirm": "버전 {{version}}으로 복원할까요? 현재 본문을 먼저 새 버전으로 백업한 뒤 이 버전의 내용으로 바꿔요.",
   "rollbackConfirmButton": "복원",
   "rollbackFailed": "이 버전을 복원하지 못했어요. 다시 시도해 주세요.",
   "selectedVersions": "{{count}}개 버전 선택됨",

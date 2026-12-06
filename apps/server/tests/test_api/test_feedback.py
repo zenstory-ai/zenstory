@@ -196,7 +196,7 @@ async def test_submit_feedback_text_only_success(client: AsyncClient, db_session
             "source_page": "dashboard",
             "source_route": "/dashboard/projects",
         },
-        headers={"Authorization": f"Bearer {token}"},
+        headers={"Authorization": f"Bearer {token}", "Accept-Language": "en"},
     )
 
     assert response.status_code == 200

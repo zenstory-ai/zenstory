@@ -256,6 +256,7 @@ export const fileApi = {
     const response = await authenticatedFetch(
       `/api/v1/projects/${projectId}/files/upload`,
       { method: "POST", body: formData },
+      { includeLanguage: true },
     );
 
     if (!response.ok) {
@@ -304,6 +305,7 @@ export const fileApi = {
     const response = await authenticatedFetch(
       `/api/v1/projects/${projectId}/files/upload-drafts`,
       { method: "POST", body: formData },
+      { includeLanguage: true },
     );
 
     if (!response.ok) {

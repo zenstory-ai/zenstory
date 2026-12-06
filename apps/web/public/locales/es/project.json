@@ -29,7 +29,7 @@
     "shareSuccessApproved": "Inspiración publicada en la biblioteca",
     "shareFailed": "No se pudo enviar. Inténtalo de nuevo.",
     "cancel": "Cancelar",
-    "infoBanner": "La IA consulta esta información al escribir y puede actualizar el resumen del proyecto, el estilo de escritura y la fase actual. Solo añade elementos a Convenciones de escritura cuando le pides explícitamente que recuerde algo.",
+    "infoBanner": "La IA consulta esta información al escribir y puede actualizar el resumen del proyecto, el estilo de escritura y la fase actual. Solo agrega elementos a Convenciones de escritura cuando le pides explícitamente que recuerde algo.",
     "placeholders": {
       "summary": "Género, mundo, protagonista y otros detalles clave",
       "writingStyle": "Voz narrativa, ritmo, estilo de prosa, etc.",

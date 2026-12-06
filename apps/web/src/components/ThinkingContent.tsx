@@ -95,15 +95,19 @@ const CODE_FENCE_LINE = /^\s*```/;
 const HORIZONTAL_RULE_LINE = /^\s*[-*_]{3,}\s*$/;
 const PUNCTUATION_ONLY = /^[\s.,;:!?。，；：！？…·\-—–()（）【】[\]「」『』“”‘’"']+$/;
 const HAN_CHAR_RE = /\p{Script=Han}/gu;
+const KANA_CHAR_RE = /[\u3040-\u30ff]/;
 const LETTER_CHAR_RE = /\p{L}/gu;
 
 /**
  * Detects when a collapsed single-line reasoning preview is predominantly Chinese
  * characters (e.g. model internal CJK reasoning), so non-Chinese UI readers see a
  * clean localized status line instead of scrolling unreadable Chinese fragments.
+ * When `allowJapaneseKana` is true (Japanese UI), lines containing Hiragana or
+ * Katakana are preserved as Japanese rather than suppressed as Chinese.
  */
-function isCjkHeavyPreview(preview: string): boolean {
+function isCjkHeavyPreview(preview: string, allowJapaneseKana = false): boolean {
   if (!preview) return false;
+  if (allowJapaneseKana && KANA_CHAR_RE.test(preview)) return false;
   const hanCount = (preview.match(HAN_CHAR_RE) || []).length;
   if (hanCount < 3) return false;
   const letterCount = (preview.match(LETTER_CHAR_RE) || []).length;
@@ -253,16 +257,17 @@ export function ThinkingContent({ content, isStreaming = false }: ThinkingConten
 
   const activeLanguage = (i18n?.resolvedLanguage || i18n?.language || "").trim().toLowerCase();
   const isNonChineseUi = Boolean(activeLanguage) && !activeLanguage.startsWith("zh");
+  const isJapaneseUi = activeLanguage.startsWith("ja");
 
   const livePreview = useMemo(() => {
     if (!isStreaming || isExpanded) return "";
     const extracted = extractThinkingPreview(collapsedTailDisplay);
     if (!extracted) return "";
-    if (isNonChineseUi && isCjkHeavyPreview(extracted)) {
+    if (isNonChineseUi && isCjkHeavyPreview(extracted, isJapaneseUi)) {
       return t("chat:thinking.reasoningInProgress");
     }
     return extracted;
-  }, [isStreaming, isExpanded, collapsedTailDisplay, isNonChineseUi, t]);
+  }, [isStreaming, isExpanded, collapsedTailDisplay, isNonChineseUi, isJapaneseUi, t]);
 
   // Return null if nothing is left to show
   if (!hasDisplayableContent) {

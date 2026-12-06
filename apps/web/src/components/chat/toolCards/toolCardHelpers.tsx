@@ -2,6 +2,7 @@
 import React, { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '../../../lib/i18n';
+import { resolveSupportedLocale } from '../../../lib/localeNamespaces';
 import {
   RotateCcw,
   FileText,
@@ -57,8 +58,9 @@ export interface ToolResultCardProps {
 }
 
 export const quote = (text: string) => {
-  const isZh = (i18n.language ?? '').toLowerCase().startsWith('zh');
-  return `${isZh ? '「' : '"'}${text}${isZh ? '」' : '"'}`;
+  const lang = (i18n.language ?? '').toLowerCase();
+  const usesCornerQuotes = lang.startsWith('zh') || lang.startsWith('ja');
+  return `${usesCornerQuotes ? '「' : '"'}${text}${usesCornerQuotes ? '」' : '"'}`;
 };
 
 const PARALLEL_TASK_TYPES = new Set([
@@ -282,7 +284,8 @@ export const classifyToolFailure = (errorType: string | undefined): ToolFailureK
   return 'generic';
 };
 
-export const isChineseUi = (): boolean => (i18n.language ?? '').startsWith('zh');
+/** True only for Simplified Chinese UI (backend `user_message` strings are Simplified Chinese). */
+export const isChineseUi = (): boolean => resolveSupportedLocale(i18n.language) === 'zh';
 
 /**
  * Notes entries an update_project call appended because the author asked the AI to remember them

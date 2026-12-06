@@ -4,10 +4,10 @@
   "teaserTitle": "Sube novelas de referencia y extrae al instante resúmenes de capítulos, personajes y construcción de mundo",
   "teaserDescription": "Pro incluye {{limit}} análisis al mes.",
   "teaserDescriptionNoLimit": "Pro incluye análisis mensuales de novelas de referencia.",
-  "teaserPrimary": "Pasarse a Pro",
+  "teaserPrimary": "Obtener Pro",
   "teaserSecondary": "Comparar planes",
   "teaserFeatureOne": "Obtén resúmenes de capítulos, personajes, construcción de mundo y los poderes especiales del protagonista",
-  "teaserFeatureTwo": "Añade personajes y ambientaciones a tu proyecto o referéncialos en el chat con la IA",
+  "teaserFeatureTwo": "Agrega personajes y ambientaciones a tu proyecto o referéncialos en el chat con la IA",
   "teaserFeatureThree": "Cuando se agoten tus análisis mensuales, seguirás pudiendo explorar y citar los resultados ya completados",
   "teaserFreeTry": "La prueba gratuita de análisis de materiales no está disponible en este momento. Con Pro, sube una novela de referencia para desglosarla automáticamente y citar los resultados mientras escribes.",
   "teaserCardCharacter": "Personaje · Qin Yue'er",
@@ -61,7 +61,7 @@
   },
   "deleteConfirm": {
     "title": "Eliminar material",
-    "message": "Esta novela y todo lo extraído de ella se eliminarán y no podrán recuperarse. Los archivos que hayas añadido a proyectos se conservarán."
+    "message": "Esta novela y todo lo extraído de ella se eliminarán y no podrán recuperarse. Los archivos que hayas agregado a proyectos se conservarán."
   },
   "detail": {
     "contents": "Contenido",
@@ -124,7 +124,7 @@
     "worldStructure": "Estructura del mundo",
     "keyFactions": "Facciones clave",
     "specialRules": "Reglas especiales",
-    "worldviewItem": "Ajustes de construcción de mundo",
+    "worldviewItem": "Elementos de construcción de mundo",
     "leader": "Líder",
     "territory": "Territorio",
     "coreObjective": "Objetivo central",
@@ -147,10 +147,10 @@
     "uploadDescription": "El plan gratuito no incluye la Biblioteca de Materiales. Pro incluye {{limit}} análisis al mes.",
     "uploadDescriptionNoLimit": "El plan gratuito no incluye la Biblioteca de Materiales. Pásate a Pro para usarla.",
     "decomposeTitle": "No quedan análisis este mes",
-    "upgradePrimary": "Pasarse a Pro",
+    "upgradePrimary": "Obtener Pro",
     "upgradeSecondary": "Comparar planes",
     "redeemPrimary": "Canjear un código",
-    "checkoutUnavailable": "El pago en línea no está disponible en este momento. Si tienes un código de canje, elige «Canjear un código» para activar Pro."
+    "checkoutUnavailable": "El pago en línea no está disponible en este momento. Si tienes un código de canje, elige “Canjear un código” para activar Pro."
   },
   "retrySuccess": "Análisis reiniciado",
   "export": {
@@ -160,13 +160,13 @@
   },
   "toast": {
     "loadListFailed": "No se pudo cargar. Inténtalo de nuevo.",
-    "importSuccess": "Añadido a tu proyecto",
-    "importFailed": "No se pudo añadir a tu proyecto. Inténtalo de nuevo.",
-    "batchImportSuccess_one": "Se añadió 1 elemento a tu proyecto",
-    "batchImportSuccess_other": "Se añadieron {{count}} elementos a tu proyecto",
-    "batchImportSuccess": "Se añadieron {{count}} elementos a tu proyecto",
-    "batchImportPartialFailed": "Se añadieron {{successCount}}; {{failedCount}} no pudieron añadirse.",
-    "batchImportFailed": "No se pudo añadir a tu proyecto. Inténtalo de nuevo."
+    "importSuccess": "Agregado a tu proyecto",
+    "importFailed": "No se pudo agregar a tu proyecto. Inténtalo de nuevo.",
+    "batchImportSuccess_one": "Se agregó 1 elemento a tu proyecto",
+    "batchImportSuccess_other": "Se agregaron {{count}} elementos a tu proyecto",
+    "batchImportSuccess": "Se agregaron {{count}} elementos a tu proyecto",
+    "batchImportPartialFailed": "Se agregaron {{successCount}}; {{failedCount}} no pudieron agregarse.",
+    "batchImportFailed": "No se pudo agregar a tu proyecto. Inténtalo de nuevo."
   },
   "libraryLoadFailed": "No se pudo cargar la biblioteca de materiales. Inténtalo de nuevo.",
   "listLoadError": "No se pudieron cargar los materiales. Inténtalo de nuevo.",

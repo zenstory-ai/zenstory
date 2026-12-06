@@ -192,6 +192,7 @@ class CreemService:
 
         duration_days = CYCLE_DAYS[cycle]
         product_name = f"ZenStory Pro ({duration_days} Days)"
+        plan_display_name = (plan.display_name_en or "").strip() or plan.display_name
         out_trade_no = new_out_trade_no()
         order = PaymentOrder(
             provider="creem",
@@ -199,7 +200,7 @@ class CreemService:
             out_trade_no=out_trade_no,
             user_id=user_id,
             plan_name=plan.name,
-            plan_display_name=plan.display_name,
+            plan_display_name=plan_display_name,
             product_name=product_name,
             cycle=cycle,
             amount_cents=amount_cents,

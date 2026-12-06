@@ -337,14 +337,18 @@ def resolve_logical_folder_alias(
     if suffix is None:
         return None
 
-    from config.project_templates import get_file_type_mapping, get_folders_for_type
+    from config.project_templates import (
+        PROJECT_TEMPLATES_BY_LANG,
+        get_file_type_mapping,
+        get_folders_for_type,
+    )
 
     effective_type = project_type or "novel"
     expected_id = f"{project_id}-{suffix}"
     expected_file_type = _LOGICAL_ALIAS_FILE_TYPES[alias]
     matching_titles = {
         title
-        for lang in ("zh", "en")
+        for lang in PROJECT_TEMPLATES_BY_LANG
         for title, mapped_type in get_file_type_mapping(effective_type, lang).items()
         if mapped_type == expected_file_type
     }
@@ -589,17 +593,58 @@ class FileCRUD:
         # Root folder repair (best-effort): some projects may have their root folders
         # soft-deleted or missing due to historical bugs/admin actions. Since agents
         # rely on predictable root folder ids (e.g. "{project_id}-draft-folder"),
-        # we auto-restore/recreate expected root folders when referenced.
-        expected_root_folders: dict[str, dict[str, Any]] = {}
-        from config.project_templates import get_folders_for_type
+        # we auto-restore/recreate expected root folders when referenced using the
+        # project's detected locale across all 9 supported languages.
+        expected_root_folders_cache: dict[str, dict[str, Any]] | None = None
 
-        for cfg in get_folders_for_type(project.project_type, "zh"):
-            cfg_id = (cfg or {}).get("id")
-            if isinstance(cfg_id, str) and cfg_id:
-                expected_root_folders[f"{project_id}-{cfg_id}"] = cfg
+        def _get_expected_root_folders() -> dict[str, dict[str, Any]]:
+            nonlocal expected_root_folders_cache
+            if expected_root_folders_cache is not None:
+                return expected_root_folders_cache
+
+            from config.project_templates import (
+                detect_project_language_from_folders,
+                get_folders_for_type,
+            )
+            from core.i18n import canonical_language, resolve_user_language
+
+            req_lang = getattr(self.request_context, "language", None)
+            if isinstance(req_lang, str) and req_lang.strip():
+                fallback_lang = canonical_language(req_lang) or "en"
+            elif self.user_id:
+                fallback_lang = resolve_user_language(self.session, self.user_id, None)
+            else:
+                fallback_lang = "zh"
+
+            existing_root_titles = list(
+                self.session.exec(
+                    select(File.title).where(
+                        File.project_id == project_id,
+                        File.file_type == FILE_TYPE_FOLDER,
+                        col(File.parent_id).is_(None),
+                        File.is_deleted.is_(False),
+                    )
+                ).all()
+            )
+            project_lang = (
+                detect_project_language_from_folders(
+                    existing_root_titles,
+                    project_type=project.project_type,
+                    fallback_lang=fallback_lang,
+                )
+                or fallback_lang
+            )
+
+            resolved_folders: dict[str, dict[str, Any]] = {}
+            for cfg in get_folders_for_type(project.project_type, project_lang):
+                cfg_id = (cfg or {}).get("id")
+                if isinstance(cfg_id, str) and cfg_id:
+                    resolved_folders[f"{project_id}-{cfg_id}"] = cfg
+            expected_root_folders_cache = resolved_folders
+            return resolved_folders
 
         def _repair_root_folder(folder_id: str) -> File | None:
-            cfg = expected_root_folders.get(folder_id)
+            cfg = _get_expected_root_folders().get(folder_id)
             if not cfg:
                 return None
 
@@ -765,7 +810,7 @@ class FileCRUD:
                                 fallback_parent_id=fallback_parent_id,
                             )
                             raise EditFileError(
-                                _invalid_parent_message(parent_id, project_id, expected_root_folders),
+                                _invalid_parent_message(parent_id, project_id, _get_expected_root_folders()),
                                 error_type=EDIT_ERROR_INVALID_PARENT_ID,
                             )
                     else:
@@ -779,7 +824,7 @@ class FileCRUD:
                             file_type=file_type,
                         )
                         raise EditFileError(
-                            _invalid_parent_message(parent_id, project_id, expected_root_folders),
+                            _invalid_parent_message(parent_id, project_id, _get_expected_root_folders()),
                             error_type=EDIT_ERROR_INVALID_PARENT_ID,
                         )
 

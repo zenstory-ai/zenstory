@@ -1,5 +1,6 @@
 import type { TFunction } from "i18next";
 import type { StreamRenderItem } from "../hooks/useChatStreaming";
+import { getLocaleCode } from "./i18n-helpers";
 
 /**
  * Items that are not output of their own: progress lines that only mean "working on it", and the
@@ -160,7 +161,7 @@ function formatFileList(
 ): string {
   let numberFormat: Intl.NumberFormat;
   try {
-    numberFormat = new Intl.NumberFormat(language || undefined);
+    numberFormat = new Intl.NumberFormat(getLocaleCode(language));
   } catch {
     numberFormat = new Intl.NumberFormat();
   }

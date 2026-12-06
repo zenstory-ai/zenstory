@@ -4,7 +4,7 @@
     "pricing": "訂閱方案",
     "login": "登入",
     "getStarted": "免費建立專案",
-    "goDashboard": "進入工作台"
+    "goDashboard": "進入工作區"
   },
   "hero": {
     "badge": "專為小說與劇本打造的 AI 創作平台",
@@ -30,8 +30,8 @@
     "pauseAutoplay": "暫停輪播",
     "resumeAutoplay": "繼續輪播",
     "scenes": {
-      "create": "整理專案上下文",
-      "suggest": "依上下文續寫",
+      "create": "整理專案脈絡",
+      "suggest": "依前後文續寫",
       "edit": "審閱與還原"
     },
     "badge": "產品示範",
@@ -45,7 +45,7 @@
       "description": "像和朋友聊天一樣自然創作，AI 理解你的意圖，協助完善想法"
     },
     "context": {
-      "title": "深度理解上下文",
+      "title": "深度理解專案脈絡",
       "description": "AI 記住你的角色卡、世界觀與前文劇情，維持故事前後一致"
     },
     "multiType": {
@@ -135,8 +135,8 @@
     "button": "免費建立專案"
   },
   "footer": {
-    "copyright": "© {{year}} ZenStory AI",
-    "tagline": "陪你從靈感到完稿的 AI 寫作工作台"
+    "copyright": "© {{year}} ZenStory",
+    "tagline": "陪你從靈感到完稿的 AI 寫作工作區"
   },
   "preview": {
     "projectFiles": "專案檔案",
@@ -154,7 +154,7 @@
       "ai": {
         "input": "先讀取專案檔案，再續寫這一章",
         "response": "已讀取目前章節與相關專案檔案。",
-        "created": "上下文已就緒",
+        "created": "專案脈絡已就緒",
         "desc": "目前檔案、大綱、角色卡與世界觀已加入本次對話。"
       }
     },

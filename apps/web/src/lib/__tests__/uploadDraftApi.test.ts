@@ -72,7 +72,10 @@ describe('fileApi.uploadDraft', () => {
       'http://localhost:8000/api/v1/projects/project-1/files/upload-drafts',
       expect.objectContaining({
         method: 'POST',
-        headers: { Authorization: 'Bearer test-token' },
+        headers: expect.objectContaining({
+          Authorization: 'Bearer test-token',
+          'Accept-Language': expect.any(String),
+        }),
         body: expect.any(FormData),
       })
     )
@@ -189,7 +192,8 @@ describe('fileApi.uploadDraft', () => {
     await uploadDraft('project-1', mockFile)
 
     const fetchCall = vi.mocked(global.fetch).mock.calls[0]
-    expect(fetchCall![1]?.headers).toBeUndefined()
+    expect(fetchCall![1]?.headers).not.toHaveProperty('Authorization')
+    expect(fetchCall![1]?.headers).toHaveProperty('Accept-Language')
   })
 
   it('returns errors list from partial success response', async () => {

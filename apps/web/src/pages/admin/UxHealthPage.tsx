@@ -20,6 +20,7 @@ import { StatsCard } from "../../components/admin/StatsCard";
 import { AdminSegmented } from "../../components/admin/AdminSegmented";
 import { Button } from "../../components/ui/Button";
 import { formatAdminDateTime } from "../../lib/dateUtils";
+import { getLocaleCode } from "../../lib/i18n-helpers";
 
 const WINDOW_OPTIONS = [7, 14, 30] as const;
 
@@ -64,7 +65,7 @@ function formatMsDelta(delta: number | null | undefined): string | null {
 function formatNumberDelta(delta: number | null | undefined): string | null {
   if (delta === null || delta === undefined) return null;
   const sign = delta > 0 ? "+" : "";
-  return `${sign}${delta.toLocaleString()}`;
+  return `${sign}${delta.toLocaleString(getLocaleCode())}`;
 }
 
 function formatMinutesDelta(delta: number | null | undefined): string | null {
@@ -340,7 +341,7 @@ export default function UxHealthPage() {
                 trend={semanticTrend(delta.net_words_written, true)}
                 trendValue={priorWithDelta(
                   t("uxHealth.wordsShort", "{{value}} 字", {
-                    value: previous.net_words_written.toLocaleString(),
+                    value: previous.net_words_written.toLocaleString(getLocaleCode()),
                   }),
                   formatNumberDelta(delta.net_words_written),
                 )}
@@ -348,7 +349,7 @@ export default function UxHealthPage() {
                   "uxHealth.cards.outputDetail",
                   "净增 {{words}} 字 · 移动端 {{mobile}} / 桌面端 {{desktop}}",
                   {
-                    words: metrics.net_words_written.toLocaleString(),
+                    words: metrics.net_words_written.toLocaleString(getLocaleCode()),
                     mobile: formatPercent(metrics.mobile_share),
                     desktop: formatPercent(desktopShare),
                   },

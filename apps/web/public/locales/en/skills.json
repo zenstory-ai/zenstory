@@ -64,6 +64,7 @@
     "instructionsPlaceholder": "Write out the method. The AI follows it when using this skill.",
     "instructionsHint": "Use headings and lists (Markdown supported)",
     "triggersTooLong": "Up to {{count}} tags, each at most {{max}} characters",
+    "triggersTooLong_one": "Up to {{count}} tag, each at most {{max}} characters",
     "requiredFieldsHint": "Enter a skill name and instructions first"
   },
   "deleteConfirm": {

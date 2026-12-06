@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import i18n from "../../lib/i18n";
+import { getLocaleCode } from "../../lib/i18n-helpers";
 import type { MaterialNovel } from "../../lib/materialsApi";
 import { materialJobErrorText } from "../../lib/materialsAccess";
 import { AlertCircle, ChevronLeft, Download, Loader2, RefreshCw } from "../icons";
@@ -48,7 +49,7 @@ export function MaterialDetailHeader({
               {material.title}
             </h1>
             <span className="shrink-0 text-xs tabular-nums text-[hsl(var(--text-secondary))]">
-              {material.chapters_count == null ? "—" : material.chapters_count.toLocaleString(i18n.language)} {t("materials:detail.readableChapters")}
+              {material.chapters_count == null ? "—" : material.chapters_count.toLocaleString(getLocaleCode(i18n.language))} {t("materials:detail.readableChapters")}
             </span>
           </div>
         </div>

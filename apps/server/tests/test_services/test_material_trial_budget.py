@@ -66,10 +66,11 @@ def _pro(session, account) -> None:
     )
     session.add(plan)
     session.flush()
+    active_until = max(NOW, datetime.now(UTC)) + timedelta(days=30)
     session.add(UserSubscription(
         user_id=account.id, plan_id=plan.id, status="active",
         current_period_start=NOW.replace(tzinfo=None),
-        current_period_end=(NOW + timedelta(days=30)).replace(tzinfo=None),
+        current_period_end=active_until.replace(tzinfo=None),
     ))
     session.commit()
 

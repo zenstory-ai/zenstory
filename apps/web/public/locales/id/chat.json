@@ -83,12 +83,12 @@
     "steerFailed": "Gagal mengirim. Silakan coba lagi.",
     "steerUnseen": "Catatan ini masuk setelah balasan selesai, sehingga tidak terbaca oleh AI.",
     "steerUnseenReturn": "Kembalikan ke kotak input",
-    "attachedMaterials": "Bahan referensi:",
+    "attachedMaterials": "Referensi terlampir:",
     "quotedText": "Teks dikutip:",
     "addToContext": "Kutip di obrolan",
     "quoteAdded": "Dikutip di obrolan",
     "remove": "Hapus",
-    "removeMaterial": "Hapus bahan {{title}}",
+    "removeMaterial": "Hapus referensi {{title}}",
     "removeQuote": "Hapus kutipan",
     "sendWithShortcut": "Kirim (Enter)",
     "sendDisabledEmpty": "Ketik pesan untuk mengirim",
@@ -105,7 +105,7 @@
       "Rancang biografi karakter untuk peran ini",
       "Mulai menulis Bab 1"
     ],
-    "tooLong": "Pesan ini berisi {{count}} karakter, melebihi batas {{max}}. Persingkat teks, atau lampirkan bahan referensi panjang sebagai file."
+    "tooLong": "Pesan ini berisi {{count}} karakter, melebihi batas {{max}}. Persingkat teks, atau lampirkan teks referensi panjang sebagai file."
   },
   "actions": {
     "confirm": "Konfirmasi",
@@ -183,7 +183,7 @@
     "charCount_other": "{{count}} karakter",
     "agents": {
       "planner": "Perancang kerangka",
-      "hook_designer": "Perancang pancingan",
+      "hook_designer": "Perancang Hook",
       "writer": "Penulis",
       "quality_reviewer": "Peninjau kualitas"
     },
@@ -193,7 +193,7 @@
   "tool": {
     "create_file": "Buat File",
     "update_file": "Perbarui File",
-    "edit_file": "Edit File",
+    "edit_file": "Sunting File",
     "delete_file": "Hapus File",
     "rename_file": "Ubah Nama File",
     "query_files": "Cari Daftar File",
@@ -336,7 +336,7 @@
       "invalidReadRange": "Rentang baca yang diminta tidak valid, sehingga konten tidak dapat dibaca.",
       "skillNotFound": "Skill aktif yang diminta tidak ditemukan.",
       "skillResourceNotFound": "File referensi yang diminta tidak ditemukan pada skill tersebut.",
-      "skillLimitExceeded": "Batas skill yang dimuat pada giliran ini telah tercapai.",
+      "skillLimitExceeded": "Batas skill yang dimuat pada putaran ini telah tercapai.",
       "permissionDenied": "Anda tidak memiliki izin untuk mengubah file ini; tidak ada yang diubah.",
       "sourceTextNotInMessage": "Teks referensi tidak cocok persis dengan pesan Anda, sehingga tidak ada file yang dibuat.",
       "invalidSourceText": "Parameter teks referensi tidak valid, sehingga tidak ada file yang dibuat.",
@@ -348,9 +348,9 @@
       "chapterBodyRequiresWriteChapter": "Isi bab harus ditulis melalui alur penulisan bab, sehingga file tidak diubah.",
       "invalidToolInputJson": "Parameter untuk langkah ini tidak valid, sehingga tidak dijalankan dan tidak ada file yang diubah.",
       "pendingFileBody": "File baru lain masih menunggu pengisian teksnya, sehingga langkah ini tidak dijalankan.",
-      "chapterWrittenThisTurn": "Bab ini baru saja ditulis pada giliran ini, sehingga tidak ditulis ulang lagi.",
+      "chapterWrittenThisTurn": "Bab ini baru saja ditulis pada putaran ini, sehingga tidak ditulis ulang lagi.",
       "wallClockWrapUp": "Putaran ini sedang diselesaikan, sehingga langkah ini ditunda.",
-      "editRepeatLimit": "File ini mencapai batas edit per giliran, sehingga editan mikro berulang dijeda.",
+      "editRepeatLimit": "File ini mencapai batas edit per putaran, sehingga editan mikro berulang dijeda.",
       "projectFieldTooLong": "Detail proyek melebihi batas karakter dan tidak disimpan.",
       "generic": "Langkah ini tidak selesai; file tidak diubah."
     },
@@ -377,7 +377,7 @@
     "draft": "Naskah",
     "character": "Profil Karakter",
     "lore": "Latar",
-    "snippet": "Bahan",
+    "snippet": "Referensi",
     "script": "Skrip",
     "document": "Dokumen",
     "folder": "Folder",
@@ -409,10 +409,10 @@
     "audioTooLarge": "Rekaman terlalu panjang. Persingkat lalu coba lagi.",
     "recognitionFailed": "Gagal mengenali suara tersebut. Silakan coba lagi.",
     "recognitionError": "Pengenalan suara gagal. Silakan coba lagi.",
-    "browserNotSupported": "Peramban ini tidak mendukung perekaman audio. Coba peramban lain.",
+    "browserNotSupported": "Browser ini tidak mendukung perekaman audio. Coba browser lain.",
     "recordingError": "Perekaman gagal. Silakan coba lagi.",
     "micAccessDenied": "Tidak dapat menggunakan mikrofon",
-    "micPermissionDenied": "Izinkan akses mikrofon di pengaturan peramban Anda",
+    "micPermissionDenied": "Izinkan akses mikrofon di pengaturan browser Anda",
     "micNotFound": "Mikrofon tidak ditemukan",
     "recording": "Merekam",
     "requesting": "Meminta izin mikrofon…",
@@ -423,12 +423,12 @@
     "connectionInterrupted": "Koneksi terputus. Silakan coba lagi."
   },
   "thinking": {
-    "title": "Proses Penalaran AI",
-    "expand": "Bentangkan proses penalaran",
-    "collapse": "Ciutkan proses penalaran",
-    "toggleLabel": "Tampilkan proses penalaran",
-    "toggleHide": "Sembunyikan proses penalaran",
-    "reasoningInProgress": "Menalar permintaan Anda…"
+    "title": "Alur Pikir AI",
+    "expand": "Tampilkan alur pikir",
+    "collapse": "Sembunyikan alur pikir",
+    "toggleLabel": "Tampilkan alur pikir",
+    "toggleHide": "Sembunyikan alur pikir",
+    "reasoningInProgress": "Menganalisis permintaan Anda…"
   },
   "skill": {
     "loading": "Memuat skill…",

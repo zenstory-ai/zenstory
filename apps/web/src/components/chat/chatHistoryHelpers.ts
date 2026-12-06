@@ -25,8 +25,31 @@ import {
 export const clampNumber = (value: number, min: number, max: number): number =>
   Math.min(max, Math.max(min, value));
 
-const LEGACY_ASSISTANT_SESSION_TITLES = new Set(["AI 助手对话", "AI Assistant"]);
-const LEGACY_NEW_CHAT_SESSION_TITLES = new Set(["新对话", "New Chat"]);
+const LEGACY_ASSISTANT_SESSION_TITLES = new Set([
+  "AI 助手对话",
+  "AI 助手對話",
+  "AI Assistant",
+  "Asisten AI",
+  "Assistente de IA",
+  "Asistente de IA",
+  "AIアシスタント",
+  "AI アシスタント",
+  "AI 어시스턴트",
+  "Trợ lý AI",
+]);
+const LEGACY_NEW_CHAT_SESSION_TITLES = new Set([
+  "新对话",
+  "新對話",
+  "New Chat",
+  "Obrolan Baru",
+  "Nova conversa",
+  "Nova Conversa",
+  "Nuevo Chat",
+  "新しいチャット",
+  "새 대화",
+  "Cuộc trò chuyện mới",
+  "Trò chuyện mới",
+]);
 
 /**
  * Localize legacy default chat session titles ("AI 助手对话" / "AI Assistant" / "新对话" / "New Chat")

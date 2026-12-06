@@ -25,9 +25,12 @@
   "currentText": "Texto atual",
   "latest": "Mais recente",
   "wordCount": "{{count}} palavras",
+  "wordCount_one": "{{count}} palavra",
   "versionTo": "Versão {{v1}} → Versão {{v2}}",
   "linesAdded": "{{count}} linhas",
+  "linesAdded_one": "{{count}} linha",
   "linesRemoved": "{{count}} linhas",
+  "linesRemoved_one": "{{count}} linha",
   "types": {
     "created": "Criado",
     "edited": "Editado",
@@ -54,7 +57,7 @@
     "limitTitle": "O histórico de versões deste arquivo está cheio",
     "limitDescription": "Seu texto continua sendo salvo; apenas não criaremos novas versões. O Pro guarda mais versões por arquivo.",
     "paidLimitDescription": "Seu texto continua sendo salvo; apenas este arquivo não receberá novas versões.",
-    "upgradePrimary": "Assinar Pro",
+    "upgradePrimary": "Obter Pro",
     "upgradeSecondary": "Comparar planos"
   }
 }

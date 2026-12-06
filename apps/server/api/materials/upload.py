@@ -15,6 +15,7 @@ import stat
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.concurrency import run_in_threadpool
@@ -27,6 +28,7 @@ from config.datetime_utils import normalize_datetime_to_utc, utcnow
 from config.material_settings import TrialLimits, trial_limits
 from core.error_codes import ErrorCode
 from core.error_handler import APIException
+from core.messages import get_message
 from core.permissions import (
     FeatureNotIncludedException,
     QuotaExceededException,
@@ -70,7 +72,7 @@ from .constants import (
     UPLOAD_RATE_LIMIT_MAX_REQUESTS,
     UPLOAD_RATE_LIMIT_WINDOW_SECONDS,
 )
-from .helpers import _get_novel_or_404, _start_flow_deployment
+from .helpers import _get_novel_or_404, _resolve_lang, _start_flow_deployment
 from .schemas import MaterialUploadResponse
 
 logger = get_logger(__name__)
@@ -364,6 +366,7 @@ async def upload_material(
     request: Request,
     title: str | None = Query(None, description="Novel title (optional, auto-detect from file)"),
     author: str | None = Query(None, description="Author name (optional)"),
+    accept_language: Annotated[str | None, Header(alias="Accept-Language")] = None,
     current_user: User = Depends(require_materials_upload),
     _rate_limit: int = Depends(
         require_user_rate_limit(
@@ -397,6 +400,7 @@ async def upload_material(
         current_user=current_user,
         session=session,
         client_ip=get_client_ip(request),
+        accept_language=accept_language or request.headers.get("accept-language"),
     )
 
 
@@ -407,6 +411,7 @@ async def process_material_upload(
     current_user: User,
     session: Session,
     client_ip: str | None,
+    accept_language: str | None = None,
 ) -> MaterialUploadResponse:
     """Validate an uploaded novel, charge one decomposition, and dispatch the flow."""
     # 1. Validate file extension
@@ -572,12 +577,13 @@ async def process_material_upload(
             job.id,
             flow_run_id,
         )
+        resolved_lang = _resolve_lang(accept_language, session=session, user_id=current_user.id)
         return MaterialUploadResponse(
             novel_id=novel.id,
             title=novel.title,
             job_id=job.id,
             status="pending",
-            message="Novel upload successful, decomposition started",
+            message=get_message("material_upload_started", resolved_lang),
         )
     except Exception:
         session.rollback()
@@ -615,6 +621,7 @@ async def process_material_upload(
 @router.post("/{novel_id}/retry")
 async def retry_material_job(
     novel_id: int,
+    accept_language: Annotated[str | None, Header(alias="Accept-Language")] = None,
     current_user: User = Depends(get_current_active_user),
     _rate_limit: int = Depends(
         require_user_rate_limit(
@@ -794,8 +801,9 @@ async def retry_material_job(
         flow_run_id,
     )
 
+    resolved_lang = _resolve_lang(accept_language, session=session, user_id=current_user.id)
     return {
-        "message": "Retry started successfully",
+        "message": get_message("material_retry_started", resolved_lang),
         "job_id": new_job.id,
         "status": "pending",
     }

@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import i18n from 'i18next'
 import { sanitizeThinkingForDisplay } from '../thinkingDisplay'
 
 const labels: Record<string, string> = {
@@ -74,5 +75,43 @@ describe('sanitizeThinkingForDisplay', () => {
   it('leaves ordinary reasoning untouched', () => {
     const raw = 'The user wants a darker tone.\n\nKeep the opening scene short.'
     expect(sanitizeThinkingForDisplay(raw, t)).toBe(raw)
+  })
+
+  describe('persisted thinking truncation marker localization', () => {
+    const originalLanguage = i18n.language
+    const originalResolved = i18n.resolvedLanguage
+
+    afterEach(() => {
+      Object.defineProperty(i18n, 'language', { value: originalLanguage, configurable: true })
+      Object.defineProperty(i18n, 'resolvedLanguage', { value: originalResolved, configurable: true })
+    })
+
+    it.each([
+      ['zh', '…（思考过程过长，已截断保存）'],
+      ['zh-TW', '…（思考過程過長，已截斷儲存）'],
+      ['en', '… (thinking truncated for storage)'],
+      ['id', '… (proses berpikir dipersingkat untuk penyimpanan)'],
+      ['pt', '… (raciocínio truncado para armazenamento)'],
+      ['es', '… (razonamiento truncado para almacenamiento)'],
+      ['ja', '…（思考が長いため一部を省略して保存しました）'],
+      ['ko', '… (저장을 위해 추론 과정 일부가 생략되었어요)'],
+      ['vi', '… (quá trình suy nghĩ đã được rút gọn để lưu trữ)'],
+    ])('localizes any persisted marker to %s', (locale, expectedMarker) => {
+      Object.defineProperty(i18n, 'resolvedLanguage', { value: locale, configurable: true })
+      const fromZh = `Plan\n…（思考过程过长，已截断保存）`
+      const fromZhTw = `Plan\n…（思考過程過長，已截斷儲存）`
+      const fromLegacyZhTw = `Plan\n…（思考過程過長，已截斷保存）`
+      const fromEn = `Plan\n… (thinking truncated for storage)`
+      const fromJa = `Plan\n…（思考が長いため一部を省略して保存しました）`
+      const fromKo = `Plan\n… (저장을 위해 추론 과정 일부가 생략되었어요)`
+      const fromLegacyKo = `Plan\n… (저장을 위해 사고 과정 일부가 생략됨)`
+      expect(sanitizeThinkingForDisplay(fromZh, t)).toBe(`Plan\n${expectedMarker}`)
+      expect(sanitizeThinkingForDisplay(fromZhTw, t)).toBe(`Plan\n${expectedMarker}`)
+      expect(sanitizeThinkingForDisplay(fromLegacyZhTw, t)).toBe(`Plan\n${expectedMarker}`)
+      expect(sanitizeThinkingForDisplay(fromEn, t)).toBe(`Plan\n${expectedMarker}`)
+      expect(sanitizeThinkingForDisplay(fromJa, t)).toBe(`Plan\n${expectedMarker}`)
+      expect(sanitizeThinkingForDisplay(fromKo, t)).toBe(`Plan\n${expectedMarker}`)
+      expect(sanitizeThinkingForDisplay(fromLegacyKo, t)).toBe(`Plan\n${expectedMarker}`)
+    })
   })
 })

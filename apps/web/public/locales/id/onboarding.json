@@ -17,7 +17,7 @@
         "folders": [
           "Dunia Cerita",
           "Karakter",
-          "Bahan",
+          "Referensi",
           "Kerangka",
           "Naskah"
         ],
@@ -43,7 +43,7 @@
         "folders": [
           "Karakter",
           "Konsep",
-          "Bahan",
+          "Referensi",
           "Naskah"
         ],
         "file": "Naskah",
@@ -67,7 +67,7 @@
         "folders": [
           "Karakter",
           "Dunia Cerita",
-          "Bahan",
+          "Referensi",
           "Kerangka Episode",
           "Skrip"
         ],

@@ -409,6 +409,20 @@ Line 3`
     expect(screen.getByTestId('thinking-live-preview')).toHaveTextContent('Checking chapter 1 pacing and dialogue beats')
   })
 
+  it('preserves Japanese livePreview with Kana on ja UI while still suppressing pure Chinese preview', () => {
+    mockUiLanguage.value = 'ja'
+    const { rerender } = render(
+      <ThinkingContent content="第1章の構成とキャラクター設定を確認しています" isStreaming />,
+    )
+    expect(screen.getByTestId('thinking-live-preview')).toHaveTextContent(
+      '第1章の構成とキャラクター設定を確認しています',
+    )
+
+    rerender(<ThinkingContent content="我先检查一下第一章的大纲和人物关系。" isStreaming />)
+    expect(screen.getByTestId('thinking-live-preview')).toHaveTextContent('Reasoning through your request…')
+    expect(screen.getByTestId('thinking-live-preview').textContent).not.toMatch(/检查一下/)
+  })
+
   it('shows chevron icon pointing down when collapsed', async () => {
     localStorage.setItem(EXPANDED_KEY, 'false')
     render(<ThinkingContent content="Thinking" />)

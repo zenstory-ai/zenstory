@@ -4,7 +4,7 @@
   "teaserTitle": "Envie livros de referência e extraia instantaneamente resumos de capítulos, personagens e construção de mundo",
   "teaserDescription": "O Pro inclui {{limit}} análises por mês.",
   "teaserDescriptionNoLimit": "O Pro inclui análises mensais de livros de referência.",
-  "teaserPrimary": "Assinar Pro",
+  "teaserPrimary": "Obter Pro",
   "teaserSecondary": "Comparar planos",
   "teaserFeatureOne": "Obtenha resumos de capítulos, personagens, construção de mundo e os poderes especiais do protagonista",
   "teaserFeatureTwo": "Adicione personagens e ambientações ao seu projeto ou consulte-os no chat com a IA",
@@ -20,7 +20,7 @@
   "quotaExhausted": "Você usou todas as {{limit}} análises deste mês (renova {{resetAt}}). Você ainda pode consultar e referenciar os resultados já prontos.",
   "quotaResetFallback": "no dia 1º do próximo mês",
   "paidSubtitle": "Envie livros de referência e use seus personagens, construção de mundo e resumos de capítulos na sua escrita",
-  "teaserSubtitle": "A Biblioteca de Materiais é um recurso Pro: decomponha livros de referência em resumos de capítulos, personagens e ambientações para usar enquanto escreve.",
+  "teaserSubtitle": "A Biblioteca de Materiais é um recurso Pro: extraia resumos de capítulos, personagens e ambientações de livros de referência para usar enquanto escreve.",
   "statusLoadError": "Não foi possível verificar seu status Pro. Tente novamente.",
   "upload": "Enviar livro",
   "viewMaterialDetail": "Ver detalhes do material",
@@ -56,7 +56,7 @@
       "trialTooLarge": "O arquivo passa de 20MB. O teste gratuito analisa apenas os primeiros {{chapters}} capítulos, então você pode manter só esses e enviar novamente.",
       "tooManyCharacters": "O texto passa de 300.000 caracteres. Divida-o e envie novamente.",
       "tooManyCharactersCounted": "Este livro tem cerca de {{chars}} caracteres, acima do limite de 300.000 caracteres. Divida-o e envie novamente.",
-      "trialTooManyCharacters": "Os primeiros {{chapters}} capítulos têm cerca de {{chars}} caracteres, acima do limite de {{limit}} do teste gratuito. Encurte-os e envie novamente, ou assine o Pro."
+      "trialTooManyCharacters": "Os primeiros {{chapters}} capítulos têm cerca de {{chars}} caracteres, acima do limite de {{limit}} do teste gratuito. Encurte-os e envie novamente, ou ative o Pro."
     }
   },
   "deleteConfirm": {
@@ -145,9 +145,9 @@
   "quota": {
     "uploadTitle": "A Biblioteca de Materiais é um recurso Pro",
     "uploadDescription": "O plano gratuito não inclui a Biblioteca de Materiais. O Pro inclui {{limit}} análises por mês.",
-    "uploadDescriptionNoLimit": "O plano gratuito não inclui a Biblioteca de Materiais. Assine o Pro para usá-la.",
+    "uploadDescriptionNoLimit": "O plano gratuito não inclui a Biblioteca de Materiais. Ative o Pro para usá-la.",
     "decomposeTitle": "Nenhuma análise restante este mês",
-    "upgradePrimary": "Assinar Pro",
+    "upgradePrimary": "Obter Pro",
     "upgradeSecondary": "Comparar planos",
     "redeemPrimary": "Resgatar um código",
     "checkoutUnavailable": "O pagamento online não está disponível no momento. Se você tem um código de resgate, escolha “Resgatar um código” para ativar o Pro."
@@ -184,7 +184,7 @@
     },
     "storyType": {
       "main": "Trama principal",
-      "romance": "Romance",
+      "romance": "Romântico",
       "growth": "Crescimento",
       "revenge": "Vingança",
       "treasure": "Caça ao tesouro",
@@ -245,5 +245,5 @@
   "trialUsedEmptyBody": "Com o Pro você pode analisar livros de referência todo mês, com até 300.000 caracteres cada, e citar seus personagens, ambientações e resumos de capítulos enquanto escreve.",
   "teaserExampleSource": "Exemplo de análise · Jiutian Zhanshen Jue · Xiao Zhiliao · 3 primeiros capítulos",
   "trialLimits": "Uma vez por conta: os primeiros {{chapters}} capítulos, até {{characters}} caracteres no total. Um envio concluído consome o seu teste.",
-  "trialIncomplete": "Este teste não foi concluído totalmente. O que foi analisado continua disponível; o teste não é restaurado. Assine o Pro para continuar."
+  "trialIncomplete": "Este teste não foi concluído totalmente. O que foi analisado continua disponível; o teste não é restaurado. Ative o Pro para continuar."
 }

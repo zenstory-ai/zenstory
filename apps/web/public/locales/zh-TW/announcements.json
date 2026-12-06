@@ -12,11 +12,11 @@
     "fields": {
       "title": "標題",
       "description": "說明",
-      "actionLabel": "按鈕文案（選填）",
+      "actionLabel": "按鈕文字（選填）",
       "actionUrl": "按鈕連結（選填）",
       "actionUrlPlaceholder": "/docs 或 https://example.com"
     },
-    "linkHint": "按鈕文案與連結皆填寫時才會顯示；連結僅支援站內根路徑或 HTTPS 網址",
+    "linkHint": "按鈕文字與連結皆填寫時才會顯示；連結僅支援站內根路徑或 HTTPS 網址",
     "saveAndShow": "儲存並顯示",
     "stop": "停止顯示",
     "saving": "儲存中…",

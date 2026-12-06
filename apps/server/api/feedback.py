@@ -7,15 +7,18 @@ Provides issue feedback submission with optional screenshot uploads.
 import logging
 from datetime import datetime
 from pathlib import Path
+from typing import Annotated
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Form, UploadFile
+from fastapi import APIRouter, Depends, Form, Header, UploadFile
 from fastapi import File as FastAPIFile
 from pydantic import BaseModel
 from sqlmodel import Session
 
 from core.error_codes import ErrorCode
 from core.error_handler import APIException
+from core.i18n import resolve_user_language
+from core.messages import get_message
 from database import get_session
 from models import User, UserFeedback
 from services.core.auth_service import get_current_active_user
@@ -85,6 +88,7 @@ def submit_feedback(
     project_id: str | None = Form(None, max_length=64),
     agent_session_id: str | None = Form(None, max_length=128),
     screenshot: UploadFile | None = FastAPIFile(default=None),
+    accept_language: Annotated[str | None, Header(alias="Accept-Language")] = None,
     current_user: User = Depends(get_current_active_user),
     session: Session = Depends(get_session),
 ):
@@ -257,8 +261,9 @@ def submit_feedback(
         related_agent_run_id=feedback.agent_run_id,
     )
 
+    resolved_lang = resolve_user_language(session, current_user.id, accept_language)
     return FeedbackSubmitResponse(
         id=feedback.id,
-        message="Feedback submitted successfully.",
+        message=get_message("feedback_submitted_success", resolved_lang),
         created_at=feedback.created_at,
     )

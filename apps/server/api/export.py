@@ -23,6 +23,29 @@ logger = get_logger(__name__)
 
 router = APIRouter(prefix="/api/v1", tags=["export"])
 
+# Export filename suffix per locale: (draft_suffix, script_suffix)
+_EXPORT_FILENAME_SUFFIXES: dict[str, tuple[str, str]] = {
+    "zh": ("正文", "正文"),
+    "zh-TW": ("正文", "劇本"),
+    "en": ("Draft", "Script"),
+    "id": ("Naskah", "Skrip"),
+    "pt": ("Manuscrito", "Roteiro"),
+    "es": ("Manuscrito", "Guion"),
+    "ja": ("本文", "脚本"),
+    "ko": ("원고", "대본"),
+    "vi": ("Bản thảo", "Kịch bản"),
+}
+
+
+def _export_filename_suffix(lang: str | None, *, is_script: bool) -> str:
+    from core.i18n import canonical_language
+
+    resolved = "zh" if (not lang or not lang.strip()) else (canonical_language(lang) or "en")
+    draft_suffix, script_suffix = _EXPORT_FILENAME_SUFFIXES.get(
+        resolved, _EXPORT_FILENAME_SUFFIXES["en"]
+    )
+    return script_suffix if is_script else draft_suffix
+
 
 @router.get("/projects/{project_id}/export/drafts")
 def export_project_drafts(
@@ -79,12 +102,12 @@ def export_project_drafts(
         )
 
     # 3. Generate export content
-    from core.i18n import is_zh_language, resolve_user_language
+    from core.i18n import resolve_user_language
 
     lang = resolve_user_language(session, current_user.id, accept_language)
     content = export_drafts_to_txt(session, project_id, title=project.name)
     is_script = project.project_type == "screenplay"
-    suffix = "正文" if is_zh_language(lang) else ("Script" if is_script else "Draft")
+    suffix = _export_filename_suffix(lang, is_script=is_script)
     filename = f"{project.name}_{suffix}.txt"
 
     if not content:

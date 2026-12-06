@@ -10,6 +10,7 @@ from api.material_utils import _source_line, _text
 from api.materials.preview import _localized_import_hints
 from config.official_skill_translations import (
     OFFICIAL_SKILL_EN,
+    OFFICIAL_SKILL_TRANSLATIONS_BY_LANG,
     OFFICIAL_SKILL_ZH_TW,
     localized_skill_text,
     official_names_matching,
@@ -67,24 +68,25 @@ def test_error_messages_and_templates_and_skills_never_leak_simplified_chinese_t
         msg = get_error_message(ErrorCode.AUTH_INVALID_CREDENTIALS, lang)
         assert "用户名" not in msg
         api_msg = get_message("auth_login_success", lang)
-        assert api_msg == "Login successful"
+        assert api_msg and "登录" not in api_msg
         templates = _resolve_templates_for_lang(lang)
-        assert templates["novel"]["folders"][0]["title"] == "World Building"
+        assert templates["novel"]["folders"][0]["title"] != "设定"
         name, summary = localized_skill_text(
             source="official",
             name="创建大纲",
             description="大纲摘要",
             language=lang,
         )
-        assert name == "Create an Outline"
+        assert name == OFFICIAL_SKILL_TRANSLATIONS_BY_LANG[lang]["创建大纲"][0]
         assert "创建" not in name
+        assert summary == OFFICIAL_SKILL_TRANSLATIONS_BY_LANG[lang]["创建大纲"][1]
         assert summary != "大纲摘要"
         assert "创建大纲" in official_names_matching("outline", language=lang)
-        assert _chapter_label(1, lang) == "Chapter 1"
+        assert "1" in _chapter_label(1, lang)
         assert enum_label("plot_type", "setup", lang) != "铺垫"
-        assert _text(lang)["source"] == "Source"
+        assert _text(lang)["source"] != "参考来源"
         assert "《" not in _source_line("Demo", lang)
-        assert _localized_import_hints("characters", lang)[0] == "Characters"
+        assert _localized_import_hints("characters", lang)[0] != "角色"
 
     tw_name, tw_summary = localized_skill_text(
         source="official",
@@ -108,7 +110,7 @@ def test_active_skill_localized_display_works_for_official_added_skills():
         has_custom_name=False,
     )
     assert official.is_official is True
-    assert official.localized_display("id")[0] == "Create an Outline"
+    assert official.localized_display("id")[0] == OFFICIAL_SKILL_TRANSLATIONS_BY_LANG["id"]["创建大纲"][0]
     assert official.localized_display("en")[0] == "Create an Outline"
     assert official.localized_display("zh-TW")[0] == OFFICIAL_SKILL_ZH_TW["创建大纲"][0]
     assert official.localized_display("zh")[0] == "创建大纲"
@@ -371,7 +373,7 @@ async def test_agent_service_passes_language_to_request_context_for_load_skill(d
                 if line.startswith("data: "):
                     matched.append(json.loads(line[6:]))
     assert len(matched) == 1
-    assert matched[0]["skill_name"] == "Write Short-Drama Episodes"
+    assert matched[0]["skill_name"] == OFFICIAL_SKILL_TRANSLATIONS_BY_LANG["id"]["短剧剧本正文生成"][0]
 
 
 def test_zh_tw_skill_catalog_and_lookup_and_renewal_reminder_legacy_ru_fallback(db_session):

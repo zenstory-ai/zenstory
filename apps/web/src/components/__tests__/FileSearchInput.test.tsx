@@ -69,10 +69,10 @@ describe('FileSearchInput', () => {
       expect(input).toBeInTheDocument()
     })
 
-    it('uses default aria-label when no placeholder', () => {
+    it('uses localized common:search aria-label when no placeholder', () => {
       render(<FileSearchInput {...defaultProps} />)
 
-      const input = screen.getByLabelText('Search')
+      const input = screen.getByLabelText('common:search')
       expect(input).toBeInTheDocument()
     })
   })

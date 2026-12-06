@@ -29,7 +29,16 @@ import {
   Plus, Upload, Trash2, Folder, Search, MessageSquarePlus, Check, X,
 } from "lucide-react";
 
-const DRAFT_FOLDER_NAMES = ["正文", "Drafts", "Draft"];
+const DRAFT_FOLDER_NAMES = [
+  "正文",
+  "Drafts",
+  "Draft",
+  "Naskah",
+  "Manuscritos",
+  "下書き",
+  "초고",
+  "Bản thảo",
+];
 const FILE_PREFETCH_DEBOUNCE_MS = 100;
 
 interface FileTreeLeafRowProps {

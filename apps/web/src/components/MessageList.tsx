@@ -9,6 +9,7 @@
  */
 
 import React, { useMemo, useRef, forwardRef, useImperativeHandle, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import { getLocaleCode } from '../lib/i18n-helpers';
 import { useMobileLayout } from '../contexts/MobileLayoutContext';
 import { MessageRow } from './chat/MessageRow';
@@ -47,6 +48,8 @@ export const MessageList = React.memo(
     scrollContainerRef: externalScrollContainerRef,
   }, ref) => {
     const { isMobile } = useMobileLayout();
+    const { i18n } = useTranslation();
+    const activeLanguage = i18n?.resolvedLanguage || i18n?.language;
 
     // Internal scroll container ref (used if external ref not provided)
     const internalScrollContainerRef = useRef<HTMLDivElement>(null);
@@ -92,14 +95,14 @@ export const MessageList = React.memo(
     }, [safeStreamRenderItems]);
 
     const formatTime = useMemo(() => {
-      const localeCode = getLocaleCode();
+      const localeCode = getLocaleCode(activeLanguage);
       return (date: Date) => {
         return new Intl.DateTimeFormat(localeCode, {
           hour: '2-digit',
           minute: '2-digit',
         }).format(date);
       };
-    }, []); // Empty deps since getLocaleCode reads from localStorage which is stable
+    }, [activeLanguage]);
 
     // Don't render anything if there are no visible messages and no stream items
     if (visibleMessages.length === 0 && !shouldShowStreamItems) {

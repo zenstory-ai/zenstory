@@ -267,4 +267,4 @@ async def test_upgrade_funnel_events_tracking_validation_surfaces_and_rate_limit
 
     monkeypatch.setattr("api.subscription.check_rate_limit", lambda *_a, **_kw: (False, {}))
     r_429 = await client.post("/api/v1/subscription/upgrade-funnel-events", headers=headers, json={"action": "expose", "source": "chat_quota_blocked", "surface": "modal"})
-    assert r_429.status_code == 429 and r_429.json()["detail"] == "Rate limit exceeded"
+    assert r_429.status_code == 429 and r_429.json()["error_code"] == "ERR_AUTH_RATE_LIMIT_EXCEEDED"

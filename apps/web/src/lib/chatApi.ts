@@ -13,7 +13,19 @@
  */
 
 import { api } from "./apiClient";
-import { getLocale, isZhLocale } from "./i18n-helpers";
+import { getLocale, type SupportedLocale } from "./i18n-helpers";
+
+const DEFAULT_NEW_CHAT_TITLES: Record<SupportedLocale, string> = {
+  zh: "新对话",
+  "zh-TW": "新對話",
+  en: "New Chat",
+  id: "Obrolan Baru",
+  pt: "Nova conversa",
+  es: "Nuevo Chat",
+  ja: "新しいチャット",
+  ko: "새 대화",
+  vi: "Cuộc trò chuyện mới",
+};
 
 /**
  * Represents a single message in a chat session.
@@ -136,7 +148,7 @@ export async function createNewSession(
   title?: string,
 ): Promise<ChatSession> {
   const locale = getLocale();
-  const defaultTitle = !isZhLocale(locale) ? 'New Chat' : locale === 'zh-TW' ? '新對話' : '新对话';
+  const defaultTitle = DEFAULT_NEW_CHAT_TITLES[locale] ?? DEFAULT_NEW_CHAT_TITLES.en;
   const finalTitle = title || defaultTitle;
   const params = new URLSearchParams({ title: finalTitle });
   return api.post<ChatSession>(`/api/v1/chat/session/${projectId}/new?${params}`);

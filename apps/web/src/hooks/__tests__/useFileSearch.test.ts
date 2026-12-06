@@ -149,7 +149,7 @@ describe('useFileSearch', () => {
         label: 'Chinese characters',
         nodes: [{ id: '1', title: '第一章' }, { id: '2', title: '第二章' }, { id: '3', title: 'Chapter One' }],
         query: '章',
-        expectedTitles: ['第二章', '第一章'],
+        expectedTitles: ['第一章', '第二章'],
       },
       {
         label: 'special regex chars',

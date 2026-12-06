@@ -14,7 +14,7 @@
   "viewContentFailed": "載入此版本失敗，請重試",
   "rollbackHistoryNotSaved": "正文已還原，但本次還原未能寫入版本紀錄。",
   "undoStaleWrite": "此檔案在這次修改後又有新的變動，無法直接復原，以免覆蓋後續內容。若想回到先前的樣子，請開啟檔案，從編輯器下方的「版本紀錄」挑選版本還原。",
-  "rollbackConfirm": "確定要還原至版本 {{version}} 嗎？目前正文會先自動存成一個版本，再替換為該版本的內容。",
+  "rollbackConfirm": "確定要還原至版本 {{version}} 嗎？目前正文會先自動存成一個版本，再取代為該版本的內容。",
   "rollbackConfirmButton": "還原",
   "rollbackFailed": "還原失敗，請重試",
   "selectedVersions": "已選取 {{count}} 個版本",

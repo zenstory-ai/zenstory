@@ -134,9 +134,9 @@
     "redeemTitle": "Redeem a code",
     "redeem": "Redeem",
     "codeLabel": "Redeem Code",
-    "codeRequired": "Please enter a redeem code",
+    "codeRequired": "Please enter a redemption code",
     "invalidFormat": "That doesn't look like a valid code. Check for missing characters.",
-    "redeemFailed": "Redemption failed. Please check the redeem code",
+    "redeemFailed": "Redemption failed. Please check the code",
     "redeemSuccess": "Redeemed successfully!",
     "featuresTitle": "Plan Benefits",
     "unlimited": "Unlimited",
@@ -147,7 +147,7 @@
     "upgradeNow": "Get Pro",
     "upgradeSuggestion": "Get Pro for unlimited AI messages",
     "notIncluded": "Not included",
-    "redeemDone": "Start using",
+    "redeemDone": "Start writing",
     "loadFailed": "Couldn't load plan status. Please try again."
   },
   "points": {

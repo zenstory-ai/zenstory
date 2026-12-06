@@ -7,6 +7,7 @@ import { AuthPageShell, PasswordInput } from "../components/auth/AuthPageShell";
 import { authConfig } from "../config/auth";
 import { SUPPORT_EMAIL } from "../config/support";
 import { isPasswordResetUnavailable, passwordResetApi } from "../lib/passwordResetApi";
+import { getLocale } from "../lib/i18n-helpers";
 import { toast } from "../lib/toast";
 
 const RESEND_COOLDOWN_SECONDS = 60;
@@ -15,7 +16,7 @@ const MAX_PASSWORD_BYTES = 72;
 type Step = "email" | "code" | "unavailable";
 
 export default function ForgotPassword() {
-  const { t, i18n } = useTranslation(["auth"]);
+  const { t } = useTranslation(["auth"]);
   const navigate = useNavigate();
   const location = useLocation();
   const [step, setStep] = useState<Step>("email");
@@ -51,7 +52,7 @@ export default function ForgotPassword() {
 
   const supportEmail = t("auth:forgotPassword.supportEmail", SUPPORT_EMAIL);
   const trimmedEmail = email.trim();
-  const language = i18n?.language && !i18n.language.toLowerCase().startsWith("zh") ? "en" : "zh";
+  const language = getLocale();
 
   const run = async (operation: () => Promise<void>, fallbackMessage: string) => {
     if (inFlightRef.current) return;

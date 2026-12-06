@@ -15,7 +15,19 @@
 import { api, authenticatedFetch, readApiError } from "./apiClient";
 import { parseContentDispositionFilename } from "./contentDisposition";
 import { downloadBlob } from "./downloadBlob";
-import { getLocale, isZhLocale, type SupportedLocale } from "./i18n-helpers";
+import { getLocale, type SupportedLocale } from "./i18n-helpers";
+
+const FALLBACK_MATERIAL_EXPORT_LABELS: Record<SupportedLocale, { stem: string; suffix: string }> = {
+  zh: { stem: "素材", suffix: "拆解" },
+  "zh-TW": { stem: "素材", suffix: "拆解" },
+  en: { stem: "material", suffix: "breakdown" },
+  id: { stem: "referensi", suffix: "bedah" },
+  pt: { stem: "material", suffix: "analise" },
+  es: { stem: "material", suffix: "analisis" },
+  ja: { stem: "資料", suffix: "分析" },
+  ko: { stem: "자료", suffix: "분석" },
+  vi: { stem: "tu-lieu", suffix: "phan-tich" },
+};
 
 // eslint-disable-next-line no-control-regex
 const UNSAFE_EXPORT_FILENAME_CHARS = /[\\/:*?"<>|\u0000-\u001f]/g;
@@ -25,9 +37,9 @@ function fallbackMaterialExportFilename(title: string | undefined, locale: Suppo
     .replace(UNSAFE_EXPORT_FILENAME_CHARS, " ")
     .replace(/\s+/g, " ")
     .replace(/^[.\s]+|[.\s]+$/g, "");
-  const isZh = isZhLocale(locale);
-  const stem = cleaned || (isZh ? "素材" : "material");
-  return `${stem}_${isZh ? "拆解" : "breakdown"}.txt`;
+  const labels = FALLBACK_MATERIAL_EXPORT_LABELS[locale] ?? FALLBACK_MATERIAL_EXPORT_LABELS.en;
+  const stem = cleaned || labels.stem;
+  return `${stem}_${labels.suffix}.txt`;
 }
 
 // ==================== Type Definitions ====================
@@ -561,10 +573,14 @@ export const materialsApi = {
     }
     const uploadEndpoint = `/api/v1/materials/upload${query.toString() ? `?${query.toString()}` : ""}`;
 
-    const response = await authenticatedFetch(uploadEndpoint, {
-      method: "POST",
-      body: formData,
-    });
+    const response = await authenticatedFetch(
+      uploadEndpoint,
+      {
+        method: "POST",
+        body: formData,
+      },
+      { includeLanguage: true },
+    );
 
     if (!response.ok) {
       throw await readApiError(response);

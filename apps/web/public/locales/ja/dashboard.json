@@ -18,7 +18,7 @@
   },
   "dashboard": {
     "realInspirationsTitle": "まだ決まっていなければ、ここから始めてみましょう：",
-    "realInspirationsRefresh": "更新"
+    "realInspirationsRefresh": "別のアイデアを見る"
   },
   "billing": {
     "title": "プラン・特典",
@@ -29,7 +29,7 @@
     "subtitleNeutral": "現在のプランと利用状況を確認できます。",
     "currentPlan": "現在のプラン",
     "unknownPlan": "未契約",
-    "unlockPro": "Proを解放",
+    "unlockPro": "Proにアップグレード",
     "usageTitle": "現在の利用状況",
     "compareTitle": "執筆スタイルに合うプランを選ぶ",
     "catalogSubtitle": "Freeプランでは1日最大3回（累計12回）の無料AIメッセージをご利用いただけます。",
@@ -79,7 +79,7 @@
     "metricFileVersions": "ファイルごとの保持バージョン数",
     "metricFileVersionsOutcome": "各ファイルの過去バージョンを確認・復元",
     "metricInspirationCopies": "インスピレーションのコピー",
-    "metricInspirationCopiesOutcome": "インスピレーション庫の題材を自分のプロジェクトへ展開",
+    "metricInspirationCopiesOutcome": "アイデア集の題材を自分のプロジェクトへ展開",
     "ctaBuyPro": "Proにアップグレード",
     "paymentTitle": "Proにアップグレード",
     "paymentTitleRenew": "Proを更新",
@@ -145,7 +145,7 @@
     "monthlyFlexible": "まずは1か月から",
     "goToPayAmount": "{{price}} を支払う",
     "paymentActivatedUntil": "{{date}} まで有効です。さっそく執筆を始めましょう。",
-    "paymentUnlockedTitle": "解放された特典",
+    "paymentUnlockedTitle": "利用可能になった特典",
     "startWriting": "執筆を始める",
     "paidLimitReached": "現在のプランにおけるこの上限を使い切りました。",
     "gotIt": "わかりました",
@@ -174,7 +174,7 @@
     "question": "今日はどんな物語を書きましょうか？",
     "slogan": "AIを、あなたの創作パートナーに",
     "startWriting": "執筆を始める",
-    "defaultName": "作家"
+    "defaultName": "クリエイター"
   },
   "projects": {
     "recent": "最近のプロジェクト",
@@ -226,8 +226,8 @@
     "featured": "おすすめのインスピレーション",
     "viewAll": "すべて表示",
     "emptyTitle": "おすすめのインスピレーションはまだありません",
-    "emptyHint": "インスピレーション庫でもっと多くの物語の書き出しを探してみましょう。",
-    "emptyCta": "インスピレーション庫を見る",
+    "emptyHint": "アイデア集でもっと多くの物語の書き出しを探してみましょう。",
+    "emptyCta": "アイデア集を見る",
     "loadFailed": "おすすめのインスピレーションを読み込めませんでした。もう一度お試しください。"
   },
   "time": {
@@ -286,9 +286,9 @@
     "scripts": "脚本"
   },
   "defaults": {
-    "novel": "マイ小説",
-    "short": "マイ短編小説",
-    "screenplay": "マイショートドラマ",
+    "novel": "無題の小説",
+    "short": "無題の短編",
+    "screenplay": "無題のショートドラマ",
     "untitled": "無題"
   },
   "projectProgress": {

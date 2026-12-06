@@ -88,7 +88,9 @@ def _resolve_reminder_language(
     """Resolve renewal email language when there is no HTTP request context.
 
     Priority:
-    1. Saved account `user_preference.ui_language` ('zh' / 'en').
+    1. Saved account `user_preference.ui_language` across all 9 supported locales
+       ('zh', 'zh-TW', 'en', 'id', 'pt', 'es', 'ja', 'ko', 'vi'; unsupported legacy
+       values fall back to 'en').
     2. Latest paid order checkout currency/provider (USD / Creem -> 'en').
     3. Otherwise keep 'zh' so legacy CNY/Alipay subscribers without ui_language
        do not suddenly receive English renewal emails.

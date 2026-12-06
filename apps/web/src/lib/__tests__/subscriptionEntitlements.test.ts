@@ -56,8 +56,17 @@ describe("getLocalizedPlanDisplayName", () => {
 
   it("names the free and Pro tiers by the glossary whatever the stored name says", () => {
     expect(getLocalizedPlanDisplayName({ ...legacyFree, tier: "free" }, "zh-CN")).toBe("免费版");
+    expect(getLocalizedPlanDisplayName({ ...legacyFree, tier: "free" }, "zh-TW")).toBe("免費版");
+    expect(getLocalizedPlanDisplayName({ ...legacyFree, tier: "free" }, "zh-HK")).toBe("免費版");
     expect(getLocalizedPlanDisplayName({ ...legacyFree, tier: "free" }, "en-US")).toBe("Free");
+    expect(getLocalizedPlanDisplayName({ ...legacyFree, tier: "free" }, "id-ID")).toBe("Gratis");
+    expect(getLocalizedPlanDisplayName({ ...legacyFree, tier: "free" }, "pt-BR")).toBe("Gratuito");
+    expect(getLocalizedPlanDisplayName({ ...legacyFree, tier: "free" }, "es-ES")).toBe("Gratis");
+    expect(getLocalizedPlanDisplayName({ ...legacyFree, tier: "free" }, "ja-JP")).toBe("Free");
+    expect(getLocalizedPlanDisplayName({ ...legacyFree, tier: "free" }, "ko-KR")).toBe("무료");
+    expect(getLocalizedPlanDisplayName({ ...legacyFree, tier: "free" }, "vi-VN")).toBe("Miễn phí");
     expect(getLocalizedPlanDisplayName({ display_name: "专业版", display_name_en: "Pro Plan", tier: "pro" }, "zh-CN")).toBe("Pro");
+    expect(getLocalizedPlanDisplayName({ display_name: "专业版", display_name_en: "Pro Plan", tier: "pro" }, "zh-TW")).toBe("Pro");
   });
 
   it("keeps the stored name when no tier is given or the tier is not in the glossary", () => {

@@ -6,6 +6,7 @@
   "confirm": "Confirm",
   "delete": "Delete",
   "save": "Save",
+  "saving": "Saving…",
   "edit": "Edit",
   "create": "Create",
   "close": "Close",
@@ -28,6 +29,7 @@
   "unlimited": "Unlimited",
   "noData": "No data",
   "untitled": "Untitled",
+  "userFallback": "User",
   "showing": "Showing {{from}}–{{to}} of {{total}}",
   "confirmDelete": "Are you sure you want to delete?",
   "operationFailed": "Operation failed",
@@ -37,7 +39,7 @@
   },
   "fileTypes": {
     "folder": "Folder",
-    "lore": "Setting",
+    "lore": "World Note",
     "character": "Character Sheet",
     "outline": "Outline",
     "snippet": "Material",
@@ -47,7 +49,7 @@
   },
   "userMenu": {
     "profile": "Profile",
-    "logout": "Logout",
+    "logout": "Log out",
     "adminPanel": "Admin Panel",
     "open": "Open user menu",
     "close": "Close user menu",

@@ -4,8 +4,8 @@
     "processing": "Processando",
     "loadingHistory": "Carregando conversa…",
     "aiMemory": "Memória da IA",
-    "newSession": "Novo chat",
-    "alreadyNewSession": "Já está em um novo chat",
+    "newSession": "Nova conversa",
+    "alreadyNewSession": "Já está em uma nova conversa",
     "clearChat": "Limpar chat",
     "selectProject": "Abra um projeto para começar a conversar",
     "loadingMessages": "Carregando conversa…",
@@ -25,14 +25,14 @@
     "quotaExceededHint": "Renova diariamente às 00:00 UTC+8. Quer continuar? O Pro não tem limite diário de mensagens.",
     "quotaExceededHintLocal": "Renova diariamente às {{localTime}} no seu horário (00:00 UTC+8). Quer continuar? O Pro não tem limite diário de mensagens.",
     "lifetimeQuotaExceededTitle": "Você usou todas as suas mensagens de IA gratuitas",
-    "lifetimeQuotaExceededHint": "Sua cota gratuita de escrita com IA acabou. Assine o Pro para escrita com IA ilimitada — seus manuscritos e exportações continuam disponíveis.",
-    "lifetimeQuotaExceededHintWithLimit": "Você usou todas as {{limit}} mensagens de IA gratuitas desta conta. Assine o Pro para escrita com IA ilimitada — seus manuscritos e exportações continuam disponíveis.",
+    "lifetimeQuotaExceededHint": "Sua cota gratuita de escrita com IA acabou. Ative o Pro para escrita com IA ilimitada — seus manuscritos e exportações continuam disponíveis.",
+    "lifetimeQuotaExceededHintWithLimit": "Você usou todas as {{limit}} mensagens de IA gratuitas desta conta. Ative o Pro para escrita com IA ilimitada — seus manuscritos e exportações continuam disponíveis.",
     "networkQuotaExceededTitle": "A cota diária gratuita de IA nesta rede foi esgotada",
-    "networkQuotaExceededHint": "Tente novamente após a renovação diária (00:00 UTC+8) ou assine o Pro para continuar escrevendo.",
-    "networkQuotaExceededHintLocal": "Tente novamente após a renovação diária às {{localTime}} no seu horário (00:00 UTC+8) ou assine o Pro para continuar escrevendo.",
+    "networkQuotaExceededHint": "Tente novamente após a renovação diária (00:00 UTC+8) ou ative o Pro para continuar escrevendo.",
+    "networkQuotaExceededHintLocal": "Tente novamente após a renovação diária às {{localTime}} no seu horário (00:00 UTC+8) ou ative o Pro para continuar escrevendo.",
     "notCharged": "Nenhum arquivo foi alterado nesta rodada, então ela não conta nas mensagens de IA de hoje.",
     "notChargedError": "Este erro não conta nas mensagens de IA de hoje.",
-    "userStopped": "Interrompido",
+    "userStopped": "Interrompida",
     "userStoppedSaved": "O que já foi escrito está salvo",
     "userStoppedCounted": "Isto conta nas mensagens de IA de hoje",
     "fileVersionLimitTitle": "Limite de versões do arquivo atingido",
@@ -60,8 +60,8 @@
     "roundIncompletePaused": "Esta rodada ainda não foi concluída.",
     "roundSavedFilesJoiner": ", ",
     "roundSavedFilesMore": "{{files}} e mais {{rest}}",
-    "creatingSession": "Criando novo chat",
-    "newSessionFailed": "Não foi possível criar um novo chat. Tente novamente.",
+    "creatingSession": "Criando nova conversa",
+    "newSessionFailed": "Não foi possível criar uma nova conversa. Tente novamente.",
     "sessionRecoveryFailed": "Não foi possível carregar este chat. Tente novamente.",
     "readWrittenFiles": "Ler",
     "openWrittenFile": "Abrir “{{title}}”",
@@ -95,17 +95,18 @@
     "sendDisabledBusy": "Aguarde a resposta atual terminar",
     "refresh": "Trocar sugestões",
     "staticSuggestions": [
-      "Ajude-me a criar o conflito central de uma história de viagem no tempo",
+      "Me ajude a criar o conflito central de uma história de viagem no tempo",
       "Crie uma ficha de personagem para uma protagonista astuta",
       "Crie um vilão moralmente ambíguo",
       "Monte um sistema de poder para um mundo de cultivo",
-      "Ajude-me a definir o contexto de época histórica",
+      "Me ajude a definir o contexto de época histórica",
       "Expanda esta cena com mais detalhes sensoriais",
       "Aprimore este diálogo para deixar os personagens mais vivos",
       "Escreva uma biografia para este personagem",
       "Comece a escrever o Capítulo 1"
     ],
-    "tooLong": "Esta mensagem tem {{count}} caracteres, acima do limite de {{max}}. Encurte-a ou anexe materiais longos como arquivo."
+    "tooLong": "Esta mensagem tem {{count}} caracteres, acima do limite de {{max}}. Encurte-a ou anexe materiais longos como arquivo.",
+    "tooLong_one": "Esta mensagem tem {{count}} caractere, acima do limite de {{max}}. Encurte-a ou anexe materiais longos como arquivo."
   },
   "actions": {
     "confirm": "Confirmar",
@@ -118,6 +119,7 @@
     "writing": "Criando…",
     "assembling": "Reunindo notas relevantes…",
     "completed": "{{count}} operações concluídas",
+    "completed_one": "{{count}} operação concluída",
     "currentFile": "ID do arquivo atual: {{id}}",
     "fileType": "Tipo de arquivo: {{type}}",
     "selectedText": "Texto selecionado:",
@@ -169,7 +171,7 @@
     "actionPrompt": {
       "continue": "Se parte do pedido anterior ainda não foi concluída, termine o restante; se tudo o que foi pedido já foi salvo, apenas confirme que não falta nada e não escreva capítulos extras sem pedido.",
       "split": "Divida o trabalho restante em 2 ou 3 etapas menores e conclua primeiro a etapa 1.",
-      "manual": "Não altere os arquivos ainda — diga-me o que mudar e eu mesmo faço."
+      "manual": "Não altere os arquivos ainda — me diga o que mudar e eu mesmo faço."
     },
     "waitingForReply": "Aguardando sua resposta",
     "needsConfirmation": "A IA precisa da sua confirmação para continuar",
@@ -183,12 +185,12 @@
     "charCount_other": "{{count}} caracteres",
     "agents": {
       "planner": "Planejador de esboço",
-      "hook_designer": "Designer de ganchos",
+      "hook_designer": "Criador de ganchos",
       "writer": "Escritor",
       "quality_reviewer": "Revisor"
     },
     "steeringReceived": "Recebi seu acréscimo: {{preview}}",
-    "userStopped": "Interrompido"
+    "userStopped": "Interrompida"
   },
   "tool": {
     "create_file": "Criar arquivo",
@@ -450,7 +452,7 @@
     "unsupported": "A avaliação ainda não está disponível para esta mensagem."
   },
   "fileDefault": "Arquivo",
-  "defaultTitle": "Novo chat",
+  "defaultTitle": "Nova conversa",
   "exportFilename": "Exportação",
   "project": {
     "field": {
@@ -497,25 +499,25 @@
     "stayEnded": "Ficar aqui"
   },
   "newChatWhileGenerating": {
-    "message": "Iniciar um novo chat encerra esta rodada primeiro. Depois que a IA começa a trabalhar, esta rodada continua contando nas mensagens de IA de hoje.",
-    "messageWithOutput": "Iniciar um novo chat encerra esta rodada primeiro. O que já foi escrito está salvo, e esta rodada conta nas mensagens de IA de hoje.",
-    "messageWithOutputUnlimited": "Iniciar um novo chat encerra esta rodada primeiro. O que já foi escrito está salvo.",
-    "messageUnlimited": "Iniciar um novo chat encerra esta rodada primeiro.",
-    "endedMessage": "Iniciar um novo chat agora não interromperá nada.",
-    "confirm": "Parar e iniciar novo chat",
-    "confirmEnded": "Iniciar novo chat",
+    "message": "Iniciar uma nova conversa encerra esta rodada primeiro. Depois que a IA começa a trabalhar, esta rodada continua contando nas mensagens de IA de hoje.",
+    "messageWithOutput": "Iniciar uma nova conversa encerra esta rodada primeiro. O que já foi escrito está salvo, e esta rodada conta nas mensagens de IA de hoje.",
+    "messageWithOutputUnlimited": "Iniciar uma nova conversa encerra esta rodada primeiro. O que já foi escrito está salvo.",
+    "messageUnlimited": "Iniciar uma nova conversa encerra esta rodada primeiro.",
+    "endedMessage": "Iniciar uma nova conversa agora não interromperá nada.",
+    "confirm": "Parar e iniciar nova conversa",
+    "confirmEnded": "Iniciar nova conversa",
     "cancel": "Cancelar"
   },
   "quotaCard": {
     "paidTitle": "A cota diária de mensagens de IA foi usada",
     "title": "Você usou as {{limit}} mensagens de IA gratuitas de hoje",
     "lifetimeTitle": "Você usou todas as {{limit}} mensagens de IA gratuitas",
-    "lifetimeBody": "Assine o Pro para escrita com IA ilimitada. Seus manuscritos e exportações existentes continuam disponíveis.",
+    "lifetimeBody": "Ative o Pro para escrita com IA ilimitada. Seus manuscritos e exportações existentes continuam disponíveis.",
     "lifetimeRemaining": "Restam {{remaining}} de {{limit}} mensagens gratuitas.",
     "resetOnDay": "Elas voltam em {{day}} às 00:00 UTC+8.",
     "resetTomorrow": "Elas voltam amanhã às 00:00 UTC+8.",
     "resetLocal": "Elas voltam em {{local}} no seu horário (00:00 UTC+8).",
-    "upgradeHint": "Para continuar escrevendo agora, assine o Pro: sem limite diário de mensagens."
+    "upgradeHint": "Para continuar escrevendo agora, ative o Pro: sem limite diário de mensagens."
   },
   "nextStep": {
     "dismiss": "Agora não",
@@ -539,7 +541,7 @@
     "label": "Comece sua primeira conversa",
     "greeting": {
       "title": "Olá, sou seu parceiro de escrita.",
-      "body": "Dê-me uma ideia, mesmo que seja uma frase, e eu escrevo a abertura."
+      "body": "Me dê uma ideia, mesmo que seja uma frase, e eu escrevo a abertura."
     },
     "example": {
       "hint": "Ainda não decidiu? Experimente isto:",

@@ -5,7 +5,7 @@
     "general": "Umum",
     "subscription": "Langganan",
     "points": "Poin",
-    "referral": "Rujukan",
+    "referral": "Undang Teman",
     "agent": "Kunci API"
   },
   "profile": {
@@ -48,7 +48,7 @@
   "privacy": {
     "title": "Privasi",
     "analytics": "Analitik produk dan pelacakan kesalahan",
-    "analyticsDescription": "Mengirim laporan penggunaan dan kesalahan ke PostHog untuk membantu kami meningkatkan produk. Teks naskah, prompt, dan obrolan tidak pernah disertakan. Hanya berlaku untuk peramban ini.",
+    "analyticsDescription": "Mengirim laporan penggunaan dan kesalahan ke PostHog untuk membantu kami meningkatkan produk. Teks naskah, prompt, dan obrolan tidak pernah disertakan. Hanya berlaku untuk browser ini.",
     "privacyLink": "Pelajari lebih lanjut"
   },
   "actions": {
@@ -109,7 +109,7 @@
     "connectGuide": {
       "title": "Gunakan ZenStory dari agen coding AI Anda",
       "description": "Pasang ZenStory CLI dan skill-nya agar agen seperti Claude Code, Codex, dan OpenClaw dapat langsung membaca serta menulis proyek novel Anda. Membutuhkan Node.js 20 atau lebih baru.",
-      "step1": "Buat kunci API (hanya-baca atau baca/tulis)",
+      "step1": "Buat kunci API (hanya baca atau baca/tulis)",
       "step2": "Masuk dari terminal Anda, lalu tempelkan kunci saat diminta — kunci hanya disimpan di komputer Anda",
       "step2Hint": "Tempelkan kunci saat diminta (input disembunyikan agar tidak masuk ke riwayat shell).",
       "step3": "Pasang skill ZenStory untuk agen Anda",
@@ -147,7 +147,7 @@
     "upgradeNow": "Dapatkan Pro",
     "upgradeSuggestion": "Dapatkan Pro untuk pesan AI tanpa batas",
     "notIncluded": "Tidak termasuk",
-    "redeemDone": "Mulai gunakan",
+    "redeemDone": "Mulai menulis",
     "loadFailed": "Gagal memuat status paket. Silakan coba lagi."
   },
   "points": {

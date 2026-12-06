@@ -182,7 +182,7 @@ export const FileSearchInput: React.FC<FileSearchInputProps> = ({
         autoFocus={autoFocus}
         disabled={disabled}
         role="searchbox"
-        aria-label={placeholder || "Search"}
+        aria-label={placeholder || t("common:search")}
         data-testid="file-search-input"
         className="w-full min-h-[44px] sm:h-9 pl-9 pr-11 sm:pr-8 text-sm rounded-xl border border-[hsl(var(--border-primary))] bg-[hsl(var(--bg-secondary))] text-[hsl(var(--text-primary))] placeholder-[hsl(var(--text-secondary))] focus:outline-none focus:border-[hsl(var(--accent-primary))] disabled:opacity-50 disabled:cursor-not-allowed"
       />

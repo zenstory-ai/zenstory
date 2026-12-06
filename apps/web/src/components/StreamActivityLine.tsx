@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2 } from "lucide-react";
 import { normalizeStreamStatusText, type BodyWriteSnapshot } from "../lib/agentRoundProgress";
+import { getLocaleCode } from "../lib/i18n-helpers";
 
 /** After this long without the round finishing, reassure the author that long text takes time. */
 export const LONG_WAIT_HINT_AFTER_S = 20;
@@ -45,7 +46,7 @@ export const StreamActivityLine: React.FC<{
   if (writing) {
     let numberFormat: Intl.NumberFormat;
     try {
-      numberFormat = new Intl.NumberFormat(i18n?.language || undefined);
+      numberFormat = new Intl.NumberFormat(getLocaleCode(i18n?.language));
     } catch {
       numberFormat = new Intl.NumberFormat();
     }

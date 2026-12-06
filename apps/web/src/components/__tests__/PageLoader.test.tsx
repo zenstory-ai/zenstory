@@ -57,6 +57,23 @@ describe('PageLoader', () => {
     expect(screen.getByText('Loading…')).toBeInTheDocument()
   })
 
+  it.each([
+    ['zh', '加载中…'],
+    ['zh-TW', '載入中…'],
+    ['en', 'Loading…'],
+    ['id', 'Memuat…'],
+    ['pt', 'Carregando…'],
+    ['es', 'Cargando…'],
+    ['ja', '読み込み中…'],
+    ['ko', '불러오는 중…'],
+    ['vi', 'Đang tải…'],
+  ])('uses localized fallback label for %s before locale bundle loads', (lang, expected) => {
+    i18nMock.language = lang
+    const rendered = render(<PageLoader />)
+    expect(screen.getByText(expected)).toBeInTheDocument()
+    rendered.unmount()
+  })
+
   it('uses loaded i18n common:loading translation once the namespace is ready', () => {
     i18nMock.isInitialized = true
     i18nMock.hasLoadedNamespace.mockReturnValue(true)

@@ -4,12 +4,12 @@
     "processing": "Đang xử lý",
     "loadingHistory": "Đang tải cuộc trò chuyện…",
     "aiMemory": "Bộ nhớ AI",
-    "newSession": "Trò chuyện mới",
+    "newSession": "Cuộc trò chuyện mới",
     "alreadyNewSession": "Đã ở cuộc trò chuyện mới",
     "clearChat": "Xóa cuộc trò chuyện",
     "selectProject": "Mở một dự án để bắt đầu trò chuyện",
     "loadingMessages": "Đang tải cuộc trò chuyện…",
-    "welcome": "Tôi là bạn đồng hành sáng tác của bạn. Tôi có thể giúp gì?",
+    "welcome": "Tôi là người đồng hành sáng tác của bạn. Bạn cần hỗ trợ gì nào?",
     "suggestions": "Thử: Viết dàn ý / Tạo hồ sơ nhân vật / Viết tiếp chương",
     "editing": "Đang sửa:",
     "thinking": "Đang suy nghĩ",
@@ -151,7 +151,7 @@
     "timeLimitSummary": "Bước này chạy hơi lâu và phần đã xong đã được lưu; nếu yêu cầu của bạn ở trên vẫn còn phần chưa hoàn tất, hãy nhấn \"Tiếp tục\".",
     "timeLimitSummaryNoWrites": "Bước này chạy hơi lâu và chưa ghi tệp nào trong lượt này; hãy nhấn \"Tiếp tục\" hoặc \"Chia thành từng bước\" để làm tiếp.",
     "unexecutedToolText": "Một bước chưa được thực thi",
-    "unexecutedToolTextSummary": "Một phần phản hồi chỉ viết thao tác dưới dạng văn bản chứ chưa thực sự chạy, nên chưa có tệp nào được tạo hoặc thay đổi bởi bước đó. Các phần đã lưu được liệt kê trong biên nhận; hãy yêu cầu lại nếu bạn vẫn cần bước đó.",
+    "unexecutedToolTextSummary": "Một phần phản hồi chỉ viết thao tác dưới dạng văn bản chứ chưa thực sự chạy, nên chưa có tệp nào được tạo hoặc thay đổi bởi bước đó. Các phần đã lưu được liệt kê trong phần tóm tắt phía trên; hãy yêu cầu lại nếu bạn vẫn cần bước đó.",
     "emptyFileUnfinished": "Lượt này chưa hoàn tất",
     "emptyFileUnresolved": "\"{{titles}}\" chưa có nội dung và không thể tự động gỡ bỏ. Nhấn \"Tiếp tục\" để viết, hoặc tự xóa tệp này.",
     "emptyFileRolledBack": "\"{{titles}}\" chưa có nội dung nên tệp trống đã được gỡ bỏ. Nhấn \"Tiếp tục\" để viết lại.",
@@ -183,7 +183,7 @@
     "charCount_other": "{{count}} ký tự",
     "agents": {
       "planner": "Người lập dàn ý",
-      "hook_designer": "Người thiết kế điểm treo",
+      "hook_designer": "Người thiết kế móc câu",
       "writer": "Người viết chính",
       "quality_reviewer": "Người thẩm định"
     },
@@ -450,7 +450,7 @@
     "unsupported": "Tin nhắn này hiện chưa hỗ trợ đánh giá."
   },
   "fileDefault": "Tệp",
-  "defaultTitle": "Trò chuyện mới",
+  "defaultTitle": "Cuộc trò chuyện mới",
   "exportFilename": "Xuất",
   "project": {
     "field": {
@@ -502,8 +502,8 @@
     "messageWithOutputUnlimited": "Mở cuộc trò chuyện mới sẽ dừng lượt hiện tại trước. Phần đã viết đã được lưu.",
     "messageUnlimited": "Mở cuộc trò chuyện mới sẽ dừng lượt hiện tại trước.",
     "endedMessage": "Mở cuộc trò chuyện mới lúc này sẽ không làm gián đoạn gì.",
-    "confirm": "Dừng và mở trò chuyện mới",
-    "confirmEnded": "Mở trò chuyện mới",
+    "confirm": "Dừng và mở cuộc trò chuyện mới",
+    "confirmEnded": "Mở cuộc trò chuyện mới",
     "cancel": "Hủy"
   },
   "quotaCard": {
@@ -553,9 +553,9 @@
       "title": "Tôi thấy bạn đã có sẵn bản thảo.",
       "body": "Tôi nên bắt đầu từ đâu? Nhấn chọn một gợi ý để gửi.",
       "review": {
-        "novel": "Đọc qua bản thảo của tôi và chỉ ra ba điểm đáng sửa nhất ở phần mở đầu. Khoan sửa trực tiếp vào văn bản.",
-        "short": "Đọc qua bản thảo của tôi và chỉ ra ba điểm đáng sửa nhất ở phần mở đầu. Khoan sửa trực tiếp vào văn bản.",
-        "screenplay": "Đọc qua kịch bản của tôi và chỉ ra ba điểm đáng sửa nhất ở phần mở đầu. Khoan sửa trực tiếp vào văn bản."
+        "novel": "Đọc qua bản thảo của tôi và chỉ ra ba điểm đáng sửa nhất ở phần mở đầu. Đừng sửa trực tiếp vào văn bản.",
+        "short": "Đọc qua bản thảo của tôi và chỉ ra ba điểm đáng sửa nhất ở phần mở đầu. Đừng sửa trực tiếp vào văn bản.",
+        "screenplay": "Đọc qua kịch bản của tôi và chỉ ra ba điểm đáng sửa nhất ở phần mở đầu. Đừng sửa trực tiếp vào văn bản."
       },
       "characters": {
         "novel": "Tổng hợp danh sách nhân vật từ những gì tôi đã viết đến giờ.",

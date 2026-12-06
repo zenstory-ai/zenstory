@@ -57,7 +57,7 @@
     "noDifferences": "Nenhuma diferença principal de recursos entre os planos no momento",
     "noDiffMetric": "Estes planos não diferem em nenhum item",
     "ctaFreeStart": "Começar grátis",
-    "ctaUpgradePro": "Assinar Pro",
+    "ctaUpgradePro": "Obter Pro",
     "trustTitle": "Faça upgrade com tranquilidade",
     "trustFlexible": "Pagamento avulso sem renovação automática. Pague em USD com cartão ou em CNY via Alipay.",
     "trustSecurity": "Seu trabalho é transmitido por conexões criptografadas",
@@ -73,15 +73,15 @@
     "skillsUnit": "habilidades",
     "versionsUnit": "versões",
     "metricMaterialDecompositions": "Análises de material",
-    "metricMaterialDecompositionsOutcome": "Decomponha livros de referência em personagens, enredo e outros pontos-chave",
+    "metricMaterialDecompositionsOutcome": "Divida livros de referência em personagens, enredo e outros pontos-chave",
     "metricCustomSkills": "Habilidades personalizadas",
     "metricCustomSkillsOutcome": "Salve suas instruções de escrita favoritas como habilidades e reutilize-as",
     "metricFileVersions": "Versões guardadas por arquivo",
     "metricFileVersionsOutcome": "Revise e restaure conteúdos anteriores em cada arquivo",
     "metricInspirationCopies": "Cópias de inspiração",
     "metricInspirationCopiesOutcome": "Transforme inspirações da biblioteca em projetos seus",
-    "ctaBuyPro": "Assinar Pro",
-    "paymentTitle": "Assinar Pro",
+    "ctaBuyPro": "Obter Pro",
+    "paymentTitle": "Obter Pro",
     "paymentTitleRenew": "Renovar Pro",
     "paymentBenefits": "Mensagens de IA ilimitadas · Projetos ilimitados · {{limit}} análises de material por mês",
     "paymentBenefitsBase": "Mensagens de IA ilimitadas · Projetos ilimitados",
@@ -122,7 +122,7 @@
     "paymentFulfillmentRetryingHint": "Não pague novamente. Clique em \"Atualizar status do pagamento\" em instantes; se o Pro continuar inativo, escreva para support@zenstory.ai com o número do pedido abaixo.",
     "paymentRedirecting": "Abrindo Alipay…",
     "paymentRedirectingCard": "Abrindo checkout seguro do Creem…",
-    "ctaProNeutral": "Assinar ou renovar Pro",
+    "ctaProNeutral": "Ativar ou renovar Pro",
     "paymentPageOutdated": "Esta página foi atualizada. Recarregue a página e tente novamente.",
     "redeemSuccessDays": "Pronto! {{days}} dias de Pro adicionados.",
     "redeeming": "Resgatando…",
@@ -134,7 +134,7 @@
     "dailyWithLifetimeCap": "{{daily}} ({{lifetime}} no total)",
     "freeDailyAndLifetimeLimitHint": "Contas gratuitas incluem até {{limit}} mensagens de IA por dia e {{lifetimeLimit}} no total ({{lifetimeUsed}}/{{lifetimeLimit}} usadas). A cota diária renova às 00:00 UTC+8.",
     "freeDailyAndLifetimeLimitHintLocal": "Contas gratuitas incluem até {{limit}} mensagens de IA por dia e {{lifetimeLimit}} no total ({{lifetimeUsed}}/{{lifetimeLimit}} usadas). A cota diária renova às {{localTime}} no seu horário local (00:00 UTC+8).",
-    "freeLifetimeExhaustedHint": "Você usou todas as {{lifetimeLimit}} mensagens de IA gratuitas desta conta ({{lifetimeUsed}}/{{lifetimeLimit}}). Assine o Pro para escrita com IA ilimitada.",
+    "freeLifetimeExhaustedHint": "Você usou todas as {{lifetimeLimit}} mensagens de IA gratuitas desta conta ({{lifetimeUsed}}/{{lifetimeLimit}}). Ative o Pro para escrita com IA ilimitada.",
     "monthlyQuotaResetHint": "As cotas mensais renovam no dia 1º às 00:00 UTC+8.",
     "availableWithPro": "Disponível no Pro",
     "metricAiConversations": "Mensagens diárias de IA",
@@ -199,7 +199,7 @@
     "editName": "Editar nome do projeto",
     "deleteProject": "Excluir projeto",
     "quotaExceededTitle": "Limite de projetos atingido",
-    "quotaExceededDesc": "Você já usou todos os projetos do seu plano. Assine o Pro para ter mais ou exclua um projeto que não precisa mais.",
+    "quotaExceededDesc": "Você já usou todos os projetos do seu plano. Ative o Pro para ter mais ou exclua um projeto que não precisa mais.",
     "deleteConfirm": "Excluir este projeto? Tudo nele será excluído e não poderá ser restaurado."
   },
   "inspiration": {
@@ -217,10 +217,10 @@
     }
   },
   "ideaQuota": {
-    "descriptionOnDay": "Elas voltam em {{day}} às 00:00 UTC+8. Sua ideia continua salva na caixa; clique em \"Começar a escrever\" depois para retomar. Para escrever agora, assine o Pro: sem limite diário de mensagens.",
-    "descriptionTomorrow": "Elas voltam amanhã às 00:00 UTC+8. Sua ideia continua salva na caixa; clique em \"Começar a escrever\" depois para retomar. Para escrever agora, assine o Pro: sem limite diário de mensagens.",
-    "descriptionLocal": "Elas voltam em {{local}} no seu horário (00:00 UTC+8). Sua ideia continua salva na caixa; clique em \"Começar a escrever\" depois para retomar. Para escrever agora, assine o Pro: sem limite diário de mensagens.",
-    "descriptionLifetime": "Sua ideia continua salva na caixa. Assine o Pro para escrita com IA ilimitada — seus manuscritos e exportações continuam disponíveis."
+    "descriptionOnDay": "Elas voltam em {{day}} às 00:00 UTC+8. Sua ideia continua salva na caixa; clique em \"Começar a escrever\" depois para retomar. Para escrever agora, ative o Pro: sem limite diário de mensagens.",
+    "descriptionTomorrow": "Elas voltam amanhã às 00:00 UTC+8. Sua ideia continua salva na caixa; clique em \"Começar a escrever\" depois para retomar. Para escrever agora, ative o Pro: sem limite diário de mensagens.",
+    "descriptionLocal": "Elas voltam em {{local}} no seu horário (00:00 UTC+8). Sua ideia continua salva na caixa; clique em \"Começar a escrever\" depois para retomar. Para escrever agora, ative o Pro: sem limite diário de mensagens.",
+    "descriptionLifetime": "Sua ideia continua salva na caixa. Ative o Pro para escrita com IA ilimitada — seus manuscritos e exportações continuam disponíveis."
   },
   "inspirations": {
     "featured": "Inspirações em destaque",
@@ -286,9 +286,9 @@
     "scripts": "Roteiros"
   },
   "defaults": {
-    "novel": "Meu romance",
-    "short": "Meu conto",
-    "screenplay": "Meu drama",
+    "novel": "Novo romance",
+    "short": "Novo conto",
+    "screenplay": "Novo drama curto",
     "untitled": "Sem título"
   },
   "projectProgress": {

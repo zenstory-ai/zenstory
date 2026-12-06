@@ -21,6 +21,7 @@ vi.mock('diff-match-patch', () => ({
 }))
 
 import { projectApi } from '../../lib/api'
+import i18n from '../../lib/i18n'
 import { useAuth } from '../AuthContext'
 
 vi.spyOn(console, 'log').mockImplementation(() => {})
@@ -298,7 +299,10 @@ describe('ProjectContext', () => {
       expect(mounted.result.current.projects.map((p) => p.id)).toEqual(['valid-1', 'valid-2'])
       mounted.unmount()
 
-      for (const [thrown, expectedMsg] of [[new Error('Network error'), 'Network error'], ['string error', 'Failed to load projects']] as const) {
+      for (const [thrown, expectedMsg] of [
+        [new Error('Network error'), 'Network error'],
+        ['string error', i18n.t('errors:ERR_INTERNAL_SERVER_ERROR')],
+      ] as const) {
         vi.mocked(projectApi.getAll).mockRejectedValueOnce(thrown)
         mockAuthUser(mockUser)
         const errHook = renderHook(() => useProject(), { wrapper })

@@ -250,7 +250,7 @@ for (const strict of [true, false]) {
       try {
         mount(strict, '/dashboard')
         fireEvent.click(await screen.findByTestId('dashboard-user-panel-toggle', {}, { timeout: 5000 }))
-        fireEvent.click(screen.getByRole('button', { name: 'Logout', exact: true }))
+        fireEvent.click(screen.getByRole('button', { name: 'Log out', exact: true }))
         await screen.findByTestId('login-form')
         await login('B')
         expect(screen.getByTestId('login-submit')).toBeDisabled()

@@ -42,19 +42,19 @@
     "subtitle": "From first idea to exported manuscript, all in one project",
     "conversational": {
       "title": "Conversational Creation",
-      "description": "Create as naturally as chatting with a friend, AI understands your intent and helps refine your ideas"
+      "description": "Create as naturally as chatting with a friend. AI understands your intent and helps refine your ideas."
     },
     "context": {
       "title": "Deep Context Understanding",
-      "description": "AI remembers your character sheets, world-building, and plot to maintain story consistency"
+      "description": "AI remembers your character sheets, worldbuilding, and plot to maintain story consistency."
     },
     "multiType": {
       "title": "Multi-format Support",
-      "description": "Whether it's novels, short stories, or screenplays, handle them all with ease"
+      "description": "Whether it's novels, short stories, or screenplays, handle them all with ease."
     },
     "privacy": {
       "title": "Privacy & Security",
-      "description": "Your content is private by default and is not used for model training unless you explicitly opt in"
+      "description": "Your content is private by default and is not used for model training unless you explicitly opt in."
     },
     "voiceInput": {
       "title": "Voice Input",
@@ -74,7 +74,7 @@
     },
     "cloudSync": {
       "title": "Continue on Any Device",
-      "description": "Your work is stored online. Sign in on another device and keep writing."
+      "description": "Your work is stored online. Log in on another device and keep writing."
     },
     "export": {
       "title": "Export Your Manuscript",
@@ -135,12 +135,12 @@
     "button": "Create a Free Project"
   },
   "footer": {
-    "copyright": "© {{year}} ZenStory AI",
+    "copyright": "© {{year}} ZenStory",
     "tagline": "Put AI in your creative production line"
   },
   "preview": {
     "projectFiles": "Project Files",
-    "worldBuilding": "World Building",
+    "worldBuilding": "Worldbuilding",
     "characters": "Character Sheets",
     "outline": "Outline",
     "draft": "Manuscript",

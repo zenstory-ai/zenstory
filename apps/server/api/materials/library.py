@@ -304,7 +304,7 @@ def export_material_breakdown(
 ):
     """Export all extracted breakdown content for a material as a UTF-8 TXT download."""
     novel = _get_novel_or_404(session, novel_id, current_user.id)
-    lang = _resolve_lang(accept_language)
+    lang = _resolve_lang(accept_language, session=session, user_id=current_user.id)
     content = export_material_breakdown_to_txt(session, novel, lang=lang)
     if not content:
         raise APIException(error_code=ErrorCode.MATERIAL_EXPORT_EMPTY, status_code=404)

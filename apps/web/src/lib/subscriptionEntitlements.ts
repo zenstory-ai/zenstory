@@ -4,7 +4,7 @@ import type {
   SubscriptionStatusResponse,
 } from "../types/subscription";
 import { formatBeijingMonthDay, formatBeijingPeriodDate, formatDailyResetLocalTime } from "./dateUtils";
-import { getBcp47Locale, isZhLocale } from "./localeNamespaces";
+import { getBcp47Locale, isZhLocale, resolveSupportedLocale, type LocaleLanguage } from "./localeNamespaces";
 
 type TranslateFn = (
   key: string,
@@ -31,9 +31,29 @@ type LocalizedPlan = {
   tier?: string | null;
 };
 
-const GLOSSARY_PLAN_NAMES: Record<string, { zh: string; en: string }> = {
-  free: { zh: "免费版", en: "Free" },
-  pro: { zh: "Pro", en: "Pro" },
+const GLOSSARY_PLAN_NAMES: Record<string, Record<LocaleLanguage, string>> = {
+  free: {
+    zh: "免费版",
+    "zh-TW": "免費版",
+    en: "Free",
+    id: "Gratis",
+    pt: "Gratuito",
+    es: "Gratis",
+    ja: "Free",
+    ko: "무료",
+    vi: "Miễn phí",
+  },
+  pro: {
+    zh: "Pro",
+    "zh-TW": "Pro",
+    en: "Pro",
+    id: "Pro",
+    pt: "Pro",
+    es: "Pro",
+    ja: "Pro",
+    ko: "Pro",
+    vi: "Pro",
+  },
 };
 
 function resolveLocale(language?: string): string {
@@ -45,12 +65,13 @@ export function getLocalizedPlanDisplayName(
   plan: LocalizedPlan,
   language: string | undefined,
 ): string {
-  const isNonZh = Boolean(language) && !isZhLocale(language);
   const glossaryName = plan.tier ? GLOSSARY_PLAN_NAMES[plan.tier] : undefined;
   if (glossaryName) {
-    return isNonZh ? glossaryName.en : glossaryName.zh;
+    const resolvedLocale: LocaleLanguage = language ? (resolveSupportedLocale(language) ?? "en") : "zh";
+    return glossaryName[resolvedLocale];
   }
 
+  const isNonZh = Boolean(language) && !isZhLocale(language);
   if (isNonZh) {
     return plan.display_name_en?.trim() || plan.display_name;
   }

@@ -61,7 +61,7 @@
       "description": "Ucapkan ide Anda dan biarkan berubah menjadi teks untuk AI, tanpa perlu mengetik."
     },
     "materialUpload": {
-      "title": "Pustaka Bahan",
+      "title": "Pustaka Referensi",
       "description": "Pro: unggah novel referensi untuk membedah karakter, latar, dan ringkasan bab agar mudah dirujuk saat menulis."
     },
     "contextAware": {
@@ -74,7 +74,7 @@
     },
     "cloudSync": {
       "title": "Lanjutkan di Perangkat Mana Saja",
-      "description": "Karya Anda tersimpan daring. Masuk dari perangkat lain dan langsung lanjut menulis."
+      "description": "Karya Anda tersimpan online. Masuk dari perangkat lain dan langsung lanjut menulis."
     },
     "export": {
       "title": "Ekspor Naskah Anda",
@@ -90,7 +90,7 @@
       "features": [
         "Seret untuk mengatur urutan bab",
         "Rujuk profil karakter dan catatan dunia cerita",
-        "Gunakan Pustaka Bahan Anda (Pro)",
+        "Gunakan Pustaka Referensi Anda (Pro)",
         "Bandingkan dan pulihkan versi"
       ]
     },
@@ -126,7 +126,7 @@
     "pro": {
       "badge": "Pro",
       "title": "Paket bulanan atau tahunan",
-      "desc": "Bandingkan kuota pesan AI, proyek, dan bedah bahan."
+      "desc": "Bandingkan kuota pesan AI, proyek, dan bedah novel."
     }
   },
   "cta": {
@@ -135,7 +135,7 @@
     "button": "Buat Proyek Gratis"
   },
   "footer": {
-    "copyright": "© {{year}} ZenStory AI",
+    "copyright": "© {{year}} ZenStory",
     "tagline": "Hadirkan AI di lini produksi kreatif Anda"
   },
   "preview": {

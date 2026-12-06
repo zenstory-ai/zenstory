@@ -247,9 +247,14 @@ export const AdminUserDetail: React.FC = () => {
           <dl className="admin-surface grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 lg:grid-cols-4">
             <Field label={t("userDetail.effectivePlan")}>
               {quotaQuery.data
-                ? (!getLocaleCode().toLowerCase().startsWith("zh")
-                  ? quotaQuery.data.plan_display_name_en
-                  : quotaQuery.data.plan_display_name) || quotaQuery.data.plan_name
+                ? getLocalizedPlanDisplayName(
+                    {
+                      display_name: quotaQuery.data.plan_display_name || quotaQuery.data.plan_name,
+                      display_name_en: quotaQuery.data.plan_display_name_en,
+                      tier: quotaQuery.data.plan_name,
+                    },
+                    i18n.language,
+                  )
                 : "-"}
             </Field>
             <Field label={t("subscriptions.plan")}>

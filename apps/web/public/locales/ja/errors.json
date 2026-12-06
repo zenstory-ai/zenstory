@@ -5,7 +5,6 @@
   "ERR_SERVICE_UNAVAILABLE": "サービスを一時的にご利用いただけません。しばらくしてからもう一度お試しください。",
   "ERR_BAD_REQUEST": "入力内容に誤りがあります。ご確認のうえ、もう一度お試しください。",
   "ERR_NOT_FOUND": "対象の項目は存在しないか、すでに削除されています。画面を更新してからもう一度お試しください。",
-
   "ERR_AUTH_UNAUTHORIZED": "先にログインしてください",
   "ERR_AUTH_INVALID_CREDENTIALS": "アカウントまたはパスワードが正しくありません。もう一度お試しください。",
   "ERR_AUTH_TOKEN_EXPIRED": "セッションの有効期限が切れました。再度ログインしてください。",
@@ -26,7 +25,6 @@
   "ERR_AUTH_RATE_LIMIT_EXCEEDED": "試行回数が多すぎます。しばらくしてからもう一度お試しください。",
   "ERR_AUTH_PASSWORD_RESET_CODE_INVALID": "認証コードが正しくないか、有効期限が切れています。再入力するか、新しいコードを送信してください。",
   "ERR_AUTH_PASSWORD_RESET_TOO_MANY_REQUESTS": "試行回数が多すぎます。数分待ってからもう一度お試しください。",
-
   "ERR_REFERRAL_CODE_INVALID": "招待コードが無効です。ご確認のうえもう一度お試しください。",
   "ERR_REFERRAL_CODE_EXPIRED": "この招待コードは有効期限が切れています。別のコードをお試しください。",
   "ERR_REFERRAL_CODE_USED_UP": "この招待コードは使用上限に達しました。別のコードをお試しください。",
@@ -35,17 +33,15 @@
   "ERR_REFERRAL_NOT_FOUND": "該当する招待記録が見つかりませんでした。",
   "ERR_NOT_AUTHORIZED": "この操作を行う権限がありません",
   "ERR_NOT_AUTHORIZED_TO_EXPORT": "このプロジェクトをエクスポートする権限がありません",
-
   "ERR_PROJECT_NOT_FOUND": "プロジェクトが見つかりません",
   "ERR_PROJECT_ALREADY_EXISTS": "プロジェクトはすでに存在します",
   "ERR_PROJECT_SOFT_DELETED": "プロジェクトはすでに削除されています",
   "ERR_PROJECT_EXPORT_NO_DRAFTS": "このプロジェクトにはまだ本文がありません。本文を書いてからエクスポートしてください。",
-
   "ERR_FILE_NOT_FOUND": "ファイルが見つかりません",
   "ERR_FILE_TYPE_INVALID": "このファイル形式には対応していません",
   "ERR_FILE_TOO_LARGE": "ファイルサイズが大きすぎます。より小さいファイルをアップロードしてください。",
   "ERR_FILE_CONTENT_TOO_LONG": "ファイルの文字数が多すぎます。分割してからアップロードしてください。",
-  "ERR_FILE_ENCODING_UNSUPPORTED": "文字コードを判別できませんでした。UTF-8 または GBK で保存してから再度アップロードしてください。",
+  "ERR_FILE_ENCODING_UNSUPPORTED": "文字コードを判別できませんでした。UTF-8 で保存してから再度アップロードしてください。",
   "ERR_MATERIAL_NO_CHAPTERS": "章の見出しを検出できませんでした。「第1章」「第1話」「Chapter 1」のような見出しが本文にあるか確認し、再度アップロードしてください。分析回数は消費されていません。",
   "ERR_MATERIAL_TOO_MANY_CHAPTERS": "章数が1回の分析上限を超えています。ファイルを分割してから再度アップロードしてください。分析回数は消費されていません。",
   "ERR_MATERIAL_FILE_UNREADABLE": "元のファイルを読み込めませんでした。もう一度アップロードしてください。",
@@ -62,19 +58,15 @@
   "ERR_MATERIAL_TRIAL_COST_LIMIT": "今回の無料お試し分析は一部のみ完了しました。続きを分析するにはProにアップグレードしてください。",
   "ERR_MATERIAL_TRIAL_LIMIT_INVALID": "無料お試し分析を開始できませんでした。Proにアップグレードすると改めて分析できます。",
   "ERR_MATERIAL_EXPORT_EMPTY": "この資料にはまだエクスポートできる分析結果がありません",
-
   "ERR_VERSION_NOT_FOUND": "バージョンが見つかりません",
   "ERR_VERSION_NO_VERSIONS_FOUND": "このファイルにはまだ過去のバージョンがありません",
   "ERR_VERSION_DELETE_FAILED": "バージョンを削除できませんでした。しばらくしてからもう一度お試しください。",
   "ERR_VERSION_RESTORE_FAILED": "バージョンを復元できませんでした。しばらくしてからもう一度お試しください。",
-
   "ERR_EXPORT_NO_DRAFTS": "このプロジェクトにはまだ本文がありません。本文を書いてからエクスポートしてください。",
-
   "ERR_CHAT_SESSION_NOT_FOUND": "このチャットは存在しないか、すでに削除されています",
   "ERR_CHAT_MESSAGE_NOT_FOUND": "このメッセージは存在しないか、すでに削除されています",
   "ERR_INSPIRATION_NOT_FOUND": "このインスピレーションは存在しないか、削除されました",
   "ERR_INSPIRATION_COPY_FAILED": "このインスピレーションを適用できませんでした。しばらくしてからもう一度お試しください。",
-
   "ERR_QUOTA_EXPORT_FORMAT_RESTRICTED": "現在のプランではこのエクスポート形式をご利用いただけません。アップグレードしてご利用ください。",
   "ERR_QUOTA_AI_CONVERSATIONS_EXCEEDED": "本日の無料AIメッセージ上限に達しました。翌日の北京時間 00:00（UTC+8）にリセットされます。続けて執筆したい場合は、1日の回数制限がないProプランをご利用ください。",
   "ERR_QUOTA_AI_LIFETIME_EXCEEDED": "このアカウントの無料AIメッセージ（全12回）を使い切りました。Proにアップグレードすると無制限にAI執筆を利用できます。作成済みの下書きやエクスポートは引き続きご利用いただけます。",
@@ -83,15 +75,12 @@
   "ERR_VOICE_CREDENTIALS_NOT_CONFIGURED": "音声入力は現在ご利用いただけません。キーボードで入力してください。",
   "ERR_VOICE_AUDIO_DECODE_FAILED": "録音を認識できませんでした。もう一度録音してください。",
   "ERR_VOICE_API_REQUEST_FAILED": "音声認識に失敗しました。しばらくしてから再度お試しいただくか、キーボードで入力してください。",
-
   "ERR_FEATURE_NOT_INCLUDED": "現在のプランにはこの機能が含まれていません。アップグレードしてご利用ください。",
   "ERR_QUOTA_EXCEEDED": "利用上限に達しました。プランをアップグレードするか、リセット後にもう一度お試しください。",
-
   "ERR_POINTS_INSUFFICIENT_BALANCE": "ポイントが不足しています",
   "ERR_POINTS_ALREADY_CHECKED_IN": "本日はすでにチェックイン済みです",
   "ERR_POINTS_INVALID_AMOUNT": "ポイント数が無効です",
   "ERR_POINTS_REDEMPTION_MINIMUM_NOT_MET": "最低7日分から引き換え可能です",
-
   "ERR_SUBSCRIPTION_EXPIRED": "Proプランの有効期限が切れました。更新すると特典を再開できます。",
   "ERR_SUBSCRIPTION_NOT_FOUND": "サブスクリプション情報が見つかりませんでした。画面を更新してからもう一度お試しください。",
   "ERR_REDEMPTION_CODE_INVALID": "この引き換えコードは見つかりませんでした。ご確認のうえもう一度お試しください。",
@@ -102,11 +91,9 @@
   "ERR_REDEMPTION_CODE_DISABLED": "この引き換えコードは無効化されています。ご不明な点は support@zenstory.ai までお問い合わせください。",
   "ERR_REDEMPTION_CODE_DOWNGRADE": "現在Proプランが有効なため、下位プランの引き換えコードは使用できません。",
   "ERR_REDEMPTION_RATE_LIMIT_EXCEEDED": "試行回数が多すぎます。1分後にもう一度お試しください。",
-
   "ERR_SKILL_PACKAGE_INVALID": "このスキルパッケージを読み込めません",
   "ERR_SKILL_PACKAGE_TOO_LARGE": "スキルパッケージまたはリソースファイルのサイズが大きすぎます",
   "ERR_RESOURCE_CONFLICT": "別の場所で変更が行われました。画面を更新してからもう一度お試しください。",
-
   "ERR_SESSION_BUSY": "前の応答がまだ完了していません。少し待つか、新しいチャットを開始してください。",
   "ERR_ACCOUNT_RUNS_BUSY": "すでに実行中のタスクがあります。完了を待つか停止してから、もう一度お試しください。",
   "ERR_AGENT_UPSTREAM_RATE_LIMITED": "現在AIが混み合っています。しばらくしてからもう一度お試しください。",
@@ -114,12 +101,12 @@
   "ERR_AGENT_CONTEXT_TOO_LONG": "この会話が長くなりすぎました。メッセージを短くするか、新しいチャットを開始してください。",
   "ERR_AGENT_RUN_FAILED": "応答の生成中にエラーが発生しました。もう一度お試しください。",
   "ERR_AGENT_ROUTING_FAILED": "今回はリクエストを処理できませんでした。作品への変更はありません。しばらくしてからもう一度お試しください。",
-  "ERR_AGENT_REQUEST_DECLINED": "モデルがこのリクエストを辞退したため、作品への変更は行われませんでした。対応範囲外の内容である可能性が高く、そのまま再送しても結果は変わりにくいため、指示内容を調整してもう一度送信してください。",
-  "ERR_AGENT_TOOL_FAILURE_LIMIT": "AIが同じ手順に何度か失敗したため、このラウンドを停止しました。それ以前の編集内容には影響ありません。表現を変えるか、作業を小さく分けてお試しください。",
-  "ERR_AGENT_NO_PROGRESS": "AIが同じ資料を繰り返し参照したまま執筆に進めなかったため、このラウンドを停止しました。どの章をどう変更したいかを具体的に伝えるか、「続けて」と返信してください。",
-  "ERR_AGENT_REPETITION_LOOP": "AIが長い文章を繰り返し始めたため、このラウンドを停止し、重複部分は保存しませんでした。「続けて」と返信すると続きを書けます。",
-  "ERR_AGENT_RUN_TIMEOUT": "このラウンドの実行時間が長すぎたため停止しました。「続けて」と返信すると続きを進められます。",
-  "ERR_AGENT_SERVER_RESTARTING": "ZenStoryを更新中のため、このラウンドはいったん停止しました。すでに書かれた内容はすべて保持されています。少し待ってから「続けて」と返信してください。",
+  "ERR_AGENT_REQUEST_DECLINED": "モデルがこのリクエストに応じられなかったため、作品への変更は行われませんでした。対応範囲外の内容である可能性が高く、そのまま再送しても結果は変わりにくいため、指示内容を調整してもう一度送信してください。",
+  "ERR_AGENT_TOOL_FAILURE_LIMIT": "AIが同じ手順に何度か失敗したため、このターンを停止しました。それ以前の編集内容には影響ありません。表現を変えるか、作業を小さく分けてお試しください。",
+  "ERR_AGENT_NO_PROGRESS": "AIが同じ資料を繰り返し参照したまま執筆に進めなかったため、このターンを停止しました。どの章をどう変更したいかを具体的に伝えるか、「続けて」と返信してください。",
+  "ERR_AGENT_REPETITION_LOOP": "AIが長い文章を繰り返し始めたため、このターンを停止し、重複部分は保存しませんでした。「続けて」と返信すると続きを書けます。",
+  "ERR_AGENT_RUN_TIMEOUT": "このターンの実行時間が長すぎたため停止しました。「続けて」と返信すると続きを進められます。",
+  "ERR_AGENT_SERVER_RESTARTING": "ZenStoryを更新中のため、このターンはいったん停止しました。すでに書かれた内容はすべて保持されています。少し待ってから「続けて」と返信してください。",
   "ERR_AGENT_MODEL_CALL_LIMIT": "この作業のステップ数が多すぎたため、AIが一時停止しました。「続けて」と返信すると再開できます。",
   "ERR_AGENT_OUTPUT_TRUNCATED": "AIが思考中に1回あたりの出力上限に達したため、このステップをまだ完了できませんでした。「続けて完了する」を押して再試行するか、「ステップに分ける」で範囲を絞ってください。",
   "ERR_AGENT_OUTPUT_REPEATEDLY_TRUNCATED": "AIが再び思考中に1回あたりの出力上限に達し、このステップを完了できませんでした。「ステップに分ける」を押して、1章ずつなど範囲を絞ってご指示ください。",

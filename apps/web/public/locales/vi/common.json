@@ -6,6 +6,7 @@
   "confirm": "Xác nhận",
   "delete": "Xóa",
   "save": "Lưu",
+  "saving": "Đang lưu…",
   "edit": "Chỉnh sửa",
   "create": "Tạo mới",
   "close": "Đóng",
@@ -28,6 +29,7 @@
   "unlimited": "Không giới hạn",
   "noData": "Chưa có dữ liệu",
   "untitled": "Chưa đặt tên",
+  "userFallback": "Người dùng",
   "showing": "Hiển thị {{from}}–{{to}} trong tổng số {{total}}",
   "confirmDelete": "Bạn có chắc chắn muốn xóa không?",
   "operationFailed": "Thao tác thất bại",
@@ -56,7 +58,7 @@
   },
   "productMenu": {
     "title": "Sản phẩm",
-    "aiStory": "AI Story"
+    "aiStory": "Truyện AI"
   },
   "separator": ", ",
   "language": {
@@ -117,7 +119,7 @@
   "viewPlans": "So sánh các gói",
   "closeModal": "Đóng hộp thoại",
   "clearSearch": "Xóa tìm kiếm",
-  "loadingCard": "Đang tải thẻ…",
+  "loadingCard": "Đang tải…",
   "errorBoundary": {
     "title": "Đã xảy ra sự cố",
     "pageDescription": "Trang gặp lỗi ngoài ý muốn. Hãy tải lại để tiếp tục; nội dung đã lưu của bạn không bị ảnh hưởng.",

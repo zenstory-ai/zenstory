@@ -584,7 +584,8 @@ def track_upgrade_funnel_event(
     """Track one upgrade funnel event for attribution analytics."""
     allowed, _ = check_rate_limit(http_request, "subscription_upgrade_funnel_events", 120, 60)
     if not allowed:
-        raise HTTPException(
+        raise APIException(
+            error_code=ErrorCode.AUTH_RATE_LIMIT_EXCEEDED,
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Rate limit exceeded",
         )
@@ -603,7 +604,8 @@ def track_upgrade_funnel_event(
             occurred_at=request.occurred_at,
         )
     except ValueError as exc:
-        raise HTTPException(
+        raise APIException(
+            error_code=ErrorCode.VALIDATION_ERROR,
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(exc),
         ) from exc
