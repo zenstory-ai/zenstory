@@ -42,9 +42,12 @@ async function fillAndVerifySavedContent(page: Page, editor: Locator, content: s
   const response = await saving;
   expect(response.ok()).toBeTruthy();
   const saved = await response.json();
-  expect(saved).toMatchObject({ project_id: ownedProject!.id, content: submitted });
-  expect(new URL(response.url()).pathname).toBe(`/api/v1/files/${saved.id}`);
-  const persisted = await page.request.get(response.url(), { headers: ownedProject!.headers });
+  expect(saved).toMatchObject({ project_id: ownedProject!.id });
+  const savedUrl = new URL(response.url());
+  expect(savedUrl.pathname).toBe(`/api/v1/files/${saved.id}`);
+  const persisted = await page.request.get(`${savedUrl.origin}${savedUrl.pathname}`, {
+    headers: ownedProject!.headers,
+  });
   expect(persisted.ok()).toBeTruthy();
   expect(await persisted.json()).toMatchObject({ id: saved.id, content: submitted });
   return expected;
