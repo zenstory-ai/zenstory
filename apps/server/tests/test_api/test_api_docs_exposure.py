@@ -54,7 +54,11 @@ def test_root_endpoint_hides_docs_field_when_disabled(monkeypatch: pytest.Monkey
 @pytest.mark.unit
 def test_skill_md_does_not_point_to_api_swagger_docs():
     service = SkillMdService()
-    for lang in ("zh", "en"):
+    expected_suffix = {
+        "zh": "工作台文档：https://zenstory.ai/zh/workbench",
+        "en": "workbench docs: https://zenstory.ai/workbench",
+    }
+    for lang, suffix in expected_suffix.items():
         content = service.generate_skill_md(lang=lang)
-        assert "api.zenstory.ai/docs" not in content
-        assert "https://zenstory.ai/" in content
+        assert "/docs" not in content
+        assert content.strip().endswith(suffix)
