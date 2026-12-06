@@ -26,11 +26,13 @@ import i18next from 'i18next';
 import { resolveApiErrorMessage, toUserErrorMessage } from './errorHandler';
 import { resolveSupportedLocale, type LocaleLanguage } from './localeNamespaces';
 import { logger } from './logger';
+import { clearThinkingBlockCache } from './thinkingBlockCache';
 import {
   clearAuthSessionUserSnapshot,
   clearWorkbenchSwrCache,
   writeAuthSessionUserSnapshot,
 } from './workbenchSwrCache';
+import { clearPreloadedFileCache } from './preloadedFileCache';
 
 /**
  * Resolve the active UI language for request headers (`Accept-Language`) and
@@ -201,8 +203,165 @@ const REFRESH_COOLDOWN_MS = 5000; // 5 seconds cooldown after refresh failure
  * clearAuthStorage('token_expired');
  * ```
  */
+const API_ETAG_CACHE_MAX_ENTRIES = 64;
+/** ~2 MB estimated UTF-16 payload cap across all cached GET JSON responses. */
+const API_ETAG_CACHE_MAX_BYTES = 2 * 1024 * 1024;
+
+interface ApiEtagCacheEntry {
+  etag: string;
+  bodyText: string;
+  bytes: number;
+  userScope: string;
+  path: string;
+}
+
+const apiEtagCache = new Map<string, ApiEtagCacheEntry>();
+let apiEtagCacheBytes = 0;
+let apiEtagCacheEpoch = 0;
+
+function fnv1aHash(input: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+function resolveEtagUserScope(accessToken: string | null): string {
+  if (!accessToken) return 'anon';
+  const claims = readTokenClaims(accessToken);
+  if (typeof claims?.sub === 'string' && claims.sub.length > 0) {
+    return `u:${claims.sub}`;
+  }
+  return `t:${fnv1aHash(accessToken)}`;
+}
+
+function normalizeEndpointPath(endpoint: string): string {
+  return endpoint.split(/[?#]/, 1)[0];
+}
+
+function extractResourceCollectionPrefix(path: string): string {
+  const parts = path.split('/').filter(Boolean);
+  if (parts.length >= 3 && parts[0] === 'api' && parts[1] === 'v1') {
+    return `/${parts[0]}/${parts[1]}/${parts[2]}`;
+  }
+  if (parts.length >= 2 && parts[0] === 'api') {
+    return `/${parts[0]}/${parts[1]}`;
+  }
+  return path;
+}
+
+function deleteApiEtagCacheKey(key: string): void {
+  const existing = apiEtagCache.get(key);
+  if (!existing) return;
+  apiEtagCache.delete(key);
+  apiEtagCacheBytes = Math.max(0, apiEtagCacheBytes - existing.bytes);
+}
+
+function getApiEtagCacheEntry(key: string): ApiEtagCacheEntry | undefined {
+  const entry = apiEtagCache.get(key);
+  if (!entry) return undefined;
+  // Touch LRU order
+  apiEtagCache.delete(key);
+  apiEtagCache.set(key, entry);
+  return entry;
+}
+
+function setApiEtagCacheEntry(key: string, entry: ApiEtagCacheEntry): void {
+  deleteApiEtagCacheKey(key);
+  if (entry.bytes > API_ETAG_CACHE_MAX_BYTES) {
+    return;
+  }
+  while (
+    apiEtagCache.size >= API_ETAG_CACHE_MAX_ENTRIES ||
+    apiEtagCacheBytes + entry.bytes > API_ETAG_CACHE_MAX_BYTES
+  ) {
+    const oldestKey = apiEtagCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    deleteApiEtagCacheKey(oldestKey);
+  }
+  apiEtagCache.set(key, entry);
+  apiEtagCacheBytes += entry.bytes;
+}
+
+function invalidateApiEtagCacheForMutation(userScope: string, endpoint: string): void {
+  if (apiEtagCache.size === 0) return;
+  const mutPath = normalizeEndpointPath(endpoint);
+  const collectionPrefix = extractResourceCollectionPrefix(mutPath);
+  const keysToDelete: string[] = [];
+
+  for (const [key, entry] of apiEtagCache) {
+    if (entry.userScope !== userScope) continue;
+    const pathMatches =
+      entry.path === mutPath ||
+      entry.path.startsWith(`${mutPath}/`) ||
+      mutPath.startsWith(`${entry.path}/`) ||
+      entry.path === collectionPrefix ||
+      entry.path.startsWith(`${collectionPrefix}/`) ||
+      (collectionPrefix === '/api/v1/files' &&
+        entry.path.startsWith('/api/v1/projects/') &&
+        (entry.path.endsWith('/file-tree') || entry.path.endsWith('/bootstrap'))) ||
+      (collectionPrefix === '/api/v1/public-skills' &&
+        (entry.path === '/api/v1/skills' || entry.path.startsWith('/api/v1/skills/'))) ||
+      (collectionPrefix === '/api/v1/materials' &&
+        (entry.path.startsWith('/api/v1/subscription/') ||
+          (entry.path.startsWith('/api/v1/projects/') && entry.path.endsWith('/file-tree')))) ||
+      (collectionPrefix === '/api/v1/payments' &&
+        entry.path.startsWith('/api/v1/subscription/')) ||
+      (collectionPrefix === '/api/v1/projects' &&
+        entry.path.startsWith('/api/v1/files/')) ||
+      ((collectionPrefix === '/api/v1/agent' || collectionPrefix === '/api/v1/chat') &&
+        entry.path.startsWith('/api/v1/subscription/'));
+    if (pathMatches) {
+      keysToDelete.push(key);
+    }
+  }
+
+  for (const key of keysToDelete) {
+    deleteApiEtagCacheKey(key);
+  }
+}
+
+/**
+ * Purge all cached ETag/304 GET responses (called on logout and account switch).
+ */
+export function clearApiEtagCache(): void {
+  apiEtagCacheEpoch += 1;
+  apiEtagCache.clear();
+  apiEtagCacheBytes = 0;
+}
+
+function normalizeHeadersToRecord(headers: HeadersInit | undefined): Record<string, string> {
+  const result: Record<string, string> = {};
+  if (!headers) return result;
+  if (headers instanceof Headers) {
+    headers.forEach((value, key) => {
+      result[key] = value;
+    });
+  } else if (Array.isArray(headers)) {
+    for (const [key, value] of headers) {
+      result[key] = value;
+    }
+  } else {
+    Object.assign(result, headers);
+  }
+  return result;
+}
+
+function getHeaderIgnoreCase(headers: Record<string, string>, name: string): string | undefined {
+  const lower = name.toLowerCase();
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === lower) return value;
+  }
+  return undefined;
+}
+
 export function clearAuthStorage(reason?: string): void {
   refreshLineage.clear();
+  clearApiEtagCache();
+  clearPreloadedFileCache();
+  clearThinkingBlockCache();
   localStorage.removeItem('access_token');
   localStorage.removeItem('refresh_token');
   localStorage.removeItem('user');
@@ -735,14 +894,37 @@ export async function apiCall<T>(
   endpoint: string,
   options: RequestInit = {}
 ): Promise<T> {
+  const method = (options.method || 'GET').toUpperCase();
+  const isMutating =
+    method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE';
+  const callerHeaders = normalizeHeadersToRecord(options.headers);
+  const requestHeaders: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...callerHeaders,
+  };
+
+  const entryAccess = getAccessToken();
+  const entryRefresh = localStorage.getItem('refresh_token');
+  const userScope = resolveEtagUserScope(entryAccess);
+  const requestLang =
+    getHeaderIgnoreCase(requestHeaders, 'accept-language') ?? getCurrentRequestLanguage();
+  const canUseEtagCache =
+    method === 'GET' &&
+    options.cache !== 'no-store' &&
+    getHeaderIgnoreCase(callerHeaders, 'if-none-match') === undefined;
+  const cacheKey = `${userScope}\0${requestLang}\0${getApiBase()}${endpoint}`;
+  const etagEpoch = apiEtagCacheEpoch;
+  const cachedEntry = canUseEtagCache ? getApiEtagCacheEntry(cacheKey) : undefined;
+
+  if (cachedEntry) {
+    requestHeaders['If-None-Match'] = cachedEntry.etag;
+  }
+
   const response = await authenticatedFetch(
     endpoint,
     {
       ...options,
-      headers: {
-        'Content-Type': 'application/json',
-        ...(options.headers as Record<string, string>),
-      },
+      headers: requestHeaders,
     },
     {
       includeLanguage: true,
@@ -750,12 +932,63 @@ export async function apiCall<T>(
     },
   );
 
+  if (isMutating) {
+    invalidateApiEtagCacheForMutation(userScope, endpoint);
+    const postScope = resolveEtagUserScope(getAccessToken());
+    if (postScope !== userScope) {
+      invalidateApiEtagCacheForMutation(postScope, endpoint);
+    }
+  }
+
   if (response.status === 401) {
     throw new ApiError(401, 'Not authenticated');
   }
 
+  if (response.status === 304 && cachedEntry) {
+    return JSON.parse(cachedEntry.bodyText) as T;
+  }
+
   if (!response.ok) {
     throw await readApiError(response);
+  }
+
+  if (canUseEtagCache && response.status === 200) {
+    const responseEtag =
+      response.headers && typeof response.headers.get === 'function'
+        ? response.headers.get('etag')?.trim() || null
+        : null;
+    const stillOwnsScope = entryAccess
+      ? resolveOwnedAuthSession(entryAccess, entryRefresh) !== null
+      : !getAccessToken();
+
+    if (responseEtag && stillOwnsScope && etagEpoch === apiEtagCacheEpoch) {
+      let bodyText: string;
+      let parsed: T;
+      if (typeof response.text === 'function') {
+        bodyText = await response.text();
+        parsed = JSON.parse(bodyText) as T;
+      } else {
+        parsed = (await response.json()) as T;
+        bodyText = JSON.stringify(parsed);
+      }
+      const stillOwnsAfterRead = entryAccess
+        ? resolveOwnedAuthSession(entryAccess, entryRefresh) !== null
+        : !getAccessToken();
+      if (stillOwnsAfterRead && etagEpoch === apiEtagCacheEpoch) {
+        setApiEtagCacheEntry(cacheKey, {
+          etag: responseEtag,
+          bodyText,
+          bytes: bodyText.length * 2,
+          userScope,
+          path: normalizeEndpointPath(endpoint),
+        });
+      }
+      return parsed;
+    }
+
+    if (cachedEntry && !responseEtag) {
+      deleteApiEtagCacheKey(cacheKey);
+    }
   }
 
   return response.json();

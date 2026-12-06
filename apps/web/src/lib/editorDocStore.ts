@@ -20,6 +20,9 @@ export type EditorDocPhase =
   | "conflict"
   | "deleted";
 
+/** Maximum number of clean document bodies kept resident in editorDocStore RAM. */
+export const MAX_CLEAN_DOC_BODIES = 5;
+
 export interface EditorDocRecord {
   readonly fileId: string;
   readonly projectId: string;
@@ -39,6 +42,8 @@ export interface EditorDocRecord {
   readonly conflictServerUpdatedAt: string | null;
   readonly streamingContent: string | null;
   readonly deleted: boolean;
+  /** True when a clean doc's body payload was evicted by LRU; metadata & minRevision remain intact. */
+  readonly bodyEvicted: boolean;
 }
 
 export interface IngestServerFileOptions {
@@ -73,6 +78,8 @@ function scopeKeyOf(userId: string | null | undefined, projectId: string | null 
 export interface EditorDocStore {
   getScope(): { userId: string | null; projectId: string | null };
   setScope(userId: string | null, projectId: string | null): void;
+  getActiveFileId(): string | null;
+  setActiveFileId(fileId: string | null): void;
   reset(): void;
   getDoc(fileId: string | null | undefined): EditorDocRecord | null;
   isStaleSnapshot(projectId: string, file: Pick<File, "id" | "project_id" | "revision">): boolean;
@@ -100,8 +107,11 @@ export function createEditorDocStore(): EditorDocStore {
   let scopeUserId: string | null = null;
   let scopeProjectId: string | null = null;
   let activeScopeKey = scopeKeyOf(null, null);
+  let activeFileId: string | null = null;
 
   const docs = new Map<string, EditorDocRecord>();
+  /** Insertion-ordered LRU of clean doc IDs that currently retain full body payloads in memory. */
+  const cleanBodyLru = new Set<string>();
   const globalListeners = new Set<() => void>();
   const fileListeners = new Map<string, Set<() => void>>();
 
@@ -118,6 +128,35 @@ export function createEditorDocStore(): EditorDocStore {
       listeners.forEach((listener) => listener());
     });
     globalListeners.forEach((listener) => listener());
+  };
+
+  const evictCleanDocBodiesIfNeeded = (protectedFileId?: string) => {
+    if (cleanBodyLru.size <= MAX_CLEAN_DOC_BODIES) return;
+    for (const candidateId of Array.from(cleanBodyLru)) {
+      if (cleanBodyLru.size <= MAX_CLEAN_DOC_BODIES) break;
+      if (candidateId === activeFileId || candidateId === protectedFileId) continue;
+      const record = docs.get(candidateId);
+      if (
+        !record ||
+        record.phase !== "clean" ||
+        record.bodyEvicted ||
+        record.deleted
+      ) {
+        cleanBodyLru.delete(candidateId);
+        continue;
+      }
+      cleanBodyLru.delete(candidateId);
+      const tombstone: EditorDocRecord = {
+        ...record,
+        serverFile: null,
+        draftContent: "",
+        streamingContent: null,
+        conflictServerContent: null,
+        bodyEvicted: true,
+      };
+      docs.set(candidateId, tombstone);
+      notifyFile(candidateId);
+    }
   };
 
   const ensureRecord = (projectId: string, fileId: string): EditorDocRecord => {
@@ -142,6 +181,7 @@ export function createEditorDocStore(): EditorDocStore {
       conflictServerUpdatedAt: null,
       streamingContent: null,
       deleted: false,
+      bodyEvicted: false,
     };
     docs.set(fileId, fresh);
     return fresh;
@@ -149,7 +189,16 @@ export function createEditorDocStore(): EditorDocStore {
 
   const commitRecord = (next: EditorDocRecord): EditorDocRecord => {
     docs.set(next.fileId, next);
+    if (next.phase === "clean" && !next.bodyEvicted && !next.deleted) {
+      cleanBodyLru.delete(next.fileId);
+      cleanBodyLru.add(next.fileId);
+    } else {
+      cleanBodyLru.delete(next.fileId);
+    }
     notifyFile(next.fileId);
+    if (cleanBodyLru.size > MAX_CLEAN_DOC_BODIES) {
+      evictCleanDocBodiesIfNeeded(next.fileId);
+    }
     return next;
   };
 
@@ -182,9 +231,26 @@ export function createEditorDocStore(): EditorDocStore {
       scopeUserId = userId;
       scopeProjectId = projectId;
       activeScopeKey = nextKey;
+      activeFileId = null;
+      cleanBodyLru.clear();
       if (docs.size > 0) {
         docs.clear();
         notifyAll();
+      }
+    },
+
+    getActiveFileId() {
+      return activeFileId;
+    },
+
+    setActiveFileId(fileId: string | null) {
+      activeFileId = fileId;
+      if (fileId && cleanBodyLru.has(fileId)) {
+        cleanBodyLru.delete(fileId);
+        cleanBodyLru.add(fileId);
+      }
+      if (cleanBodyLru.size > MAX_CLEAN_DOC_BODIES) {
+        evictCleanDocBodiesIfNeeded();
       }
     },
 
@@ -192,6 +258,8 @@ export function createEditorDocStore(): EditorDocStore {
       scopeUserId = null;
       scopeProjectId = null;
       activeScopeKey = scopeKeyOf(null, null);
+      activeFileId = null;
+      cleanBodyLru.clear();
       if (docs.size > 0) {
         docs.clear();
         notifyAll();
@@ -240,6 +308,7 @@ export function createEditorDocStore(): EditorDocStore {
       const shouldAdoptDraft =
         options.adoptDraft === true ||
         existing.serverFile === null ||
+        existing.bodyEvicted ||
         existing.phase === "idle" ||
         existing.phase === "loading";
 
@@ -272,6 +341,7 @@ export function createEditorDocStore(): EditorDocStore {
         conflictServerRevision: null,
         conflictServerUpdatedAt: null,
         deleted: false,
+        bodyEvicted: false,
       });
       return { accepted: true, record: next };
     },
@@ -303,6 +373,7 @@ export function createEditorDocStore(): EditorDocStore {
         phase: nextPhase,
         draftTitle,
         draftContent,
+        bodyEvicted: false,
       });
     },
 
@@ -355,6 +426,7 @@ export function createEditorDocStore(): EditorDocStore {
         conflictServerContent: null,
         conflictServerRevision: null,
         conflictServerUpdatedAt: null,
+        bodyEvicted: false,
       });
     },
 
@@ -421,8 +493,15 @@ export function createEditorDocStore(): EditorDocStore {
       const existing = docs.get(fileId);
       if (!existing || existing.projectId !== projectId || existing.deleted) return null;
       if (existing.phase !== "streaming" && existing.streamingContent === null) return existing;
-      const serverTitle = existing.serverFile?.title ?? "";
-      const serverContent = existing.serverFile?.content ?? "";
+      if (existing.serverFile === null || existing.bodyEvicted) {
+        return commitRecord({
+          ...existing,
+          phase: "idle",
+          streamingContent: null,
+        });
+      }
+      const serverTitle = existing.serverFile.title ?? "";
+      const serverContent = existing.serverFile.content ?? "";
       const isDirty = existing.draftTitle !== serverTitle || existing.draftContent !== serverContent;
       return commitRecord({
         ...existing,
@@ -463,7 +542,7 @@ export function createEditorDocStore(): EditorDocStore {
       if (!existing || existing.projectId !== projectId || !existing.deleted) return;
       commitRecord({
         ...existing,
-        phase: existing.serverFile ? "clean" : "idle",
+        phase: existing.serverFile && !existing.bodyEvicted ? "clean" : "idle",
         deleted: false,
       });
     },

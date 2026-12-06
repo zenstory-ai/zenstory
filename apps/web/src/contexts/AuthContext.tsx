@@ -5,7 +5,9 @@ import i18next from 'i18next';
 import { authApi } from '../lib/api';
 import type { UserSubscription, UsageQuota } from '../types/subscription';
 import { logger } from '../lib/logger';
-import { AUTH_BEFORE_LOGOUT_EVENT, clearAuthStorage, getApiBase, resolveOwnedAuthSession, tryRefreshToken as tryRefreshTokenSingleFlight } from '../lib/apiClient';
+import { AUTH_BEFORE_LOGOUT_EVENT, clearApiEtagCache, clearAuthStorage, getApiBase, resolveOwnedAuthSession, tryRefreshToken as tryRefreshTokenSingleFlight } from '../lib/apiClient';
+import { clearPreloadedFileCache } from '../lib/preloadedFileCache';
+import { clearThinkingBlockCache } from '../lib/thinkingBlockCache';
 import { identifyUser, resetAnalytics, trackEvent } from '../lib/analytics';
 import { getEntrySource } from '../lib/entrySource';
 import { getAcquisition } from '../lib/acquisition';
@@ -76,6 +78,9 @@ export const AuthIdentityQueryBoundary: React.FC<{ children: ReactNode }> = ({ c
     // removal also detaches non-cooperative in-flight requests from the cache.
     void queryClient.cancelQueries();
     queryClient.removeQueries();
+    clearApiEtagCache();
+    clearPreloadedFileCache();
+    clearThinkingBlockCache();
     clearKnownProjectTrees();
     setClearedIdentity(identity);
   }, [clearedIdentity, identity, queryClient]);
@@ -130,6 +135,9 @@ const CACHE_KEYS = {
 // Helper to clear auth state (including cache)
 const clearAuthState = (setUser: (user: User | null) => void, reason = 'auth_state_cleared') => {
   clearAuthStorage(reason);
+  clearApiEtagCache();
+  clearPreloadedFileCache();
+  clearThinkingBlockCache();
   clearKnownProjectTrees();
   // Queued funnel events belong to the account that is signing out.
   clearPendingUpgradeFunnelEvents();
@@ -429,6 +437,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     const onLogout = () => {
       logger.log('[Auth] Logout event received');
       authGenerationRef.current += 1;
+      clearApiEtagCache();
+      clearPreloadedFileCache();
+      clearThinkingBlockCache();
       clearAuthSessionUserSnapshot();
       clearWorkbenchSwrCache();
       clearKnownProjectTrees();

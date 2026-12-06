@@ -28,12 +28,17 @@
  * />
  */
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Loader2 } from "lucide-react";
 import { LazyMarkdown } from "./LazyMarkdown";
 import { AnimatedCollapse } from "./ui/AnimatedCollapse";
 import { sanitizeThinkingForDisplay } from "../lib/thinkingDisplay";
+import {
+  fetchMessageThinkingBlocks,
+  getCachedMessageThinkingBlocks,
+  type ChatMessageThinkingBlock,
+} from "../lib/chatApi";
 
 /**
  * Props for the ThinkingContent component.
@@ -44,7 +49,7 @@ interface ThinkingContentProps {
   /**
    * The thinking/reasoning content to display.
    * Rendered as Markdown with GFM support.
-   * If empty or whitespace-only, the component returns null.
+   * If empty or whitespace-only and `hasContent` is not true, the component returns null.
    */
   content: string;
 
@@ -54,6 +59,45 @@ interface ThinkingContentProps {
    * @default false
    */
   isStreaming?: boolean;
+
+  /**
+   * True when historical thinking content was omitted from initial history load
+   * (`include_thinking=false`) and should be fetched lazily on expand.
+   */
+  hasContent?: boolean;
+
+  /** Optional character count reported by backend `char_count`. */
+  thinkingCharCount?: number;
+
+  /** Backend message ID used to fetch lazy thinking blocks on expand. */
+  messageId?: string;
+
+  /** 0-based index of this thinking block within the assistant message. */
+  blockIndex?: number;
+
+  /** Optional block ID for matching backend thinking_blocks entries. */
+  blockId?: string;
+}
+
+function resolveThinkingBlockContent(
+  blocks: ChatMessageThinkingBlock[],
+  blockIndex?: number,
+  blockId?: string,
+): string {
+  if (blocks.length === 0) return "";
+  if (blockId) {
+    const byId = blocks.find((b) => b.id && b.id === blockId);
+    if (byId) return byId.content;
+  }
+  if (typeof blockIndex === "number") {
+    const byIndex = blocks.find((b) => b.index === blockIndex);
+    if (byIndex) return byIndex.content;
+    if (blockIndex >= 0 && blockIndex < blocks.length) {
+      return blocks[blockIndex].content;
+    }
+  }
+  if (blocks.length === 1) return blocks[0].content;
+  return blocks.map((b) => b.content).filter(Boolean).join("\n\n");
 }
 
 /**
@@ -202,17 +246,65 @@ function extractThinkingPreview(displayContent: string): string {
  * @param {boolean} [props.isStreaming=false] - Whether AI is actively thinking
  * @returns {React.ReactElement | null} The thinking panel, or null if empty
  */
-export function ThinkingContent({ content, isStreaming = false }: ThinkingContentProps) {
-  const { t, i18n } = useTranslation('chat');
+export function ThinkingContent({
+  content,
+  isStreaming = false,
+  hasContent = false,
+  thinkingCharCount: _thinkingCharCount,
+  messageId,
+  blockIndex,
+  blockId,
+}: ThinkingContentProps) {
+  const { t, i18n } = useTranslation(['chat', 'common']);
+
+  const initialCachedContent = useMemo(() => {
+    if (content || !hasContent || !messageId) return "";
+    const cached = getCachedMessageThinkingBlocks(messageId);
+    return cached ? resolveThinkingBlockContent(cached, blockIndex, blockId) : "";
+  }, [content, hasContent, messageId, blockIndex, blockId]);
+
+  const [lazyContent, setLazyContent] = useState<string>(initialCachedContent);
+  const [lazyLoading, setLazyLoading] = useState(false);
+  const [lazyError, setLazyError] = useState(false);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const effectiveRawContent = content || lazyContent || initialCachedContent;
+  const isLazyDeferred = !effectiveRawContent && Boolean(hasContent) && !isStreaming;
 
   // Collapsed unless the author previously chose to expand it.
+  // Historical lazy-deferred blocks always start collapsed so loading 50 rows never triggers eager fetches.
   // Note: Hooks must be called unconditionally before any early returns
-  const [isExpanded, setIsExpanded] = useState(readStoredExpanded);
+  const [isExpanded, setIsExpanded] = useState(() => (isLazyDeferred ? false : readStoredExpanded()));
   // Snapshot of the last expanded text so AnimatedCollapse's 160ms close transition
   // does not flash blank before unmounting.
   const [closingDisplayContent, setClosingDisplayContent] = useState("");
 
-  const rawContent = content ?? "";
+  const rawContent = effectiveRawContent;
+
+  const loadLazyThinking = useCallback(async () => {
+    if (!messageId) return;
+    setLazyLoading(true);
+    setLazyError(false);
+    try {
+      const blocks = await fetchMessageThinkingBlocks(messageId);
+      if (!mountedRef.current) return;
+      const resolved = resolveThinkingBlockContent(blocks, blockIndex, blockId);
+      setLazyContent(resolved);
+    } catch {
+      if (!mountedRef.current) return;
+      setLazyError(true);
+    } finally {
+      if (mountedRef.current) {
+        setLazyLoading(false);
+      }
+    }
+  }, [messageId, blockIndex, blockId]);
 
   // When collapsed, sanitize only a bounded line-aligned tail window (O(1) on 200k+ streams).
   // Full sanitization runs only when expanded, or as a fallback if the tail sanitized empty on long text.
@@ -228,21 +320,25 @@ export function ThinkingContent({ content, isStreaming = false }: ThinkingConten
 
   // Persist only explicit toggles; mounting never writes, so the default stays collapsed.
   const handleToggle = useCallback(() => {
+    const nextExpanded = !isExpanded;
     if (isExpanded) {
       setClosingDisplayContent(fullDisplayContent);
     }
-    setIsExpanded((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem(STORAGE_KEY, String(next));
-      } catch {
-        // Ignore localStorage errors
-      }
-      return next;
-    });
-  }, [isExpanded, fullDisplayContent]);
+    setIsExpanded(nextExpanded);
+    try {
+      localStorage.setItem(STORAGE_KEY, String(nextExpanded));
+    } catch {
+      // Ignore localStorage errors
+    }
+    if (nextExpanded && !rawContent && hasContent && messageId && !lazyLoading) {
+      void loadLazyThinking();
+    }
+  }, [isExpanded, fullDisplayContent, rawContent, hasContent, messageId, lazyLoading, loadLazyThinking]);
 
   const hasDisplayableContent = useMemo(() => {
+    if (hasContent && !rawContent) {
+      return true;
+    }
     if (isExpanded) {
       return fullDisplayContent.trim().length > 0;
     }
@@ -253,7 +349,7 @@ export function ThinkingContent({ content, isStreaming = false }: ThinkingConten
       return sanitizeThinkingForDisplay(rawContent, (key) => t(key)).trim().length > 0;
     }
     return false;
-  }, [isExpanded, fullDisplayContent, collapsedTailDisplay, rawContent, t]);
+  }, [hasContent, rawContent, isExpanded, fullDisplayContent, collapsedTailDisplay, t]);
 
   const activeLanguage = (i18n?.resolvedLanguage || i18n?.language || "").trim().toLowerCase();
   const isNonChineseUi = Boolean(activeLanguage) && !activeLanguage.startsWith("zh");
@@ -323,9 +419,35 @@ export function ThinkingContent({ content, isStreaming = false }: ThinkingConten
       {/* Content */}
       <AnimatedCollapse open={isExpanded} fast>
         <div className="mt-1.5 pl-3 border-l border-[hsl(var(--separator-color))] py-0.5">
-          <div className="prose prose-xs max-w-none text-[hsl(var(--text-secondary))]">
-            <LazyMarkdown>{expandedMarkdownContent}</LazyMarkdown>
-          </div>
+          {lazyLoading ? (
+            <div
+              data-testid="thinking-lazy-loading"
+              className="inline-flex items-center gap-1.5 py-1 text-xs text-[hsl(var(--text-tertiary))]"
+            >
+              <Loader2 size={12} aria-hidden="true" className="shrink-0 animate-spin motion-reduce:animate-none" />
+              <span>{t('common:loading')}</span>
+            </div>
+          ) : lazyError ? (
+            <div
+              data-testid="thinking-lazy-error"
+              className="inline-flex items-center gap-2 py-1 text-xs text-[hsl(var(--text-secondary))]"
+            >
+              <span>{t('common:error')}</span>
+              {messageId && (
+                <button
+                  type="button"
+                  onClick={() => { void loadLazyThinking(); }}
+                  className="text-[hsl(var(--accent-primary))] hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[hsl(var(--accent-primary))] rounded px-1"
+                >
+                  {t('common:retry')}
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="prose prose-xs max-w-none text-[hsl(var(--text-secondary))]">
+              <LazyMarkdown>{expandedMarkdownContent}</LazyMarkdown>
+            </div>
+          )}
         </div>
       </AnimatedCollapse>
     </div>

@@ -30,8 +30,10 @@ from dataclasses import dataclass
 from typing import Any
 
 from config import agent_runtime
+from services.infra import redis_client as _redis_client_mod
 from services.infra.redis_client import (
     agent_wire_prefix_cache_key,
+    get_binary_redis_client,
     get_redis_client,
 )
 from utils.logger import get_logger, log_with_context
@@ -39,10 +41,15 @@ from utils.logger import get_logger, log_with_context
 logger = get_logger(__name__)
 
 WIRE_PREFIX_CACHE_SCHEMA_VERSION = 1
-# ASCII-safe prefix for gzip+base64 payloads stored via the global decode_responses=True
-# Redis pool. Legacy plain-JSON entries (starting with "{") remain readable during rollout.
+# Binary raw-gzip prefix written via the decode_responses=False Redis client (zero Base64 overhead).
+WIRE_PREFIX_CACHE_BINARY_GZIP_PREFIX = b"zsgz2:"
+# Legacy ASCII-safe gzip+base64 prefix kept readable during rolling deploys and for text-mode test fakes.
 WIRE_PREFIX_CACHE_GZIP_PREFIX = "zsgz1:"
+_WIRE_PREFIX_CACHE_GZIP_PREFIX_BYTES = WIRE_PREFIX_CACHE_GZIP_PREFIX.encode("ascii")
 _WIRE_PREFIX_CACHE_GZIP_LEVEL = 6
+
+_DEFAULT_TEXT_REDIS_GETTER = _redis_client_mod.get_redis_client
+_DEFAULT_BINARY_REDIS_GETTER = _redis_client_mod.get_binary_redis_client
 
 _REDIS_RETRY_AFTER_S = 30.0
 _redis_down_until = 0.0
@@ -170,54 +177,114 @@ def is_well_formed_wire_prefix(items: Any) -> bool:
     return last.get("role") == "assistant" and last.get("type") in (None, "message")
 
 
-def _encode_wire_prefix_payload(envelope: dict[str, Any]) -> tuple[str, int, int]:
-    """Serialize and gzip+base64 compress the wire-prefix envelope for decode_responses=True Redis.
+def _client_is_binary(client: Any, *, default: bool) -> bool:
+    """Infer whether ``client`` stores/returns raw ``bytes`` (``decode_responses=False``)."""
+    pool = getattr(client, "connection_pool", None)
+    conn_kwargs = getattr(pool, "connection_kwargs", None)
+    if isinstance(conn_kwargs, dict) and "decode_responses" in conn_kwargs:
+        return not bool(conn_kwargs["decode_responses"])
+    decode_attr = getattr(client, "decode_responses", None)
+    if isinstance(decode_attr, bool):
+        return not decode_attr
+    return default
 
-    Returns ``(encoded_str, stored_bytes, raw_bytes)``.
+
+def _resolve_redis_client() -> tuple[Any, bool]:
+    """Return ``(client, is_binary)`` for wire-prefix cache operations.
+
+    Uses ``get_binary_redis_client()`` (``decode_responses=False``) in production so payloads
+    are stored as raw ``b"zsgz2:" + gzip_bytes`` without Base64 expansion. When a test
+    explicitly monkeypatches only the legacy ``get_redis_client`` hook with a text-mode fake,
+    gracefully honor that fake so existing unit tests continue to work unmodified.
+    """
+    if get_binary_redis_client is not _DEFAULT_BINARY_REDIS_GETTER:
+        client = get_binary_redis_client()
+        return client, _client_is_binary(client, default=True)
+    if _redis_client_mod.get_binary_redis_client is not _DEFAULT_BINARY_REDIS_GETTER:
+        client = _redis_client_mod.get_binary_redis_client()
+        return client, _client_is_binary(client, default=True)
+    if get_redis_client is not _DEFAULT_TEXT_REDIS_GETTER:
+        client = get_redis_client()
+        return client, _client_is_binary(client, default=False)
+    if _redis_client_mod.get_redis_client is not _DEFAULT_TEXT_REDIS_GETTER:
+        client = _redis_client_mod.get_redis_client()
+        return client, _client_is_binary(client, default=False)
+    client = get_binary_redis_client()
+    return client, _client_is_binary(client, default=True)
+
+
+def _encode_wire_prefix_payload(
+    envelope: dict[str, Any],
+    *,
+    binary: bool = True,
+) -> tuple[bytes | str, int, int]:
+    """Serialize and gzip-compress the wire-prefix envelope.
+
+    When ``binary=True`` (default production path), emits raw ``b"zsgz2:" + gzip_bytes``
+    avoiding Base64's +33% Redis RAM & egress overhead. When ``binary=False`` (text-mode
+    clients), emits legacy ``"zsgz1:" + base64(gzip_bytes)``.
+
+    Returns ``(encoded_payload, stored_bytes, raw_bytes)``.
     """
     serialized = json.dumps(envelope, ensure_ascii=False, separators=(",", ":"))
     raw_bytes = serialized.encode("utf-8")
     compressed = gzip.compress(raw_bytes, compresslevel=_WIRE_PREFIX_CACHE_GZIP_LEVEL)
-    encoded = WIRE_PREFIX_CACHE_GZIP_PREFIX + base64.b64encode(compressed).decode("ascii")
-    return encoded, len(encoded), len(raw_bytes)
+    if binary:
+        encoded_bytes = WIRE_PREFIX_CACHE_BINARY_GZIP_PREFIX + compressed
+        return encoded_bytes, len(encoded_bytes), len(raw_bytes)
+    encoded_str = WIRE_PREFIX_CACHE_GZIP_PREFIX + base64.b64encode(compressed).decode("ascii")
+    return encoded_str, len(encoded_str), len(raw_bytes)
 
 
 def _decode_wire_prefix_payload(raw: Any) -> tuple[str, int] | None:
-    """Decode either compressed (``zsgz1:`` / raw gzip bytes) or legacy plain-JSON Redis values.
+    """Decode binary ``zsgz2:``, legacy Base64 ``zsgz1:``, raw gzip bytes, or legacy plain-JSON values.
 
     Returns ``(json_text, stored_bytes)`` or ``None`` if empty or corrupted.
     """
-    if isinstance(raw, bytes):
-        if not raw:
+    if isinstance(raw, (bytes, bytearray, memoryview)):
+        raw_bytes = bytes(raw)
+        if not raw_bytes:
             return None
-        stored_bytes = len(raw)
-        if raw.startswith(b"\x1f\x8b"):
+        stored_bytes = len(raw_bytes)
+        if raw_bytes.startswith(WIRE_PREFIX_CACHE_BINARY_GZIP_PREFIX):
+            compressed = raw_bytes[len(WIRE_PREFIX_CACHE_BINARY_GZIP_PREFIX) :]
             try:
-                return gzip.decompress(raw).decode("utf-8"), stored_bytes
+                return gzip.decompress(compressed).decode("utf-8"), stored_bytes
+            except (OSError, EOFError, zlib.error, UnicodeDecodeError):
+                return None
+        if raw_bytes.startswith(_WIRE_PREFIX_CACHE_GZIP_PREFIX_BYTES):
+            b64_payload = raw_bytes[len(_WIRE_PREFIX_CACHE_GZIP_PREFIX_BYTES) :]
+            try:
+                compressed = base64.b64decode(b64_payload, validate=True)
+                json_text = gzip.decompress(compressed).decode("utf-8")
+            except (ValueError, OSError, EOFError, zlib.error, UnicodeDecodeError):
+                return None
+            return json_text, stored_bytes
+        if raw_bytes.startswith(b"\x1f\x8b"):
+            try:
+                return gzip.decompress(raw_bytes).decode("utf-8"), stored_bytes
             except (OSError, EOFError, zlib.error, UnicodeDecodeError):
                 return None
         try:
-            raw_str = raw.decode("utf-8")
+            return raw_bytes.decode("utf-8"), stored_bytes
         except UnicodeDecodeError:
             return None
-    elif isinstance(raw, str):
+
+    if isinstance(raw, str):
         if not raw:
             return None
-        raw_str = raw
-        stored_bytes = len(raw_str.encode("utf-8"))
-    else:
-        return None
+        stored_bytes = len(raw.encode("utf-8"))
+        if raw.startswith(WIRE_PREFIX_CACHE_GZIP_PREFIX):
+            b64_payload = raw[len(WIRE_PREFIX_CACHE_GZIP_PREFIX) :]
+            try:
+                compressed = base64.b64decode(b64_payload, validate=True)
+                json_text = gzip.decompress(compressed).decode("utf-8")
+            except (ValueError, OSError, EOFError, zlib.error, UnicodeDecodeError):
+                return None
+            return json_text, stored_bytes
+        return raw, stored_bytes
 
-    if raw_str.startswith(WIRE_PREFIX_CACHE_GZIP_PREFIX):
-        b64_payload = raw_str[len(WIRE_PREFIX_CACHE_GZIP_PREFIX) :]
-        try:
-            compressed = base64.b64decode(b64_payload, validate=True)
-            json_text = gzip.decompress(compressed).decode("utf-8")
-        except (ValueError, OSError, EOFError, zlib.error, UnicodeDecodeError):
-            return None
-        return json_text, stored_bytes
-
-    return raw_str, stored_bytes
+    return None
 
 
 def load_wire_prefix_entry(
@@ -247,7 +314,8 @@ def load_wire_prefix_entry(
         return None
 
     try:
-        raw = get_redis_client().get(wire_prefix_cache_key(session_id))
+        client, _ = _resolve_redis_client()
+        raw = client.get(wire_prefix_cache_key(session_id))
     except Exception as exc:  # noqa: BLE001 - fail open to DB history replay
         _mark_redis_down("get", session_id, exc)
         return None
@@ -431,7 +499,15 @@ def store_wire_prefix(
     if isinstance(context_fingerprints, dict) and context_fingerprints:
         envelope["context_fingerprints"] = context_fingerprints
     try:
-        encoded, payload_bytes, raw_bytes = _encode_wire_prefix_payload(envelope)
+        client, use_binary = _resolve_redis_client()
+    except Exception as exc:  # noqa: BLE001 - fail open
+        _mark_redis_down("setex", session_id, exc)
+        return False
+
+    try:
+        encoded, payload_bytes, raw_bytes = _encode_wire_prefix_payload(
+            envelope, binary=use_binary
+        )
     except (TypeError, ValueError) as exc:
         log_with_context(
             logger,
@@ -460,7 +536,7 @@ def store_wire_prefix(
         return False
 
     try:
-        get_redis_client().setex(wire_prefix_cache_key(session_id), ttl, encoded)
+        client.setex(wire_prefix_cache_key(session_id), ttl, encoded)
     except Exception as exc:  # noqa: BLE001 - fail open
         _mark_redis_down("setex", session_id, exc)
         return False
@@ -485,7 +561,8 @@ def invalidate_wire_prefix(session_id: str | None) -> bool:
     if not session_id or not _redis_available():
         return False
     try:
-        get_redis_client().delete(wire_prefix_cache_key(session_id))
+        client, _ = _resolve_redis_client()
+        client.delete(wire_prefix_cache_key(session_id))
         return True
     except Exception as exc:  # noqa: BLE001 - fail open
         _mark_redis_down("delete", session_id, exc)

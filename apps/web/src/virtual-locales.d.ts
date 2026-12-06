@@ -8,6 +8,11 @@ declare module 'virtual:zenstory-locale-*-admin' {
   export default resource;
 }
 
+declare module 'virtual:zenstory-locale-*-auth' {
+  const resource: import('i18next').ResourceKey;
+  export default resource;
+}
+
 declare module 'virtual:zenstory-locale-*-chat' {
   const resource: import('i18next').ResourceKey;
   export default resource;

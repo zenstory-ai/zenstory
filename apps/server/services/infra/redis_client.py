@@ -34,6 +34,13 @@ _REDIS_POOL_KWARGS: dict[str, Any] = {
     "health_check_interval": REDIS_HEALTH_CHECK_INTERVAL,
 }
 
+_BINARY_REDIS_POOL_KWARGS: dict[str, Any] = {
+    "decode_responses": False,
+    "socket_connect_timeout": REDIS_SOCKET_CONNECT_TIMEOUT,
+    "socket_timeout": REDIS_SOCKET_TIMEOUT,
+    "health_check_interval": REDIS_HEALTH_CHECK_INTERVAL,
+}
+
 # Create Redis connection pool
 redis_pool = redis.ConnectionPool.from_url(
     REDIS_URL,
@@ -41,6 +48,11 @@ redis_pool = redis.ConnectionPool.from_url(
 )
 _redis_client_lock = threading.Lock()
 _redis_client: redis.Redis | None = None
+
+# Lazily created binary Redis connection pool (decode_responses=False) for raw-byte caches.
+binary_redis_pool: redis.ConnectionPool | None = None
+_binary_redis_client_lock = threading.Lock()
+_binary_redis_client: redis.Redis | None = None
 
 
 def get_redis_client() -> redis.Redis:
@@ -59,6 +71,31 @@ def get_redis_client() -> redis.Redis:
         if _redis_client is None or _redis_client.connection_pool is not current_pool:
             _redis_client = redis.Redis(connection_pool=current_pool)
         return _redis_client
+
+
+def get_binary_redis_client() -> redis.Redis:
+    """
+    Get a thread-safe lazy shared binary Redis client (``decode_responses=False``).
+
+    Shares the exact same ``REDIS_URL``, socket timeouts, and health-check interval
+    as ``get_redis_client()``. Rebuilds automatically if ``binary_redis_pool`` is
+    replaced (e.g. in tests).
+    """
+    global binary_redis_pool, _binary_redis_client
+    current_pool = binary_redis_pool
+    client = _binary_redis_client
+    if client is not None and current_pool is not None and client.connection_pool is current_pool:
+        return client
+    with _binary_redis_client_lock:
+        if binary_redis_pool is None:
+            binary_redis_pool = redis.ConnectionPool.from_url(
+                REDIS_URL,
+                **_BINARY_REDIS_POOL_KWARGS,
+            )
+        current_pool = binary_redis_pool
+        if _binary_redis_client is None or _binary_redis_client.connection_pool is not current_pool:
+            _binary_redis_client = redis.Redis(connection_pool=current_pool)
+        return _binary_redis_client
 
 
 def store_verification_code(email: str, code: str, ttl: int = 300) -> bool:

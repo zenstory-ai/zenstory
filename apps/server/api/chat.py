@@ -7,12 +7,13 @@ Provides FastAPI router for chat session management:
 - DELETE /api/v1/chat/session/{project_id} - Clear session
 """
 
+import json
 from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Header, Query
+from fastapi import APIRouter, Depends, Header, Query, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, desc, exists, literal
+from sqlalchemy import and_, delete, desc, exists, literal, or_
 from sqlalchemy.orm import load_only
 from sqlmodel import Session, col, func, select
 
@@ -93,6 +94,21 @@ class MessageFeedbackResponse(BaseModel):
     message_id: str
     feedback: MessageFeedback
     updated_at: datetime
+
+
+class ThinkingBlockResponse(BaseModel):
+    """Single thinking_content block extracted from display_events."""
+
+    index: int
+    id: str | None = None
+    content: str
+
+
+class MessageThinkingResponse(BaseModel):
+    """Lazy-loaded thinking_content blocks for one chat message."""
+
+    message_id: str
+    thinking_blocks: list[ThinkingBlockResponse]
 
 
 # ==================== Endpoints ====================
@@ -251,6 +267,52 @@ def serialize_chat_session(chat_session: ChatSession) -> SessionResponse:
     )
 
 
+def _resolve_session_message_anchor(
+    session: Session,
+    *,
+    chat_session_id: str,
+    anchor_id: str,
+    has_archive: bool,
+) -> tuple[datetime, str] | None:
+    """Resolve ``(created_at, id)`` for a cursor anchor within ``chat_session_id``."""
+    hot_row = session.exec(
+        select(ChatMessage.created_at, ChatMessage.id)
+        .where(
+            ChatMessage.session_id == chat_session_id,
+            ChatMessage.id == anchor_id,
+        )
+        .limit(1)
+    ).first()
+    if hot_row is not None:
+        return hot_row[0], hot_row[1]
+    if has_archive:
+        cold_row = session.exec(
+            select(ChatMessageArchive.created_at, ChatMessageArchive.id)
+            .where(
+                ChatMessageArchive.session_id == chat_session_id,
+                ChatMessageArchive.id == anchor_id,
+            )
+            .limit(1)
+        ).first()
+        if cold_row is not None:
+            return cold_row[0], cold_row[1]
+    return None
+
+
+def _before_cursor_clause(model: type[ChatMessage] | type[ChatMessageArchive], anchor_ts: datetime, anchor_id: str):
+    return or_(
+        col(model.created_at) < anchor_ts,
+        and_(col(model.created_at) == anchor_ts, col(model.id) < anchor_id),
+    )
+
+
+def _after_cursor_clause(model: type[ChatMessage] | type[ChatMessageArchive], anchor_ts: datetime, anchor_id: str):
+    return or_(
+        col(model.created_at) > anchor_ts,
+        and_(col(model.created_at) == anchor_ts, col(model.id) > anchor_id),
+    )
+
+
 def load_active_session_recent_messages(
     session: Session,
     *,
@@ -258,13 +320,21 @@ def load_active_session_recent_messages(
     user_id: str,
     limit: int,
     message_id: str | None = None,
+    before_id: str | None = None,
+    after_id: str | None = None,
+    include_thinking: bool = True,
 ) -> tuple[SessionResponse | None, list[MessageResponse], bool]:
-    """Read active session metadata and latest slimmed messages across hot + cold tables.
+    """Read active session metadata and slimmed messages across hot + cold tables.
 
-    Fetches up to ``limit + 1`` rows (probing ``chat_message_archive`` via an index-only
-    watermark whenever needed) so callers know accurately whether older messages exist —
-    including the exact boundary where ``len(hot) == limit`` and older rows live in
-    ``chat_message_archive`` as well as interleaved hot/cold windows.
+    Supports:
+    - Default (no cursor): latest ``limit`` messages in chronological order.
+    - ``message_id``: targeted single-message hydration in the active session.
+    - ``before_id``: up to ``limit`` messages strictly older than ``(created_at, id)``
+      in chronological order with accurate ``has_more``.
+    - ``after_id``: up to ``limit`` messages strictly newer than ``(created_at, id)``
+      in chronological order with accurate ``has_more``.
+    - Missing ``before_id`` / ``after_id`` anchor gracefully falls back to latest ``limit``.
+    - ``include_thinking=False``: projects ``thinking_content`` blocks to lightweight stubs.
     """
     active_sessions = _list_active_sessions(session, project_id, user_id)
     chat_session = active_sessions[0] if active_sessions else None
@@ -272,122 +342,218 @@ def load_active_session_recent_messages(
     if not chat_session:
         return None, [], False
 
+    has_archive = has_chat_message_archive_table(session.connection())
+
+    cursor_mode: Literal["latest", "before", "after"] = "latest"
+    anchor: tuple[datetime, str] | None = None
+    if message_id is None:
+        if before_id is not None:
+            anchor = _resolve_session_message_anchor(
+                session,
+                chat_session_id=chat_session.id,
+                anchor_id=before_id,
+                has_archive=has_archive,
+            )
+            if anchor is not None:
+                cursor_mode = "before"
+        elif after_id is not None:
+            anchor = _resolve_session_message_anchor(
+                session,
+                chat_session_id=chat_session.id,
+                anchor_id=after_id,
+                has_archive=has_archive,
+            )
+            if anchor is not None:
+                cursor_mode = "after"
+
     fetch_limit = 1 if message_id is not None else limit + 1
 
-    # Keep completion hydration scoped to the same ownership-checked active session.
-    stmt = (
-        select(ChatMessage)
-        .options(
-            load_only(
-                ChatMessage.id,
-                ChatMessage.session_id,
-                ChatMessage.role,
-                ChatMessage.content,
-                ChatMessage.tool_calls,
-                ChatMessage.message_metadata,
-                ChatMessage.created_at,
-            )
-        )
-        .where(ChatMessage.session_id == chat_session.id)
+    hot_load_cols = load_only(
+        ChatMessage.id,
+        ChatMessage.session_id,
+        ChatMessage.role,
+        ChatMessage.content,
+        ChatMessage.tool_calls,
+        ChatMessage.message_metadata,
+        ChatMessage.created_at,
     )
-    if message_id is not None:
-        stmt = stmt.where(ChatMessage.id == message_id)
-    stmt = stmt.order_by(ChatMessage.created_at.desc(), desc(ChatMessage.id)).limit(fetch_limit)
-    hot_messages: list[ChatMessage | ChatMessageArchive] = list(session.exec(stmt).all())
+    cold_load_cols = load_only(
+        ChatMessageArchive.id,
+        ChatMessageArchive.session_id,
+        ChatMessageArchive.role,
+        ChatMessageArchive.content,
+        ChatMessageArchive.tool_calls,
+        ChatMessageArchive.message_metadata,
+        ChatMessageArchive.created_at,
+    )
 
-    # Transparent cold-archive fallback:
-    # - For targeted `message_id`, fall back to cold only when absent from hot.
-    # - For recent windows, use a 1-row index-only watermark on (session_id, created_at, id)
-    #   so hot-only and strictly-newer hot windows avoid full-row cold fetches, while
-    #   interleaved hot/cold windows (e.g. older hot row skipped by FOR UPDATE SKIP LOCKED)
-    #   still merge up to `fetch_limit` cold rows so newer cold rows are never hidden.
-    has_more = message_id is None and len(hot_messages) > limit
-    messages: list[ChatMessage | ChatMessageArchive] = list(reversed(hot_messages[:limit]))
+    if cursor_mode == "after" and anchor is not None:
+        anchor_ts, anchor_id = anchor
+        hot_stmt = (
+            select(ChatMessage)
+            .options(hot_load_cols)
+            .where(
+                ChatMessage.session_id == chat_session.id,
+                _after_cursor_clause(ChatMessage, anchor_ts, anchor_id),
+            )
+            .order_by(col(ChatMessage.created_at).asc(), col(ChatMessage.id).asc())
+            .limit(fetch_limit)
+        )
+        hot_messages: list[ChatMessage | ChatMessageArchive] = list(session.exec(hot_stmt).all())
+        has_more = len(hot_messages) > limit
+        messages: list[ChatMessage | ChatMessageArchive] = hot_messages[:limit]
 
-    if has_chat_message_archive_table(session.connection()):
-        if message_id is not None:
-            if not hot_messages:
-                cold_stmt = (
-                    select(ChatMessageArchive)
-                    .options(
-                        load_only(
-                            ChatMessageArchive.id,
-                            ChatMessageArchive.session_id,
-                            ChatMessageArchive.role,
-                            ChatMessageArchive.content,
-                            ChatMessageArchive.tool_calls,
-                            ChatMessageArchive.message_metadata,
-                            ChatMessageArchive.created_at,
-                        )
-                    )
-                    .where(
-                        ChatMessageArchive.session_id == chat_session.id,
-                        ChatMessageArchive.id == message_id,
-                    )
-                    .limit(1)
-                )
-                cold_messages = list(session.exec(cold_stmt).all())
-                messages = cold_messages
-                has_more = False
-        else:
-            watermark_row = session.exec(
+        if has_archive:
+            cold_after_clause = _after_cursor_clause(ChatMessageArchive, anchor_ts, anchor_id)
+            cold_min_row = session.exec(
                 select(ChatMessageArchive.created_at, ChatMessageArchive.id)
-                .where(ChatMessageArchive.session_id == chat_session.id)
-                .order_by(ChatMessageArchive.created_at.desc(), desc(ChatMessageArchive.id))
+                .where(
+                    ChatMessageArchive.session_id == chat_session.id,
+                    cold_after_clause,
+                )
+                .order_by(col(ChatMessageArchive.created_at).asc(), col(ChatMessageArchive.id).asc())
                 .limit(1)
             ).first()
-            if watermark_row is not None:
-                cold_watermark = (watermark_row[0], watermark_row[1])
+            if cold_min_row is not None:
+                cold_min_key = (cold_min_row[0], cold_min_row[1])
                 hot_ids = [msg.id for msg in hot_messages]
-                oldest_hot_key = (
+                newest_hot_key = (
                     (hot_messages[-1].created_at, hot_messages[-1].id) if hot_messages else None
                 )
-                interleaved = oldest_hot_key is not None and cold_watermark > oldest_hot_key
+                interleaved = newest_hot_key is not None and cold_min_key < newest_hot_key
 
                 if len(hot_messages) == limit and not interleaved:
-                    # Exact hot == limit boundary with all cold rows <= oldest hot row:
-                    # hot already holds the newest `limit` messages, so an index-only check
-                    # suffices to prove whether any distinct older cold row exists (`has_more`).
-                    older_cold_stmt = select(ChatMessageArchive.id).where(
-                        ChatMessageArchive.session_id == chat_session.id
+                    newer_cold_stmt = select(ChatMessageArchive.id).where(
+                        ChatMessageArchive.session_id == chat_session.id,
+                        cold_after_clause,
                     )
                     if hot_ids:
-                        older_cold_stmt = older_cold_stmt.where(
+                        newer_cold_stmt = newer_cold_stmt.where(
                             col(ChatMessageArchive.id).notin_(hot_ids)
                         )
-                    has_more = session.exec(older_cold_stmt.limit(1)).first() is not None
+                    has_more = session.exec(newer_cold_stmt.limit(1)).first() is not None
                 elif len(hot_messages) < limit or interleaved:
                     cold_stmt = (
                         select(ChatMessageArchive)
-                        .options(
-                            load_only(
-                                ChatMessageArchive.id,
-                                ChatMessageArchive.session_id,
-                                ChatMessageArchive.role,
-                                ChatMessageArchive.content,
-                                ChatMessageArchive.tool_calls,
-                                ChatMessageArchive.message_metadata,
-                                ChatMessageArchive.created_at,
-                            )
+                        .options(cold_load_cols)
+                        .where(
+                            ChatMessageArchive.session_id == chat_session.id,
+                            cold_after_clause,
                         )
-                        .where(ChatMessageArchive.session_id == chat_session.id)
                     )
                     if hot_ids:
                         cold_stmt = cold_stmt.where(col(ChatMessageArchive.id).notin_(hot_ids))
                     cold_stmt = cold_stmt.order_by(
-                        ChatMessageArchive.created_at.desc(), desc(ChatMessageArchive.id)
+                        col(ChatMessageArchive.created_at).asc(),
+                        col(ChatMessageArchive.id).asc(),
                     ).limit(fetch_limit)
                     cold_messages = list(session.exec(cold_stmt).all())
                     if cold_messages:
                         by_id: dict[str, ChatMessage | ChatMessageArchive] = {
                             msg.id: msg for msg in cold_messages
                         }
-                        # Prefer hot row when an ID temporarily exists in both tables during archival.
                         for msg in hot_messages:
                             by_id[msg.id] = msg
                         merged_asc = sorted(by_id.values(), key=lambda msg: (msg.created_at, msg.id))
                         has_more = len(merged_asc) > limit
-                        messages = merged_asc[-limit:]
+                        messages = merged_asc[:limit]
+    else:
+        # Keep completion hydration / latest / before_id scoped to the active session.
+        stmt = (
+            select(ChatMessage)
+            .options(hot_load_cols)
+            .where(ChatMessage.session_id == chat_session.id)
+        )
+        if message_id is not None:
+            stmt = stmt.where(ChatMessage.id == message_id)
+        elif cursor_mode == "before" and anchor is not None:
+            stmt = stmt.where(_before_cursor_clause(ChatMessage, anchor[0], anchor[1]))
+        stmt = stmt.order_by(ChatMessage.created_at.desc(), desc(ChatMessage.id)).limit(fetch_limit)
+        hot_messages = list(session.exec(stmt).all())
+
+        # Transparent cold-archive fallback:
+        # - For targeted `message_id`, fall back to cold only when absent from hot.
+        # - For recent / before_id windows, use a 1-row index-only watermark on
+        #   (session_id, created_at, id) so hot-only and strictly-newer hot windows avoid
+        #   full-row cold fetches while interleaved windows still merge cold rows.
+        has_more = message_id is None and len(hot_messages) > limit
+        messages = list(reversed(hot_messages[:limit]))
+
+        if has_archive:
+            if message_id is not None:
+                if not hot_messages:
+                    cold_stmt = (
+                        select(ChatMessageArchive)
+                        .options(cold_load_cols)
+                        .where(
+                            ChatMessageArchive.session_id == chat_session.id,
+                            ChatMessageArchive.id == message_id,
+                        )
+                        .limit(1)
+                    )
+                    cold_messages = list(session.exec(cold_stmt).all())
+                    messages = cold_messages
+                    has_more = False
+            else:
+                cold_before_clause = (
+                    _before_cursor_clause(ChatMessageArchive, anchor[0], anchor[1])
+                    if cursor_mode == "before" and anchor is not None
+                    else None
+                )
+                watermark_stmt = select(ChatMessageArchive.created_at, ChatMessageArchive.id).where(
+                    ChatMessageArchive.session_id == chat_session.id
+                )
+                if cold_before_clause is not None:
+                    watermark_stmt = watermark_stmt.where(cold_before_clause)
+                watermark_row = session.exec(
+                    watermark_stmt.order_by(
+                        ChatMessageArchive.created_at.desc(), desc(ChatMessageArchive.id)
+                    ).limit(1)
+                ).first()
+                if watermark_row is not None:
+                    cold_watermark = (watermark_row[0], watermark_row[1])
+                    hot_ids = [msg.id for msg in hot_messages]
+                    oldest_hot_key = (
+                        (hot_messages[-1].created_at, hot_messages[-1].id) if hot_messages else None
+                    )
+                    interleaved = oldest_hot_key is not None and cold_watermark > oldest_hot_key
+
+                    if len(hot_messages) == limit and not interleaved:
+                        older_cold_stmt = select(ChatMessageArchive.id).where(
+                            ChatMessageArchive.session_id == chat_session.id
+                        )
+                        if cold_before_clause is not None:
+                            older_cold_stmt = older_cold_stmt.where(cold_before_clause)
+                        if hot_ids:
+                            older_cold_stmt = older_cold_stmt.where(
+                                col(ChatMessageArchive.id).notin_(hot_ids)
+                            )
+                        has_more = session.exec(older_cold_stmt.limit(1)).first() is not None
+                    elif len(hot_messages) < limit or interleaved:
+                        cold_stmt = (
+                            select(ChatMessageArchive)
+                            .options(cold_load_cols)
+                            .where(ChatMessageArchive.session_id == chat_session.id)
+                        )
+                        if cold_before_clause is not None:
+                            cold_stmt = cold_stmt.where(cold_before_clause)
+                        if hot_ids:
+                            cold_stmt = cold_stmt.where(col(ChatMessageArchive.id).notin_(hot_ids))
+                        cold_stmt = cold_stmt.order_by(
+                            ChatMessageArchive.created_at.desc(), desc(ChatMessageArchive.id)
+                        ).limit(fetch_limit)
+                        cold_messages = list(session.exec(cold_stmt).all())
+                        if cold_messages:
+                            by_id = {msg.id: msg for msg in cold_messages}
+                            # Prefer hot row when an ID temporarily exists in both tables during archival.
+                            for msg in hot_messages:
+                                by_id[msg.id] = msg
+                            merged_asc = sorted(
+                                by_id.values(), key=lambda msg: (msg.created_at, msg.id)
+                            )
+                            has_more = len(merged_asc) > limit
+                            messages = merged_asc[-limit:]
+
     serialized = [
         MessageResponse(
             id=msg.id,
@@ -395,7 +561,10 @@ def load_active_session_recent_messages(
             role=msg.role,
             content=msg.content,
             tool_calls=client_tool_calls(msg.tool_calls),
-            metadata=client_message_metadata(msg.message_metadata),
+            metadata=client_message_metadata(
+                msg.message_metadata,
+                include_thinking=include_thinking,
+            ),
             created_at=msg.created_at,
         )
         for msg in messages
@@ -406,25 +575,122 @@ def load_active_session_recent_messages(
 @router.get("/session/{project_id}/recent", response_model=list[MessageResponse])
 def get_recent_messages(
     project_id: str,
+    response: Response,
     limit: int = Query(20, ge=1, le=100),
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_active_user),
     message_id: Annotated[str | None, Query(min_length=1, max_length=128)] = None,
+    before_id: Annotated[str | None, Query(min_length=1, max_length=128)] = None,
+    after_id: Annotated[str | None, Query(min_length=1, max_length=128)] = None,
+    include_thinking: Annotated[
+        bool,
+        Query(description="Whether to include full thinking_content text in display_events (default: true)"),
+    ] = True,
 ):
-    """Get recent history, optionally one known message in the active session."""
+    """Get recent history, cursor-paginated slice, or one known message in the active session."""
     user_id = current_user.id
 
     # Check if project exists and is not deleted
     verify_project_access_sync(project_id, session, current_user)
 
-    _, serialized, _ = load_active_session_recent_messages(
+    _, serialized, has_more = load_active_session_recent_messages(
         session,
         project_id=project_id,
         user_id=user_id,
         limit=limit,
         message_id=message_id,
+        before_id=before_id,
+        after_id=after_id,
+        include_thinking=include_thinking,
     )
+    response.headers["X-Has-More"] = "true" if has_more else "false"
     return serialized
+
+
+@router.get("/messages/{message_id}/thinking", response_model=MessageThinkingResponse)
+def get_message_thinking(
+    message_id: str,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_active_user),
+):
+    """Lazy-load full thinking_content blocks for one chat message."""
+    message: ChatMessage | ChatMessageArchive | None = session.exec(
+        select(ChatMessage)
+        .options(
+            load_only(
+                ChatMessage.id,
+                ChatMessage.session_id,
+                ChatMessage.message_metadata,
+            )
+        )
+        .where(ChatMessage.id == message_id)
+        .limit(1)
+    ).first()
+    if message is None and has_chat_message_archive_table(session.connection()):
+        message = session.exec(
+            select(ChatMessageArchive)
+            .options(
+                load_only(
+                    ChatMessageArchive.id,
+                    ChatMessageArchive.session_id,
+                    ChatMessageArchive.message_metadata,
+                )
+            )
+            .where(ChatMessageArchive.id == message_id)
+            .limit(1)
+        ).first()
+    if message is None:
+        raise APIException(
+            error_code=ErrorCode.CHAT_MESSAGE_NOT_FOUND,
+            status_code=404,
+        )
+
+    chat_session = session.get(ChatSession, message.session_id)
+    if chat_session is None:
+        raise APIException(
+            error_code=ErrorCode.CHAT_MESSAGE_NOT_FOUND,
+            status_code=404,
+        )
+
+    project = session.get(Project, chat_session.project_id)
+    if (
+        project is None
+        or project.is_deleted
+        or (project.owner_id != current_user.id and not current_user.is_superuser)
+        or (chat_session.user_id != current_user.id and not current_user.is_superuser)
+    ):
+        raise APIException(
+            error_code=ErrorCode.CHAT_MESSAGE_NOT_FOUND,
+            status_code=404,
+        )
+
+    thinking_blocks: list[ThinkingBlockResponse] = []
+    if message.message_metadata:
+        try:
+            parsed = json.loads(message.message_metadata)
+        except ValueError:
+            parsed = None
+        display_events = parsed.get("display_events") if isinstance(parsed, dict) else None
+        if isinstance(display_events, list):
+            thinking_index = 0
+            for ev in display_events:
+                if isinstance(ev, dict) and ev.get("type") == "thinking_content":
+                    raw_content = ev.get("content", "")
+                    content = raw_content if isinstance(raw_content, str) else ""
+                    raw_id = ev.get("id")
+                    thinking_blocks.append(
+                        ThinkingBlockResponse(
+                            index=thinking_index,
+                            id=raw_id if isinstance(raw_id, str) else None,
+                            content=content,
+                        )
+                    )
+                    thinking_index += 1
+
+    return MessageThinkingResponse(
+        message_id=message.id,
+        thinking_blocks=thinking_blocks,
+    )
 
 
 @router.post("/messages/{message_id}/feedback", response_model=MessageFeedbackResponse)

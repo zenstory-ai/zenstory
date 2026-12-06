@@ -35,10 +35,16 @@ from agent.skills.package import (
     SkillPackageError,
     strip_nul_chars,
 )
-from config.datetime_utils import utcnow
+from config.datetime_utils import normalize_datetime_to_utc, utcnow
 from config.official_skill_translations import localized_skill_text
 from core.error_codes import ErrorCode
 from core.error_handler import APIException
+from core.http_etag import (
+    apply_conditional_headers,
+    build_not_modified_response,
+    if_none_match_matches,
+    weak_etag_from_hash,
+)
 from core.i18n import resolve_user_language
 from core.permissions import require_custom_skill_slot
 from database import get_session, session_scope
@@ -325,8 +331,48 @@ def _query_user_skill_sets(
 # ==================== Endpoints ====================
 
 
+def _build_skills_list_etag(
+    *,
+    user_id: str,
+    language: str,
+    include_instructions: bool,
+    search: str | None,
+    user_skills: list[UserSkill],
+    community_results: list[tuple[UserAddedSkill, PublicSkill]],
+    official_entries: list[tuple[PublicSkill, UserAddedSkill | None, str, str | None]],
+    user_resource_counts: dict[str, int],
+    public_resource_counts: dict[str, int],
+    share_statuses: dict[str, str],
+) -> str:
+    def _ts(dt: datetime | None) -> str:
+        return normalize_datetime_to_utc(dt).isoformat() if dt is not None else ""
+
+    parts: list[str] = [
+        f"skills:{user_id}:{language}:{int(include_instructions)}:{search or ''}"
+    ]
+    for db_skill in user_skills:
+        parts.append(
+            f"u:{db_skill.id}:{_ts(db_skill.updated_at)}:{int(db_skill.is_active)}:"
+            f"{user_resource_counts.get(db_skill.id, 0)}:{share_statuses.get(db_skill.id) or ''}"
+        )
+    for added, public in community_results:
+        parts.append(
+            f"c:{added.id}:{public.id}:{_ts(public.updated_at)}:"
+            f"{int(added.is_active)}:{added.custom_name or ''}:"
+            f"{public_resource_counts.get(public.id, 0)}"
+        )
+    for public, link, display_name, localized_desc in official_entries:
+        link_id = link.id if link is not None else ""
+        parts.append(
+            f"o:{link_id}:{public.id}:{_ts(public.updated_at)}:"
+            f"{display_name}:{localized_desc or ''}:{public_resource_counts.get(public.id, 0)}"
+        )
+    return weak_etag_from_hash("|".join(parts))
+
+
 @router.get("", response_model=SkillListResponse)
 def list_skills(
+    response: Response,
     search: str | None = None,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_active_user),
@@ -335,15 +381,18 @@ def list_skills(
         bool,
         Query(description="Whether to include full skill instructions in list items (default: true)"),
     ] = True,
-) -> SkillListResponse:
+    if_none_match: Annotated[str | None, Header(alias="If-None-Match")] = None,
+) -> SkillListResponse | Response:
     """List all skills for current user (custom + added community + active official)."""
+    # Defer instructions during conditional validation so 304 avoids reading TOAST instructions.
+    initial_include_instructions = include_instructions and not bool(if_none_match)
     user_skills, community_results, official_entries = _query_user_skill_sets(
         session,
         current_user.id,
         search,
         language,
         order_custom=True,
-        include_instructions=include_instructions,
+        include_instructions=initial_include_instructions,
     )
     user_resource_counts, public_resource_counts = skill_package_service.count_resources(
         session,
@@ -354,6 +403,52 @@ def list_skills(
         ),
     )
     share_statuses = skill_package_service.get_share_statuses(session, user_skills)
+
+    etag = _build_skills_list_etag(
+        user_id=current_user.id,
+        language=language,
+        include_instructions=include_instructions,
+        search=search,
+        user_skills=user_skills,
+        community_results=community_results,
+        official_entries=official_entries,
+        user_resource_counts=user_resource_counts,
+        public_resource_counts=public_resource_counts,
+        share_statuses=share_statuses,
+    )
+    if if_none_match_matches(if_none_match, etag):
+        return build_not_modified_response(etag)
+
+    if include_instructions and not initial_include_instructions:
+        user_skills, community_results, official_entries = _query_user_skill_sets(
+            session,
+            current_user.id,
+            search,
+            language,
+            order_custom=True,
+            include_instructions=True,
+        )
+        user_resource_counts, public_resource_counts = skill_package_service.count_resources(
+            session,
+            user_skill_ids=[db_skill.id for db_skill in user_skills],
+            public_skill_ids=(
+                [public.id for _added, public in community_results]
+                + [public.id for public, _link, _name, _desc in official_entries]
+            ),
+        )
+        share_statuses = skill_package_service.get_share_statuses(session, user_skills)
+        etag = _build_skills_list_etag(
+            user_id=current_user.id,
+            language=language,
+            include_instructions=include_instructions,
+            search=search,
+            user_skills=user_skills,
+            community_results=community_results,
+            official_entries=official_entries,
+            user_resource_counts=user_resource_counts,
+            public_resource_counts=public_resource_counts,
+            share_statuses=share_statuses,
+        )
 
     skills: list[SkillResponse] = [
         _build_user_skill_response(
@@ -388,6 +483,7 @@ def list_skills(
     )
 
     log_with_context(logger, 20, "Skills listed", user_id=current_user.id, count=len(skills))
+    apply_conditional_headers(response, etag)
     return SkillListResponse(skills=skills, total=len(skills))
 
 

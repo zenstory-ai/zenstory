@@ -5,15 +5,21 @@ Subscription API - User-facing subscription endpoints.
 import os
 import secrets
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlmodel import Session, func, select
 
 from config.datetime_utils import utcnow
 from core.error_codes import ErrorCode
 from core.error_handler import APIException
+from core.http_etag import (
+    apply_conditional_headers,
+    build_not_modified_response,
+    if_none_match_matches,
+    weak_etag_from_hash,
+)
 from database import get_session
 from middleware.rate_limit import check_rate_limit
 from models import (
@@ -398,7 +404,12 @@ def get_subscription_status(
 
 
 @router.get("/quota", response_model=QuotaResponse)
-def get_quota(session: Session = Depends(get_session), current_user: User = Depends(get_current_active_user)):
+def get_quota(
+    response: Response,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_active_user),
+    if_none_match: Annotated[str | None, Header(alias="If-None-Match")] = None,
+):
     """Get current usage quota."""
     plan = quota_service.get_user_plan(session, current_user.id)
 
@@ -439,7 +450,7 @@ def get_quota(session: Session = Depends(get_session), current_user: User = Depe
         quota=quota_row,
     )
 
-    return QuotaResponse(
+    payload = QuotaResponse(
         ai_conversations=AiQuotaMetricResponse(
             used=quota_snapshot["ai_conversations"]["used"],
             limit=quota_snapshot["ai_conversations"]["limit"],
@@ -477,6 +488,13 @@ def get_quota(session: Session = Depends(get_session), current_user: User = Depe
             max_characters=trial["max_characters"],
         ),
     )
+
+    etag = weak_etag_from_hash(payload.model_dump_json())
+    if if_none_match_matches(if_none_match, etag):
+        return build_not_modified_response(etag)
+
+    apply_conditional_headers(response, etag)
+    return payload
 
 
 @router.get("/plans", response_model=list[SubscriptionPlanResponse])

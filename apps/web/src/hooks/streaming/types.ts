@@ -162,6 +162,12 @@ export interface StreamRenderItem {
   transient?: boolean;
   /** Text content for thinking, status, or message items (history_compaction: the handoff summary) */
   content?: string;
+  /** Historical thinking block omitted from initial payload (`include_thinking=false`); full text fetched on expand. */
+  hasContent?: boolean;
+  /** Character count of omitted or trimmed thinking content (`char_count`). */
+  thinkingCharCount?: number;
+  /** 0-based index among thinking_content blocks within the same assistant message. */
+  thinkingBlockIndex?: number;
   /** history_compaction: still summarizing (live only, transient) or done (a persistent marker) */
   compactionState?: "running" | "done";
   /** Context items assembled for the AI request */

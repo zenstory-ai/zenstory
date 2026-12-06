@@ -109,12 +109,20 @@ export function OrderedMessageItems({
               startedAt={item.timestamp}
             />
           );
-        } else if (item.type === 'thinking_content' && item.content) {
+        } else if (item.type === 'thinking_content' && (item.content || item.hasContent)) {
           // 2. thinking_content - 思考过程，可折叠（仅最新且未被后续步骤接管的思考块保持活跃流式态）
           const isActiveThinking = isStreaming && index === lastActiveIndex;
           return (
             <div key={item.id} className={isMobile ? 'mb-2' : 'mb-2.5'}>
-              <ThinkingContent content={item.content} isStreaming={isActiveThinking} />
+              <ThinkingContent
+                content={item.content ?? ''}
+                isStreaming={isActiveThinking}
+                hasContent={item.hasContent}
+                thinkingCharCount={item.thinkingCharCount}
+                messageId={chatMessageId}
+                blockIndex={item.thinkingBlockIndex}
+                blockId={item.id}
+              />
             </div>
           );
         } else if (item.type === 'content' && item.content) {

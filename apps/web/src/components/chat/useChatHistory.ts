@@ -36,6 +36,7 @@ import {
   findUnassignedAssistantMessage,
   mapBackendHistoryMessages,
   mergeEarlierHistoryMessages,
+  mergeReconciledMessages,
   normalizeFeedbackFromResponse,
   parseMessageFeedbackFromMetadata,
   parseMessageMetadataObject,
@@ -48,6 +49,7 @@ export interface UseChatHistoryOptions {
   queryClient: QueryClient;
   t: TFunction;
   setMessages: Dispatch<SetStateAction<Message[]>>;
+  messagesRef?: MutableRefObject<Message[]>;
   currentAgentSessionIdRef: MutableRefObject<string | null>;
   setSuggestionDisplayState: Dispatch<SetStateAction<SuggestionDisplayState>>;
   onResetScrollForError: () => void;
@@ -55,12 +57,15 @@ export interface UseChatHistoryOptions {
   onHistoryReplaced?: () => void;
 }
 
+const EARLIER_HISTORY_CURSOR_PAGE_SIZE = 50;
+
 export function useChatHistory({
   currentProjectIdRef,
   userId,
   queryClient,
   t,
   setMessages,
+  messagesRef,
   currentAgentSessionIdRef,
   setSuggestionDisplayState,
   onResetScrollForError,
@@ -75,6 +80,7 @@ export function useChatHistory({
   const [currentSessionTitle, setCurrentSessionTitle] = useState<string | null>(null);
 
   const historyLimitRef = useRef(50);
+  const oldestLoadedBackendIdRef = useRef<string | null>(null);
   const historyRequestSeqRef = useRef(0);
   const newSessionRequestSeqRef = useRef(0);
   const creatingSessionRef = useRef<number | null>(null);
@@ -197,6 +203,8 @@ export function useChatHistory({
         const loadedMessages = mapBackendHistoryMessages(historyMessages, t);
 
         setMessages(loadedMessages);
+        oldestLoadedBackendIdRef.current =
+          loadedMessages.find((msg) => Boolean(msg.backendMessageId))?.backendMessageId ?? null;
         onHistoryReplaced?.();
         historyLimitRef.current = loadedLimit;
         setHasMoreHistory(hasMore);
@@ -217,6 +225,7 @@ export function useChatHistory({
           return null;
         }
         setMessages([]);
+        oldestLoadedBackendIdRef.current = null;
         onHistoryReplaced?.();
         setHasMoreHistory(false);
         onResetScrollForError();
@@ -250,6 +259,7 @@ export function useChatHistory({
       newChatAfterStopRef: MutableRefObject<boolean>;
       messagesScrollContainerRef: MutableRefObject<HTMLDivElement | null>;
       shouldAutoScrollRef: MutableRefObject<boolean>;
+      oldestBackendMessageId?: string | null;
     }) => {
       const projectId = currentProjectIdRef.current;
       if (
@@ -263,8 +273,21 @@ export function useChatHistory({
       ) {
         return;
       }
-      const targetLimit = historyLimitRef.current < 50 ? 50 : 100;
-      const fetchLimit = targetLimit < 100 ? targetLimit + 1 : 100;
+      const oldestBackendId =
+        params.oldestBackendMessageId ??
+        messagesRef?.current.find((msg) => Boolean(msg.backendMessageId))?.backendMessageId ??
+        oldestLoadedBackendIdRef.current;
+      const useCursor = Boolean(oldestBackendId);
+      const targetLimit = useCursor
+        ? EARLIER_HISTORY_CURSOR_PAGE_SIZE
+        : historyLimitRef.current < 50
+          ? 50
+          : 100;
+      const fetchLimit = useCursor
+        ? EARLIER_HISTORY_CURSOR_PAGE_SIZE + 1
+        : targetLimit < 100
+          ? targetLimit + 1
+          : 100;
       const requestId = ++historyRequestSeqRef.current;
       const container = params.messagesScrollContainerRef.current;
       const prevScrollHeight = container?.scrollHeight ?? 0;
@@ -272,7 +295,9 @@ export function useChatHistory({
 
       setIsLoadingMoreHistory(true);
       try {
-        const olderMessages = await getRecentMessages(projectId, fetchLimit);
+        const olderMessages = useCursor
+          ? await getRecentMessages(projectId, fetchLimit, { beforeId: oldestBackendId! })
+          : await getRecentMessages(projectId, fetchLimit);
         if (
           currentProjectIdRef.current !== projectId ||
           requestId !== historyRequestSeqRef.current ||
@@ -283,15 +308,41 @@ export function useChatHistory({
         ) {
           return;
         }
-        const hasMore = targetLimit < 100 && olderMessages.length > targetLimit;
+        const activeSessionId = currentAgentSessionIdRef.current;
+        if (
+          activeSessionId &&
+          olderMessages.some((msg) => Boolean(msg.session_id) && msg.session_id !== activeSessionId)
+        ) {
+          setHasMoreHistory(false);
+          return;
+        }
+        const hasMore = useCursor
+          ? olderMessages.length > EARLIER_HISTORY_CURSOR_PAGE_SIZE
+          : targetLimit < 100 && olderMessages.length > targetLimit;
         const displayedMessages = hasMore
           ? olderMessages.slice(olderMessages.length - targetLimit)
           : olderMessages;
         params.shouldAutoScrollRef.current = false;
         const mappedEarlier = mapBackendHistoryMessages(displayedMessages, t);
-        setMessages((prev) => mergeEarlierHistoryMessages(mappedEarlier, prev));
-        historyLimitRef.current = targetLimit;
-        setHasMoreHistory(hasMore);
+        let didPrepend = false;
+        setMessages((prev) => {
+          const merged = mergeEarlierHistoryMessages(mappedEarlier, prev, { cursorPrepend: useCursor });
+          didPrepend = merged !== prev;
+          return merged;
+        });
+        if (didPrepend) {
+          const nextOldestBackendId =
+            mappedEarlier.find((msg) => Boolean(msg.backendMessageId))?.backendMessageId ?? null;
+          if (nextOldestBackendId) {
+            oldestLoadedBackendIdRef.current = nextOldestBackendId;
+          }
+          if (!useCursor) {
+            historyLimitRef.current = targetLimit;
+          }
+          setHasMoreHistory(hasMore);
+        } else if (useCursor) {
+          setHasMoreHistory(false);
+        }
         if (container) {
           requestAnimationFrame(() => {
             const delta = container.scrollHeight - prevScrollHeight;
@@ -308,7 +359,15 @@ export function useChatHistory({
         }
       }
     },
-    [currentProjectIdRef, isLoadingHistory, isLoadingMoreHistory, setMessages, t],
+    [
+      currentAgentSessionIdRef,
+      currentProjectIdRef,
+      isLoadingHistory,
+      isLoadingMoreHistory,
+      messagesRef,
+      setMessages,
+      t,
+    ],
   );
 
   const handleSubmitFeedback = useCallback(
@@ -385,6 +444,7 @@ export function useChatHistory({
         setHasMoreHistory(false);
         setIsLoadingMoreHistory(false);
         setMessages([]);
+        oldestLoadedBackendIdRef.current = null;
         onHistoryReplaced?.();
         params.resetScrollState();
         setFeedbackPendingMessageId(null);
@@ -435,6 +495,7 @@ export function useChatHistory({
       baselineBackendIds: ReadonlySet<string>,
       expectedSessionId: string | null,
       shouldApply: () => boolean = () => true,
+      afterBackendId?: string | null,
     ): Promise<boolean> => {
       const expectedHistorySeq = historyRequestSeqRef.current;
       const expectedNewSessionSeq = newSessionRequestSeqRef.current;
@@ -448,7 +509,11 @@ export function useChatHistory({
       if (!canApply()) return false;
       try {
         // Strictly read-only GET reconcile — never retry a generation POST.
-        const recentMessages = await getRecentMessages(projectId, 50);
+        // Prefer `after_id` cursor when a prior backend message ID exists so reconnect
+        // checks only transfer newly persisted rows instead of re-fetching 50 historical rows.
+        const recentMessages = afterBackendId
+          ? await getRecentMessages(projectId, 50, { afterId: afterBackendId })
+          : await getRecentMessages(projectId, 50);
         if (!canApply()) return false;
 
         const hasNewPersistedAssistant = recentMessages.some((msg) => {
@@ -470,18 +535,7 @@ export function useChatHistory({
 
         setMessages((prev) => {
           if (!canApply()) return prev;
-          const recentBackendIds = new Set(
-            mappedRecent
-              .map((item) => item.backendMessageId)
-              .filter((id): id is string => Boolean(id)),
-          );
-          const firstOverlapIndex = prev.findIndex(
-            (item) => item.backendMessageId && recentBackendIds.has(item.backendMessageId),
-          );
-          if (firstOverlapIndex > 0) {
-            return [...prev.slice(0, firstOverlapIndex), ...mappedRecent];
-          }
-          return mappedRecent;
+          return mergeReconciledMessages(prev, mappedRecent, afterBackendId);
         });
         if (!canApply()) return false;
         currentAgentSessionIdRef.current =

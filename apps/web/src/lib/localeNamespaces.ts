@@ -101,7 +101,6 @@ export function getBcp47Locale(raw: string | null | undefined): string {
 
 export const CORE_LOCALE_NAMESPACES = [
   'announcements',
-  'auth',
   'common',
   'dashboard',
   'errors',
@@ -112,6 +111,7 @@ export const CORE_LOCALE_NAMESPACES = [
 
 export const LAZY_LOCALE_NAMESPACES = [
   'admin',
+  'auth',
   'chat',
   'docs',
   'editor',

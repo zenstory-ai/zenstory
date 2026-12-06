@@ -3,6 +3,7 @@ import { renderHook, act } from "@testing-library/react";
 import { QueryClient } from "@tanstack/react-query";
 import type { File } from "../../types";
 import {
+  MAX_CLEAN_DOC_BODIES,
   createEditorDocStore,
   editorDocStore,
   useEditorDoc,
@@ -287,5 +288,104 @@ describe("editorDocStore FSM & monotonic revision guard", () => {
         updatedAt: "2026-12-05T00:00:00Z",
       }),
     ).toBe("recover");
+  });
+
+  it("evicts only the LRU non-active clean doc body past MAX_CLEAN_DOC_BODIES while preserving minRevision fencing", () => {
+    const store = createEditorDocStore();
+    store.setScope("user-1", "proj-1");
+
+    // Ingest 5 clean docs (at capacity)
+    for (let i = 1; i <= MAX_CLEAN_DOC_BODIES; i += 1) {
+      store.ingestServerFile(
+        makeFile({ id: `clean-${i}`, revision: i * 10, content: `正文-${i}` }),
+        { adoptDraft: true },
+      );
+    }
+    expect(store.getDoc("clean-1")?.bodyEvicted).toBe(false);
+    expect(store.getDoc("clean-1")?.serverFile?.content).toBe("正文-1");
+
+    // Pin clean-1 as active -> entering clean-6 must evict clean-2 (next LRU), NOT active clean-1!
+    store.setActiveFileId("clean-1");
+    store.ingestServerFile(
+      makeFile({ id: "clean-6", revision: 60, content: "正文-6" }),
+      { adoptDraft: true },
+    );
+
+    expect(store.getDoc("clean-1")?.bodyEvicted).toBe(false);
+    expect(store.getDoc("clean-1")?.serverFile?.content).toBe("正文-1");
+
+    const evicted = store.getDoc("clean-2")!;
+    expect(evicted.bodyEvicted).toBe(true);
+    expect(evicted.serverFile).toBeNull();
+    expect(evicted.draftContent).toBe("");
+    // Lightweight metadata tombstone keeps revision fencing 100% intact
+    expect(evicted.fileId).toBe("clean-2");
+    expect(evicted.projectId).toBe("proj-1");
+    expect(evicted.serverRevision).toBe(20);
+    expect(evicted.minRevision).toBe(20);
+    expect(evicted.deleted).toBe(false);
+    expect(store.isStaleSnapshot("proj-1", makeFile({ id: "clean-2", revision: 19 }))).toBe(true);
+    expect(
+      store.ingestServerFile(makeFile({ id: "clean-2", revision: 19, content: "stale" }), {
+        adoptDraft: true,
+      }),
+    ).toEqual({ accepted: false, reason: "stale_revision" });
+
+    // Reopening evicted doc with rev >= minRevision restores bodyEvicted=false cleanly
+    const reopened = store.ingestServerFile(
+      makeFile({ id: "clean-2", revision: 21, content: "重新拉取的正文-2" }),
+      { adoptDraft: true },
+    );
+    expect(reopened.accepted).toBe(true);
+    expect(store.getDoc("clean-2")?.bodyEvicted).toBe(false);
+    expect(store.getDoc("clean-2")?.draftContent).toBe("重新拉取的正文-2");
+  });
+
+  it("NEVER evicts dirty, saving, streaming, or conflict docs regardless of how many clean docs enter", () => {
+    const store = createEditorDocStore();
+    store.setScope("user-1", "proj-1");
+
+    store.ingestServerFile(makeFile({ id: "doc-dirty", revision: 1, content: "orig" }), { adoptDraft: true });
+    store.updateDraft("proj-1", "doc-dirty", { content: "unsaved local edit" });
+
+    store.ingestServerFile(makeFile({ id: "doc-saving", revision: 1, content: "orig" }), { adoptDraft: true });
+    store.updateDraft("proj-1", "doc-saving", { content: "saving local edit" });
+    store.recordSaveStarted("proj-1", "doc-saving");
+
+    store.ingestServerFile(makeFile({ id: "doc-streaming", revision: 1, content: "orig" }), { adoptDraft: true });
+    store.startStreaming("proj-1", "doc-streaming", "ai preview...");
+
+    store.ingestServerFile(makeFile({ id: "doc-conflict", revision: 1, content: "orig" }), { adoptDraft: true });
+    store.updateDraft("proj-1", "doc-conflict", { content: "my conflicting draft" });
+    store.recordSaveConflict("doc-conflict", {
+      projectId: "proj-1",
+      currentContent: "server edit",
+      currentRevision: 2,
+    });
+
+    // Open 10 clean docs to trigger repeated LRU evictions
+    for (let i = 1; i <= 10; i += 1) {
+      store.ingestServerFile(makeFile({ id: `clean-${i}`, revision: 1, content: `clean body ${i}` }), {
+        adoptDraft: true,
+      });
+    }
+
+    expect(store.getDoc("doc-dirty")?.bodyEvicted).toBe(false);
+    expect(store.getDoc("doc-dirty")?.draftContent).toBe("unsaved local edit");
+    expect(store.getDoc("doc-saving")?.bodyEvicted).toBe(false);
+    expect(store.getDoc("doc-saving")?.draftContent).toBe("saving local edit");
+    expect(store.getDoc("doc-streaming")?.bodyEvicted).toBe(false);
+    expect(store.getDoc("doc-streaming")?.streamingContent).toBe("ai preview...");
+    expect(store.getDoc("doc-conflict")?.bodyEvicted).toBe(false);
+    expect(store.getDoc("doc-conflict")?.draftContent).toBe("my conflicting draft");
+    expect(store.getDoc("doc-conflict")?.conflictServerContent).toBe("server edit");
+
+    // Only the 5 most recent clean docs remain resident
+    for (let i = 1; i <= 5; i += 1) {
+      expect(store.getDoc(`clean-${i}`)?.bodyEvicted).toBe(true);
+    }
+    for (let i = 6; i <= 10; i += 1) {
+      expect(store.getDoc(`clean-${i}`)?.bodyEvicted).toBe(false);
+    }
   });
 });

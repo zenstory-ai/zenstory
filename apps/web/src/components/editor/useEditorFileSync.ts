@@ -291,9 +291,15 @@ export function useEditorFileSync({
       const serverReadSeq = ++serverSyncSeqRef.current;
 
       try {
+        const existingDoc = editorDocStore.getDoc(selectedItem.id);
+        const needsServerFetchForEvictedBody = Boolean(existingDoc?.bodyEvicted);
+        if (needsServerFetchForEvictedBody) {
+          editorDocStore.markLoading(currentProjectId, selectedItem.id);
+        }
         const preloaded =
           !options?.followServer &&
           !options?.discardUnsaved &&
+          !needsServerFetchForEvictedBody &&
           currentFile?.id !== selectedItem.id
             ? peekPreloadedFile(queryClient, currentUserId, currentProjectId, selectedItem.id)
             : null;
@@ -332,6 +338,7 @@ export function useEditorFileSync({
           return;
         }
         clearFileRemoved(currentProjectId, data.id);
+        editorDocStore.setActiveFileId(data.id);
         editorDocStore.clearDeleted(currentProjectId, data.id);
         editorDocStore.ingestServerFile(data, { adoptDraft: true });
         if (!usedPreloaded) {
