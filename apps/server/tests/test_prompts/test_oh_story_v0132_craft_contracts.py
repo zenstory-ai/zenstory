@@ -208,3 +208,67 @@ def test_natural_polish_fallback_tier1_vs_tier2_discrimination_zh_and_en():
     ):
         assert needle in DEFAULT_NATURAL_POLISH_METHOD_EN
     assert not text_contains_cjk(DEFAULT_NATURAL_POLISH_METHOD_EN)
+
+
+def test_draft_recency_anchor_only_applies_to_draft_writes():
+    from agent.tools.mcp_tools import _awaiting_body_data
+
+    zh_draft = _awaiting_body_data({"id": "f1", "file_type": "draft"}, "第1章", language="zh")
+    assert "拒电报体" in zh_draft["next_step"]
+    assert "四拍演透" in zh_draft["next_step"]
+
+    en_draft = _awaiting_body_data({"id": "f2", "file_type": "draft"}, "Chapter 1", language="en")
+    assert "Avoid telegraph fragments" in en_draft["next_step"]
+    assert "Unfold key scenes in 4 beats" in en_draft["next_step"]
+
+    for non_draft_type in ("outline", "character", "lore", "material", "script"):
+        non_draft = _awaiting_body_data({"id": "f3", "file_type": non_draft_type}, "大纲", language="zh")
+        assert "拒电报体" not in non_draft["next_step"]
+        assert "Avoid telegraph fragments" not in non_draft["next_step"]
+
+
+def test_natural_polish_turn_section_includes_tier1_recency_floor_for_non_script(monkeypatch):
+    from agent.loop import ui_actions
+
+    monkeypatch.setattr(ui_actions, "resolve_official_natural_polish_instructions", lambda _session: None)
+
+    zh_lines = "\n".join(
+        ui_actions.build_ui_action_turn_section(
+            None,
+            ui_action=ui_actions.UI_ACTION_NATURAL_POLISH,
+            force_en=False,
+            focus_file_id="f-1",
+            focus_file_title="第1章",
+            focus_file_type="draft",
+            has_selected_text=False,
+        )
+    )
+    assert "Tier 1 零残留底线" in zh_lines
+
+    en_lines = "\n".join(
+        ui_actions.build_ui_action_turn_section(
+            None,
+            ui_action=ui_actions.UI_ACTION_NATURAL_POLISH,
+            force_en=True,
+            focus_file_id="f-2",
+            focus_file_title="Chapter 1",
+            focus_file_type="draft",
+            has_selected_text=False,
+        )
+    )
+    assert "Tier 1 zero-residue floor" in en_lines
+    tier1_line = next(line for line in en_lines.splitlines() if "Tier 1 zero-residue floor" in line)
+    assert not text_contains_cjk(tier1_line)
+
+    script_lines = "\n".join(
+        ui_actions.build_ui_action_turn_section(
+            None,
+            ui_action=ui_actions.UI_ACTION_NATURAL_POLISH,
+            force_en=False,
+            focus_file_id="f-3",
+            focus_file_title="第1集",
+            focus_file_type="script",
+            has_selected_text=False,
+        )
+    )
+    assert "Tier 1 零残留底线" not in script_lines

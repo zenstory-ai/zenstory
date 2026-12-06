@@ -155,6 +155,13 @@ def build_ui_action_turn_section(
             "- **Do NOT run unnecessary `read_files` / `search_files`**: the full text of the focus file is already in `<turn_context>` above; only read or search another file if a specific cross-chapter fact genuinely requires checking.",
             "- **Zero-change rule**: if the target text has no concrete AI-tone problems worth fixing, do NOT call `edit_file` and do NOT make cosmetic or punctuation-only edits; briefly explain to the author that the text already reads naturally and no changes were made.",
             *(
+                []
+                if is_script
+                else [
+                    "- **Tier 1 zero-residue floor**: whenever the target contains drained telegraphic action checklists, idle prop stickers (bone china, rosewood, glass curtain wall, humming coffee machine), cheesy/deadpan tics (white knuckles, didn't look up, voice low yet undeniable, darkening gaze, sipping/table-tapping), \"Not A. It was B.\" / \"no X, no Y, only Z\", or chicken-soup morals, merge and rewrite them into flowing prose with spoken connectives and real reactions while preserving valid colloquial voice, quiet laughs, and sharp hooks."
+                ]
+            ),
+            *(
                 [
                     "- **Language fence**: the authoritative method above is written in Chinese; apply only the methodology and produce all replies and edits strictly in the manuscript's / author's language."
                 ]
@@ -191,4 +198,11 @@ def build_ui_action_turn_section(
         "- **不要调用 `load_skill` 加载「去AI味」**：权威方法已在上方给出。",
         "- **不要做非必要的 `read_files` / `search_files`**：当前焦点文件的全文已在上方 `<turn_context>` 中，除非确有必要核对跨章人物/设定事实，否则直接基于当前全文改稿。",
         "- **无改动不强改**：如果三层检查后没有具体阅读问题，**不要调用 `edit_file`**，也不要为了制造差异改标点或换同义词；直接简短告知作者这段已经比较自然、原文未做改动。",
+        *(
+            []
+            if is_script
+            else [
+                "- **Tier 1 零残留底线**：凡出现抽干内心的电报碎句清单、闲置材质摆设（骨瓷/紫檀/玻璃幕墙/咖啡机嗡鸣）、面瘫油腻套词（指节泛白/没抬头/声音不大却/眸色一暗/喉结滚/端杯敲桌）、「不是…而是…/没有…没有…只有…」与鸡汤尾，务必合并或改写为带口语因果（可是/偏偏/干脆/结果/反正）与真实反应的自然段落；同时保护有效口语因果、「轻笑/低笑」与短篇直入钩子。"
+            ]
+        ),
     ]
