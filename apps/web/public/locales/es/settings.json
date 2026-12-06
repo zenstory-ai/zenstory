@@ -52,7 +52,7 @@
     "privacyLink": "Más información"
   },
   "actions": {
-    "resetDefault": "Restablecer valores predeterminados",
+    "resetDefault": "Restablecer predeterminados",
     "cancel": "Cancelar",
     "saving": "Guardando…",
     "save": "Guardar preferencias",
@@ -119,8 +119,8 @@
   },
   "subscription": {
     "usage": "Uso de hoy",
-    "expired": "Vencida — ahora estás en Gratis",
-    "expiredOn": "Pro terminó el {{date}} — ahora estás en Gratis",
+    "expired": "Vencida — ahora estás en el plan Gratis",
+    "expiredOn": "Pro terminó el {{date}} — ahora estás en el plan Gratis",
     "cancelled": "Cancelada",
     "activeUntil": "Activo hasta {{date}} · quedan {{days}} días",
     "proDaysLeftCompact": "Pro · {{days}} d restantes",

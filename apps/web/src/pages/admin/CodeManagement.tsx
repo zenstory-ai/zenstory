@@ -22,7 +22,7 @@ import {
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { adminApi, type RedemptionCode } from "../../lib/adminApi";
 import { formatAdminDateTime } from "../../lib/dateUtils";
-import { getLocaleCode } from "../../lib/i18n-helpers";
+import { getLocalizedPlanDisplayName } from "../../lib/subscriptionEntitlements";
 import { toast } from "../../lib/toast";
 import type { SubscriptionPlan } from "../../types/subscription";
 
@@ -50,10 +50,15 @@ const codesToCsv = (result: BatchResult): string => {
   return [header, ...rows].join("\n");
 };
 
-const planLabel = (plan: SubscriptionPlan) => {
-  const nonZh = !getLocaleCode().toLowerCase().startsWith("zh");
-  return (nonZh ? plan.display_name_en : plan.display_name) || plan.display_name || plan.name;
-};
+const planLabel = (plan: SubscriptionPlan, language?: string) =>
+  getLocalizedPlanDisplayName(
+    {
+      display_name: plan.display_name || plan.name,
+      display_name_en: plan.display_name_en,
+      tier: plan.name,
+    },
+    language,
+  );
 
 // Mobile card component for redemption codes
 const CodeCard: React.FC<{
@@ -126,7 +131,7 @@ const CodeCard: React.FC<{
 };
 
 export const CodeManagement: React.FC = () => {
-  const { t } = useTranslation(["admin", "common"]);
+  const { t, i18n } = useTranslation(["admin", "common"]);
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
   const [tierFilter, setTierFilter] = useState<string>("");
@@ -174,7 +179,7 @@ export const CodeManagement: React.FC = () => {
   const grantablePlans = plans.filter((plan) => plan.name !== "free" && plan.is_active);
   const tierLabel = (tier: string) => {
     const plan = plans.find((item) => item.name === tier);
-    return plan ? planLabel(plan) : tier;
+    return plan ? planLabel(plan, i18n?.language) : tier;
   };
   const renderTierOptions = (selected: string) => {
     const names: string[] = grantablePlans.map((plan) => plan.name);

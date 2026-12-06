@@ -35,7 +35,7 @@
     "newOutline": "New Outline",
     "newDraft": "New Chapter",
     "newCharacter": "New Character Sheet",
-    "newLore": "New Setting",
+    "newLore": "New World Note",
     "newSnippet": "New Material",
     "newScript": "New Script",
     "newFileName": "New file name",
@@ -49,8 +49,8 @@
     "draftUploadEmpty": "The file is empty, so no chapters were imported",
     "removeFromChat": "Remove from chat",
     "addToChat": "Add to chat",
-    "emptyFolder": "Empty, click + to start creating",
-    "emptyMaterialFolder": "Store benchmark novels, reference passages, or writing research here. Click + to create one, or use Upload to import .txt / .md, then add it to chat for the AI",
+    "emptyFolder": "No files yet. Click + to create one.",
+    "emptyMaterialFolder": "Store reference novels, reference passages, or writing research here. Click + to create one, or use Upload to import .txt / .md, then add it to chat for the AI",
     "folderEmpty": "No files yet",
     "loadFailed": "Couldn't load files. Please try again.",
     "createWithAI": "Tell the AI what you want to write — it can set up the outline and chapters.",
@@ -118,7 +118,7 @@
     "titleTooLong": "File names can be up to 255 characters. Paste story text in the editor instead."
   },
   "placeholder": {
-    "selectFile": "Select a file from left to start creating",
+    "selectFile": "Select a file on the left to start writing",
     "folderSelected": "Folder:",
     "folderHint": "Open a file in this folder to edit it",
     "loadFailed": "This file couldn't be opened. Refresh the page and try again.",

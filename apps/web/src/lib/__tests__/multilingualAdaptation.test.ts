@@ -6,7 +6,7 @@ import {
   LOCALE_LANGUAGES,
   resolveSupportedLocale,
 } from '../localeNamespaces';
-import { inferFolderFileType } from '../folderTypeMap';
+import { FOLDER_TYPE_MAP, inferFolderFileType, MATERIAL_FOLDER_NAMES } from '../folderTypeMap';
 import { truncateNovelText } from '../novelChapterSplit';
 import { sanitizeThinkingForDisplay } from '../thinkingDisplay';
 
@@ -34,13 +34,56 @@ describe('multilingual adaptation regressions', () => {
     expect(getBcp47Locale('ru')).toBe('en-US');
   });
 
-  it('infers folder file types from deterministic ID suffixes and Traditional Chinese titles', () => {
+  it('infers folder file types from deterministic ID suffixes and all 9 locales folder titles', () => {
     expect(inferFolderFileType('Bab & Naskah', 'proj-123-draft-folder')).toBe('draft');
     expect(inferFolderFileType('Skenario', 'proj-123-script-folder')).toBe('script');
     expect(inferFolderFileType('Bahan', 'proj-123-material-folder')).toBe('snippet');
-    expect(inferFolderFileType('大綱')).toBe('outline');
-    expect(inferFolderFileType('劇本')).toBe('script');
-    expect(inferFolderFileType('設定')).toBe('lore');
+    expect(inferFolderFileType('Custom Folder', 'custom-id', 'script')).toBe('script');
+
+    const titleCases: ReadonlyArray<readonly [string, string]> = [
+      // zh / zh-TW
+      ['设定', 'lore'], ['設定', 'lore'], ['角色', 'character'], ['人物', 'character'],
+      ['大纲', 'outline'], ['大綱', 'outline'], ['构思', 'outline'], ['構思', 'outline'],
+      ['分集大纲', 'outline'], ['分集大綱', 'outline'], ['素材', 'snippet'],
+      ['正文', 'draft'], ['剧本', 'script'], ['劇本', 'script'],
+      // en (both World Building and Worldbuilding)
+      ['World Building', 'lore'], ['Worldbuilding', 'lore'], ['Characters', 'character'],
+      ['Outlines', 'outline'], ['Concept', 'outline'], ['Episode Outlines', 'outline'],
+      ['Materials', 'snippet'], ['Drafts', 'draft'], ['Scripts', 'script'],
+      // id (both Bahan and Referensi)
+      ['Dunia Cerita', 'lore'], ['Karakter', 'character'], ['Kerangka', 'outline'],
+      ['Konsep', 'outline'], ['Kerangka Episode', 'outline'], ['Bahan', 'snippet'],
+      ['Referensi', 'snippet'], ['Naskah', 'draft'], ['Skrip', 'script'],
+      // pt
+      ['Construção de mundo', 'lore'], ['Personagens', 'character'], ['Esboços', 'outline'],
+      ['Conceito', 'outline'], ['Esboços de episódios', 'outline'], ['Materiais', 'snippet'],
+      ['Manuscritos', 'draft'], ['Roteiros', 'script'],
+      // es
+      ['Construcción de mundo', 'lore'], ['Personajes', 'character'], ['Esquemas', 'outline'],
+      ['Concepto', 'outline'], ['Esquemas de episodios', 'outline'], ['Materiales', 'snippet'],
+      ['Guiones', 'script'],
+      // ja
+      ['世界観設定', 'lore'], ['キャラクター', 'character'], ['アウトライン', 'outline'],
+      ['構想', 'outline'], ['各話構成', 'outline'], ['資料', 'snippet'],
+      ['下書き', 'draft'], ['脚本', 'script'],
+      // ko
+      ['세계관', 'lore'], ['등장인물', 'character'], ['개요', 'outline'],
+      ['구상', 'outline'], ['회차별 개요', 'outline'], ['자료', 'snippet'],
+      ['초고', 'draft'], ['대본', 'script'],
+      // vi
+      ['Thiết lập thế giới', 'lore'], ['Nhân vật', 'character'], ['Dàn ý', 'outline'],
+      ['Ý tưởng', 'outline'], ['Dàn ý từng tập', 'outline'], ['Tư liệu', 'snippet'],
+      ['Bản thảo', 'draft'], ['Kịch bản', 'script'],
+    ];
+
+    for (const [title, expectedType] of titleCases) {
+      expect(FOLDER_TYPE_MAP[title], `FOLDER_TYPE_MAP["${title}"]`).toBe(expectedType);
+      expect(inferFolderFileType(title), `inferFolderFileType("${title}")`).toBe(expectedType);
+    }
+
+    for (const materialFolder of ['素材', 'Materials', 'Material', 'Bahan', 'Referensi', 'Materiais', 'Materiales', '資料', '자료', 'Tư liệu']) {
+      expect(MATERIAL_FOLDER_NAMES).toContain(materialFolder);
+    }
   });
 
   it('splits multilingual chapters (Indonesian, Spanish, Russian, Korean, Japanese, Bengali)', () => {

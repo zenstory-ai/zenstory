@@ -7,6 +7,7 @@ import {
   classifyToolFailure,
   formatWordCount,
   isChineseUi,
+  quote,
   resolveToolFailure,
   type TranslateFn,
 } from '../toolCardHelpers';
@@ -117,6 +118,17 @@ describe('toolCardHelpers international failure coverage & word unit parity', ()
     expect(resolved.kind).toBe('sourceTextConflict');
     expect(resolved.message).not.toContain('仅限简体');
     expect(resolved.message).toBe(zhTwChat.tool.failureHint.sourceTextConflict);
+  });
+
+  it('uses corner quotes 「」 for zh, zh-TW, and ja, and straight quotes for other locales', () => {
+    for (const cornerLocale of ['zh', 'zh-CN', 'zh-TW', 'ja', 'ja-JP']) {
+      Object.defineProperty(i18n, 'language', { value: cornerLocale, configurable: true });
+      expect(quote('第一章')).toBe('「第一章」');
+    }
+    for (const straightLocale of ['en', 'ko', 'id', 'pt', 'es', 'vi']) {
+      Object.defineProperty(i18n, 'language', { value: straightLocale, configurable: true });
+      expect(quote('Chapter 1')).toBe('"Chapter 1"');
+    }
   });
 });
 

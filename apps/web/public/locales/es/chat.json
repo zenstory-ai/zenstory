@@ -105,7 +105,8 @@
       "Diseña una biografía para este personaje",
       "Empieza a escribir el Capítulo 1"
     ],
-    "tooLong": "Este mensaje tiene {{count}} caracteres, por encima del límite de {{max}}. Acórtalo o adjunta el material largo como archivo."
+    "tooLong": "Este mensaje tiene {{count}} caracteres, por encima del límite de {{max}}. Acórtalo o adjunta el material largo como archivo.",
+    "tooLong_one": "Este mensaje tiene {{count}} carácter, por encima del límite de {{max}}. Acórtalo o adjunta el material largo como archivo."
   },
   "actions": {
     "confirm": "Confirmar",
@@ -118,6 +119,7 @@
     "writing": "Creando…",
     "assembling": "Reuniendo notas relevantes…",
     "completed": "{{count}} operaciones completadas",
+    "completed_one": "{{count}} operación completada",
     "currentFile": "ID del archivo actual: {{id}}",
     "fileType": "Tipo de archivo: {{type}}",
     "selectedText": "Texto seleccionado:",

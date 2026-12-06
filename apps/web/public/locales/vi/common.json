@@ -119,7 +119,7 @@
   "viewPlans": "So sánh các gói",
   "closeModal": "Đóng hộp thoại",
   "clearSearch": "Xóa tìm kiếm",
-  "loadingCard": "Đang tải thẻ…",
+  "loadingCard": "Đang tải…",
   "errorBoundary": {
     "title": "Đã xảy ra sự cố",
     "pageDescription": "Trang gặp lỗi ngoài ý muốn. Hãy tải lại để tiếp tục; nội dung đã lưu của bạn không bị ảnh hưởng.",

@@ -378,4 +378,30 @@ describe("VerifyEmail", () => {
       screen.getByRole("button", { name: "auth:verifyEmail.resendButtonWithCount" })
     ).toBeDisabled();
   });
+
+  it.each(["zh", "zh-TW", "en", "id", "pt", "es", "ja", "ko", "vi"] as const)(
+    "sends full 9-locale language '%s' when correcting registration email",
+    async (locale) => {
+      localStorage.setItem("zenstory-language", locale);
+      try {
+        mockCorrectEmail.mockResolvedValueOnce({ email: "fixed@example.com", verification_sent: true });
+        renderPage("typo@example.c0m");
+        fireEvent.click(screen.getByRole("button", { name: "auth:verifyEmail.changeEmail" }));
+        fireEvent.change(screen.getByLabelText("auth:verifyEmail.newEmail"), { target: { value: "fixed@example.com" } });
+        fireEvent.change(screen.getByLabelText("auth:verifyEmail.registrationPassword"), { target: { value: "OwnedPassword1!" } });
+        fireEvent.click(screen.getByRole("button", { name: "auth:verifyEmail.confirmChange" }));
+        await waitFor(() =>
+          expect(mockCorrectEmail).toHaveBeenCalledWith(
+            expect.objectContaining({
+              email: "typo@example.c0m",
+              new_email: "fixed@example.com",
+              language: locale,
+            }),
+          ),
+        );
+      } finally {
+        localStorage.removeItem("zenstory-language");
+      }
+    },
+  );
 });

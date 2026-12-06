@@ -116,7 +116,7 @@
   "ERR_AGENT_ROUTING_FAILED": "Kami gagal memproses permintaan Anda kali ini, dan karya Anda tidak berubah. Anda dapat mencoba lagi nanti.",
   "ERR_AGENT_REQUEST_DECLINED": "Model menolak permintaan ini, dan karya Anda tidak berubah. Biasanya ini berarti konten berada di luar cakupan yang dapat dibantu model, jadi mengirim ulang tanpa perubahan jarang berhasil. Silakan sesuaikan permintaan Anda lalu kirim kembali.",
   "ERR_AGENT_TOOL_FAILURE_LIMIT": "AI gagal menyelesaikan satu langkah setelah beberapa percobaan, sehingga putaran ini dihentikan. Perubahan sebelumnya tetap tersimpan. Coba ubah instruksi atau pecah tugasnya.",
-  "ERR_AGENT_NO_PROGRESS": "AI terus membaca ulang materi yang sama tanpa mulai menulis, sehingga putaran ini dihentikan. Beri tahu bab mana yang ingin diubah dan caranya, atau balas \"lanjut\".",
+  "ERR_AGENT_NO_PROGRESS": "AI terus membaca ulang referensi yang sama tanpa mulai menulis, sehingga putaran ini dihentikan. Beri tahu bab mana yang ingin diubah dan caranya, atau balas \"lanjut\".",
   "ERR_AGENT_REPETITION_LOOP": "AI mulai mengulang bagian teks yang panjang, sehingga putaran ini dihentikan dan teks berulang tidak disimpan. Balas \"lanjut\" untuk meneruskan.",
   "ERR_AGENT_RUN_TIMEOUT": "Putaran ini berjalan terlalu lama dan dihentikan. Balas \"lanjut\" untuk meneruskan.",
   "ERR_AGENT_SERVER_RESTARTING": "ZenStory sedang diperbarui, sehingga putaran ini berhenti di sini. Semua yang sudah ditulis tetap tersimpan. Balas \"lanjut\" beberapa saat lagi untuk meneruskan.",

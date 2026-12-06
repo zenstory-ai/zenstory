@@ -802,14 +802,13 @@ class _AgentStreamSettlement:
             self.deadline_paused = True
             frames: list[str] = []
             if not self.wall_clock_card_seen:
-                from core.i18n import is_zh_language
+                from agent.core.author_facing_text import deadline_pause_reason
 
-                english = bool(self.lang) and not is_zh_language(self.lang)
                 card = iteration_exhausted_event(
                     layer="collaboration",
                     iterations_used=max(1, self.run_outcome.runs_started),
                     max_iterations=AGENT_COLLABORATION_MAX_ITERATIONS,
-                    reason=DEADLINE_PAUSE_REASON_EN if english else DEADLINE_PAUSE_REASON,
+                    reason=deadline_pause_reason(self.lang),
                     limit=WALL_CLOCK_LIMIT,
                     saved_files=True,
                 )

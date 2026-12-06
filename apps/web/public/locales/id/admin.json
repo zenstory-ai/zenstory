@@ -586,7 +586,7 @@
       "agent": "Asisten menulis",
       "router": "Perutean niat",
       "suggest": "Saran",
-      "polish": "Perhalus Gaya",
+      "polish": "Hilangkan Gaya AI",
       "material": "Bedah novel"
     },
     "sortBy": "Urutkan",
@@ -759,7 +759,7 @@
       "ttft": "TTFT penyedia (p50 / p95)",
       "ttftDetail": "TTFT ≥10 dtk {{ttftSlow}} · Durasi ≥10 dtk {{durSlow}}",
       "cacheHit": "Rasio cache hit prompt",
-      "cacheDetail": "Hit {{hit}} / Input {{total}}",
+      "cacheDetail": "Hit cache {{hit}} / Masukan {{total}}",
       "healthyRounds": "Penyelesaian putaran sehat",
       "healthyDetail": "Sehat {{healthy}} / {{total}} putaran",
       "userStopped": "Henti pengguna di tengah stream",

@@ -127,7 +127,7 @@
     "proDaysLeftTitle": "Pro · {{days}}d restantes · Renovar Pro",
     "proExpiringTodayCompact": "Termina hoje",
     "proExpiringTodayTitle": "O Pro termina hoje · Renovar Pro",
-    "proExpiredCompact": "Pro encerrado",
+    "proExpiredCompact": "Pro expirado",
     "proExpiredTitle": "O Pro terminou em {{date}} · Renovar Pro",
     "upgradePrimary": "Obter Pro",
     "redeemCode": "Resgatar código",
@@ -147,7 +147,7 @@
     "upgradeNow": "Obter Pro",
     "upgradeSuggestion": "Ative o Pro para ter mensagens de IA ilimitadas",
     "notIncluded": "Não incluído",
-    "redeemDone": "Começar a usar",
+    "redeemDone": "Começar a escrever",
     "loadFailed": "Não foi possível carregar o status do plano. Tente novamente."
   },
   "points": {

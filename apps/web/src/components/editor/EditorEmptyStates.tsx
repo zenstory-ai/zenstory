@@ -24,7 +24,7 @@ import {
 import { Button } from "../ui/Button";
 import { LoadingSpinner } from "../LoadingSpinner";
 import { DRAFT_IMPORT_ACCEPT } from "../../hooks/useDraftImport";
-import { FOLDER_TYPE_MAP } from "../../lib/folderTypeMap";
+import { inferFolderFileType } from "../../lib/folderTypeMap";
 import { toast } from "../../lib/toast";
 import type { MaterialLibraryState } from "../../hooks/useMaterialLibrary";
 import { isApplePlatform, type EmptyStateFileType } from "./editorFileHelpers";
@@ -377,7 +377,7 @@ export const EditorFolderState: React.FC<EditorFolderStateProps> = ({
   onCreateInFolder,
 }) => {
   const { t } = useTranslation(["editor"]);
-  const mappedType = FOLDER_TYPE_MAP[folderTitle];
+  const mappedType = inferFolderFileType(folderTitle, folderId, isScreenplay ? "script" : "draft");
   const folderFileType: EmptyStateFileType =
     mappedType === "outline" ||
     mappedType === "character" ||

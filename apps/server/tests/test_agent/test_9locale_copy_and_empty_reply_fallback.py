@@ -37,6 +37,7 @@ def test_all_9_locales_produce_distinct_native_deterministic_copy(lang: str):
     tool_prep_default = author_facing_text.tool_preparing_text(lang, "unknown_tool")
     tool_arg_edit = author_facing_text.tool_arg_progress_text(lang, "edit_file", 1800)
     tool_arg_default = author_facing_text.tool_arg_progress_text(lang, "unknown_tool", 1800)
+    deadline_reason = author_facing_text.deadline_pause_reason(lang)
 
     # 2) run_support wrap-up templates
     skipped_named = run_support.wrap_up_self_check_skipped_text(lang, titles)
@@ -81,6 +82,7 @@ def test_all_9_locales_produce_distinct_native_deterministic_copy(lang: str):
         tool_prep_default,
         tool_arg_edit,
         tool_arg_default,
+        deadline_reason,
         skipped_named,
         skipped_fallback,
         mem_prior,
@@ -102,6 +104,7 @@ def test_all_9_locales_produce_distinct_native_deterministic_copy(lang: str):
         assert thinking_trunc != author_facing_text.persisted_thinking_truncation_marker("en")
         assert tool_prep_edit != author_facing_text.tool_preparing_text("en", "edit_file")
         assert tool_arg_edit != author_facing_text.tool_arg_progress_text("en", "edit_file", 1800)
+        assert deadline_reason != author_facing_text.deadline_pause_reason("en")
         assert mem_prior != runner._soft_stop_wrap_up_text(None, None, language="en", has_prior_chat_text=True)
 
     # Non-zh locales must NOT leak Chinese characters.
@@ -548,6 +551,7 @@ async def test_native_copy_polish_invariants_across_all_locales():
             author_facing_text.stream_status_text(lang, "assembling_context"),
             author_facing_text.stream_status_text(lang, "thinking"),
             author_facing_text.persisted_thinking_truncation_marker(lang),
+            author_facing_text.deadline_pause_reason(lang),
             *(
                 author_facing_text.tool_preparing_text(lang, tool)
                 for tool in (
@@ -583,6 +587,17 @@ async def test_native_copy_polish_invariants_across_all_locales():
             new_chat_session_title(lang),
         ]
 
+    # Exact zh/en parity with api/agent.py deadline pause constants & Unicode ellipsis across non-zh stream labels
+    from api import agent as agent_api
+
+    assert author_facing_text.deadline_pause_reason("zh") == agent_api.DEADLINE_PAUSE_REASON
+    assert author_facing_text.deadline_pause_reason("en") == agent_api.DEADLINE_PAUSE_REASON_EN
+    for non_zh in ("zh-TW", "en", "id", "pt", "es", "ja", "ko", "vi"):
+        for kind in ("assembling_context", "thinking"):
+            label = author_facing_text.stream_status_text(non_zh, kind)
+            assert "..." not in label, f"{non_zh}/{kind} still uses ASCII ellipsis: {label!r}"
+            assert "…" in label
+
     # zh-TW invariants
     tw_bundle = "\n".join(
         _collect_all("zh-TW")
@@ -594,6 +609,10 @@ async def test_native_copy_polish_invariants_across_all_locales():
     for forbidden in ("專案記憶", "您", "已歸檔", "上下文", "已截斷保存", "自查", "整章替換", "..."):
         assert forbidden not in tw_bundle, f"zh-TW leaked forbidden term {forbidden!r}"
     assert "AI 記憶" in tw_bundle and "「AI 記憶」面板" in tw_bundle
+    assert (
+        author_facing_text.compaction_status_text("zh-TW", "archived")
+        == "已封存較早的參考內容以釋放空間，繼續生成…"
+    )
 
     # ja invariants
     ja_bundle = "\n".join(
@@ -618,12 +637,17 @@ async def test_native_copy_polish_invariants_across_all_locales():
             await run_support.collaboration_cap_text("ko", 8, [], request_context=None),
         ]
     )
-    for forbidden in ("습니다", "합니다", "됩니다", "입니다", "개고", "《", "이(가)", "을(를)", "이 장", "챕터", "프로젝트 메모리"):
+    for forbidden in ("습니다", "합니다", "됩니다", "입니다", "개고", "《", "이(가)", "을(를)", "이 장", "챕터", "프로젝트 메모리", "원고 화"):
         assert forbidden not in ko_bundle, f"ko leaked forbidden term {forbidden!r}"
     assert "AI 메모리" in ko_bundle
     assert "‘Chapter 1’" in author_facing_text.format_localized_titles("ko", ["Chapter 1"])
     assert author_facing_text.this_chapter_fallback_label("ko") == "이 화"
-    assert "원고 화" in author_facing_text.tool_preparing_text("ko", "write_chapter")
+    assert "회차" in author_facing_text.tool_preparing_text("ko", "write_chapter")
+    assert "회차" in author_facing_text.tool_arg_progress_text("ko", "write_chapter", 1800)
+    assert (
+        author_facing_text.persisted_thinking_truncation_marker("ko")
+        == "\n… (저장을 위해 추론 과정 일부가 생략되었어요)"
+    )
 
     # en invariants
     assert author_facing_text.self_check_saved_fallback_text("en", [], mutated=True) == "Your draft has been saved."

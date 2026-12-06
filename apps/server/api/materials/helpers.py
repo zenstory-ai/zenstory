@@ -10,7 +10,7 @@ from sqlmodel import Session, col, select
 from config.datetime_utils import utcnow
 from core.error_codes import ErrorCode
 from core.error_handler import APIException
-from core.i18n import resolve_accept_language
+from core.i18n import resolve_accept_language, resolve_user_language
 from database import create_session
 from models.material_models import IngestionJob, Novel
 from services.material.ingestion_jobs_service import (
@@ -22,8 +22,15 @@ from utils.logger import get_logger
 logger = get_logger(__name__)
 
 
-def _resolve_lang(accept_language: str | None) -> str:
-    """Resolve supported language code from Accept-Language header."""
+def _resolve_lang(
+    accept_language: str | None,
+    *,
+    session: Session | None = None,
+    user_id: str | None = None,
+) -> str:
+    """Resolve supported language code from Accept-Language with optional account-preference fallback."""
+    if session is not None and user_id:
+        return resolve_user_language(session, user_id, accept_language)
     return resolve_accept_language(accept_language)
 
 

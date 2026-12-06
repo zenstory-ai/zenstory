@@ -124,7 +124,7 @@
   "ERR_AGENT_OUTPUT_TRUNCATED": "The AI hit the single-output limit while thinking and could not deliver this step yet. Click \"Keep going\" to retry, or \"Split into steps\" for a smaller scope.",
   "ERR_AGENT_OUTPUT_REPEATEDLY_TRUNCATED": "The AI hit the single-output limit while thinking again and could not deliver this step. Click \"Split into steps\" to narrow the request, such as one chapter at a time.",
   "ERR_AGENT_FILE_SAVE_FAILED": "The AI’s content couldn’t be saved to the file. Please try again.",
-  "ERR_PAYMENT_UNAVAILABLE": "Online payment isn't available right now. Have a redeem code? Open Plans & Benefits and use \"Redeem Code\".",
+  "ERR_PAYMENT_UNAVAILABLE": "Online payment isn't available right now. Have a redemption code? Open Plans & Benefits and use \"Redeem Code\".",
   "ERR_PAYMENT_UNSUPPORTED_OPTION": "This payment option is not supported. Refresh the page and try again.",
   "ERR_PAYMENT_PLAN_UNAVAILABLE": "This plan cannot be purchased right now. Refresh the page and try again.",
   "ERR_PAYMENT_ORDER_CREATE_FAILED": "Could not create the order right now. Please try again later.",

@@ -15,6 +15,7 @@
  */
 import React, { useEffect, useRef, useId } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
 import { AlertTriangle, AlertCircle, Info } from 'lucide-react';
 import { Button } from './Button';
 import { useDialogInteractions } from './dialogFocus';
@@ -173,12 +174,15 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   onConfirm,
   title,
   message,
-  confirmLabel = 'Confirm',
-  cancelLabel = 'Cancel',
+  confirmLabel,
+  cancelLabel,
   variant = 'info',
   loading = false,
   disabled = false,
 }) => {
+  const { t } = useTranslation(['common']);
+  const resolvedConfirmLabel = confirmLabel ?? t('common:confirm', 'Confirm');
+  const resolvedCancelLabel = cancelLabel ?? t('common:cancel', 'Cancel');
   const { Icon, iconBadge, confirmVariant } = getVariantConfig(variant);
   const titleId = useId();
   const descriptionId = useId();
@@ -271,7 +275,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             onClick={onClose}
             disabled={loading || disabled}
           >
-            {cancelLabel}
+            {resolvedCancelLabel}
           </Button>
           <Button
             variant={confirmVariant}
@@ -281,7 +285,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             disabled={loading || disabled}
             isLoading={loading}
           >
-            {confirmLabel}
+            {resolvedConfirmLabel}
           </Button>
         </div>
       </div>

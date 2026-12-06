@@ -286,9 +286,9 @@
     "scripts": "Skrip"
   },
   "defaults": {
-    "novel": "Novel Saya",
-    "short": "Cerpen Saya",
-    "screenplay": "Drama Saya",
+    "novel": "Novel Baru",
+    "short": "Cerpen Baru",
+    "screenplay": "Drama Pendek Baru",
     "untitled": "Tanpa judul"
   },
   "projectProgress": {

@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import i18n from "../../lib/i18n";
+import { getLocaleCode } from "../../lib/i18n-helpers";
 import type { MaterialNovel } from "../../lib/materialsApi";
 import { Loader2 } from "../icons";
 import { MaterialReadingContent as MarkdownContent } from "./MaterialReadingContent";
@@ -14,6 +15,7 @@ export interface MaterialOverviewProps {
 
 export function MaterialOverview({ material, folders, onCategoryClick }: MaterialOverviewProps) {
   const { t } = useTranslation(["materials"]);
+  const localeCode = getLocaleCode(i18n.language);
   const titleId = useId();
   const source = material.source_meta;
   const sourceChapterCount = source?.source_chapter_count ?? material.source_chapter_count;
@@ -51,23 +53,23 @@ export function MaterialOverview({ material, folders, onCategoryClick }: Materia
     },
     {
       label: t("materials:detail.includedCharacterCount"),
-      value: source?.char_count == null ? undefined : source.char_count.toLocaleString(i18n.language),
+      value: source?.char_count == null ? undefined : source.char_count.toLocaleString(localeCode),
     },
     {
       label: t("materials:detail.includedChapterCount"),
-      value: includedChapterCount == null ? undefined : includedChapterCount.toLocaleString(i18n.language),
+      value: includedChapterCount == null ? undefined : includedChapterCount.toLocaleString(localeCode),
     },
     {
       label: t("materials:detail.sourceCharacterCount"),
-      value: source?.source_char_count == null ? undefined : source.source_char_count.toLocaleString(i18n.language),
+      value: source?.source_char_count == null ? undefined : source.source_char_count.toLocaleString(localeCode),
     },
     {
       label: t("materials:detail.sourceChapterCount"),
-      value: sourceChapterCount == null ? undefined : sourceChapterCount.toLocaleString(i18n.language),
+      value: sourceChapterCount == null ? undefined : sourceChapterCount.toLocaleString(localeCode),
     },
     {
       label: t("materials:detail.trialChapterLimit"),
-      value: trialLimit == null ? undefined : trialLimit.toLocaleString(i18n.language),
+      value: trialLimit == null ? undefined : trialLimit.toLocaleString(localeCode),
     },
   ].filter((fact): fact is { label: string; value: string } => typeof fact.value === "string" && fact.value.length > 0);
 
@@ -119,7 +121,7 @@ export function MaterialOverview({ material, folders, onCategoryClick }: Materia
               onClick={() => onCategoryClick(folder.id)}
             >
               <span>{folder.title}</span>
-              <span className="tabular-nums">{folder.count === undefined ? "—" : folder.count.toLocaleString(i18n.language)}</span>
+              <span className="tabular-nums">{folder.count === undefined ? "—" : folder.count.toLocaleString(localeCode)}</span>
             </button>
           ))}
         </div>

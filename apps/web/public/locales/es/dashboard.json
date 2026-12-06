@@ -286,9 +286,9 @@
     "scripts": "Guiones"
   },
   "defaults": {
-    "novel": "Mi novela",
-    "short": "Mi relato corto",
-    "screenplay": "Mi serie corta",
+    "novel": "Nueva novela",
+    "short": "Nuevo relato corto",
+    "screenplay": "Nueva serie corta",
     "untitled": "Sin título"
   },
   "projectProgress": {

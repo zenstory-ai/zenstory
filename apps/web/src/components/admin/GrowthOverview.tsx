@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Users, Sparkles, CreditCard, Coins, Gift, UserCheck } from 'lucide-react';
 import { adminApi } from '@/lib/adminApi';
+import { getLocaleCode } from '@/lib/i18n-helpers';
 import { AdminPageState } from './AdminPageState';
 import { StatsCard } from './StatsCard';
 import type { GrowthMetrics } from '@/types/admin';
@@ -26,7 +27,7 @@ export function GrowthOverview({ days }: { days: 7 | 14 | 30 }) {
   const data = query.data;
   const metrics = data?.current.metrics;
   const prior = data?.previous.metrics;
-  const end = data ? new Intl.DateTimeFormat(i18n?.language ?? 'zh', {
+  const end = data ? new Intl.DateTimeFormat(getLocaleCode(i18n?.language), {
     timeZone: data.timezone, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
   }).format(new Date(data.current.period_end)) : '—';
   const cards = [

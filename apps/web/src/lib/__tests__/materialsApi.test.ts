@@ -177,18 +177,30 @@ describe('materialsApi', () => {
     const mockFile = new File(['test content'], 'test.txt', { type: 'text/plain' })
     const uploadResp: MaterialUploadResponse = { novel_id: 'novel-1', message: 'Upload successful', status: 'pending' }
 
-    it('uploads file with optional custom title', async () => {
-      vi.mocked(global.fetch).mockResolvedValue(mockJsonResponse(uploadResp))
-      expect(await materialsApi.upload(mockFile)).toEqual(uploadResp)
-      expect(global.fetch).toHaveBeenCalledWith(
-        expect.stringContaining('/api/v1/materials/upload'),
-        expect.objectContaining({ method: 'POST', headers: { Authorization: 'Bearer test-token' }, body: expect.any(FormData) }),
-      )
+    it('uploads file with optional custom title and Accept-Language header', async () => {
+      localStorage.setItem('zenstory-language', 'ja')
+      try {
+        vi.mocked(global.fetch).mockResolvedValue(mockJsonResponse(uploadResp))
+        expect(await materialsApi.upload(mockFile)).toEqual(uploadResp)
+        expect(global.fetch).toHaveBeenCalledWith(
+          expect.stringContaining('/api/v1/materials/upload'),
+          expect.objectContaining({
+            method: 'POST',
+            headers: expect.objectContaining({
+              Authorization: 'Bearer test-token',
+              'Accept-Language': 'ja',
+            }),
+            body: expect.any(FormData),
+          }),
+        )
 
-      await materialsApi.upload(mockFile, 'Custom Title')
-      const [url, init] = vi.mocked(global.fetch).mock.calls[1]
-      expect(url).toContain('/api/v1/materials/upload?title=Custom+Title')
-      expect((init?.body as FormData).get('file')).toBe(mockFile)
+        await materialsApi.upload(mockFile, 'Custom Title')
+        const [url, init] = vi.mocked(global.fetch).mock.calls[1]
+        expect(url).toContain('/api/v1/materials/upload?title=Custom+Title')
+        expect((init?.body as FormData).get('file')).toBe(mockFile)
+      } finally {
+        localStorage.removeItem('zenstory-language')
+      }
     })
 
     it('handles 401 with token refresh', async () => {
@@ -274,10 +286,15 @@ describe('materialsApi', () => {
     })
 
     it.each([
+      ['zh', '素材_拆解.txt'],
       ['zh-TW', '素材_拆解.txt'],
+      ['en', 'material_breakdown.txt'],
+      ['id', 'referensi_bedah.txt'],
+      ['pt', 'material_analise.txt'],
+      ['es', 'material_analisis.txt'],
       ['ja', '資料_分析.txt'],
       ['ko', '자료_분석.txt'],
-      ['pt', 'material_análise.txt'],
+      ['vi', 'tu-lieu_phan-tich.txt'],
     ])('uses localized fallback filename for %s when title and Content-Disposition are absent', async (locale, expected) => {
       vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:fallback-export')
       vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})

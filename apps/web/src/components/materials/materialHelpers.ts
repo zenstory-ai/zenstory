@@ -1,6 +1,6 @@
 import type { MaterialEnabledStages, MaterialNovel } from "../../lib/materialsApi";
 import { getDateTimeFormat, getNumberFormat } from "../../lib/intlCache";
-import { getBcp47Locale } from "../../lib/localeNamespaces";
+import { getLocaleCode } from "../../lib/i18n-helpers";
 
 export const ACTIVE_MATERIAL_STATUSES = new Set<MaterialNovel["status"]>(["pending", "processing"]);
 
@@ -15,7 +15,7 @@ export function formatMaterialResetDate(
   if (!resetAt) return null;
   const parsed = new Date(resetAt);
   if (Number.isNaN(parsed.getTime())) return null;
-  const locale = language ? getBcp47Locale(language) : "zh-CN";
+  const locale = getLocaleCode(language);
   return getDateTimeFormat(locale, {
     year: "numeric",
     month: "2-digit",
@@ -105,8 +105,9 @@ export function parseThemes(themes: string | null | undefined): string[] {
   }
 }
 
-export function formatFileSize(bytes: number, language: string): string {
-  if (bytes < 1024) return `${getNumberFormat(language).format(bytes)} B`;
+export function formatFileSize(bytes: number, language?: string): string {
+  const locale = getLocaleCode(language);
+  if (bytes < 1024) return `${getNumberFormat(locale).format(bytes)} B`;
   const units = ["KB", "MB", "GB"];
   let value = bytes / 1024;
   let unit = units[0];
@@ -114,5 +115,5 @@ export function formatFileSize(bytes: number, language: string): string {
     value /= 1024;
     unit = units[index];
   }
-  return `${getNumberFormat(language, { maximumFractionDigits: 1 }).format(value)} ${unit}`;
+  return `${getNumberFormat(locale, { maximumFractionDigits: 1 }).format(value)} ${unit}`;
 }

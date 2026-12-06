@@ -58,8 +58,9 @@ export interface ToolResultCardProps {
 }
 
 export const quote = (text: string) => {
-  const isZh = (i18n.language ?? '').toLowerCase().startsWith('zh');
-  return `${isZh ? '「' : '"'}${text}${isZh ? '」' : '"'}`;
+  const lang = (i18n.language ?? '').toLowerCase();
+  const usesCornerQuotes = lang.startsWith('zh') || lang.startsWith('ja');
+  return `${usesCornerQuotes ? '「' : '"'}${text}${usesCornerQuotes ? '」' : '"'}`;
 };
 
 const PARALLEL_TASK_TYPES = new Set([

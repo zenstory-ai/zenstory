@@ -32,7 +32,7 @@
   "official": "Oficial",
   "officialUsageHint": "Agrega habilidades oficiales para usarlas. La IA las invoca cuando corresponden.",
   "community": "Comunidad",
-  "addCount": "agregadas",
+  "addCount": "veces agregada",
   "addToMine": "Agregar a Mis habilidades",
   "alreadyAdded": "Ya agregada",
   "createSkill": "Crear habilidad",
@@ -64,6 +64,7 @@
     "instructionsPlaceholder": "Describe el método. La IA lo seguirá al usar esta habilidad.",
     "instructionsHint": "Usa encabezados y listas (compatible con Markdown)",
     "triggersTooLong": "Hasta {{count}} etiquetas, cada una de como máximo {{max}} caracteres",
+    "triggersTooLong_one": "Hasta {{count}} etiqueta, cada una de como máximo {{max}} caracteres",
     "requiredFieldsHint": "Ingresa primero un nombre y las instrucciones de la habilidad"
   },
   "deleteConfirm": {

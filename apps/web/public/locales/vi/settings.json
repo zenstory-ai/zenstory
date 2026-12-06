@@ -16,7 +16,7 @@
     "title": "Tùy chỉnh trình soạn thảo",
     "fontSize": "Cỡ chữ bản thảo",
     "lineHeight": "Giãn dòng bản thảo",
-    "autoSaveInterval": "Chu kỳ tự động lưu bản nháp"
+    "autoSaveInterval": "Tần suất tự động lưu bản thảo"
   },
   "theme": {
     "mode": "Chế độ giao diện",
@@ -147,7 +147,7 @@
     "upgradeNow": "Nâng cấp Pro",
     "upgradeSuggestion": "Nâng cấp Pro để nhắn AI không giới hạn",
     "notIncluded": "Không bao gồm",
-    "redeemDone": "Bắt đầu sử dụng",
+    "redeemDone": "Bắt đầu viết",
     "loadFailed": "Không thể tải trạng thái gói. Vui lòng thử lại."
   },
   "points": {

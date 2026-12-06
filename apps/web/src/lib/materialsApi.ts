@@ -21,12 +21,12 @@ const FALLBACK_MATERIAL_EXPORT_LABELS: Record<SupportedLocale, { stem: string; s
   zh: { stem: "素材", suffix: "拆解" },
   "zh-TW": { stem: "素材", suffix: "拆解" },
   en: { stem: "material", suffix: "breakdown" },
-  id: { stem: "bahan", suffix: "bedah" },
-  pt: { stem: "material", suffix: "análise" },
-  es: { stem: "material", suffix: "análisis" },
+  id: { stem: "referensi", suffix: "bedah" },
+  pt: { stem: "material", suffix: "analise" },
+  es: { stem: "material", suffix: "analisis" },
   ja: { stem: "資料", suffix: "分析" },
   ko: { stem: "자료", suffix: "분석" },
-  vi: { stem: "tư liệu", suffix: "phân tích" },
+  vi: { stem: "tu-lieu", suffix: "phan-tich" },
 };
 
 // eslint-disable-next-line no-control-regex
@@ -573,10 +573,14 @@ export const materialsApi = {
     }
     const uploadEndpoint = `/api/v1/materials/upload${query.toString() ? `?${query.toString()}` : ""}`;
 
-    const response = await authenticatedFetch(uploadEndpoint, {
-      method: "POST",
-      body: formData,
-    });
+    const response = await authenticatedFetch(
+      uploadEndpoint,
+      {
+        method: "POST",
+        body: formData,
+      },
+      { includeLanguage: true },
+    );
 
     if (!response.ok) {
       throw await readApiError(response);

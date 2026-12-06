@@ -150,7 +150,7 @@
     "upgradePrimary": "Get Pro",
     "upgradeSecondary": "Compare plans",
     "redeemPrimary": "Redeem a code",
-    "checkoutUnavailable": "Online payment isn't available right now. If you have a redeem code, choose “Redeem a code” to activate Pro."
+    "checkoutUnavailable": "Online payment isn't available right now. If you have a redemption code, choose “Redeem a code” to activate Pro."
   },
   "retrySuccess": "Breakdown restarted",
   "export": {

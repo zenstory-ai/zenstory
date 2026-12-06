@@ -78,7 +78,7 @@ ENUM_LABELS: dict[str, dict[str, dict[str, str]]] = {
         },
         "romance": {
             "zh": "感情线", "zh-TW": "感情線", "en": "Romance",
-            "id": "Romansa", "pt": "Romance", "es": "Romance",
+            "id": "Romansa", "pt": "Romântico", "es": "Romance",
             "ja": "恋愛", "ko": "로맨스", "vi": "Tình cảm",
         },
         "growth": {
@@ -400,10 +400,10 @@ _EXPORT_TEXT: dict[str, dict[str, str]] = {
         "list_sep": ", ",
     },
     "id": {
-        "fallback_title": "bahan",
+        "fallback_title": "referensi",
         "filename_suffix": "bedah",
         "author": "Penulis",
-        "synopsis": "Sinopsis Bahan",
+        "synopsis": "Sinopsis Referensi",
         "chapter_summaries": "Ringkasan Bab",
         "characters": "Karakter",
         "archetype": "Peran",
@@ -416,13 +416,13 @@ _EXPORT_TEXT: dict[str, dict[str, str]] = {
         "leader": "Pemimpin",
         "territory": "Wilayah",
         "special_rules": "Aturan Khusus",
-        "golden_fingers": "Kemampuan Khusus",
+        "golden_fingers": "Kekuatan Khusus",
         "type": "Jenis",
         "evolution": "Perkembangan",
-        "storylines": "Alur Cerita",
+        "storylines": "Jalur Cerita",
         "main_characters": "Karakter utama",
         "themes": "Tema",
-        "stories": "Plot",
+        "stories": "Alur Cerita",
         "story_type": "Jenis alur",
         "chapter_range": "Rentang bab",
         "core_objective": "Tujuan utama",
@@ -430,7 +430,7 @@ _EXPORT_TEXT: dict[str, dict[str, str]] = {
         "relationships": "Hubungan Karakter",
         "relationship": "Hubungan",
         "sentiment": "Sentimen",
-        "plots": "Titik Plot",
+        "plots": "Plot",
         "involved_characters": "Karakter terlibat",
         "unknown": "Tidak diketahui",
         "other": "Lainnya",
@@ -453,10 +453,10 @@ _EXPORT_TEXT: dict[str, dict[str, str]] = {
         "leader": "Líder",
         "territory": "Território",
         "special_rules": "Regras Especiais",
-        "golden_fingers": "Habilidades Especiais",
+        "golden_fingers": "Poderes Especiais",
         "type": "Tipo",
         "evolution": "Evolução",
-        "storylines": "Linhas Narrativas",
+        "storylines": "Arcos Narrativos",
         "main_characters": "Personagens principais",
         "themes": "Temas",
         "stories": "Tramas",
@@ -464,7 +464,7 @@ _EXPORT_TEXT: dict[str, dict[str, str]] = {
         "chapter_range": "Faixa de capítulos",
         "core_objective": "Objetivo central",
         "core_conflict": "Conflito central",
-        "relationships": "Relações",
+        "relationships": "Relacionamentos",
         "relationship": "Relação",
         "sentiment": "Sentimento",
         "plots": "Pontos de Enredo",
@@ -490,10 +490,10 @@ _EXPORT_TEXT: dict[str, dict[str, str]] = {
         "leader": "Líder",
         "territory": "Territorio",
         "special_rules": "Reglas Especiales",
-        "golden_fingers": "Habilidades Especiales",
+        "golden_fingers": "Poderes Especiales",
         "type": "Tipo",
         "evolution": "Evolución",
-        "storylines": "Líneas Narrativas",
+        "storylines": "Arcos Narrativos",
         "main_characters": "Personajes principales",
         "themes": "Temas",
         "stories": "Tramas",
@@ -521,7 +521,7 @@ _EXPORT_TEXT: dict[str, dict[str, str]] = {
         "aliases": "別名",
         "first_appearance": "初登場",
         "worldview": "世界観設定",
-        "power_system": "力・能力体系",
+        "power_system": "能力・戦力体系",
         "world_structure": "世界構造",
         "factions": "主要勢力",
         "leader": "指導者",
@@ -533,7 +533,7 @@ _EXPORT_TEXT: dict[str, dict[str, str]] = {
         "storylines": "ストーリーライン",
         "main_characters": "主要キャラクター",
         "themes": "テーマ",
-        "stories": "プロット",
+        "stories": "プロットライン",
         "story_type": "プロット種別",
         "chapter_range": "対象章",
         "core_objective": "主な目的",
@@ -541,7 +541,7 @@ _EXPORT_TEXT: dict[str, dict[str, str]] = {
         "relationships": "キャラクター関係",
         "relationship": "関係性",
         "sentiment": "感情傾向",
-        "plots": "プロットポイント",
+        "plots": "プロット要素",
         "involved_characters": "登場キャラクター",
         "unknown": "不明",
         "other": "その他",
@@ -566,11 +566,11 @@ _EXPORT_TEXT: dict[str, dict[str, str]] = {
         "special_rules": "특수 규칙",
         "golden_fingers": "특수 능력",
         "type": "유형",
-        "evolution": "성장 과정",
+        "evolution": "변화 이력",
         "storylines": "스토리라인",
         "main_characters": "주요 인물",
         "themes": "주제",
-        "stories": "전개",
+        "stories": "플롯라인",
         "story_type": "전개 유형",
         "chapter_range": "회차 범위",
         "core_objective": "핵심 목표",
@@ -578,7 +578,7 @@ _EXPORT_TEXT: dict[str, dict[str, str]] = {
         "relationships": "인물 관계",
         "relationship": "관계",
         "sentiment": "감정 성향",
-        "plots": "플롯 포인트",
+        "plots": "사건",
         "involved_characters": "관련 인물",
         "unknown": "미상",
         "other": "기타",
@@ -607,7 +607,7 @@ _EXPORT_TEXT: dict[str, dict[str, str]] = {
         "storylines": "Tuyến truyện",
         "main_characters": "Nhân vật chính",
         "themes": "Chủ đề",
-        "stories": "Tình tiết",
+        "stories": "Mạch tình tiết",
         "story_type": "Loại tình tiết",
         "chapter_range": "Phạm vi chương",
         "core_objective": "Mục tiêu cốt lõi",
@@ -615,7 +615,7 @@ _EXPORT_TEXT: dict[str, dict[str, str]] = {
         "relationships": "Quan hệ nhân vật",
         "relationship": "Quan hệ",
         "sentiment": "Sắc thái cảm xúc",
-        "plots": "Điểm nút cốt truyện",
+        "plots": "Tình tiết",
         "involved_characters": "Nhân vật liên quan",
         "unknown": "Không rõ",
         "other": "Khác",
@@ -731,7 +731,7 @@ def _trial_coverage_note(source_meta_raw: str | None, lang: str) -> str | None:
             return f"這份試讀素材僅納入原文前 {included}/{source} 章；素材梗概與分類僅依據該範圍。"
         if resolved == "id":
             return (
-                f"Bahan uji coba ini hanya mencakup {included} dari {source} bab pertama; "
+                f"Referensi uji coba ini hanya mencakup {included} dari {source} bab pertama; "
                 "sinopsis dan kategorinya hanya berdasarkan bagian tersebut."
             )
         if resolved == "pt":
@@ -780,7 +780,7 @@ def _trial_coverage_note(source_meta_raw: str | None, lang: str) -> str | None:
             return f"這份試讀素材最多納入前 {limit} 章；素材梗概與分類僅依據實際納入範圍。"
         if resolved == "id":
             return (
-                f"Bahan uji coba ini mencakup paling banyak {limit} bab; "
+                f"Referensi uji coba ini mencakup paling banyak {limit} bab; "
                 "sinopsis dan kategorinya hanya berdasarkan konten yang benar-benar disertakan."
             )
         if resolved == "pt":

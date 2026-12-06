@@ -11,7 +11,7 @@
   },
   "userPanel": {
     "quickSettings": "快捷設定",
-    "openPanel": "帳戶選單",
+    "openPanel": "帳號選單",
     "adminPanel": "管理後台",
     "openSettings": "設定",
     "contactSupport": "聯絡客服"
@@ -97,7 +97,7 @@
     "paymentPriceUnavailable": "暫時無法確認價格，請重新整理頁面後重試。",
     "paymentUnavailable": "暫時無法線上付款，請稍後重試。如需協助，可在「訂閱方案」頁查看客服聯絡方式。",
     "paymentUnavailableOnPage": "暫時無法線上付款，請稍後重試。如需協助，可在本頁底部查看客服聯絡方式。",
-    "checkoutUnavailableNotice": "暫時無法線上付款。若有兌換碼，點擊「兌換碼」即可啟用 Pro。",
+    "checkoutUnavailableNotice": "暫時無法線上付款。若有兌換碼，點選「兌換碼」即可啟用 Pro。",
     "paymentUnavailableOpenBilling": "前往訂閱方案頁",
     "paymentInvalidCheckout": "無法前往支付寶，請重新整理頁面後重試",
     "paymentInvalidCheckoutCard": "無法前往付款頁面，請重新整理頁面後重試",
@@ -108,7 +108,7 @@
     "paymentReturnMissingOrder": "請回到「訂閱方案」確認 Pro 是否已啟用。",
     "paymentChecking": "正在確認付款結果…",
     "paymentCheckFailed": "暫時查不到付款結果",
-    "paymentCheckFailedHint": "若已付款請勿重複付款，稍後點擊「重新整理付款結果」。",
+    "paymentCheckFailedHint": "若已付款請勿重複付款，稍後點選「重新整理付款結果」。",
     "paymentActivated": "付款成功，Pro 已啟用",
     "paymentActivatedHint": "AI 訊息與專案數現已無限制，去把下一章寫完吧。",
     "paymentPending": "付款確認中",
@@ -117,9 +117,9 @@
     "backToBilling": "返回訂閱方案",
     "ctaRenewPro": "續訂 Pro",
     "paymentRefresh": "重新整理付款結果",
-    "paymentPendingTimeout": "尚未確認到付款。若已付款請勿重複付款，稍後點擊「重新整理付款結果」；若仍未啟用，請寄信至 support@zenstory.ai 並附上訂單編號。",
+    "paymentPendingTimeout": "尚未確認到付款。若已付款請勿重複付款，稍後點選「重新整理付款結果」；若仍未啟用，請寄信至 support@zenstory.ai 並附上訂單編號。",
     "paymentFulfillmentRetrying": "付款已確認，Pro 尚未啟用",
-    "paymentFulfillmentRetryingHint": "請勿重複付款。稍後點擊「重新整理付款結果」；若仍未啟用，請寄信至 support@zenstory.ai 並附上以下訂單編號。",
+    "paymentFulfillmentRetryingHint": "請勿重複付款。稍後點選「重新整理付款結果」；若仍未啟用，請寄信至 support@zenstory.ai 並附上以下訂單編號。",
     "paymentRedirecting": "正在前往支付寶…",
     "paymentRedirectingCard": "正在前往 Creem 安全結帳頁…",
     "ctaProNeutral": "升級或續訂 Pro",
@@ -190,8 +190,8 @@
     "createFirst": "建立第一個專案",
     "viewAll": "瀏覽全部",
     "empty": "還沒有任何專案",
-    "emptyHint": "點擊上方「開始創作」就能建立第一個專案，想法也可以先留空。",
-    "emptyHintProjectsPage": "點擊「新增專案」，開始寫你的第一部作品吧。",
+    "emptyHint": "點選上方「開始創作」就能建立第一個專案，想法也可以先留空。",
+    "emptyHintProjectsPage": "點選「新增專案」，開始寫你的第一部作品吧。",
     "searchPlaceholder": "搜尋專案",
     "clearFilters": "清除篩選",
     "cancel": "取消",
@@ -217,9 +217,9 @@
     }
   },
   "ideaQuota": {
-    "descriptionOnDay": "將於 UTC+8 {{day}} 00:00 恢復。你的靈感還留在輸入框中，屆時點擊「開始創作」即可接著寫。如果想現在就寫，可以升級 Pro，享受無限 AI 訊息。",
-    "descriptionTomorrow": "將於明天 UTC+8 00:00 恢復。你的靈感還留在輸入框中，屆時點擊「開始創作」即可接著寫。如果想現在就寫，可以升級 Pro，享受無限 AI 訊息。",
-    "descriptionLocal": "將於你的當地時間 {{local}}（UTC+8 00:00）恢復。你的靈感還留在輸入框中，屆時點擊「開始創作」即可接著寫。如果想現在就寫，可以升級 Pro，享受無限 AI 訊息。",
+    "descriptionOnDay": "將於 UTC+8 {{day}} 00:00 恢復。你的靈感還留在輸入框中，屆時點選「開始創作」即可接著寫。如果想現在就寫，可以升級 Pro，享受無限 AI 訊息。",
+    "descriptionTomorrow": "將於明天 UTC+8 00:00 恢復。你的靈感還留在輸入框中，屆時點選「開始創作」即可接著寫。如果想現在就寫，可以升級 Pro，享受無限 AI 訊息。",
+    "descriptionLocal": "將於你的當地時間 {{local}}（UTC+8 00:00）恢復。你的靈感還留在輸入框中，屆時點選「開始創作」即可接著寫。如果想現在就寫，可以升級 Pro，享受無限 AI 訊息。",
     "descriptionLifetime": "你的靈感還留在輸入框中。升級 Pro 即可不限則數繼續寫作，既有作品與匯出功能仍可隨時使用。"
   },
   "inspirations": {

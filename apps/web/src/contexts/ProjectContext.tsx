@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { QueryClientContext } from '@tanstack/react-query';
 import type { Project, SelectedItem, ProjectType, DiffReviewState, DiffReviewOrigin, AgentUiAction, PendingEdit } from '../types';
 import { projectApi } from '../lib/api';
+import i18n from '../lib/i18n';
 import { useAuth } from './AuthContext';
 import { logger } from '../lib/logger';
 import { trackEvent } from '../lib/analytics';
@@ -639,7 +640,7 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
     } catch (err) {
       if (!ownsRequest()) return;
       logger.error('Failed to load projects:', err);
-      setError(err instanceof Error ? err.message : 'Failed to load projects');
+      setError(err instanceof Error ? err.message : i18n.t('errors:ERR_INTERNAL_SERVER_ERROR'));
     } finally {
       if (ownsRequest()) setLoading(false);
     }

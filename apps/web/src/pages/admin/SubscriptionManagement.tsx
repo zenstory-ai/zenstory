@@ -14,6 +14,7 @@ import { AdminUserLink } from "../../components/admin/AdminUserLink";
 import { adminApi, type Subscription } from "../../lib/adminApi";
 import { buildSubscriptionUpdate } from "../../lib/adminSubscription";
 import { formatAdminDate, formatAdminDateTime } from "../../lib/dateUtils";
+import { getLocaleCode } from "../../lib/i18n-helpers";
 import { getLocalizedPlanDisplayName } from "../../lib/subscriptionEntitlements";
 import { toast } from "../../lib/toast";
 import type { SubscriptionPlan } from "../../types/subscription";
@@ -270,7 +271,7 @@ export const SubscriptionManagement: React.FC = () => {
   const planOptions = useMemo(() => {
     const plans = [...(availablePlans ?? [])].sort(
       (a: SubscriptionPlan, b: SubscriptionPlan) =>
-        a.price_monthly_cents - b.price_monthly_cents || a.name.localeCompare(b.name)
+        a.price_monthly_cents - b.price_monthly_cents || a.name.localeCompare(b.name, getLocaleCode(i18n.language))
     );
 
     if (plans.length > 0) {

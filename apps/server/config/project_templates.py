@@ -9,6 +9,7 @@ Defines folder structures and file type mappings for different project types:
 Supports all 9 canonical UI languages: zh, zh-TW, en, id, pt, es, ja, ko, vi.
 """
 
+from collections.abc import Iterable
 from typing import Any, cast
 
 from core.i18n import canonical_language
@@ -82,13 +83,14 @@ PROJECT_TEMPLATES_EN: dict[str, dict[str, Any]] = {
         "description": "Suitable for serialized novels over 50k words",
         "icon": "book",
         "folders": [
-            {"id": "lore-folder", "title": "World Building", "file_type": "folder", "order": 0},
+            {"id": "lore-folder", "title": "Worldbuilding", "file_type": "folder", "order": 0},
             {"id": "character-folder", "title": "Characters", "file_type": "folder", "order": 1},
             {"id": "material-folder", "title": "Materials", "file_type": "folder", "order": 2},
             {"id": "outline-folder", "title": "Outlines", "file_type": "folder", "order": 3},
             {"id": "draft-folder", "title": "Drafts", "file_type": "folder", "order": 4},
         ],
         "file_type_mapping": {
+            "Worldbuilding": "lore",
             "World Building": "lore",
             "Characters": "character",
             "Materials": "snippet",
@@ -121,13 +123,14 @@ PROJECT_TEMPLATES_EN: dict[str, dict[str, Any]] = {
         "icon": "clapperboard",
         "folders": [
             {"id": "character-folder", "title": "Characters", "file_type": "folder", "order": 0},
-            {"id": "lore-folder", "title": "World Building", "file_type": "folder", "order": 1},
+            {"id": "lore-folder", "title": "Worldbuilding", "file_type": "folder", "order": 1},
             {"id": "material-folder", "title": "Materials", "file_type": "folder", "order": 2},
             {"id": "outline-folder", "title": "Episode Outlines", "file_type": "folder", "order": 3},
             {"id": "script-folder", "title": "Scripts", "file_type": "folder", "order": 4},
         ],
         "file_type_mapping": {
             "Characters": "character",
+            "Worldbuilding": "lore",
             "World Building": "lore",
             "Materials": "snippet",
             "Episode Outlines": "outline",
@@ -208,13 +211,14 @@ PROJECT_TEMPLATES_ID: dict[str, dict[str, Any]] = {
         "folders": [
             {"id": "lore-folder", "title": "Dunia Cerita", "file_type": "folder", "order": 0},
             {"id": "character-folder", "title": "Karakter", "file_type": "folder", "order": 1},
-            {"id": "material-folder", "title": "Bahan", "file_type": "folder", "order": 2},
+            {"id": "material-folder", "title": "Referensi", "file_type": "folder", "order": 2},
             {"id": "outline-folder", "title": "Kerangka", "file_type": "folder", "order": 3},
             {"id": "draft-folder", "title": "Naskah", "file_type": "folder", "order": 4},
         ],
         "file_type_mapping": {
             "Dunia Cerita": "lore",
             "Karakter": "character",
+            "Referensi": "snippet",
             "Bahan": "snippet",
             "Kerangka": "outline",
             "Naskah": "draft",
@@ -228,12 +232,13 @@ PROJECT_TEMPLATES_ID: dict[str, dict[str, Any]] = {
         "folders": [
             {"id": "character-folder", "title": "Karakter", "file_type": "folder", "order": 0},
             {"id": "outline-folder", "title": "Konsep", "file_type": "folder", "order": 1},
-            {"id": "material-folder", "title": "Bahan", "file_type": "folder", "order": 2},
+            {"id": "material-folder", "title": "Referensi", "file_type": "folder", "order": 2},
             {"id": "draft-folder", "title": "Naskah", "file_type": "folder", "order": 3},
         ],
         "file_type_mapping": {
             "Karakter": "character",
             "Konsep": "outline",
+            "Referensi": "snippet",
             "Bahan": "snippet",
             "Naskah": "draft",
         },
@@ -246,13 +251,14 @@ PROJECT_TEMPLATES_ID: dict[str, dict[str, Any]] = {
         "folders": [
             {"id": "character-folder", "title": "Karakter", "file_type": "folder", "order": 0},
             {"id": "lore-folder", "title": "Dunia Cerita", "file_type": "folder", "order": 1},
-            {"id": "material-folder", "title": "Bahan", "file_type": "folder", "order": 2},
+            {"id": "material-folder", "title": "Referensi", "file_type": "folder", "order": 2},
             {"id": "outline-folder", "title": "Kerangka Episode", "file_type": "folder", "order": 3},
             {"id": "script-folder", "title": "Skrip", "file_type": "folder", "order": 4},
         ],
         "file_type_mapping": {
             "Karakter": "character",
             "Dunia Cerita": "lore",
+            "Referensi": "snippet",
             "Bahan": "snippet",
             "Kerangka Episode": "outline",
             "Skrip": "script",
@@ -673,3 +679,103 @@ def get_project_templates(lang: str | None = None) -> dict[str, dict[str, Any]]:
     if lang:
         return _resolve_templates_for_lang(lang)
     return PROJECT_TEMPLATES
+
+
+_LEGACY_ROOT_FOLDER_MARKERS_BY_LANG: dict[str, set[str]] = {
+    "en": {"Scenes", "World Building"},
+    "id": {"Bahan"},
+}
+
+
+def detect_project_language_from_folders(
+    folder_titles: Iterable[str],
+    *,
+    project_type: str | None = None,
+    fallback_lang: str | None = None,
+) -> str | None:
+    """Infer a project's canonical UI locale from existing root folder titles across all 9 locales.
+
+    Prefers locale-unique folder titles (e.g. "設定"/"大綱" over shared "角色" for zh-TW,
+    or "Personajes" over shared "Manuscritos" for es). Ties break toward ``fallback_lang``
+    when present among the highest-scoring locales. Returns ``None`` when no root folder
+    title matches any known template.
+    """
+    cleaned_titles = {t.strip() for t in folder_titles if isinstance(t, str) and t.strip()}
+    if not cleaned_titles:
+        return None
+
+    types_to_check = (
+        (project_type,)
+        if project_type and project_type in PROJECT_TEMPLATES_ZH
+        else tuple(PROJECT_TEMPLATES_ZH.keys())
+    )
+
+    def _build_title_sets(types: tuple[str, ...]) -> dict[str, set[str]]:
+        sets: dict[str, set[str]] = {}
+        for lang, templates in PROJECT_TEMPLATES_BY_LANG.items():
+            titles: set[str] = set(_LEGACY_ROOT_FOLDER_MARKERS_BY_LANG.get(lang, ()))
+            for ptype in types:
+                tpl = templates.get(ptype)
+                if not tpl:
+                    continue
+                for folder in tpl.get("folders", ()):
+                    ft = folder.get("title")
+                    if isinstance(ft, str) and ft.strip():
+                        titles.add(ft.strip())
+                for mapped_title in tpl.get("file_type_mapping", {}):
+                    if isinstance(mapped_title, str) and mapped_title.strip():
+                        titles.add(mapped_title.strip())
+            sets[lang] = titles
+        return sets
+
+    title_sets = _build_title_sets(types_to_check)
+    # If project-type-specific titles had zero matches (e.g. a legacy screenplay with novel folders),
+    # widen to all project types before giving up.
+    if not any(cleaned_titles & titles for titles in title_sets.values()) and len(types_to_check) == 1:
+        title_sets = _build_title_sets(tuple(PROJECT_TEMPLATES_ZH.keys()))
+
+    title_lang_counts: dict[str, int] = {}
+    for titles in title_sets.values():
+        for title in titles:
+            title_lang_counts[title] = title_lang_counts.get(title, 0) + 1
+
+    best_score: tuple[int, int] = (0, 0)
+    best_langs: list[str] = []
+    for lang, titles in title_sets.items():
+        matched = cleaned_titles & titles
+        if not matched:
+            continue
+        unique_hits = sum(1 for title in matched if title_lang_counts.get(title, 0) == 1)
+        score = (unique_hits, len(matched))
+        if score > best_score:
+            best_score = score
+            best_langs = [lang]
+        elif score == best_score:
+            best_langs.append(lang)
+
+    if not best_langs:
+        return None
+    if len(best_langs) == 1:
+        return best_langs[0]
+
+    resolved_fallback = canonical_language(fallback_lang) if fallback_lang else None
+    if resolved_fallback in best_langs:
+        return resolved_fallback
+    return best_langs[0]
+
+
+def get_template_folder_title(
+    folder_id: str,
+    *,
+    project_type: str | None = None,
+    lang: str = "zh",
+) -> str:
+    """Return the localized folder title for a canonical template folder suffix (e.g. ``material-folder``)."""
+    effective_type = project_type if project_type in PROJECT_TEMPLATES_ZH else "novel"
+    for cfg in get_folders_for_type(effective_type, lang):
+        if cfg.get("id") == folder_id and isinstance(cfg.get("title"), str):
+            return cfg["title"]
+    for cfg in get_folders_for_type("novel", lang):
+        if cfg.get("id") == folder_id and isinstance(cfg.get("title"), str):
+            return cfg["title"]
+    return "folder"

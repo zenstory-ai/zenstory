@@ -39,7 +39,7 @@
   },
   "fileTypes": {
     "folder": "Folder",
-    "lore": "Setting",
+    "lore": "World Note",
     "character": "Character Sheet",
     "outline": "Outline",
     "snippet": "Material",

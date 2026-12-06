@@ -278,7 +278,7 @@ _COMPACTION_STATUS: dict[str, dict[str, str]] = {
     },
     "archived": {
         "zh": "已归档较早的只读上下文以释放空间，继续生成…",
-        "zh-TW": "已封存較早的唯讀相關資料以釋放空間，繼續生成…",
+        "zh-TW": "已封存較早的參考內容以釋放空間，繼續生成…",
         "en": "Archived earlier read results to free context; continuing…",
         "id": "Hasil bacaan lama telah diarsipkan untuk mengosongkan konteks; melanjutkan…",
         "pt": "Resultados de leitura anteriores arquivados para liberar contexto; continuando…",
@@ -396,24 +396,24 @@ _STREAM_STATUS_LABELS: dict[str, dict[str, str]] = {
     "assembling_context": {
         "zh": "正在组装上下文...",
         "zh-TW": "正在整理參考內容…",
-        "en": "Assembling context...",
-        "id": "Menyiapkan konteks...",
-        "pt": "Montando o contexto...",
-        "es": "Preparando el contexto...",
-        "ja": "コンテキストを準備しています...",
-        "ko": "컨텍스트를 준비하는 중...",
-        "vi": "Đang chuẩn bị ngữ cảnh...",
+        "en": "Assembling context…",
+        "id": "Menyiapkan konteks…",
+        "pt": "Montando o contexto…",
+        "es": "Preparando el contexto…",
+        "ja": "コンテキストを準備しています…",
+        "ko": "컨텍스트를 준비하는 중…",
+        "vi": "Đang chuẩn bị ngữ cảnh…",
     },
     "thinking": {
         "zh": "正在思考...",
         "zh-TW": "正在思考…",
-        "en": "Thinking...",
-        "id": "Sedang berpikir...",
-        "pt": "Pensando...",
-        "es": "Pensando...",
-        "ja": "思考中...",
-        "ko": "생각하는 중...",
-        "vi": "Đang suy nghĩ...",
+        "en": "Thinking…",
+        "id": "Sedang berpikir…",
+        "pt": "Pensando…",
+        "es": "Pensando…",
+        "ja": "思考中…",
+        "ko": "생각하는 중…",
+        "vi": "Đang suy nghĩ…",
     },
 }
 
@@ -433,7 +433,7 @@ _PERSISTED_THINKING_TRUNCATION_MARKERS: dict[str, str] = {
     "pt": "\n… (raciocínio truncado para armazenamento)",
     "es": "\n… (razonamiento truncado para almacenamiento)",
     "ja": "\n…（思考が長いため一部を省略して保存しました）",
-    "ko": "\n… (저장을 위해 사고 과정 일부가 생략됨)",
+    "ko": "\n… (저장을 위해 추론 과정 일부가 생략되었어요)",
     "vi": "\n… (quá trình suy nghĩ đã được rút gọn để lưu trữ)",
 }
 
@@ -475,7 +475,7 @@ _TOOL_PREPARING_LABELS_9: dict[str, dict[str, str]] = {
         "pt": "Preparando a escrita do capítulo…",
         "es": "Preparando la escritura del capítulo…",
         "ja": "章の執筆を準備中…",
-        "ko": "원고 화 작성을 준비하는 중…",
+        "ko": "회차 작성을 준비하는 중…",
         "vi": "Đang chuẩn bị viết chương…",
     },
     "create_file": {
@@ -621,7 +621,7 @@ _TOOL_ARG_PROGRESS_LABELS_9: dict[str, dict[str, str]] = {
         "pt": "Preparando escrita do capítulo (~{chars} caracteres)…",
         "es": "Preparando escritura del capítulo (~{chars} caracteres)…",
         "ja": "章の執筆を準備中（約 {chars} 文字）…",
-        "ko": "원고 화 작성을 준비하는 중(약 {chars}자)…",
+        "ko": "회차 작성을 준비하는 중(약 {chars}자)…",
         "vi": "Đang chuẩn bị viết chương (~{chars} ký tự)…",
     },
     "create_file": {
@@ -672,6 +672,46 @@ def tool_arg_progress_text(language_or_english: str | bool | None, tool_name: st
     lang = resolve_copy_language(language_or_english)
     table = _TOOL_ARG_PROGRESS_LABELS_9.get(tool_name, _TOOL_ARG_PROGRESS_DEFAULT)
     return table.get(lang, table["en"]).format(chars=chars)
+
+
+_DEADLINE_PAUSE_REASON_BY_LANG: dict[str, str] = {
+    "zh": "这一轮的时间用完了，已经写进文件的内容都保存了。任务可能还没做完，回复「继续」就能接着做。",
+    "zh-TW": "這一輪的時間用完了，已經寫進檔案的內容都已儲存。任務可能還沒完成，回覆「繼續」就能接著做。",
+    "en": (
+        "This round ran out of time; everything already written to files is saved. "
+        "The task may not be finished; reply \"continue\" to pick it up."
+    ),
+    "id": (
+        "Waktu putaran ini habis; semua yang sudah ditulis ke file telah disimpan. "
+        "Tugas mungkin belum selesai—balas \"lanjut\" untuk meneruskan."
+    ),
+    "pt": (
+        "O tempo desta rodada acabou; tudo o que já foi escrito nos arquivos foi salvo. "
+        "A tarefa pode não ter terminado; responda \"continuar\" para retomar."
+    ),
+    "es": (
+        "Se acabó el tiempo de esta ronda; todo lo ya escrito en los archivos se guardó. "
+        "Puede que la tarea no haya terminado; responde \"continuar\" para retomarla."
+    ),
+    "ja": (
+        "このターンの制限時間に達しました。ファイルに書き込んだ内容は保存されています。"
+        "作業がまだ残っている場合は、「続けて」と返信すると再開できます。"
+    ),
+    "ko": (
+        "이번 턴의 제한 시간이 끝났어요. 파일에 작성한 내용은 모두 저장됐어요. "
+        "아직 작업이 남았다면 \"계속\"이라고 답장해 이어서 진행해 주세요."
+    ),
+    "vi": (
+        "Lượt này đã hết thời gian; toàn bộ nội dung đã ghi vào tệp đều đã được lưu. "
+        "Có thể công việc chưa xong—hãy trả lời \"tiếp tục\" để làm tiếp."
+    ),
+}
+
+
+def deadline_pause_reason(language_or_english: str | bool | None) -> str:
+    """Localized pause-card reason when a wall-clock deadline pauses a turn with saved files."""
+    lang = resolve_copy_language(language_or_english)
+    return _DEADLINE_PAUSE_REASON_BY_LANG.get(lang, _DEADLINE_PAUSE_REASON_BY_LANG["en"])
 
 
 _CJK = r"㐀-鿿豈-﫿"

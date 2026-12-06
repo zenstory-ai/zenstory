@@ -116,7 +116,7 @@
   },
   "status": {
     "thinking": "Thinking…",
-    "writing": "Creating…",
+    "writing": "Writing…",
     "assembling": "Gathering relevant notes…",
     "completed": "Completed {{count}} operations",
     "completed_one": "Completed {{count}} operation",
@@ -305,7 +305,7 @@
     "readonlyGroupSummary_other": "Checked {{count}} references",
     "editRecovered": "AI relocated the passage and completed this edit",
     "update_status_description": "Record project information",
-    "edit_success": "Edit done",
+    "edit_success": "Changes applied",
     "edit_no_changes": "No changes needed; file unchanged",
     "edit_partial_failed": "Some edits did not apply ({{applied}} applied / {{failed}} failed)",
     "edit_undone": "Undone",
@@ -378,7 +378,7 @@
     "outline": "Outline",
     "draft": "Manuscript",
     "character": "Character Sheet",
-    "lore": "Setting",
+    "lore": "World Note",
     "snippet": "Material",
     "script": "Script",
     "document": "Document",
@@ -399,7 +399,7 @@
     "delete_content": "Deleted content"
   },
   "voice": {
-    "recognition_success": "Recognition successful",
+    "recognition_success": "Voice transcribed",
     "cancelled": "Recording cancelled",
     "unavailable": "Voice input unavailable",
     "recognizing": "Recognizing…",

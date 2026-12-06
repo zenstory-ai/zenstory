@@ -80,12 +80,13 @@ const PERSISTED_THINKING_TRUNCATION_MARKERS: Record<LocaleLanguage, string> = {
   pt: '… (raciocínio truncado para armazenamento)',
   es: '… (razonamiento truncado para almacenamiento)',
   ja: '…（思考が長いため一部を省略して保存しました）',
-  ko: '… (저장을 위해 사고 과정 일부가 생략됨)',
+  ko: '… (저장을 위해 추론 과정 일부가 생략되었어요)',
   vi: '… (quá trình suy nghĩ đã được rút gọn để lưu trữ)',
 }
 
 const LEGACY_PERSISTED_THINKING_MARKERS = [
   '…（思考過程過長，已截斷保存）',
+  '… (저장을 위해 사고 과정 일부가 생략됨)',
 ]
 
 const ALL_PERSISTED_THINKING_MARKERS = [

@@ -125,7 +125,7 @@ async def test_verification_and_reset_emails_cover_all_9_locales(
         ("pt", "pt-BR", "7 de novembro", "Renovar Pro"),
         ("es", "es", "7 de noviembre", "Renovar Pro"),
         ("ja", "ja", "11月7日", "Proを更新"),
-        ("ko", "ko", "11월 7일", "Pro 갱신하기"),
+        ("ko", "ko", "11월 7일", "Pro 연장하기"),
         ("vi", "vi", "7 tháng 11", "Gia hạn Pro"),
     ],
 )
@@ -173,6 +173,26 @@ def test_renewal_reminder_emails_cover_all_9_locales_and_plural_cases(
     elif lang == "es":
         assert "1 mensaje de IA de prueba gratuito disponible" in sent[1]["html"]
         assert "7 mensajes de IA de prueba gratuitos disponibles" in sent[0]["html"]
+        assert "plan Gratis" in sent[0]["html"]
+        assert "plan Gratis" in sent[3]["html"]
+        assert "plan Gratuito" not in "".join(p["html"] for p in sent)
+        assert sent[3]["subject"] == "Tu ZenStory Pro terminó"
+    elif lang == "ja":
+        all_ja_html = "".join(p["html"] for p in sent)
+        assert "Freeプラン" in all_ja_html
+        assert "無料版" not in all_ja_html
+        assert "無料プラン" not in all_ja_html
+        assert "通" not in all_ja_html
+        assert "7回" in sent[0]["html"]
+    elif lang == "ko":
+        all_ko_html = "".join(p["html"] for p in sent)
+        assert "무료 요금제" in all_ko_html
+        assert "AI 대화" in all_ko_html
+        assert "연장하면" in all_ko_html
+        assert "Pro 연장하기" in all_ko_html
+        assert "무료 플랜" not in all_ko_html
+        assert "AI 메시지" not in all_ko_html
+        assert "갱신" not in all_ko_html
     elif lang == "zh-TW":
         assert "續費" not in first_before["html"]
         assert "開通" not in first_before["html"]
@@ -257,17 +277,28 @@ def test_project_templates_cover_all_9_locales_consistently(lang: str):
         assert tpl["description"]
         assert tpl["default_project_name"]
         folder_titles = [f["title"] for f in tpl["folders"]]
-        assert set(folder_titles) == set(tpl["file_type_mapping"].keys())
+        assert set(folder_titles).issubset(set(tpl["file_type_mapping"].keys()))
         assert get_default_project_name(project_type, lang) == tpl["default_project_name"]
 
-    if lang == "ja":
+    if lang == "en":
+        assert templates["novel"]["folders"][0]["title"] == "Worldbuilding"
+        assert templates["screenplay"]["folders"][1]["title"] == "Worldbuilding"
+        assert templates["novel"]["file_type_mapping"]["Worldbuilding"] == "lore"
+        assert templates["novel"]["file_type_mapping"]["World Building"] == "lore"
+    elif lang == "id":
+        for ptype in ("novel", "short", "screenplay"):
+            mat_folder = next(f for f in templates[ptype]["folders"] if f["id"] == "material-folder")
+            assert mat_folder["title"] == "Referensi"
+            assert templates[ptype]["file_type_mapping"]["Referensi"] == "snippet"
+            assert templates[ptype]["file_type_mapping"]["Bahan"] == "snippet"
+    elif lang == "ja":
         assert "マイ" not in templates["short"]["default_project_name"]
         assert templates["novel"]["default_project_name"] == "無題の小説"
         assert templates["short"]["default_project_name"] == "無題の短編"
         assert templates["screenplay"]["default_project_name"] == "無題のショートドラマ"
     elif lang not in {"zh", "zh-TW", "en"}:
         # Must be localized, not falling back to English
-        assert templates["novel"]["folders"][0]["title"] != "World Building"
+        assert templates["novel"]["folders"][0]["title"] not in {"World Building", "Worldbuilding"}
 
 
 @pytest.mark.integration
@@ -459,7 +490,49 @@ def test_material_export_service_covers_all_9_locales(lang: str):
     if lang == "zh-TW":
         assert "這份試讀素材" in note_partial
         assert "这份" not in note_partial
-    elif lang != "zh":
+    elif lang == "id":
+        from services.material.export_service import _EXPORT_TEXT
+
+        assert _EXPORT_TEXT["id"]["fallback_title"] == "referensi"
+        assert _EXPORT_TEXT["id"]["synopsis"] == "Sinopsis Referensi"
+        assert _EXPORT_TEXT["id"]["storylines"] == "Jalur Cerita"
+        assert _EXPORT_TEXT["id"]["stories"] == "Alur Cerita"
+        assert _EXPORT_TEXT["id"]["plots"] == "Plot"
+        assert _EXPORT_TEXT["id"]["golden_fingers"] == "Kekuatan Khusus"
+        assert note_partial.startswith("Referensi uji coba ini")
+        assert note_limit.startswith("Referensi uji coba ini")
+        assert "Bahan" not in note_partial
+    elif lang == "pt":
+        from services.material.export_service import _EXPORT_TEXT
+
+        assert enum_label("story_type", "romance", "pt") == "Romântico"
+        assert _EXPORT_TEXT["pt"]["golden_fingers"] == "Poderes Especiais"
+        assert _EXPORT_TEXT["pt"]["storylines"] == "Arcos Narrativos"
+        assert _EXPORT_TEXT["pt"]["relationships"] == "Relacionamentos"
+    elif lang == "es":
+        from services.material.export_service import _EXPORT_TEXT
+
+        assert _EXPORT_TEXT["es"]["golden_fingers"] == "Poderes Especiales"
+        assert _EXPORT_TEXT["es"]["storylines"] == "Arcos Narrativos"
+    elif lang == "ja":
+        from services.material.export_service import _EXPORT_TEXT
+
+        assert _EXPORT_TEXT["ja"]["power_system"] == "能力・戦力体系"
+        assert _EXPORT_TEXT["ja"]["stories"] == "プロットライン"
+        assert _EXPORT_TEXT["ja"]["plots"] == "プロット要素"
+    elif lang == "ko":
+        from services.material.export_service import _EXPORT_TEXT
+
+        assert _EXPORT_TEXT["ko"]["stories"] == "플롯라인"
+        assert _EXPORT_TEXT["ko"]["plots"] == "사건"
+        assert _EXPORT_TEXT["ko"]["evolution"] == "변화 이력"
+    elif lang == "vi":
+        from services.material.export_service import _EXPORT_TEXT
+
+        assert _EXPORT_TEXT["vi"]["stories"] == "Mạch tình tiết"
+        assert _EXPORT_TEXT["vi"]["plots"] == "Tình tiết"
+
+    if lang not in {"zh", "zh-TW"}:
         assert "这份" not in note_partial
         assert "铺垫" not in enum_label("plot_type", "setup", lang)
 
@@ -592,6 +665,195 @@ def test_core_messages_cover_all_9_locales_with_matching_keys_and_placeholders()
     assert get_message("auth_login_success", "zh-HK") == MESSAGES["zh-TW"]["auth_login_success"]
     # Unsupported locale falls back safely to en
     assert get_message("auth_login_success", "fr-FR") == MESSAGES["en"]["auth_login_success"]
+
+    # Round 2 native message polish invariants
+    for key in (
+        "feedback_submitted_success",
+        "material_upload_started",
+        "material_retry_started",
+        "file_title_too_long",
+        "unknown_file",
+    ):
+        assert key in zh_keys
+
+    # zh-TW unifies 電子郵件 -> 信箱
+    tw_auth_blob = "\n".join(v for k, v in MESSAGES["zh-TW"].items() if k.startswith(("auth_", "verification_")))
+    assert "電子郵件" not in tw_auth_blob
+    assert "信箱" in tw_auth_blob
+
+    # en: no comma splices, concise export_start_success
+    assert MESSAGES["en"]["auth_register_success"] == "Registration successful. Check your email for the verification code."
+    assert MESSAGES["en"]["export_start_success"] == "Export started"
+    for key in (
+        "auth_register_success",
+        "auth_verification_resent",
+        "verification_resend_cooldown",
+        "verification_send_failed",
+        "verification_email_failed",
+        "verification_too_many_attempts",
+        "verification_incorrect",
+    ):
+        assert ", please" not in MESSAGES["en"][key].lower()
+        assert ", {count}" not in MESSAGES["en"][key]
+
+    # pt & es: singular-safe verification_incorrect & LatAm reset message
+    assert MESSAGES["pt"]["verification_incorrect"] == "Código de verificação incorreto (tentativas restantes: {count})"
+    assert MESSAGES["es"]["verification_incorrect"] == "Código de verificación incorrecto (intentos restantes: {count})"
+    assert MESSAGES["es"]["auth_password_reset_success"] == "Tu contraseña se restableció."
+
+    # vi: natural export_start_success & no ", vui lòng" comma splices
+    assert MESSAGES["vi"]["export_start_success"] == "Đã bắt đầu xuất tệp"
+    for value in MESSAGES["vi"].values():
+        assert ", vui lòng" not in value
+
+
+# =============================================================================
+# 6. Round-2 Regressions: 9-Locale Folder Auto-Repair, Upload Helpers & Stored Lang
+# =============================================================================
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("locale", "expected_material", "expected_draft", "expected_outline"),
+    [
+        ("zh", "素材", "正文", "大纲"),
+        ("zh-TW", "素材", "正文", "大綱"),
+        ("en", "Materials", "Drafts", "Outlines"),
+        ("id", "Referensi", "Naskah", "Kerangka"),
+        ("pt", "Materiais", "Manuscritos", "Esboços"),
+        ("es", "Materiales", "Manuscritos", "Esquemas"),
+        ("ja", "資料", "下書き", "アウトライン"),
+        ("ko", "자료", "초고", "개요"),
+        ("vi", "Tư liệu", "Bản thảo", "Dàn ý"),
+    ],
+)
+def test_9locale_folder_auto_repair_and_upload_folder_ensurers(
+    db_session: Session,
+    locale: str,
+    expected_material: str,
+    expected_draft: str,
+    expected_outline: str,
+):
+    from types import SimpleNamespace
+
+    from agent.tools.file_ops.crud import FileCRUD, resolve_logical_folder_alias
+    from api.files import _build_upload_snippets, _ensure_draft_folder, _ensure_material_folder
+
+    user = make_user(db_session, f"repair_{locale.replace('-', '_')}_{uuid4().hex[:6]}")
+    project = Project(name=f"Project {locale}", owner_id=user.id, project_type="novel")
+    create_project_with_default_folders(db_session, project, lang=locale)
+
+    # 1. resolve_logical_folder_alias resolves custom-id localized top-level folders across all 9 locales
+    custom_project = Project(name=f"Custom {locale}", owner_id=user.id, project_type="novel")
+    db_session.add(custom_project)
+    db_session.flush()
+    custom_outline = File(
+        id=f"custom-outline-{uuid4().hex[:8]}",
+        project_id=custom_project.id,
+        title=expected_outline,
+        file_type="folder",
+        parent_id=None,
+    )
+    db_session.add(custom_outline)
+    db_session.commit()
+    assert (
+        resolve_logical_folder_alias(db_session, custom_project.id, "novel", "outline")
+        == custom_outline.id
+    )
+
+    # 2. Hard-delete material, draft, and outline folders -> auto-repair recreates them in project's locale!
+    for suffix in ("material-folder", "draft-folder", "outline-folder"):
+        row = db_session.get(File, f"{project.id}-{suffix}")
+        if row is not None:
+            db_session.delete(row)
+    db_session.commit()
+
+    repaired_mat = _ensure_material_folder(db_session, project.id)
+    assert repaired_mat.title == expected_material
+
+    repaired_draft = _ensure_draft_folder(db_session, project.id)
+    assert repaired_draft.title == expected_draft
+
+    crud = FileCRUD(
+        db_session,
+        user.id,
+        request_context=SimpleNamespace(language=locale),
+    )
+    created = crud.create_file(
+        project.id,
+        "Story Outline",
+        file_type="outline",
+        content="Outline body",
+        parent_id=f"{project.id}-outline-folder",
+    )
+    assert created["parent_id"] == f"{project.id}-outline-folder"
+    repaired_outline = db_session.get(File, f"{project.id}-outline-folder")
+    assert repaired_outline is not None
+    assert repaired_outline.title == expected_outline
+
+    # 3. Empty-root project falls back cleanly to fallback_lang / request_context.language
+    empty_project = Project(name=f"Empty {locale}", owner_id=user.id, project_type="novel")
+    db_session.add(empty_project)
+    db_session.commit()
+    fallback_mat = _ensure_material_folder(db_session, empty_project.id, fallback_lang=locale)
+    fallback_draft = _ensure_draft_folder(db_session, empty_project.id, fallback_lang=locale)
+    assert fallback_mat.title == expected_material
+    assert fallback_draft.title == expected_draft
+
+    # 4. _build_upload_snippets localizes empty base title across all 9 locales
+    snippets = _build_upload_snippets("", "Short reference body", lang=locale)
+    assert snippets[0][0]
+    if locale not in {"zh", "zh-TW", "en", "pt", "es"}:
+        assert snippets[0][0] != "material"
+    if locale == "id":
+        assert snippets[0][0] == "referensi"
+
+
+@pytest.mark.integration
+async def test_material_preview_export_and_feedback_honor_stored_ui_language(
+    client: AsyncClient,
+    db_session: Session,
+):
+    from services.features.user_preference_service import set_ui_language
+
+    user, headers = make_pro_user(
+        db_session,
+        f"mat_pref_{uuid4().hex[:6]}",
+        features={"materials_library_access": True, "material_decompositions": 5, "export_formats": ["txt"]},
+    )
+    set_ui_language(db_session, user.id, "id")
+    db_session.commit()
+
+    novel = Novel(user_id=user.id, title="Demo ID", synopsis="Ringkasan singkat")
+    db_session.add(novel)
+    db_session.commit()
+    db_session.refresh(novel)
+
+    wv = WorldView(novel_id=novel.id, power_system="Aura", world_structure="Kerajaan")
+    db_session.add(wv)
+    db_session.commit()
+    db_session.refresh(wv)
+
+    # No Accept-Language header -> must fall back to stored ui_language ("id")!
+    preview_resp = await client.get(
+        f"/api/v1/materials/{novel.id}/worldview/{wv.id}/preview",
+        headers=headers,
+    )
+    assert preview_resp.status_code == 200
+    assert preview_resp.json()["suggested_folder_name"] == "Dunia Cerita"
+
+    export_resp = await client.get(f"/api/v1/materials/{novel.id}/export", headers=headers)
+    assert export_resp.status_code == 200
+    assert "Sinopsis Referensi" in export_resp.text
+    assert "Bahan" not in export_resp.text
+
+    fb_resp = await client.post(
+        "/api/v1/feedback",
+        data={"issue_text": "Test masukan", "source_page": "dashboard"},
+        headers=headers,
+    )
+    assert fb_resp.status_code == 200
+    assert fb_resp.json()["message"] == get_message("feedback_submitted_success", "id")
 
 
 @pytest.mark.integration

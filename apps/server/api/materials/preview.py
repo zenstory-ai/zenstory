@@ -54,33 +54,33 @@ def _localized_import_hints(entity_type: str, lang: str) -> tuple[str, str]:
         },
         "en": {
             "characters": ("Characters", "reference"),
-            "worldview": ("World Building", "World Building"),
-            "goldenfingers": ("World Building", "Golden Finger"),
+            "worldview": ("Worldbuilding", "Worldbuilding"),
+            "goldenfingers": ("Worldbuilding", "Golden Finger"),
             "storylines": ("Outlines", "Storyline"),
             "stories": ("Outlines", "Story"),
-            "relationships": ("World Building", "Character Relations"),
+            "relationships": ("Worldbuilding", "Character Relations"),
         },
         "id": {
             "characters": ("Karakter", "referensi"),
             "worldview": ("Dunia Cerita", "Dunia Cerita"),
-            "goldenfingers": ("Dunia Cerita", "Kemampuan Khusus"),
-            "storylines": ("Kerangka", "Alur Cerita"),
-            "stories": ("Kerangka", "Plot"),
+            "goldenfingers": ("Dunia Cerita", "Kekuatan Khusus"),
+            "storylines": ("Kerangka", "Jalur Cerita"),
+            "stories": ("Kerangka", "Alur Cerita"),
             "relationships": ("Dunia Cerita", "Hubungan Karakter"),
         },
         "pt": {
             "characters": ("Personagens", "referência"),
             "worldview": ("Construção de mundo", "Construção de mundo"),
-            "goldenfingers": ("Construção de mundo", "Habilidade Especial"),
-            "storylines": ("Esboços", "Linha Narrativa"),
+            "goldenfingers": ("Construção de mundo", "Poder Especial"),
+            "storylines": ("Esboços", "Arco Narrativo"),
             "stories": ("Esboços", "Trama"),
-            "relationships": ("Construção de mundo", "Relações entre Personagens"),
+            "relationships": ("Construção de mundo", "Relacionamentos"),
         },
         "es": {
             "characters": ("Personajes", "referencia"),
             "worldview": ("Construcción de mundo", "Construcción de mundo"),
-            "goldenfingers": ("Construcción de mundo", "Habilidad Especial"),
-            "storylines": ("Esquemas", "Línea Narrativa"),
+            "goldenfingers": ("Construcción de mundo", "Poder Especial"),
+            "storylines": ("Esquemas", "Arco Narrativo"),
             "stories": ("Esquemas", "Trama"),
             "relationships": ("Construcción de mundo", "Relaciones entre Personajes"),
         },
@@ -124,6 +124,8 @@ def _build_material_preview(
     entity_type: str,
     entity_id: int,
     accept_language: str | None = None,
+    *,
+    user_id: str | None = None,
 ) -> MaterialPreviewResponse:
     """Format preview markdown for an already-authorized ``novel`` (avoids redundant Novel SELECT)."""
     from api.material_utils import (
@@ -143,7 +145,11 @@ def _build_material_preview(
     suggested_file_type = ""
     suggested_folder_name = ""
     suggested_file_name = ""
-    lang = _resolve_lang(accept_language if isinstance(accept_language, str) else None)
+    lang = _resolve_lang(
+        accept_language if isinstance(accept_language, str) else None,
+        session=session,
+        user_id=user_id or novel.user_id,
+    )
 
     if entity_type == "characters":
         character = session.get(Character, entity_id)
@@ -247,7 +253,14 @@ def get_material_preview(
     entity_type: characters, worldview, goldenfingers, storylines, stories, relationships
     """
     novel = _get_novel_or_404(session, novel_id, current_user.id)
-    return _build_material_preview(session, novel, entity_type, entity_id, accept_language)
+    return _build_material_preview(
+        session,
+        novel,
+        entity_type,
+        entity_id,
+        accept_language,
+        user_id=current_user.id,
+    )
 
 
 __all__ = ["router"]

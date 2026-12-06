@@ -126,7 +126,7 @@ export function SEOHelmet(_props: SEOHelmetProps = {}) {
       {isPublicPage && <link rel="alternate" hrefLang="x-default" href={`${baseUrl}${pathname}`} />}
 
       {/* Open Graph 标签 */}
-      {seoConfig.og && <meta property="og:site_name" content="ZenStory AI" />}
+      {seoConfig.og && <meta property="og:site_name" content="ZenStory" />}
       {seoConfig.og?.type && <meta property="og:type" content={seoConfig.og.type} />}
       {seoConfig.og?.title && <meta property="og:title" content={seoConfig.og.title} />}
       {seoConfig.og?.description && <meta property="og:description" content={seoConfig.og.description} />}

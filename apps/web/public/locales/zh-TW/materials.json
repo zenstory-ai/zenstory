@@ -42,7 +42,7 @@
   "uploadModal": {
     "title": "上傳小說",
     "selectFile": "選擇檔案",
-    "clickToSelect": "點擊選擇檔案",
+    "clickToSelect": "點選選擇檔案",
     "supportedFormats": "僅支援 .txt，不超過 20MB、30 萬字，需包含章節標題（如「第一章」「第一回」）",
     "trialSupportedFormats": "僅支援 .txt，不超過 20MB，需包含章節標題（如「第一章」「第一回」）；前 {{chapters}} 章合計不超過 {{characters}} 字",
     "titleLabel": "小說標題",
@@ -150,7 +150,7 @@
     "upgradePrimary": "升級 Pro",
     "upgradeSecondary": "比較訂閱方案",
     "redeemPrimary": "使用兌換碼",
-    "checkoutUnavailable": "暫時無法線上付款。若有兌換碼，點擊「使用兌換碼」即可啟用 Pro。"
+    "checkoutUnavailable": "暫時無法線上付款。若有兌換碼，點選「使用兌換碼」即可啟用 Pro。"
   },
   "retrySuccess": "已重新開始拆解",
   "export": {

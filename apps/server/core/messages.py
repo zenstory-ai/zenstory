@@ -44,6 +44,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "file_update_success": "文件更新成功",
         "file_delete_success": "文件删除成功",
         "file_move_success": "文件移动成功",
+        "file_title_too_long": "文件标题最多 {max_length} 个字符",
+        "unknown_file": "未知文件",
 
         # ==================== Version Messages ====================
         "version_create_success": "版本创建成功",
@@ -57,28 +59,33 @@ MESSAGES: dict[str, dict[str, str]] = {
         # ==================== Export Messages ====================
         "export_start_success": "导出任务已开始",
         "export_complete": "导出完成",
+
+        # ==================== Feedback & Material Messages ====================
+        "feedback_submitted_success": "反馈已提交，感谢你的反馈",
+        "material_upload_started": "素材上传成功，已开始拆解",
+        "material_retry_started": "已重新开始拆解",
     },
     "en": {
         # ==================== Authentication Messages ====================
-        "auth_register_success": "Registration successful, please check your email for verification code",
+        "auth_register_success": "Registration successful. Check your email for the verification code.",
         "auth_register_delivery_pending": "Your account was created, but the code could not be sent. Resend it or correct your email.",
         "auth_login_success": "Login successful",
         "auth_logout_success": "Logout successful",
         "auth_token_refresh_success": "Token refresh successful",
         "auth_email_verified": "Email verified successfully",
-        "auth_verification_resent": "Verification code has been resent, please check your email",
+        "auth_verification_resent": "Verification code resent. Check your email.",
         "auth_password_reset_requested": "If this email is registered with ZenStory, we've sent a code. It's valid for {minutes} minutes.",
         "auth_password_reset_success": "Your password has been reset. Log in with your new password.",
 
         # ==================== Verification Messages ====================
-        "verification_resend_cooldown": "Verification code sent too frequently, please retry after {cooldown_seconds} seconds",
-        "verification_send_failed": "Failed to send verification code, please try again later",
-        "verification_email_failed": "Failed to send email, please check your email address or try again later",
+        "verification_resend_cooldown": "Too many verification code requests. Please try again in {cooldown_seconds} seconds.",
+        "verification_send_failed": "Failed to send verification code. Please try again later.",
+        "verification_email_failed": "Failed to send email. Please check your email address or try again later.",
         "verification_error": "An error occurred. Please try again later",
-        "verification_too_many_attempts": "Too many incorrect attempts, please request a new code",
+        "verification_too_many_attempts": "Too many incorrect attempts. Please request a new code.",
         "verification_expired": "Verification code has expired",
         "verification_not_exist": "Verification code has expired or does not exist",
-        "verification_incorrect": "Incorrect verification code, {count} attempts remaining",
+        "verification_incorrect": "Incorrect verification code (attempts remaining: {count}).",
         "verification_verify_error": "An error occurred during verification",
         "verification_send_success": "Verification code has been sent to your email",
 
@@ -92,6 +99,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "file_update_success": "File updated successfully",
         "file_delete_success": "File deleted successfully",
         "file_move_success": "File moved successfully",
+        "file_title_too_long": "File title cannot exceed {max_length} characters",
+        "unknown_file": "Unknown file",
 
         # ==================== Version Messages ====================
         "version_create_success": "Version created successfully",
@@ -103,25 +112,30 @@ MESSAGES: dict[str, dict[str, str]] = {
         "chat_delete_success": "Chat session deleted successfully",
 
         # ==================== Export Messages ====================
-        "export_start_success": "Export task has started",
+        "export_start_success": "Export started",
         "export_complete": "Export completed",
+
+        # ==================== Feedback & Material Messages ====================
+        "feedback_submitted_success": "Feedback submitted successfully.",
+        "material_upload_started": "Upload succeeded. Breakdown started.",
+        "material_retry_started": "Retry started.",
     },
     "zh-TW": {
         # ==================== Authentication Messages ====================
-        "auth_register_success": "註冊成功，請查看電子郵件中的驗證碼以完成帳號啟用",
-        "auth_register_delivery_pending": "帳號已建立，驗證碼暫時無法寄出，請重新發送或修改電子郵件",
+        "auth_register_success": "註冊成功，請查看信箱中的驗證碼以完成帳號啟用",
+        "auth_register_delivery_pending": "帳號已建立，驗證碼暫時無法寄出，請重新發送或修改信箱",
         "auth_login_success": "登入成功",
         "auth_logout_success": "登出成功",
         "auth_token_refresh_success": "憑證更新成功",
-        "auth_email_verified": "電子郵件驗證成功",
+        "auth_email_verified": "信箱驗證成功",
         "auth_verification_resent": "驗證碼已重新寄出，請查看信箱",
-        "auth_password_reset_requested": "如果這個電子郵件已註冊 ZenStory，驗證碼已寄出，{minutes} 分鐘內有效。",
+        "auth_password_reset_requested": "如果這個信箱已註冊 ZenStory，驗證碼已寄出，{minutes} 分鐘內有效。",
         "auth_password_reset_success": "密碼已重新設定，請使用新密碼登入",
 
         # ==================== Verification Messages ====================
         "verification_resend_cooldown": "驗證碼發送過於頻繁，請在 {cooldown_seconds} 秒後再試",
         "verification_send_failed": "驗證碼寄送失敗，請稍後再試",
-        "verification_email_failed": "信件寄送失敗，請檢查電子郵件地址或稍後再試",
+        "verification_email_failed": "信件寄送失敗，請檢查信箱地址或稍後再試",
         "verification_error": "寄送驗證碼時發生錯誤，請稍後再試",
         "verification_too_many_attempts": "驗證碼錯誤次數過多，請重新發送驗證碼",
         "verification_expired": "驗證碼已過期",
@@ -140,6 +154,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "file_update_success": "檔案更新成功",
         "file_delete_success": "檔案刪除成功",
         "file_move_success": "檔案移動成功",
+        "file_title_too_long": "檔案標題最多 {max_length} 個字元",
+        "unknown_file": "未知檔案",
 
         # ==================== Version Messages ====================
         "version_create_success": "版本建立成功",
@@ -153,6 +169,11 @@ MESSAGES: dict[str, dict[str, str]] = {
         # ==================== Export Messages ====================
         "export_start_success": "匯出任務已開始",
         "export_complete": "匯出完成",
+
+        # ==================== Feedback & Material Messages ====================
+        "feedback_submitted_success": "已送出意見回饋，感謝你的回報",
+        "material_upload_started": "素材上傳成功，已開始拆解",
+        "material_retry_started": "已重新開始拆解",
     },
     "id": {
         # ==================== Authentication Messages ====================
@@ -188,6 +209,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "file_update_success": "File berhasil diperbarui",
         "file_delete_success": "File berhasil dihapus",
         "file_move_success": "File berhasil dipindahkan",
+        "file_title_too_long": "Judul file maksimal {max_length} karakter",
+        "unknown_file": "File tidak dikenal",
 
         # ==================== Version Messages ====================
         "version_create_success": "Versi berhasil dibuat",
@@ -201,6 +224,11 @@ MESSAGES: dict[str, dict[str, str]] = {
         # ==================== Export Messages ====================
         "export_start_success": "Proses ekspor telah dimulai",
         "export_complete": "Ekspor selesai",
+
+        # ==================== Feedback & Material Messages ====================
+        "feedback_submitted_success": "Masukan berhasil dikirim.",
+        "material_upload_started": "Referensi berhasil diunggah. Pembedahan dimulai.",
+        "material_retry_started": "Pembedahan dimulai ulang.",
     },
     "pt": {
         # ==================== Authentication Messages ====================
@@ -210,19 +238,19 @@ MESSAGES: dict[str, dict[str, str]] = {
         "auth_logout_success": "Você saiu da conta",
         "auth_token_refresh_success": "Token atualizado com sucesso",
         "auth_email_verified": "E-mail verificado com sucesso",
-        "auth_verification_resent": "O código de verificação foi reenviado, confira seu e-mail",
+        "auth_verification_resent": "O código de verificação foi reenviado. Confira seu e-mail.",
         "auth_password_reset_requested": "Se este e-mail estiver cadastrado no ZenStory, enviamos um código válido por {minutes} minutos.",
         "auth_password_reset_success": "Sua senha foi redefinida. Faça login com a nova senha.",
 
         # ==================== Verification Messages ====================
         "verification_resend_cooldown": "Muitas tentativas de envio; tente novamente em {cooldown_seconds} segundos",
-        "verification_send_failed": "Não foi possível enviar o código de verificação, tente novamente mais tarde",
-        "verification_email_failed": "Falha ao enviar o e-mail, verifique o endereço ou tente novamente mais tarde",
+        "verification_send_failed": "Não foi possível enviar o código de verificação. Tente novamente mais tarde.",
+        "verification_email_failed": "Falha ao enviar o e-mail. Verifique o endereço ou tente novamente mais tarde.",
         "verification_error": "Ocorreu um erro. Tente novamente mais tarde",
-        "verification_too_many_attempts": "Muitas tentativas incorretas, solicite um novo código",
+        "verification_too_many_attempts": "Muitas tentativas incorretas. Solicite um novo código.",
         "verification_expired": "O código de verificação expirou",
         "verification_not_exist": "O código de verificação expirou ou não existe",
-        "verification_incorrect": "Código de verificação incorreto, restam {count} tentativas",
+        "verification_incorrect": "Código de verificação incorreto (tentativas restantes: {count})",
         "verification_verify_error": "Ocorreu um erro durante a verificação",
         "verification_send_success": "O código de verificação foi enviado para seu e-mail",
 
@@ -236,6 +264,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "file_update_success": "Arquivo atualizado com sucesso",
         "file_delete_success": "Arquivo excluído com sucesso",
         "file_move_success": "Arquivo movido com sucesso",
+        "file_title_too_long": "O título do arquivo pode ter no máximo {max_length} caracteres",
+        "unknown_file": "Arquivo desconhecido",
 
         # ==================== Version Messages ====================
         "version_create_success": "Versão criada com sucesso",
@@ -249,28 +279,33 @@ MESSAGES: dict[str, dict[str, str]] = {
         # ==================== Export Messages ====================
         "export_start_success": "A exportação foi iniciada",
         "export_complete": "Exportação concluída",
+
+        # ==================== Feedback & Material Messages ====================
+        "feedback_submitted_success": "Feedback enviado com sucesso.",
+        "material_upload_started": "Upload concluído. A análise foi iniciada.",
+        "material_retry_started": "Nova tentativa iniciada.",
     },
     "es": {
         # ==================== Authentication Messages ====================
-        "auth_register_success": "Registro exitoso, revisa el código de verificación en tu correo para activar tu cuenta",
+        "auth_register_success": "Registro exitoso. Revisa el código de verificación en tu correo para activar tu cuenta.",
         "auth_register_delivery_pending": "Tu cuenta fue creada, pero no pudimos enviar el código. Reenvíalo o corrige tu correo.",
         "auth_login_success": "Inicio de sesión exitoso",
         "auth_logout_success": "Sesión cerrada correctamente",
         "auth_token_refresh_success": "Token actualizado correctamente",
         "auth_email_verified": "Correo verificado correctamente",
-        "auth_verification_resent": "El código de verificación fue reenviado, revisa tu correo",
+        "auth_verification_resent": "El código de verificación se reenvió. Revisa tu correo.",
         "auth_password_reset_requested": "Si este correo está registrado en ZenStory, enviamos un código válido por {minutes} minutos.",
-        "auth_password_reset_success": "Tu contraseña ha sido restablecida. Inicia sesión con tu nueva contraseña.",
+        "auth_password_reset_success": "Tu contraseña se restableció.",
 
         # ==================== Verification Messages ====================
-        "verification_resend_cooldown": "Se solicitó el código demasiadas veces, intenta de nuevo en {cooldown_seconds} segundos",
-        "verification_send_failed": "No se pudo enviar el código de verificación, intenta de nuevo más tarde",
-        "verification_email_failed": "No se pudo enviar el correo, revisa la dirección o intenta más tarde",
+        "verification_resend_cooldown": "Solicitaste el código demasiadas veces. Intenta de nuevo en {cooldown_seconds} segundos.",
+        "verification_send_failed": "No se pudo enviar el código de verificación. Intenta de nuevo más tarde.",
+        "verification_email_failed": "No se pudo enviar el correo. Revisa la dirección o intenta más tarde.",
         "verification_error": "Ocurrió un error. Intenta de nuevo más tarde",
-        "verification_too_many_attempts": "Demasiados intentos incorrectos, solicita un nuevo código",
+        "verification_too_many_attempts": "Demasiados intentos incorrectos. Solicita un nuevo código.",
         "verification_expired": "El código de verificación venció",
         "verification_not_exist": "El código de verificación venció o no existe",
-        "verification_incorrect": "Código de verificación incorrecto, quedan {count} intentos",
+        "verification_incorrect": "Código de verificación incorrecto (intentos restantes: {count})",
         "verification_verify_error": "Ocurrió un error durante la verificación",
         "verification_send_success": "El código de verificación fue enviado a tu correo",
 
@@ -284,6 +319,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "file_update_success": "Archivo actualizado correctamente",
         "file_delete_success": "Archivo eliminado correctamente",
         "file_move_success": "Archivo movido correctamente",
+        "file_title_too_long": "El título del archivo puede tener como máximo {max_length} caracteres",
+        "unknown_file": "Archivo desconocido",
 
         # ==================== Version Messages ====================
         "version_create_success": "Versión creada correctamente",
@@ -297,6 +334,11 @@ MESSAGES: dict[str, dict[str, str]] = {
         # ==================== Export Messages ====================
         "export_start_success": "La exportación ha comenzado",
         "export_complete": "Exportación completada",
+
+        # ==================== Feedback & Material Messages ====================
+        "feedback_submitted_success": "Comentarios enviados correctamente.",
+        "material_upload_started": "Carga completada. Se inició el análisis.",
+        "material_retry_started": "Se inició un nuevo intento.",
     },
     "ja": {
         # ==================== Authentication Messages ====================
@@ -332,6 +374,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "file_update_success": "ファイルを更新しました",
         "file_delete_success": "ファイルを削除しました",
         "file_move_success": "ファイルを移動しました",
+        "file_title_too_long": "ファイル名は最大{max_length}文字までです",
+        "unknown_file": "不明なファイル",
 
         # ==================== Version Messages ====================
         "version_create_success": "バージョンを作成しました",
@@ -345,6 +389,11 @@ MESSAGES: dict[str, dict[str, str]] = {
         # ==================== Export Messages ====================
         "export_start_success": "エクスポートを開始しました",
         "export_complete": "エクスポートが完了しました",
+
+        # ==================== Feedback & Material Messages ====================
+        "feedback_submitted_success": "フィードバックを送信しました。ありがとうございます。",
+        "material_upload_started": "資料のアップロードが完了しました。分析を開始します。",
+        "material_retry_started": "再分析を開始しました。",
     },
     "ko": {
         # ==================== Authentication Messages ====================
@@ -380,6 +429,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "file_update_success": "파일을 수정했어요",
         "file_delete_success": "파일을 삭제했어요",
         "file_move_success": "파일을 이동했어요",
+        "file_title_too_long": "파일 제목은 최대 {max_length}자까지 입력할 수 있어요",
+        "unknown_file": "알 수 없는 파일",
 
         # ==================== Version Messages ====================
         "version_create_success": "버전을 저장했어요",
@@ -393,25 +444,30 @@ MESSAGES: dict[str, dict[str, str]] = {
         # ==================== Export Messages ====================
         "export_start_success": "내보내기를 시작했어요",
         "export_complete": "내보내기가 완료되었어요",
+
+        # ==================== Feedback & Material Messages ====================
+        "feedback_submitted_success": "피드백을 보냈어요. 소중한 의견 감사해요.",
+        "material_upload_started": "자료를 업로드했어요. 분석을 시작할게요.",
+        "material_retry_started": "다시 분석을 시작했어요.",
     },
     "vi": {
         # ==================== Authentication Messages ====================
-        "auth_register_success": "Đăng ký thành công, vui lòng kiểm tra mã xác minh trong email để kích hoạt tài khoản",
+        "auth_register_success": "Đăng ký thành công. Vui lòng kiểm tra mã xác minh trong email để kích hoạt tài khoản",
         "auth_register_delivery_pending": "Tài khoản đã được tạo nhưng chưa gửi được mã xác minh. Hãy gửi lại hoặc sửa địa chỉ email.",
         "auth_login_success": "Đăng nhập thành công",
         "auth_logout_success": "Đã đăng xuất",
         "auth_token_refresh_success": "Làm mới mã truy cập thành công",
         "auth_email_verified": "Xác minh email thành công",
-        "auth_verification_resent": "Mã xác minh đã được gửi lại, vui lòng kiểm tra email",
+        "auth_verification_resent": "Mã xác minh đã được gửi lại. Vui lòng kiểm tra email",
         "auth_password_reset_requested": "Nếu email này đã đăng ký ZenStory, chúng tôi đã gửi mã xác minh có hiệu lực trong {minutes} phút.",
         "auth_password_reset_success": "Mật khẩu của bạn đã được đặt lại. Hãy đăng nhập bằng mật khẩu mới.",
 
         # ==================== Verification Messages ====================
-        "verification_resend_cooldown": "Yêu cầu gửi mã quá thường xuyên, vui lòng thử lại sau {cooldown_seconds} giây",
-        "verification_send_failed": "Gửi mã xác minh thất bại, vui lòng thử lại sau",
-        "verification_email_failed": "Gửi email thất bại, vui lòng kiểm tra địa chỉ email hoặc thử lại sau",
+        "verification_resend_cooldown": "Yêu cầu gửi mã quá thường xuyên. Vui lòng thử lại sau {cooldown_seconds} giây",
+        "verification_send_failed": "Gửi mã xác minh thất bại. Vui lòng thử lại sau",
+        "verification_email_failed": "Gửi email thất bại. Vui lòng kiểm tra địa chỉ email hoặc thử lại sau",
         "verification_error": "Đã xảy ra lỗi. Vui lòng thử lại sau",
-        "verification_too_many_attempts": "Bạn đã nhập sai quá nhiều lần, vui lòng yêu cầu mã mới",
+        "verification_too_many_attempts": "Bạn đã nhập sai quá nhiều lần. Vui lòng yêu cầu mã mới",
         "verification_expired": "Mã xác minh đã hết hạn",
         "verification_not_exist": "Mã xác minh đã hết hạn hoặc không tồn tại",
         "verification_incorrect": "Mã xác minh không đúng, còn {count} lần thử",
@@ -428,6 +484,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "file_update_success": "Cập nhật tệp thành công",
         "file_delete_success": "Xóa tệp thành công",
         "file_move_success": "Di chuyển tệp thành công",
+        "file_title_too_long": "Tiêu đề tệp tối đa {max_length} ký tự",
+        "unknown_file": "Tệp không xác định",
 
         # ==================== Version Messages ====================
         "version_create_success": "Tạo phiên bản thành công",
@@ -439,8 +497,13 @@ MESSAGES: dict[str, dict[str, str]] = {
         "chat_delete_success": "Xóa cuộc trò chuyện thành công",
 
         # ==================== Export Messages ====================
-        "export_start_success": "Đã bắt đầu tác vụ xuất tệp",
+        "export_start_success": "Đã bắt đầu xuất tệp",
         "export_complete": "Xuất tệp hoàn tất",
+
+        # ==================== Feedback & Material Messages ====================
+        "feedback_submitted_success": "Đã gửi phản hồi thành công.",
+        "material_upload_started": "Tải lên thành công. Đã bắt đầu phân tích.",
+        "material_retry_started": "Đã bắt đầu thử lại.",
     },
 }
 

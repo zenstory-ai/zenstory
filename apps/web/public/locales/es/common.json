@@ -119,7 +119,7 @@
   "viewPlans": "Comparar planes",
   "closeModal": "Cerrar ventana",
   "clearSearch": "Limpiar búsqueda",
-  "loadingCard": "Cargando tarjeta…",
+  "loadingCard": "Cargando…",
   "errorBoundary": {
     "title": "Algo salió mal",
     "pageDescription": "La página encontró un error inesperado. Recarga para continuar; tu trabajo guardado no se ve afectado.",

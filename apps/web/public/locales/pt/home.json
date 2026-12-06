@@ -42,7 +42,7 @@
     "subtitle": "Da primeira ideia ao manuscrito exportado, tudo em um só projeto",
     "conversational": {
       "title": "Criação conversacional",
-      "description": "Crie tão naturalmente quanto conversar com um amigo: a IA entende sua intenção e ajuda a lapidar suas ideias"
+      "description": "Crie com a mesma naturalidade de conversar com um amigo: a IA entende sua intenção e ajuda a lapidar suas ideias"
     },
     "context": {
       "title": "Compreensão profunda de contexto",
@@ -135,7 +135,7 @@
     "button": "Criar projeto grátis"
   },
   "footer": {
-    "copyright": "© {{year}} ZenStory AI",
+    "copyright": "© {{year}} ZenStory",
     "tagline": "Coloque a IA na sua linha de produção criativa"
   },
   "preview": {

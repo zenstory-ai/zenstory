@@ -165,7 +165,7 @@ export function SEOProvider({ children }: { children: React.ReactNode }) {
         : seoLang === 'zh'
           ? 'ZenStory 文档'
           : 'ZenStory Docs';
-      const title = `${heading} · ${docsName} | ZenStory AI`;
+      const title = `${heading} · ${docsName} | ZenStory`;
       const resolvedDescription = description?.slice(0, 180);
 
       setSeoConfig((previous) => ({

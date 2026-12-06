@@ -286,9 +286,9 @@
     "scripts": "Kịch bản"
   },
   "defaults": {
-    "novel": "Tiểu thuyết của tôi",
-    "short": "Truyện ngắn của tôi",
-    "screenplay": "Phim ngắn của tôi",
+    "novel": "Tiểu thuyết mới",
+    "short": "Truyện ngắn mới",
+    "screenplay": "Phim ngắn mới",
     "untitled": "Chưa đặt tên"
   },
   "projectProgress": {

@@ -206,8 +206,8 @@ OFFICIAL_SKILL_ID: dict[str, tuple[str, str]] = {
         "pemangkasan atau pengembangan. File hanya diubah jika Anda meminta.",
     ),
     "钩子设计": (
-        "Rancang Kail Cerita",
-        "Merancang kail di akhir bab, awal bab, atau tengah adegan agar pembaca terus ingin membaca: tuntaskan "
+        "Rancang Hook Cerita",
+        "Merancang hook di akhir bab, awal bab, atau tengah adegan agar pembaca terus ingin membaca: tuntaskan "
         "hasil bab ini lebih dulu, lalu tumbuhkan tekanan baru secara alami sesuai suasana cerita.",
     ),
     "开头生成": (
@@ -228,7 +228,7 @@ OFFICIAL_SKILL_ID: dict[str, tuple[str, str]] = {
     ),
     "章节审稿": (
         "Tinjau Konsistensi Bab",
-        "Tinjauan editorial hanya-baca untuk menemukan masalah alih-alih sekadar memuji: mengecek karakter keluar "
+        "Tinjauan editorial hanya baca untuk menemukan masalah alih-alih sekadar memuji: mengecek karakter keluar "
         "jalur, konsistensi linimasa, cedera, properti, sudut pandang, plot twist tanpa persiapan, dan gaya AI. "
         "File hanya diubah jika Anda meminta.",
     ),
@@ -253,7 +253,7 @@ OFFICIAL_SKILL_ID: dict[str, tuple[str, str]] = {
     "短剧剧本正文生成": (
         "Tulis Naskah Drama Pendek",
         "Mengubah kerangka episode drama pendek menjadi naskah siap syuting, atau merevisi naskah dari catatan: "
-        "tajuk adegan, aksi, dialog, narasi, sulih suara, efek suara, dan teks layar dengan kail cepat di pembuka "
+        "tajuk adegan, aksi, dialog, narasi, sulih suara, efek suara, dan teks layar dengan hook cepat di pembuka "
         "serta estimasi durasi.",
     ),
     "场景描写": (
@@ -285,7 +285,7 @@ OFFICIAL_SKILL_ID: dict[str, tuple[str, str]] = {
 
 OFFICIAL_SKILL_PT: dict[str, tuple[str, str]] = {
     "续写正文": (
-        "Continuar o Rascunho",
+        "Continuar o Manuscrito",
         "Escreva capítulos longos a partir do roteiro detalhado, dê sequência ao capítulo anterior ou expanda uma "
         "cena ou diálogo. Verifica antes o estado dos personagens, o texto anterior e o estilo da obra, e revisa "
         "o resultado para soar natural.",
@@ -297,8 +297,8 @@ OFFICIAL_SKILL_PT: dict[str, tuple[str, str]] = {
         "escolhas dos personagens.",
     ),
     "创建大纲": (
-        "Criar Estrutura da História",
-        "Planeje a estrutura geral, os arcos por volume e o roteiro capítulo a capítulo, conectando objetivos, "
+        "Criar Esboço da História",
+        "Planeje o esboço geral, os arcos por volume e o roteiro capítulo a capítulo, conectando objetivos, "
         "obstáculos, escolhas, custos e reviravoltas bem preparadas, sem redigir o texto final.",
     ),
     "创建角色": (
@@ -325,7 +325,7 @@ OFFICIAL_SKILL_PT: dict[str, tuple[str, str]] = {
     "开头生成": (
         "Escrever Abertura",
         "Escreva, avalie ou reescreva uma abertura: o primeiro capítulo ou os três capítulos iniciais de um romance, "
-        "o início de um conto ou o primeiro episódio de uma série curta, com opções de título e sinopse.",
+        "o início de um conto ou o primeiro episódio de um drama curto, com opções de título e sinopse.",
     ),
     "短篇写作": (
         "Escrever Conto",
@@ -345,25 +345,25 @@ OFFICIAL_SKILL_PT: dict[str, tuple[str, str]] = {
         "arquivos quando você autorizar.",
     ),
     "短剧改编分析": (
-        "Análise de Adaptação para Série Curta",
-        "Avalie se um romance ou rascunho funciona como série curta: ordene os momentos de maior impacto para o "
+        "Análise de Adaptação para Drama Curto",
+        "Avalie se um romance ou rascunho funciona como drama curto: ordene os momentos de maior impacto para o "
         "público, defina o que vai direto para a tela ou precisa ser adaptado, monte o plano de adaptação e compare "
         "aberturas para o episódio 1.",
     ),
     "短剧故事概要生成": (
-        "Sinopse de Série Curta",
-        "Desenvolva a premissa e a sinopse de uma série curta original ou adaptada: compare abordagens diferentes, "
+        "Sinopse de Drama Curto",
+        "Desenvolva a premissa e a sinopse de um drama curto original ou adaptado: compare abordagens diferentes, "
         "defina o conflito central, por que o público torce pelo protagonista e o ritmo compatível com o número "
         "de episódios.",
     ),
     "短剧分集集纲生成": (
-        "Escalada de Episódios",
-        "Divida a sinopse da série curta em roteiros por episódio: ponto de partida, objetivo e oposição, virada, "
+        "Esboço de Episódios",
+        "Divida a sinopse do drama curto em esboços por episódio: ponto de partida, objetivo e oposição, virada, "
         "recompensa, gancho final e detalhes de continuidade, incluindo opções para o episódio 1 e pontos de paywall.",
     ),
     "短剧剧本正文生成": (
-        "Escrever Roteiro de Série Curta",
-        "Transforme o guia de episódios em roteiro pronto para filmagem, ou revise um roteiro com base em notas: "
+        "Escrever Roteiro de Drama Curto",
+        "Transforme o esboço de episódios em roteiro pronto para filmagem, ou revise um roteiro com base em notas: "
         "cabeçalhos de cena, ação, diálogos, narração, efeitos sonoros e letreiros, com gancho imediato e "
         "estimativa de duração.",
     ),
@@ -397,7 +397,7 @@ OFFICIAL_SKILL_PT: dict[str, tuple[str, str]] = {
 OFFICIAL_SKILL_ES: dict[str, tuple[str, str]] = {
     "续写正文": (
         "Continuar el borrador",
-        "Escribe prosa de formato largo: un capítulo nuevo a partir de la escaleta detallada, la continuación del "
+        "Escribe prosa de formato largo: un capítulo nuevo a partir del esquema detallado, la continuación del "
         "capítulo anterior o una escena o diálogo ampliado. Revisa primero el estado de los personajes, el texto "
         "previo y el estilo, y verifica que suene natural.",
     ),
@@ -469,14 +469,14 @@ OFFICIAL_SKILL_ES: dict[str, tuple[str, str]] = {
         "episodios.",
     ),
     "短剧分集集纲生成": (
-        "Escaleta por episodios",
+        "Esquema por Episodios",
         "Divide la sinopsis de una serie corta en esquemas por episodio: punto de partida, objetivo y oposición, "
         "giro, recompensa, tensión final y datos que pasan al siguiente episodio, incluyendo opciones para el "
         "episodio 1 y puntos de pago.",
     ),
     "短剧剧本正文生成": (
         "Escribir guion de serie corta",
-        "Convierte la escaleta por episodios en un guion listo para rodar, o revisa un guion con base en "
+        "Convierte el esquema por episodios en un guion listo para rodar, o revisa un guion con base en "
         "comentarios: encabezados de escena, acción, diálogos, narración, voz en off, efectos de sonido y textos "
         "en pantalla, con gancho inicial y duración estimada.",
     ),
@@ -531,7 +531,7 @@ OFFICIAL_SKILL_JA: dict[str, tuple[str, str]] = {
     "润色修改": (
         "文章の推敲",
         "展開を変えずに文章表現を整えます。文法や指示語の曖昧さ、冗長な説明、読みリズム、作品全体の"
-        "文体の揺れを修正します。AIらしい表現を抑えたい場合は「文体を自然に整える」を使います。",
+        "文体の揺れを修正します。AIらしい表現を抑えたい場合は「AIっぽさ除去」を使います。",
     ),
     "节奏控制": (
         "テンポ調整",
@@ -554,7 +554,7 @@ OFFICIAL_SKILL_JA: dict[str, tuple[str, str]] = {
         "プロジェクトファイルに保存しながら段階的に執筆・確認を進めます。",
     ),
     "去AI味": (
-        "文体を自然に整える",
+        "AIっぽさ除去",
         "物語の運び・語り口・語彙の3層から不自然なAIっぽさを取り除きます。硬すぎる定型表現や大げさな"
         "まとめ、説明的な動作の羅列を抑えつつ、ジャンルらしさと自然な感情を保ちます。",
     ),
@@ -619,7 +619,7 @@ OFFICIAL_SKILL_KO: dict[str, tuple[str, str]] = {
     ),
     "创建大纲": (
         "개요 만들기",
-        "전체 개요와 권별·화별 개요를 설계해요. 목표, 장애물, 선택과 대가를 인과로 연결하고 설득력 있는 "
+        "전체 개요와 권별·회차별 개요를 설계해요. 목표, 장애물, 선택과 대가를 인과로 연결하고 설득력 있는 "
         "반전을 짜며, 본문은 쓰지 않아요.",
     ),
     "创建角色": (
@@ -644,7 +644,7 @@ OFFICIAL_SKILL_KO: dict[str, tuple[str, str]] = {
     ),
     "开头生成": (
         "도입부 쓰기",
-        "장편 초반 1~3화, 단편 첫 장면, 숏폼 드라마 1화의 도입부를 쓰거나 진단·개선해요. 작품의 핵심 매력과 "
+        "장편 초반 1~3화, 단편 첫 장면, 숏드라마 1화의 도입부를 쓰거나 진단·개선해요. 작품의 핵심 매력과 "
         "인물의 현재 상황에서 자연스럽게 열고, 제목과 소개글 아이디어도 함께 제안해요.",
     ),
     "短篇写作": (
@@ -658,28 +658,28 @@ OFFICIAL_SKILL_KO: dict[str, tuple[str, str]] = {
         "마무리, 기계적인 동작 나열을 걷어내고 장르의 맛과 진짜 감정을 살려요.",
     ),
     "章节审稿": (
-        "원고 화 정합성 검토",
+        "회차 정합성 검토",
         "파일을 건드리지 않고 문제점만 꼼꼼히 짚어 주는 검토예요. 캐릭터 붕괴, 시간선·부상·소품·시점 오류, "
         "복선 없는 급전개, AI 문체를 위치와 최소 수정안과 함께 알려 줘요.",
     ),
     "短剧改编分析": (
-        "숏폼 드라마 각색 분석",
-        "소설이나 초고를 숏폼 드라마로 각색하기 전에 핵심 재미를 분석해요. 영상으로 바로 살릴 장면과 바꿔야 "
+        "숏드라마 각색 분석",
+        "소설이나 초고를 숏드라마로 각색하기 전에 핵심 재미를 분석해요. 영상으로 바로 살릴 장면과 바꿔야 "
         "할 장면을 구분하고, 각색 방향과 1화 오프닝 후보를 비교해 줘요.",
     ),
     "短剧故事概要生成": (
-        "숏폼 드라마 시놉시스",
-        "오리지널 또는 각색 숏폼 드라마의 스토리와 시놉시스를 기획해요. 여러 방향을 비교해 핵심 갈등과 "
+        "숏드라마 시놉시스",
+        "오리지널 또는 각색 숏드라마의 스토리와 시놉시스를 기획해요. 여러 방향을 비교해 핵심 갈등과 "
         "주인공의 매력, 특수 설정의 제약을 잡고 전체 화수에 맞는 개요를 써요.",
     ),
     "短剧分集集纲生成": (
-        "숏폼 드라마 화별 개요",
-        "숏폼 드라마 시놉시스를 화별 개요로 쪼개요. 각 화의 시작 상태, 목표와 방해, 전환점, 쾌감 포인트, "
+        "숏드라마 회차별 개요",
+        "숏드라마 시놉시스를 회차별 개요로 쪼개요. 각 화의 시작 상태, 목표와 방해, 전환점, 쾌감 포인트, "
         "엔딩 훅과 다음 화 연결 요소를 정리하고 유료 전환 구간 설계도 지원해요.",
     ),
     "短剧剧本正文生成": (
-        "숏폼 드라마 대본 쓰기",
-        "화별 개요를 바로 촬영할 수 있는 대본으로 쓰거나 피드백에 맞춰 고쳐요. 씬 헤더, 지문, 대사, 내레이션, "
+        "숏드라마 대본 쓰기",
+        "회차별 개요를 바로 촬영할 수 있는 대본으로 쓰거나 피드백에 맞춰 고쳐요. 씬 헤더, 지문, 대사, 내레이션, "
         "효과음, 자막을 정리하고 첫 비트 훅과 예상 러닝타임까지 챙겨요.",
     ),
     "场景描写": (
@@ -723,7 +723,7 @@ OFFICIAL_SKILL_VI: dict[str, tuple[str, str]] = {
     "创建大纲": (
         "Lập dàn ý truyện",
         "Lên dàn ý tổng, dàn ý theo quyển và dàn ý từng chương, xâu chuỗi mục tiêu, trở ngại, lựa chọn, hệ quả "
-        "cùng phản diện có động cơ rõ ràng và cú bẻ lái có phục bút, không viết chính văn.",
+        "cùng phản diện có động cơ rõ ràng và cú bẻ lái có phục bút, không viết nội dung chính.",
     ),
     "创建角色": (
         "Xây dựng nhân vật",
@@ -761,8 +761,8 @@ OFFICIAL_SKILL_VI: dict[str, tuple[str, str]] = {
         "lên gân, chuỗi hành động máy móc và chi tiết thừa, đồng thời giữ trọn chất thể loại và cảm xúc thật.",
     ),
     "章节审稿": (
-        "Rà soát tính nhất quán chương",
-        "Đọc duyệt chỉ-xem để bắt lỗi thật thay vì khen xã giao: kiểm tra nhân vật lệch tính cách, lỗi mốc thời "
+        "Rà soát logic chương",
+        "Đọc duyệt (chỉ xem) để bắt lỗi thật thay vì khen xã giao: kiểm tra nhân vật lệch tính cách, lỗi mốc thời "
         "gian, thương tích, đạo cụ, góc nhìn, cú bẻ lái thiếu phục bút và mùi AI. Chỉ sửa tệp khi bạn đồng ý.",
     ),
     "短剧改编分析": (

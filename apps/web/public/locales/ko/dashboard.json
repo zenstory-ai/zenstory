@@ -145,7 +145,7 @@
     "monthlyFlexible": "먼저 한 달 체험하기",
     "goToPayAmount": "{{price}} 결제하기",
     "paymentActivatedUntil": "{{date}}까지 이용 가능해요. 지금 바로 집필을 시작해 보세요.",
-    "paymentUnlockedTitle": "지금 바로 이용 가능한 혜택",
+    "paymentUnlockedTitle": "열린 혜택",
     "startWriting": "집필 시작하기",
     "paidLimitReached": "현재 요금제의 해당 이용 한도를 모두 사용했어요.",
     "gotIt": "확인",
@@ -286,9 +286,9 @@
     "scripts": "대본"
   },
   "defaults": {
-    "novel": "나의 장편 소설",
-    "short": "나의 단편 소설",
-    "screenplay": "나의 숏드라마",
+    "novel": "새 장편 소설",
+    "short": "새 단편 소설",
+    "screenplay": "새 숏드라마",
     "untitled": "제목 없음"
   },
   "projectProgress": {

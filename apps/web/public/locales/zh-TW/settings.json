@@ -48,7 +48,7 @@
   "privacy": {
     "title": "隱私",
     "analytics": "產品分析與錯誤追蹤",
-    "analyticsDescription": "向 PostHog 傳送使用狀況與錯誤回報以協助我們改善產品；絕不含作品正文、提示詞與對話內容。此設定僅對目前瀏覽器生效。",
+    "analyticsDescription": "向 PostHog 傳送使用狀況與錯誤回報以協助我們改善產品；絕不含作品正文、提示語與對話內容。此設定僅對目前瀏覽器生效。",
     "privacyLink": "了解更多"
   },
   "actions": {
@@ -154,7 +154,7 @@
     "alreadyCheckedIn": "今日已簽到",
     "checkIn": "簽到領點數",
     "redeemPro": "用點數兌換 Pro",
-    "statusLoadFailed": "簽到狀態載入失敗，點擊重試"
+    "statusLoadFailed": "簽到狀態載入失敗，點選重試"
   },
   "common": {
     "previous": "上一頁",

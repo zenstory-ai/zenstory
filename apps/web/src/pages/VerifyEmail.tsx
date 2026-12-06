@@ -8,6 +8,7 @@ import { Button } from "../components/ui/Button";
 import { authConfig } from "../config/auth";
 import { authApi } from "../lib/api";
 import { ApiError } from "../lib/apiClient";
+import { getLocale } from "../lib/i18n-helpers";
 import { planIntentBillingPath, type PlanIntent } from "../lib/authFlow";
 
 interface VerifyEmailProps {
@@ -18,7 +19,7 @@ interface VerifyEmailProps {
 export default function VerifyEmail({ email, planIntent }: VerifyEmailProps) {
   const navigate = useNavigate();
   const location = useLocation();
-  const { t, i18n } = useTranslation(['auth']);
+  const { t } = useTranslation(['auth']);
   const { verifyEmail, resendVerification } = useAuth();
   const normalizedEmail = email.trim();
   const hasEmail = normalizedEmail.length > 0;
@@ -358,7 +359,7 @@ export default function VerifyEmail({ email, planIntent }: VerifyEmailProps) {
     try {
       const result = await authApi.correctRegistrationEmail({
         email: normalizedEmail, password: registrationPassword, new_email: newEmail.trim(),
-        language: i18n?.language && !i18n.language.toLowerCase().startsWith('zh') ? 'en' : 'zh',
+        language: getLocale(),
       });
       if (!ownsOperation(operation)) return;
       setRegistrationPassword('');

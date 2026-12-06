@@ -11,7 +11,7 @@ import re
 import threading
 from collections.abc import Iterator
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Body, Depends, Form, Header, Query, Response, UploadFile
 from fastapi import File as FastAPIFile
@@ -23,14 +23,21 @@ from sqlalchemy.orm import defer, load_only
 from sqlmodel import Session, col, select
 
 from config.datetime_utils import advance_timestamp, normalize_datetime_to_utc, utcnow
+from config.project_templates import (
+    detect_project_language_from_folders,
+    get_template_folder_title,
+)
 from core.error_codes import ErrorCode
 from core.error_handler import APIException
+from core.i18n import canonical_language, resolve_user_language
+from core.messages import get_message
 from core.project_access import verify_project_ownership
 from database import get_session
 from models import (
     ACTIVATION_EVENT_FIRST_AI_ACTION_ACCEPTED,
     ACTIVATION_EVENT_FIRST_FILE_SAVED,
     File,
+    Project,
     User,
 )
 from models.file_model import MAX_FILE_TITLE_LENGTH
@@ -182,7 +189,32 @@ def _truncate_title(title: str, max_length: int = 80) -> str:
     return normalized[: max_length - 1].rstrip() + "…"
 
 
-def _build_upload_snippets(base_title: str, content: str) -> list[tuple[str, str]]:
+_MATERIAL_UPLOAD_FALLBACKS: dict[str, tuple[str, str]] = {
+    "zh": ("素材", "第 {i} 部分"),
+    "zh-TW": ("素材", "第 {i} 部分"),
+    "en": ("material", "Part {i}"),
+    "id": ("referensi", "Bagian {i}"),
+    "pt": ("material", "Parte {i}"),
+    "es": ("material", "Parte {i}"),
+    "ja": ("資料", "パート {i}"),
+    "ko": ("자료", "파트 {i}"),
+    "vi": ("tư liệu", "Phần {i}"),
+}
+
+
+def _material_upload_fallbacks(lang: str | None) -> tuple[str, str]:
+    if not isinstance(lang, str) or not lang.strip():
+        return _MATERIAL_UPLOAD_FALLBACKS["en"]
+    resolved = canonical_language(lang) or "en"
+    return _MATERIAL_UPLOAD_FALLBACKS.get(resolved, _MATERIAL_UPLOAD_FALLBACKS["en"])
+
+
+def _build_upload_snippets(
+    base_title: str,
+    content: str,
+    *,
+    lang: str | None = None,
+) -> list[tuple[str, str]]:
     """
     Build snippet list (title, content) for uploaded material.
 
@@ -191,7 +223,8 @@ def _build_upload_snippets(base_title: str, content: str) -> list[tuple[str, str
     2. Long content -> try chapter-based split first.
     3. If no chapter structure -> split by length.
     """
-    normalized_base_title = _truncate_title(base_title.strip() or "material")
+    fallback_title, fallback_part_tpl = _material_upload_fallbacks(lang)
+    normalized_base_title = _truncate_title(base_title.strip() or fallback_title)
 
     if len(content) <= MATERIAL_AUTO_SPLIT_TRIGGER_CHARS:
         return [(normalized_base_title, content)]
@@ -201,7 +234,10 @@ def _build_upload_snippets(base_title: str, content: str) -> list[tuple[str, str
 
     if chapter_segments:
         for chapter_index, (chapter_heading, chapter_content) in enumerate(chapter_segments, start=1):
-            chapter_label = _truncate_title(chapter_heading or f"Part {chapter_index}", 60)
+            chapter_label = _truncate_title(
+                chapter_heading or fallback_part_tpl.format(i=chapter_index),
+                60,
+            )
             chapter_title_base = f"{normalized_base_title} - {chapter_label}"
 
             sub_chunks = _split_content_by_length(chapter_content, MATERIAL_AUTO_SPLIT_MAX_CHARS)
@@ -637,7 +673,44 @@ def _recover_upload_folder(
     return fresh
 
 
-def _ensure_material_folder(session: Session, project_id: str, *, commit: bool = True) -> File:
+def _detect_project_folder_lang(
+    session: Session,
+    project_id: str,
+    *,
+    fallback_lang: str | None = None,
+) -> tuple[str, str | None]:
+    """Detect a project's canonical UI locale from its existing root folders across all 9 locales."""
+    project = session.get(Project, project_id)
+    project_type = project.project_type if project else None
+    effective_fallback = (
+        (canonical_language(fallback_lang) or "en")
+        if isinstance(fallback_lang, str) and fallback_lang.strip()
+        else "zh"
+    )
+    root_titles = list(
+        session.exec(
+            select(File.title)
+            .where(File.project_id == project_id)
+            .where(File.file_type == "folder")
+            .where(col(File.parent_id).is_(None))
+            .where(File.is_deleted.is_(False))
+        ).all()
+    )
+    detected = detect_project_language_from_folders(
+        root_titles,
+        project_type=project_type,
+        fallback_lang=effective_fallback,
+    )
+    return detected or effective_fallback, project_type
+
+
+def _ensure_material_folder(
+    session: Session,
+    project_id: str,
+    *,
+    commit: bool = True,
+    fallback_lang: str | None = None,
+) -> File:
     """
     Ensure the canonical material folder exists for upload workflows.
 
@@ -645,19 +718,6 @@ def _ensure_material_folder(session: Session, project_id: str, *, commit: bool =
     `commit=False`, the caller owns the Project SHARE gate and transaction;
     helper-owned mode commits its mutation and must not contain unrelated writes.
     """
-    # Heuristic language detection: project has no explicit language field.
-    # We infer from existing root folder titles to avoid creating "Materials" in
-    # Chinese projects (or vice-versa).
-    en_root_folder_markers = (
-        "Characters",
-        "Concept",
-        "Drafts",
-        "Scripts",
-        "Scenes",
-        "Episode Outlines",
-        "World Building",
-    )
-
     material_folder_id = f"{project_id}-material-folder"
     material_folder = session.get(File, material_folder_id, populate_existing=True)
 
@@ -667,20 +727,16 @@ def _ensure_material_folder(session: Session, project_id: str, *, commit: bool =
     if commit:
         lock_project_for_files(session, project_id)
 
-    has_en_root_folder = (
-        session.exec(
-            select(File.id)
-            .where(File.project_id == project_id)
-            .where(File.file_type == "folder")
-            .where(File.parent_id.is_(None))
-            .where(File.is_deleted.is_(False))
-            .where(File.title.in_(en_root_folder_markers))
-            .limit(1)
-        ).first()
-        is not None
+    project_lang, project_type = _detect_project_folder_lang(
+        session,
+        project_id,
+        fallback_lang=fallback_lang,
     )
-
-    material_title = "Materials" if has_en_root_folder else "素材"
+    material_title = get_template_folder_title(
+        "material-folder",
+        project_type=project_type,
+        lang=project_lang,
+    )
 
     material_folder = File(
         id=material_folder_id,
@@ -711,7 +767,13 @@ def _ensure_material_folder(session: Session, project_id: str, *, commit: bool =
     return material_folder
 
 
-def _ensure_draft_folder(session: Session, project_id: str, *, commit: bool = True) -> File:
+def _ensure_draft_folder(
+    session: Session,
+    project_id: str,
+    *,
+    commit: bool = True,
+    fallback_lang: str | None = None,
+) -> File:
     """Ensure the draft/script folder; transaction ownership matches material."""
     draft_folder_id = f"{project_id}-draft-folder"
     draft_folder = session.get(File, draft_folder_id, populate_existing=True)
@@ -732,25 +794,21 @@ def _ensure_draft_folder(session: Session, project_id: str, *, commit: bool = Tr
     if commit:
         lock_project_for_files(session, project_id)
 
-    # Detect language from existing root folders
-    en_markers = ("Characters", "Concept", "Drafts", "Scripts", "Scenes", "Episode Outlines", "World Building")
-    has_en_root = (
-        session.exec(
-            select(File.id)
-            .where(File.project_id == project_id)
-            .where(File.file_type == "folder")
-            .where(File.parent_id.is_(None))
-            .where(File.is_deleted.is_(False))
-            .where(File.title.in_(en_markers))
-            .limit(1)
-        ).first()
-        is not None
+    project_lang, project_type = _detect_project_folder_lang(
+        session,
+        project_id,
+        fallback_lang=fallback_lang,
+    )
+    draft_title = get_template_folder_title(
+        "draft-folder",
+        project_type=project_type,
+        lang=project_lang,
     )
 
     draft_folder = File(
         id=draft_folder_id,
         project_id=project_id,
-        title="Drafts" if has_en_root else "正文",
+        title=draft_title,
         file_type="folder",
         parent_id=None,
         order=3,
@@ -902,12 +960,17 @@ def create_file(
     return file
 
 
-def _reject_renamed_title_too_long(new_title: str | None, current_title: str) -> None:
+def _reject_renamed_title_too_long(
+    new_title: str | None,
+    current_title: str,
+    *,
+    lang: str = "zh",
+) -> None:
     if new_title is not None and new_title != current_title and len(new_title) > MAX_FILE_TITLE_LENGTH:
         raise APIException(
             error_code=ErrorCode.VALIDATION_ERROR,
             status_code=422,
-            detail=f"文件标题最多 {MAX_FILE_TITLE_LENGTH} 个字符",
+            detail=get_message("file_title_too_long", lang).format(max_length=MAX_FILE_TITLE_LENGTH),
         )
 
 
@@ -916,7 +979,8 @@ def update_file(
     file_id: str,
     file_data: FileUpdate,
     current_user: User = Depends(get_current_active_user),
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_session),
+    accept_language: Annotated[str | None, Header(alias="Accept-Language")] = None,
 ):
     """Update an existing file."""
     # 请求参数校验必须先于任何写入：change_type/change_source 非法时若等到正文
@@ -956,7 +1020,9 @@ def update_file(
             change_type=change_type,
         )
 
-        _reject_renamed_title_too_long(file_data.title, file.title)
+        if file_data.title is not None and file_data.title != file.title and len(file_data.title) > MAX_FILE_TITLE_LENGTH:
+            resolved_lang = resolve_user_language(session, current_user.id, accept_language)
+            _reject_renamed_title_too_long(file_data.title, file.title, lang=resolved_lang)
         prospective_title = file_data.title if file_data.title is not None else file.title
         prospective_content = file_data.content if file_data.content is not None else file.content
         pre_save_content = file.content
@@ -1613,7 +1679,8 @@ def upload_material(
     project_id: str,
     file: UploadFile = FastAPIFile(...),
     current_user: User = Depends(get_current_active_user),
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_session),
+    accept_language: Annotated[str | None, Header(alias="Accept-Language")] = None,
 ):
     """
     Upload a .txt / .md file as a material (snippet) in the project.
@@ -1686,8 +1753,9 @@ def upload_material(
         )
 
     # Validate every persisted text value before staging the folder or files.
+    resolved_lang = resolve_user_language(session, current_user.id, accept_language)
     base_title = os.path.splitext(file.filename)[0]
-    snippets = _build_upload_snippets(base_title, content)
+    snippets = _build_upload_snippets(base_title, content, lang=resolved_lang)
     try:
         for snippet_title, snippet_content in snippets:
             _reject_embedded_nul(snippet_title)
@@ -1698,7 +1766,12 @@ def upload_material(
     # 5. Ensure material folder exists (legacy non-novel projects may miss it)
     lock_project_for_files(session, project_id)
     verify_project_ownership(project_id, current_user, session)
-    material_folder = _ensure_material_folder(session, project_id, commit=False)
+    material_folder = _ensure_material_folder(
+        session,
+        project_id,
+        commit=False,
+        fallback_lang=resolved_lang,
+    )
 
     split_total = len(snippets)
 
@@ -1766,6 +1839,7 @@ def upload_drafts(
         )
 
     # 3. Resolve target folder
+    resolved_lang = resolve_user_language(session, current_user.id, accept_language)
     lock_project_for_files(session, project_id)
     verify_project_ownership(project_id, current_user, session)
     if parent_id:
@@ -1775,7 +1849,12 @@ def upload_drafts(
             raise APIException(error_code=ErrorCode.VALIDATION_ERROR, status_code=400) from None
         target_folder = session.get(File, parent_id)
     else:
-        target_folder = _ensure_draft_folder(session, project_id, commit=False)
+        target_folder = _ensure_draft_folder(
+            session,
+            project_id,
+            commit=False,
+            fallback_lang=resolved_lang,
+        )
 
     created_files: list[File] = []
     errors: list[str] = []
@@ -1846,9 +1925,6 @@ def upload_drafts(
                 continue
 
             # 4f. Build chapters and create files
-            from core.i18n import resolve_user_language
-
-            resolved_lang = resolve_user_language(session, current_user.id, accept_language)
             base_title = os.path.splitext(upload_file.filename)[0]
             chapters = _build_draft_chapters(base_title, content, lang=resolved_lang)
             pending_drafts: list[File] = []
@@ -1885,7 +1961,10 @@ def upload_drafts(
 
         except (UnicodeDecodeError, ValueError) as e:
             logger.warning(f"Validation error processing upload file {getattr(upload_file, 'filename', '?')}: {e}")
-            errors.append(f"{getattr(upload_file, 'filename', '未知文件')}: {ErrorCode.VALIDATION_ERROR}")
+            unknown_label = get_message("unknown_file", resolved_lang)
+            errors.append(
+                f"{getattr(upload_file, 'filename', None) or unknown_label}: {ErrorCode.VALIDATION_ERROR}"
+            )
             continue
         except Exception:
             session.rollback()

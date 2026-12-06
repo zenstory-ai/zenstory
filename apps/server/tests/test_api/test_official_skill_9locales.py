@@ -107,30 +107,55 @@ def test_official_skill_native_polish_invariants():
         assert forbidden not in tw_all
     assert "唯讀審稿診斷" in OFFICIAL_SKILL_ZH_TW["章节审稿"][1]
 
-    # Indonesian: no Naturalisasi / berkas / keterampilan / suntingan
+    # Indonesian: no Naturalisasi / berkas / keterampilan / suntingan / kail / hanya-baca
     id_all = "\n".join(f"{name}\n{desc}" for name, desc in OFFICIAL_SKILL_ID.values()).lower()
-    for forbidden in ("naturalisasi", "berkas", "keterampilan", "suntingan"):
+    for forbidden in ("naturalisasi", "berkas", "keterampilan", "suntingan", "kail", "hanya-baca"):
         assert forbidden not in id_all
+    assert OFFICIAL_SKILL_ID["钩子设计"][0] == "Rancang Hook Cerita"
+    assert "hook" in OFFICIAL_SKILL_ID["短剧剧本正文生成"][1].lower()
+    assert "hanya baca" in OFFICIAL_SKILL_ID["章节审稿"][1].lower()
 
-    # Japanese: no Chinese calque AI感除去
+    # Portuguese: no Escalada / série curta
+    pt_all = "\n".join(f"{name}\n{desc}" for name, desc in OFFICIAL_SKILL_PT.values())
+    assert "Escalada" not in pt_all
+    assert "série curta" not in pt_all.lower()
+    assert OFFICIAL_SKILL_PT["短剧分集集纲生成"][0] == "Esboço de Episódios"
+    assert OFFICIAL_SKILL_PT["创建大纲"][0] == "Criar Esboço da História"
+    assert OFFICIAL_SKILL_PT["续写正文"][0] == "Continuar o Manuscrito"
+
+    # Spanish: Esquema por Episodios & esquema detallado (no escaleta)
+    es_all = "\n".join(f"{name}\n{desc}" for name, desc in OFFICIAL_SKILL_ES.values()).lower()
+    assert "escaleta" not in es_all
+    assert OFFICIAL_SKILL_ES["短剧分集集纲生成"][0] == "Esquema por Episodios"
+    assert "el esquema detallado" in OFFICIAL_SKILL_ES["续写正文"][1]
+
+    # Japanese: no Chinese calque AI感除去, locked 去AI味 name matches editor button
     ja_all = "\n".join(f"{name}\n{desc}" for name, desc in OFFICIAL_SKILL_JA.values())
     assert "AI感除去" not in ja_all
+    assert OFFICIAL_SKILL_JA["去AI味"][0] == "AIっぽさ除去"
+    assert "「AIっぽさ除去」" in OFFICIAL_SKILL_JA["润色修改"][1]
 
-    # Korean: natural web-novel terminology & warm 해요체
+    # Korean: natural web-novel terminology & warm 해요체, unified 숏드라마 / 회차별 개요 / 회차
     ko_all = "\n".join(f"{name}\n{desc}" for name, desc in OFFICIAL_SKILL_KO.values())
     assert OFFICIAL_SKILL_KO["去AI味"][0] == "AI 문체 다듬기"
     assert OFFICIAL_SKILL_KO["世界观设定"][0] == "세계관 설계"
     assert OFFICIAL_SKILL_KO["创建大纲"][0] == "개요 만들기"
     assert "훅" in OFFICIAL_SKILL_KO["钩子设计"][0]
-    for forbidden in ("개고", "AI 투 제거", "습니다", "합니다"):
+    assert "숏드라마" in OFFICIAL_SKILL_KO["短剧改编分析"][0]
+    assert "회차별 개요" in OFFICIAL_SKILL_KO["短剧分集集纲生成"][0]
+    assert OFFICIAL_SKILL_KO["章节审稿"][0] == "회차 정합성 검토"
+    for forbidden in ("개고", "AI 투 제거", "습니다", "합니다", "숏폼 드라마", "화별 개요", "원고 화"):
         assert forbidden not in ko_all
 
     # Vietnamese: authentic web-novel terminology
     vi_all = "\n".join(f"{name}\n{desc}" for name, desc in OFFICIAL_SKILL_VI.values())
     assert OFFICIAL_SKILL_VI["去AI味"][0] == "Khử mùi AI"
+    assert OFFICIAL_SKILL_VI["章节审稿"][0] == "Rà soát logic chương"
+    assert "Đọc duyệt (chỉ xem)" in OFFICIAL_SKILL_VI["章节审稿"][1]
+    assert "nội dung chính" in OFFICIAL_SKILL_VI["创建大纲"][1]
     assert "móc câu" in OFFICIAL_SKILL_VI["钩子设计"][0].lower()
     assert "dàn ý" in OFFICIAL_SKILL_VI["创建大纲"][0].lower()
-    for forbidden in ("tác nhân", "Làm tự nhiên", "biên nhận"):
+    for forbidden in ("tác nhân", "Làm tự nhiên", "biên nhận", "chính văn", "chỉ-xem"):
         assert forbidden not in vi_all
 
 
@@ -234,7 +259,7 @@ def test_active_skill_lookup_and_name_keys_support_all_9_locales():
         ("id", "Hilangkan Gaya AI", "Hilangkan"),
         ("pt", "Humanizar Texto", "Humanizar"),
         ("es", "Humanizar texto", "Humanizar"),
-        ("ja", "文体を自然に整える", "自然に整える"),
+        ("ja", "AIっぽさ除去", "AIっぽさ"),
         ("ko", "AI 문체 다듬기", "문체 다듬기"),
         ("vi", "Khử mùi AI", "Khử mùi"),
     ],

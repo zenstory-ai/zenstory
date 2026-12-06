@@ -286,9 +286,9 @@
     "scripts": "Roteiros"
   },
   "defaults": {
-    "novel": "Meu romance",
-    "short": "Meu conto",
-    "screenplay": "Meu drama",
+    "novel": "Novo romance",
+    "short": "Novo conto",
+    "screenplay": "Novo drama curto",
     "untitled": "Sem título"
   },
   "projectProgress": {

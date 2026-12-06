@@ -94,7 +94,7 @@ describe('sanitizeThinkingForDisplay', () => {
       ['pt', '… (raciocínio truncado para armazenamento)'],
       ['es', '… (razonamiento truncado para almacenamiento)'],
       ['ja', '…（思考が長いため一部を省略して保存しました）'],
-      ['ko', '… (저장을 위해 사고 과정 일부가 생략됨)'],
+      ['ko', '… (저장을 위해 추론 과정 일부가 생략되었어요)'],
       ['vi', '… (quá trình suy nghĩ đã được rút gọn để lưu trữ)'],
     ])('localizes any persisted marker to %s', (locale, expectedMarker) => {
       Object.defineProperty(i18n, 'resolvedLanguage', { value: locale, configurable: true })
@@ -103,11 +103,15 @@ describe('sanitizeThinkingForDisplay', () => {
       const fromLegacyZhTw = `Plan\n…（思考過程過長，已截斷保存）`
       const fromEn = `Plan\n… (thinking truncated for storage)`
       const fromJa = `Plan\n…（思考が長いため一部を省略して保存しました）`
+      const fromKo = `Plan\n… (저장을 위해 추론 과정 일부가 생략되었어요)`
+      const fromLegacyKo = `Plan\n… (저장을 위해 사고 과정 일부가 생략됨)`
       expect(sanitizeThinkingForDisplay(fromZh, t)).toBe(`Plan\n${expectedMarker}`)
       expect(sanitizeThinkingForDisplay(fromZhTw, t)).toBe(`Plan\n${expectedMarker}`)
       expect(sanitizeThinkingForDisplay(fromLegacyZhTw, t)).toBe(`Plan\n${expectedMarker}`)
       expect(sanitizeThinkingForDisplay(fromEn, t)).toBe(`Plan\n${expectedMarker}`)
       expect(sanitizeThinkingForDisplay(fromJa, t)).toBe(`Plan\n${expectedMarker}`)
+      expect(sanitizeThinkingForDisplay(fromKo, t)).toBe(`Plan\n${expectedMarker}`)
+      expect(sanitizeThinkingForDisplay(fromLegacyKo, t)).toBe(`Plan\n${expectedMarker}`)
     })
   })
 })
