@@ -11,6 +11,7 @@ import gzip
 import hashlib
 import logging
 import os
+from collections.abc import Mapping
 from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
@@ -78,6 +79,38 @@ from services.skill_md_service import skill_md_service
 from services.subscription.creem_service import creem_service
 from services.subscription.zpay_service import zpay_service
 
+_HOSTED_DOCS_DISABLED_ENVS = frozenset({"production", "prod", "staging"})
+_DOCS_ENV_KEYS = ("ENVIRONMENT", "APP_ENV", "RAILWAY_ENVIRONMENT", "RAILWAY_ENVIRONMENT_NAME", "FASTAPI_ENV")
+
+
+def _is_api_docs_enabled(env: Mapping[str, str] | None = None) -> bool:
+    """Disable Swagger/ReDoc/OpenAPI by default in hosted environments unless explicitly enabled."""
+    source = os.environ if env is None else env
+    override = (source.get("ENABLE_API_DOCS") or "").strip().lower()
+    if override in {"1", "true", "yes", "on"}:
+        return True
+    if override in {"0", "false", "no", "off"}:
+        return False
+    for key in _DOCS_ENV_KEYS:
+        val = (source.get(key) or "").strip().lower()
+        if val in _HOSTED_DOCS_DISABLED_ENVS:
+            return False
+    return True
+
+
+def _fastapi_docs_kwargs(env: Mapping[str, str] | None = None) -> dict[str, str | None]:
+    enabled = _is_api_docs_enabled(env)
+    return {
+        "docs_url": "/docs" if enabled else None,
+        "redoc_url": "/redoc" if enabled else None,
+        "openapi_url": "/openapi.json" if enabled else None,
+    }
+
+
+_API_DOCS_KWARGS = _fastapi_docs_kwargs()
+_API_DOCS_ENABLED = _API_DOCS_KWARGS["docs_url"] is not None
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     """Application lifespan handler."""
@@ -90,7 +123,7 @@ async def lifespan(_app: FastAPI):
         logging.INFO,
         f"{os.getenv('APP_NAME', 'zenstory API')} started successfully",
         version=os.getenv("APP_VERSION", "1.0.0"),
-        docs_url="/docs",
+        docs_url=_API_DOCS_KWARGS["docs_url"],
         log_level=os.getenv("LOG_LEVEL", "INFO"),
     )
     # Deploy handover: let running generations wrap up before Uvicorn's grace ends.
@@ -263,6 +296,7 @@ app = FastAPI(
     description="对话式 AI 辅助写小说工作台",
     version=os.getenv("APP_VERSION", "1.0.0"),
     lifespan=lifespan,
+    **_API_DOCS_KWARGS,
 )
 
 # Register global exception handlers
@@ -358,11 +392,13 @@ app.include_router(feedback_router)
 @app.get("/")
 def read_root():
     """Health check endpoint."""
-    return {
+    payload = {
         "message": f"Welcome to {os.getenv('APP_NAME', 'zenstory API')} - ZenStory写作助手",
         "version": os.getenv("APP_VERSION", "1.0.0"),
-        "docs": "/docs",
     }
+    if _API_DOCS_ENABLED:
+        payload["docs"] = "/docs"
+    return payload
 
 
 # Health check endpoint
