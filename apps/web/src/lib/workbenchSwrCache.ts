@@ -1,7 +1,10 @@
 import type { File, FileTreeNode, Project } from "../types";
 
-export const WORKBENCH_SWR_SCHEMA = 1 as const;
-export const WORKBENCH_SWR_PREFIX = "zenstory:workbench-swr:v1:";
+export const WORKBENCH_SWR_SCHEMA = 2 as const;
+const LEGACY_WORKBENCH_SWR_SCHEMA = 1 as const;
+export const WORKBENCH_SWR_PREFIX = "zenstory:workbench-swr:v2:";
+export const WORKBENCH_SWR_FILE_PREFIX = "zenstory:workbench-swr-file:v2:";
+export const LEGACY_WORKBENCH_SWR_PREFIX = "zenstory:workbench-swr:v1:";
 export const WORKBENCH_SWR_TTL_MS = 15 * 60 * 1000;
 export const MAX_WORKBENCH_SWR_ENTRY_CHARS = 350_000;
 export const MAX_WORKBENCH_SWR_PROJECTS = 4;
@@ -27,6 +30,30 @@ export interface WorkbenchSwrEntry extends WorkbenchSwrPayload {
   cachedAt: number;
 }
 
+interface WorkbenchSwrTreeEntry {
+  schema: typeof WORKBENCH_SWR_SCHEMA;
+  userId: string;
+  projectId: string;
+  cachedAt: number;
+  project: Project;
+  files: FileTreeNode[];
+}
+
+interface WorkbenchSwrFileEntry {
+  schema: typeof WORKBENCH_SWR_SCHEMA;
+  userId: string;
+  projectId: string;
+  cachedAt: number;
+  initial_file: File;
+}
+
+interface LegacyWorkbenchSwrEntry extends WorkbenchSwrPayload {
+  schema: typeof LEGACY_WORKBENCH_SWR_SCHEMA;
+  userId: string;
+  projectId: string;
+  cachedAt: number;
+}
+
 interface AuthSessionUserEnvelope<TUser> {
   schema: typeof AUTH_SESSION_USER_SCHEMA;
   savedAt: number;
@@ -41,8 +68,20 @@ function getSessionStorage(): Storage | null {
   }
 }
 
+function scopedSuffix(userId: string, projectId: string): string {
+  return `${encodeURIComponent(userId)}:${encodeURIComponent(projectId)}`;
+}
+
 export function getWorkbenchSwrKey(userId: string, projectId: string): string {
-  return `${WORKBENCH_SWR_PREFIX}${encodeURIComponent(userId)}:${encodeURIComponent(projectId)}`;
+  return `${WORKBENCH_SWR_PREFIX}${scopedSuffix(userId, projectId)}`;
+}
+
+export function getWorkbenchSwrFileKey(userId: string, projectId: string): string {
+  return `${WORKBENCH_SWR_FILE_PREFIX}${scopedSuffix(userId, projectId)}`;
+}
+
+function getLegacyWorkbenchSwrKey(userId: string, projectId: string): string {
+  return `${LEGACY_WORKBENCH_SWR_PREFIX}${scopedSuffix(userId, projectId)}`;
 }
 
 function isValidProject(value: unknown, projectId: string): value is Project {
@@ -69,6 +108,56 @@ function isValidInitialFile(value: unknown, projectId: string): value is File | 
   );
 }
 
+function readWorkbenchSwrFileEntry(
+  storage: Storage,
+  userId: string,
+  projectId: string,
+  now: number,
+): WorkbenchSwrFileEntry | null {
+  const fileKey = getWorkbenchSwrFileKey(userId, projectId);
+  let raw: string | null = null;
+  try {
+    raw = storage.getItem(fileKey);
+  } catch {
+    return null;
+  }
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<WorkbenchSwrFileEntry>;
+    if (
+      parsed.schema !== WORKBENCH_SWR_SCHEMA ||
+      parsed.userId !== userId ||
+      parsed.projectId !== projectId ||
+      typeof parsed.cachedAt !== "number" ||
+      !Number.isFinite(parsed.cachedAt) ||
+      now - parsed.cachedAt > WORKBENCH_SWR_TTL_MS ||
+      !parsed.initial_file ||
+      !isValidInitialFile(parsed.initial_file, projectId)
+    ) {
+      try {
+        storage.removeItem(fileKey);
+      } catch {
+        // Ignore storage errors.
+      }
+      return null;
+    }
+    return {
+      schema: WORKBENCH_SWR_SCHEMA,
+      userId,
+      projectId,
+      cachedAt: parsed.cachedAt,
+      initial_file: parsed.initial_file,
+    };
+  } catch {
+    try {
+      storage.removeItem(fileKey);
+    } catch {
+      // Ignore storage errors.
+    }
+    return null;
+  }
+}
+
 export function readWorkbenchSwr(
   userId: string | null | undefined,
   projectId: string | null | undefined,
@@ -77,18 +166,74 @@ export function readWorkbenchSwr(
   if (!userId || !projectId) return null;
   const storage = getSessionStorage();
   if (!storage) return null;
-  const key = getWorkbenchSwrKey(userId, projectId);
+  const treeKey = getWorkbenchSwrKey(userId, projectId);
+  const fileKey = getWorkbenchSwrFileKey(userId, projectId);
   let raw: string | null = null;
   try {
-    raw = storage.getItem(key);
+    raw = storage.getItem(treeKey);
   } catch {
     return null;
   }
-  if (!raw) return null;
+
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as Partial<WorkbenchSwrTreeEntry>;
+      if (
+        parsed.schema !== WORKBENCH_SWR_SCHEMA ||
+        parsed.userId !== userId ||
+        parsed.projectId !== projectId ||
+        typeof parsed.cachedAt !== "number" ||
+        !Number.isFinite(parsed.cachedAt) ||
+        now - parsed.cachedAt > WORKBENCH_SWR_TTL_MS ||
+        !isValidProject(parsed.project, projectId) ||
+        !Array.isArray(parsed.files)
+      ) {
+        try {
+          storage.removeItem(treeKey);
+          storage.removeItem(fileKey);
+        } catch {
+          // Ignore storage errors.
+        }
+        return null;
+      }
+      const fileEntry = readWorkbenchSwrFileEntry(storage, userId, projectId, now);
+      const initialFile = fileEntry?.initial_file ?? null;
+      const syncedFiles = initialFile
+        ? updateTreeNodeTitleIterative(parsed.files, initialFile.id, initialFile.title)
+        : parsed.files;
+      return {
+        schema: WORKBENCH_SWR_SCHEMA,
+        userId,
+        projectId,
+        cachedAt: parsed.cachedAt,
+        project: parsed.project,
+        files: syncedFiles,
+        initial_file: initialFile,
+      };
+    } catch {
+      try {
+        storage.removeItem(treeKey);
+        storage.removeItem(fileKey);
+      } catch {
+        // Ignore storage errors.
+      }
+      return null;
+    }
+  }
+
+  // Fallback read + cleanup for legacy v1 combined entries.
+  const legacyKey = getLegacyWorkbenchSwrKey(userId, projectId);
+  let legacyRaw: string | null = null;
   try {
-    const parsed = JSON.parse(raw) as Partial<WorkbenchSwrEntry>;
+    legacyRaw = storage.getItem(legacyKey);
+  } catch {
+    return null;
+  }
+  if (!legacyRaw) return null;
+  try {
+    const parsed = JSON.parse(legacyRaw) as Partial<LegacyWorkbenchSwrEntry>;
     if (
-      parsed.schema !== WORKBENCH_SWR_SCHEMA ||
+      parsed.schema !== LEGACY_WORKBENCH_SWR_SCHEMA ||
       parsed.userId !== userId ||
       parsed.projectId !== projectId ||
       typeof parsed.cachedAt !== "number" ||
@@ -99,7 +244,7 @@ export function readWorkbenchSwr(
       !isValidInitialFile(parsed.initial_file ?? null, projectId)
     ) {
       try {
-        storage.removeItem(key);
+        storage.removeItem(legacyKey);
       } catch {
         // Ignore storage errors.
       }
@@ -116,7 +261,7 @@ export function readWorkbenchSwr(
     };
   } catch {
     try {
-      storage.removeItem(key);
+      storage.removeItem(legacyKey);
     } catch {
       // Ignore storage errors.
     }
@@ -124,12 +269,17 @@ export function readWorkbenchSwr(
   }
 }
 
-function pruneWorkbenchSwrEntries(storage: Storage, keepKey: string): void {
+function pruneWorkbenchSwrEntries(storage: Storage, keepTreeKey: string): void {
   try {
-    const entries: Array<{ key: string; cachedAt: number }> = [];
+    const entries: Array<{ key: string; fileKey: string | null; cachedAt: number }> = [];
     for (let index = 0; index < storage.length; index += 1) {
       const key = storage.key(index);
-      if (!key || !key.startsWith(WORKBENCH_SWR_PREFIX) || key === keepKey) continue;
+      if (!key || key === keepTreeKey) continue;
+      if (key.startsWith(LEGACY_WORKBENCH_SWR_PREFIX)) {
+        entries.push({ key, fileKey: null, cachedAt: 0 });
+        continue;
+      }
+      if (!key.startsWith(WORKBENCH_SWR_PREFIX)) continue;
       let cachedAt = 0;
       try {
         const parsed = JSON.parse(storage.getItem(key) || "{}") as { cachedAt?: unknown };
@@ -139,12 +289,21 @@ function pruneWorkbenchSwrEntries(storage: Storage, keepKey: string): void {
       } catch {
         cachedAt = 0;
       }
-      entries.push({ key, cachedAt });
+      const suffix = key.slice(WORKBENCH_SWR_PREFIX.length);
+      entries.push({
+        key,
+        fileKey: `${WORKBENCH_SWR_FILE_PREFIX}${suffix}`,
+        cachedAt,
+      });
     }
     entries.sort((a, b) => a.cachedAt - b.cachedAt);
     const excess = entries.length + 1 - MAX_WORKBENCH_SWR_PROJECTS;
     for (let i = 0; i < excess; i += 1) {
       storage.removeItem(entries[i].key);
+      const entryFileKey = entries[i].fileKey;
+      if (entryFileKey) {
+        storage.removeItem(entryFileKey);
+      }
     }
   } catch {
     // Ignore storage errors.
@@ -162,34 +321,73 @@ export function writeWorkbenchSwr(
   const storage = getSessionStorage();
   if (!storage) return false;
 
-  const key = getWorkbenchSwrKey(userId, projectId);
-  const fullEntry: WorkbenchSwrEntry = {
+  const treeKey = getWorkbenchSwrKey(userId, projectId);
+  const fileKey = getWorkbenchSwrFileKey(userId, projectId);
+  const treeEntry: WorkbenchSwrTreeEntry = {
     schema: WORKBENCH_SWR_SCHEMA,
     userId,
     projectId,
     cachedAt: now,
     project: payload.project,
     files: payload.files,
-    initial_file: isValidInitialFile(payload.initial_file, projectId) ? payload.initial_file : null,
   };
 
-  let serialized = JSON.stringify(fullEntry);
-  if (serialized.length > MAX_WORKBENCH_SWR_ENTRY_CHARS && fullEntry.initial_file !== null) {
-    // Drop a huge manuscript body from the SWR entry so project + file tree still paint instantly.
-    serialized = JSON.stringify({ ...fullEntry, initial_file: null });
-  }
-  if (serialized.length > MAX_WORKBENCH_SWR_ENTRY_CHARS) {
+  const treeSerialized = JSON.stringify(treeEntry);
+  if (treeSerialized.length > MAX_WORKBENCH_SWR_ENTRY_CHARS) {
     return false;
   }
 
-  pruneWorkbenchSwrEntries(storage, key);
+  pruneWorkbenchSwrEntries(storage, treeKey);
   try {
-    storage.setItem(key, serialized);
-    return true;
+    storage.setItem(treeKey, treeSerialized);
+    storage.removeItem(getLegacyWorkbenchSwrKey(userId, projectId));
   } catch {
     // Storage quota full or unavailable; never throw or claim draft protection.
     return false;
   }
+
+  const validFile =
+    payload.initial_file && isValidInitialFile(payload.initial_file, projectId)
+      ? payload.initial_file
+      : null;
+
+  if (!validFile) {
+    try {
+      storage.removeItem(fileKey);
+    } catch {
+      // Ignore storage errors.
+    }
+    return true;
+  }
+
+  const fileEntry: WorkbenchSwrFileEntry = {
+    schema: WORKBENCH_SWR_SCHEMA,
+    userId,
+    projectId,
+    cachedAt: now,
+    initial_file: validFile,
+  };
+  const fileSerialized = JSON.stringify(fileEntry);
+  if (fileSerialized.length > MAX_WORKBENCH_SWR_ENTRY_CHARS) {
+    // Drop a huge manuscript body from the SWR file entry so project + file tree still paint instantly.
+    try {
+      storage.removeItem(fileKey);
+    } catch {
+      // Ignore storage errors.
+    }
+    return true;
+  }
+
+  try {
+    storage.setItem(fileKey, fileSerialized);
+  } catch {
+    try {
+      storage.removeItem(fileKey);
+    } catch {
+      // Ignore storage errors.
+    }
+  }
+  return true;
 }
 
 export function removeWorkbenchSwr(
@@ -201,6 +399,8 @@ export function removeWorkbenchSwr(
   if (!storage) return;
   try {
     storage.removeItem(getWorkbenchSwrKey(userId, projectId));
+    storage.removeItem(getWorkbenchSwrFileKey(userId, projectId));
+    storage.removeItem(getLegacyWorkbenchSwrKey(userId, projectId));
   } catch {
     // Ignore storage access errors.
   }
@@ -230,33 +430,71 @@ function updateTreeNodeTitleIterative(nodes: FileTreeNode[], fileId: string, tit
   return changed ? rootCopy : nodes;
 }
 
+/**
+ * Update ONLY the active-file SWR key without reading, parsing, cloning, or
+ * rewriting the potentially large project+tree SWR entry on every save.
+ */
 export function updateWorkbenchSwrInitialFile(
   userId: string | null | undefined,
   projectId: string | null | undefined,
   file: File | null,
+  now: number = Date.now(),
 ): void {
   if (!userId || !projectId) return;
-  const existing = readWorkbenchSwr(userId, projectId);
-  if (!existing) return;
+  const storage = getSessionStorage();
+  if (!storage) return;
+
+  const treeKey = getWorkbenchSwrKey(userId, projectId);
+  const fileKey = getWorkbenchSwrFileKey(userId, projectId);
+
+  const existingFile = readWorkbenchSwrFileEntry(storage, userId, projectId, now);
+  if (!existingFile) {
+    let hasTreeEntry = false;
+    try {
+      hasTreeEntry = storage.getItem(treeKey) !== null;
+    } catch {
+      return;
+    }
+    if (!hasTreeEntry) return;
+  }
 
   const validFile = file && isValidInitialFile(file, projectId) ? file : null;
-  const nextFiles = validFile
-    ? updateTreeNodeTitleIterative(existing.files, validFile.id, validFile.title)
-    : existing.files;
+  if (!validFile) {
+    try {
+      storage.removeItem(fileKey);
+    } catch {
+      // Ignore storage errors.
+    }
+    return;
+  }
 
-  const wrote = writeWorkbenchSwr(
+  const fileEntry: WorkbenchSwrFileEntry = {
+    schema: WORKBENCH_SWR_SCHEMA,
     userId,
     projectId,
-    {
-      project: existing.project,
-      files: nextFiles,
-      initial_file: validFile,
-    },
-    existing.cachedAt,
-  );
-  if (!wrote) {
-    // Never leave stale pre-save content behind if the updated entry cannot be stored.
-    removeWorkbenchSwr(userId, projectId);
+    cachedAt: existingFile?.cachedAt ?? now,
+    initial_file: validFile,
+  };
+  const serialized = JSON.stringify(fileEntry);
+  if (serialized.length > MAX_WORKBENCH_SWR_ENTRY_CHARS) {
+    // Never leave stale pre-save content behind if the updated file cannot be stored.
+    try {
+      storage.removeItem(fileKey);
+    } catch {
+      // Ignore storage errors.
+    }
+    return;
+  }
+
+  try {
+    storage.setItem(fileKey, serialized);
+  } catch {
+    // Never leave stale pre-save content behind if storage quota is full.
+    try {
+      storage.removeItem(fileKey);
+    } catch {
+      // Ignore storage errors.
+    }
   }
 }
 
@@ -266,10 +504,21 @@ export function invalidateWorkbenchSwrInitialFile(
   fileId?: string,
 ): void {
   if (!userId || !projectId) return;
-  const existing = readWorkbenchSwr(userId, projectId);
-  if (!existing || !existing.initial_file) return;
-  if (fileId && existing.initial_file.id !== fileId) return;
-  updateWorkbenchSwrInitialFile(userId, projectId, null);
+  const storage = getSessionStorage();
+  if (!storage) return;
+  try {
+    storage.removeItem(getLegacyWorkbenchSwrKey(userId, projectId));
+  } catch {
+    // Ignore storage errors.
+  }
+  const existingFile = readWorkbenchSwrFileEntry(storage, userId, projectId, Date.now());
+  if (!existingFile) return;
+  if (fileId && existingFile.initial_file.id !== fileId) return;
+  try {
+    storage.removeItem(getWorkbenchSwrFileKey(userId, projectId));
+  } catch {
+    // Ignore storage errors.
+  }
 }
 
 export function clearWorkbenchSwrCache(): void {
@@ -279,7 +528,12 @@ export function clearWorkbenchSwrCache(): void {
     const keysToRemove: string[] = [];
     for (let index = 0; index < storage.length; index += 1) {
       const key = storage.key(index);
-      if (key && key.startsWith(WORKBENCH_SWR_PREFIX)) {
+      if (
+        key &&
+        (key.startsWith(WORKBENCH_SWR_PREFIX) ||
+          key.startsWith(WORKBENCH_SWR_FILE_PREFIX) ||
+          key.startsWith(LEGACY_WORKBENCH_SWR_PREFIX))
+      ) {
         keysToRemove.push(key);
       }
     }

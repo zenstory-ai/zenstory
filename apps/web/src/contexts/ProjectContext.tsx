@@ -174,7 +174,11 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
   const [currentProjectId, setCurrentProjectIdState] = useState<string | null>(null);
   // 与 currentProjectId 同步的 ref：用于在同一批更新里判断「项目是否真的换了」。
   const currentProjectIdRef = useRef<string | null>(null);
-  const [selectedItem, setSelectedItem] = useState<SelectedItem | null>(null);
+  const [selectedItem, setSelectedItemState] = useState<SelectedItem | null>(null);
+  const setSelectedItem = useCallback((item: SelectedItem | null) => {
+    editorDocStore.setActiveFileId(item && item.type !== 'folder' ? item.id : null);
+    setSelectedItemState(item);
+  }, []);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [fileTreeVersion, setFileTreeVersion] = useState(0);
@@ -509,7 +513,7 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
       localStorage.removeItem(storageKey);
       localStorage.removeItem(STORAGE_KEY_PREFIX);
     }
-  }, [clearTransientWorkspaceState]);
+  }, [clearTransientWorkspaceState, setSelectedItem]);
 
   // Load projects when user is authenticated
   const loadProjects = useCallback(async () => {
@@ -644,7 +648,7 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
     } finally {
       if (ownsRequest()) setLoading(false);
     }
-  }, [userId, isSuperuser, setCurrentProjectId, clearTransientWorkspaceState]);
+  }, [userId, isSuperuser, setCurrentProjectId, clearTransientWorkspaceState, setSelectedItem]);
 
   // Load projects when user identity changes (ignore background /me object refreshes with the same id)
   useEffect(() => {
@@ -663,7 +667,7 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
       clearTransientWorkspaceState();
       setLoading(false);
     }
-  }, [userId, loadProjects, clearTransientWorkspaceState]);
+  }, [userId, loadProjects, clearTransientWorkspaceState, setSelectedItem]);
 
   const switchProject = useCallback((projectId: string) => {
     const projectExists = visibleProjects.some(p => p.id === projectId);

@@ -14,6 +14,18 @@
 
 import { api } from "./apiClient";
 import { getLocale, type SupportedLocale } from "./i18n-helpers";
+import {
+  clearThinkingBlockCache,
+  getCachedMessageThinkingBlocks,
+  getOrStartThinkingBlockFetch,
+  type ChatMessageThinkingBlock,
+} from "./thinkingBlockCache";
+
+export {
+  clearThinkingBlockCache,
+  getCachedMessageThinkingBlocks,
+  type ChatMessageThinkingBlock,
+};
 
 const DEFAULT_NEW_CHAT_TITLES: Record<SupportedLocale, string> = {
   zh: "新对话",
@@ -105,31 +117,99 @@ export interface ChatSession {
   updated_at: string;
 }
 
+/** Options for loading recent chat messages with cursor & lazy thinking controls. */
+export interface GetRecentMessagesOptions {
+  /** Optional AbortSignal for request cancellation */
+  signal?: AbortSignal;
+  /** Optional backend message ID to retrieve from the active session */
+  messageId?: string;
+  /** Cursor: load messages strictly older than this backend message ID */
+  beforeId?: string;
+  /** Cursor: load messages strictly newer than this backend message ID */
+  afterId?: string;
+  /** Whether to include full historical thinking bodies (defaults to false for lazy expand) */
+  includeThinking?: boolean;
+}
+
+/** Response returned by GET /api/v1/chat/messages/{id}/thinking. */
+export interface ChatMessageThinkingResponse {
+  message_id: string;
+  thinking_blocks: ChatMessageThinkingBlock[];
+}
+
 /**
  * Get recent messages for a project's chat session.
  *
  * Retrieves the most recent messages, useful for loading chat history
- * on component mount. Supports cancellation via AbortSignal.
+ * on component mount. Supports cancellation via AbortSignal and cursor
+ * pagination (`beforeId` / `afterId`). Defaults `include_thinking=false`
+ * so historical thinking blocks are fetched lazily on expand.
  *
  * @param projectId - UUID of the project to get messages for
  * @param limit - Maximum number of recent messages to retrieve (default: 20)
- * @param signal - Optional AbortSignal for request cancellation
+ * @param signalOrOptions - Optional AbortSignal or cursor/thinking options object
  * @param messageId - Optional backend message ID to retrieve from the active session
  * @returns Promise resolving to array of recent chat messages
  */
 export async function getRecentMessages(
   projectId: string,
   limit: number = 20,
-  signal?: AbortSignal,
+  signalOrOptions?: AbortSignal | GetRecentMessagesOptions,
   messageId?: string,
 ): Promise<ChatMessage[]> {
+  const isOptionsObject =
+    Boolean(signalOrOptions) &&
+    typeof signalOrOptions === "object" &&
+    !(signalOrOptions instanceof AbortSignal);
+  const opts: GetRecentMessagesOptions = isOptionsObject
+    ? (signalOrOptions as GetRecentMessagesOptions)
+    : {
+        signal: signalOrOptions as AbortSignal | undefined,
+        messageId,
+      };
   const params = new URLSearchParams({
     limit: limit.toString(),
+    include_thinking: String(opts.includeThinking ?? false),
   });
-  if (messageId) {
-    params.set("message_id", messageId);
+  const effectiveMessageId = opts.messageId ?? messageId;
+  if (effectiveMessageId) {
+    params.set("message_id", effectiveMessageId);
   }
-  return api.get<ChatMessage[]>(`/api/v1/chat/session/${projectId}/recent?${params}`, signal ? { signal } : undefined);
+  if (opts.beforeId) {
+    params.set("before_id", opts.beforeId);
+  }
+  if (opts.afterId) {
+    params.set("after_id", opts.afterId);
+  }
+  return api.get<ChatMessage[]>(
+    `/api/v1/chat/session/${projectId}/recent?${params}`,
+    opts.signal ? { signal: opts.signal } : undefined,
+  );
+}
+
+/**
+ * Fetch full thinking blocks for a historical assistant message on demand.
+ */
+export async function getMessageThinking(
+  messageId: string,
+  signal?: AbortSignal,
+): Promise<ChatMessageThinkingResponse> {
+  return api.get<ChatMessageThinkingResponse>(
+    `/api/v1/chat/messages/${encodeURIComponent(messageId)}/thinking`,
+    signal ? { signal } : undefined,
+  );
+}
+
+/**
+ * Fetch and cache thinking blocks for a message with in-flight request deduplication.
+ */
+export async function fetchMessageThinkingBlocks(
+  messageId: string,
+): Promise<ChatMessageThinkingBlock[]> {
+  return getOrStartThinkingBlockFetch(messageId, async () => {
+    const response = await chatApi.getMessageThinking(messageId);
+    return Array.isArray(response?.thinking_blocks) ? response.thinking_blocks : [];
+  });
 }
 
 /**
@@ -167,3 +247,10 @@ export async function submitMessageFeedback(
 ): Promise<MessageFeedbackResponse> {
   return api.post<MessageFeedbackResponse>(`/api/v1/chat/messages/${messageId}/feedback`, payload);
 }
+
+export const chatApi = {
+  getRecentMessages,
+  getMessageThinking,
+  createNewSession,
+  submitMessageFeedback,
+};

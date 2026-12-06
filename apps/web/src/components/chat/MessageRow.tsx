@@ -159,7 +159,7 @@ export const MessageRow = React.memo(function MessageRow({
       : (isMobile ? 'pt-1.5 pb-2.5' : 'pt-2 pb-3');
 
   return (
-    <div className={`group/msg flex flex-col ${isUser ? 'items-end' : 'items-stretch'} ${rowPaddingClass}`}>
+    <div className={`cv-auto-chat-row group/msg flex flex-col ${isUser ? 'items-end' : 'items-stretch'} ${rowPaddingClass}`}>
       {/* Content */}
       <div className={isUser ? 'max-w-[88%] min-w-0' : 'w-full min-w-0 overflow-hidden'}>
         {hasDisplayItems ? (

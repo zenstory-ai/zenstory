@@ -39,6 +39,7 @@ const defaultLazyLoaders: Record<
 > = {
   zh: {
     admin: async () => (await import('virtual:zenstory-locale-zh-admin')).default,
+    auth: async () => (await import('virtual:zenstory-locale-zh-auth')).default,
     chat: async () => (await import('virtual:zenstory-locale-zh-chat')).default,
     docs: async () => (await import('virtual:zenstory-locale-zh-docs')).default,
     editor: async () => (await import('virtual:zenstory-locale-zh-editor')).default,
@@ -50,6 +51,7 @@ const defaultLazyLoaders: Record<
   },
   'zh-TW': {
     admin: async () => (await import('virtual:zenstory-locale-zh-TW-admin')).default,
+    auth: async () => (await import('virtual:zenstory-locale-zh-TW-auth')).default,
     chat: async () => (await import('virtual:zenstory-locale-zh-TW-chat')).default,
     docs: async () => (await import('virtual:zenstory-locale-zh-TW-docs')).default,
     editor: async () => (await import('virtual:zenstory-locale-zh-TW-editor')).default,
@@ -61,6 +63,7 @@ const defaultLazyLoaders: Record<
   },
   en: {
     admin: async () => (await import('virtual:zenstory-locale-en-admin')).default,
+    auth: async () => (await import('virtual:zenstory-locale-en-auth')).default,
     chat: async () => (await import('virtual:zenstory-locale-en-chat')).default,
     docs: async () => (await import('virtual:zenstory-locale-en-docs')).default,
     editor: async () => (await import('virtual:zenstory-locale-en-editor')).default,
@@ -72,6 +75,7 @@ const defaultLazyLoaders: Record<
   },
   id: {
     admin: async () => (await import('virtual:zenstory-locale-id-admin')).default,
+    auth: async () => (await import('virtual:zenstory-locale-id-auth')).default,
     chat: async () => (await import('virtual:zenstory-locale-id-chat')).default,
     docs: async () => (await import('virtual:zenstory-locale-id-docs')).default,
     editor: async () => (await import('virtual:zenstory-locale-id-editor')).default,
@@ -83,6 +87,7 @@ const defaultLazyLoaders: Record<
   },
   pt: {
     admin: async () => (await import('virtual:zenstory-locale-pt-admin')).default,
+    auth: async () => (await import('virtual:zenstory-locale-pt-auth')).default,
     chat: async () => (await import('virtual:zenstory-locale-pt-chat')).default,
     docs: async () => (await import('virtual:zenstory-locale-pt-docs')).default,
     editor: async () => (await import('virtual:zenstory-locale-pt-editor')).default,
@@ -94,6 +99,7 @@ const defaultLazyLoaders: Record<
   },
   es: {
     admin: async () => (await import('virtual:zenstory-locale-es-admin')).default,
+    auth: async () => (await import('virtual:zenstory-locale-es-auth')).default,
     chat: async () => (await import('virtual:zenstory-locale-es-chat')).default,
     docs: async () => (await import('virtual:zenstory-locale-es-docs')).default,
     editor: async () => (await import('virtual:zenstory-locale-es-editor')).default,
@@ -105,6 +111,7 @@ const defaultLazyLoaders: Record<
   },
   ja: {
     admin: async () => (await import('virtual:zenstory-locale-ja-admin')).default,
+    auth: async () => (await import('virtual:zenstory-locale-ja-auth')).default,
     chat: async () => (await import('virtual:zenstory-locale-ja-chat')).default,
     docs: async () => (await import('virtual:zenstory-locale-ja-docs')).default,
     editor: async () => (await import('virtual:zenstory-locale-ja-editor')).default,
@@ -116,6 +123,7 @@ const defaultLazyLoaders: Record<
   },
   ko: {
     admin: async () => (await import('virtual:zenstory-locale-ko-admin')).default,
+    auth: async () => (await import('virtual:zenstory-locale-ko-auth')).default,
     chat: async () => (await import('virtual:zenstory-locale-ko-chat')).default,
     docs: async () => (await import('virtual:zenstory-locale-ko-docs')).default,
     editor: async () => (await import('virtual:zenstory-locale-ko-editor')).default,
@@ -127,6 +135,7 @@ const defaultLazyLoaders: Record<
   },
   vi: {
     admin: async () => (await import('virtual:zenstory-locale-vi-admin')).default,
+    auth: async () => (await import('virtual:zenstory-locale-vi-auth')).default,
     chat: async () => (await import('virtual:zenstory-locale-vi-chat')).default,
     docs: async () => (await import('virtual:zenstory-locale-vi-docs')).default,
     editor: async () => (await import('virtual:zenstory-locale-vi-editor')).default,

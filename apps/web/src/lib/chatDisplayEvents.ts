@@ -3,12 +3,44 @@ import type { ToolCall } from '../types';
 import { formatHandoffMessage } from './agentDisplayName';
 import { parseIterationExhaustedFiles } from './chatRoundEnd';
 
+/** Matches server PERSISTED_THINKING_MAX_CHARS so long sessions never retain 200 KB thinking strings in RAM. */
+export const PERSISTED_THINKING_MAX_CHARS = 8000;
+const THINKING_TRUNCATION_MARKER = '\n…';
+
 /**
  * A finished reply keeps what the round did (tools, text, status) but not the
  * lines that only said it was still working (「正在组装上下文… / 正在思考…」).
  */
 export function dropProgressOnlyItems(items: StreamRenderItem[]): StreamRenderItem[] {
   return items.filter(item => !item.transient);
+}
+
+/**
+ * Trim settled live `thinking_content` strings in client RAM after a stream
+ * completes & persists, matching the server's 8000-char persisted cap.
+ */
+export function trimFinishedThinkingItems(
+  items: StreamRenderItem[],
+  maxChars: number = PERSISTED_THINKING_MAX_CHARS,
+): StreamRenderItem[] {
+  let thinkingCursor = 0;
+  return items.map((item) => {
+    if (item.type !== 'thinking_content') return item;
+    const blockIndex = item.thinkingBlockIndex ?? thinkingCursor++;
+    const content = item.content ?? '';
+    if (content.length <= maxChars) {
+      return item.thinkingBlockIndex === blockIndex
+        ? item
+        : { ...item, thinkingBlockIndex: blockIndex };
+    }
+    const keepLen = Math.max(0, maxChars - THINKING_TRUNCATION_MARKER.length);
+    return {
+      ...item,
+      thinkingBlockIndex: blockIndex,
+      thinkingCharCount: item.thinkingCharCount ?? content.length,
+      content: `${content.slice(0, keepLen)}${THINKING_TRUNCATION_MARKER}`,
+    };
+  });
 }
 
 /** Replay the sequence recorded by the server, not a guessed category order. */
@@ -26,13 +58,34 @@ export function parseChatDisplayEvents(
     const events = record.display_events;
     if (!Array.isArray(events) || events.length === 0) return undefined;
     const items: StreamRenderItem[] = [];
+    let thinkingBlockCursor = 0;
     for (const [index, event] of events.entries()) {
       if (!event || typeof event !== 'object') return undefined;
       const id = `history-event-${index}`;
       const base = { id, timestamp };
-      if (event.type === 'content' || event.type === 'thinking_content') {
+      if (event.type === 'content') {
         if (typeof event.content !== 'string') return undefined;
-        items.push({ ...base, type: event.type, content: event.content });
+        items.push({ ...base, type: 'content', content: event.content });
+        continue;
+      }
+      if (event.type === 'thinking_content') {
+        const hasContent = (event as { has_content?: unknown }).has_content === true;
+        if (typeof event.content !== 'string' && !hasContent) return undefined;
+        const rawContent = typeof event.content === 'string' ? event.content : '';
+        const rawCharCount = (event as { char_count?: unknown }).char_count;
+        const thinkingCharCount =
+          typeof rawCharCount === 'number' && Number.isFinite(rawCharCount) && rawCharCount >= 0
+            ? rawCharCount
+            : undefined;
+        const blockIndex = thinkingBlockCursor++;
+        items.push({
+          ...base,
+          type: 'thinking_content',
+          content: rawContent,
+          thinkingBlockIndex: blockIndex,
+          ...(hasContent ? { hasContent: true } : {}),
+          ...(thinkingCharCount !== undefined ? { thinkingCharCount } : {}),
+        });
         continue;
       }
       if (event.type === 'tool_call') {

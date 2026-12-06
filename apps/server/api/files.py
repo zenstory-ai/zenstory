@@ -29,6 +29,14 @@ from config.project_templates import (
 )
 from core.error_codes import ErrorCode
 from core.error_handler import APIException
+from core.http_etag import (
+    apply_conditional_headers,
+    build_conditional_headers,
+    build_not_modified_response,
+    format_weak_etag,
+    if_none_match_matches,
+    weak_etag_from_hash,
+)
 from core.i18n import canonical_language, resolve_user_language
 from core.messages import get_message
 from core.project_access import verify_project_ownership
@@ -920,13 +928,79 @@ def get_files(
     return session.exec(query).all()
 
 
+def _normalize_etag_timestamp_iso(value: datetime | str | None) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value)
+        except ValueError:
+            return value
+    return normalize_datetime_to_utc(value).isoformat()
+
+
+def _build_file_etag(revision: int | None, updated_at: datetime | str | None) -> str:
+    rev = revision if isinstance(revision, int) and revision >= 1 else 1
+    return format_weak_etag(f"r{rev}:{_normalize_etag_timestamp_iso(updated_at)}")
+
+
+def _build_file_tree_etag(
+    *,
+    project_id: str,
+    include_content: bool,
+    file_count: int,
+    max_revision: int,
+    sum_revision: int,
+    max_updated_at: datetime | str | None,
+) -> str:
+    fingerprint = (
+        f"ft:{project_id}:{int(include_content)}:{file_count}:"
+        f"{max_revision}:{sum_revision}:{_normalize_etag_timestamp_iso(max_updated_at)}"
+    )
+    return weak_etag_from_hash(fingerprint)
+
+
+def _load_file_tree_fingerprint(
+    session: Session,
+    project_id: str,
+) -> tuple[int, int, int, datetime | str | None]:
+    row = session.exec(
+        select(
+            func.count(File.id),
+            func.coalesce(func.max(File.revision), 0),
+            func.coalesce(func.sum(File.revision), 0),
+            func.max(File.updated_at),
+        ).where(
+            File.project_id == project_id,
+            File.is_deleted.is_(False),
+        )
+    ).one()
+    return int(row[0] or 0), int(row[1] or 0), int(row[2] or 0), row[3]
+
+
 @router.get("/files/{file_id}", response_model=FileResponse)
 def get_file(
     file_id: str,
+    response: Response,
     current_user: User = Depends(get_current_active_user),
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_session),
+    if_none_match: Annotated[str | None, Header(alias="If-None-Match")] = None,
 ):
     """Get a specific file by ID."""
+    if if_none_match:
+        # Lightweight metadata query avoids loading TOAST File.content on 304 hits.
+        meta_row = session.exec(
+            select(File.project_id, File.is_deleted, File.revision, File.updated_at).where(
+                File.id == file_id
+            )
+        ).first()
+        if not meta_row or meta_row[1]:
+            raise APIException(error_code=ErrorCode.FILE_NOT_FOUND, status_code=404)
+        verify_project_ownership(meta_row[0], current_user, session)
+        etag = _build_file_etag(meta_row[2], meta_row[3])
+        if if_none_match_matches(if_none_match, etag):
+            return build_not_modified_response(etag)
+
     file = session.get(File, file_id)
     if not file or file.is_deleted:
         raise APIException(error_code=ErrorCode.FILE_NOT_FOUND, status_code=404)
@@ -934,6 +1008,7 @@ def get_file(
     # Check project ownership
     verify_project_ownership(file.project_id, current_user, session)
 
+    apply_conditional_headers(response, _build_file_etag(file.revision, file.updated_at))
     return file
 
 
@@ -1617,13 +1692,13 @@ def _serialize_file_tree_json(root_items: list[dict[str, Any]]) -> str:
     return f'{{"tree":{serialize_file_tree_array_json(root_items)}}}'
 
 
-def build_project_file_tree(
+def _build_project_file_tree_with_etag(
     session: Session,
     project_id: str,
     *,
     include_content: bool = False,
-) -> list[dict[str, Any]]:
-    """Build the sorted hierarchical file tree for a project (without loading file bodies by default)."""
+) -> tuple[list[dict[str, Any]], str]:
+    """Build the sorted hierarchical file tree and its matching weak ETag."""
 
     def sort_key(item: dict):
         """
@@ -1659,15 +1734,30 @@ def build_project_file_tree(
                 File.file_metadata,
                 File.revision,
                 File.created_at,
+                File.updated_at,
             )
         )
 
     files = session.exec(file_query).all()
 
+    file_count = len(files)
+    max_revision = 0
+    sum_revision = 0
+    max_updated_at: datetime | None = None
+
     # Build tree structure
     # Optimize: Use explicit loop to avoid repeated method calls
     file_dict: dict[str, dict[str, Any]] = {}
     for f in files:
+        rev = int(f.revision or 0)
+        if rev > max_revision:
+            max_revision = rev
+        sum_revision += rev
+        if f.updated_at is not None:
+            normalized_ts = normalize_datetime_to_utc(f.updated_at)
+            if max_updated_at is None or normalized_ts > max_updated_at:
+                max_updated_at = normalized_ts
+
         # Parse metadata inline to avoid method call overhead
         metadata = None
         if f.file_metadata:
@@ -1708,6 +1798,27 @@ def build_project_file_tree(
     # Sort root items
     root_items.sort(key=sort_key)
 
+    etag = _build_file_tree_etag(
+        project_id=project_id,
+        include_content=include_content,
+        file_count=file_count,
+        max_revision=max_revision,
+        sum_revision=sum_revision,
+        max_updated_at=max_updated_at,
+    )
+    return root_items, etag
+
+
+def build_project_file_tree(
+    session: Session,
+    project_id: str,
+    *,
+    include_content: bool = False,
+) -> list[dict[str, Any]]:
+    """Build the sorted hierarchical file tree for a project (without loading file bodies by default)."""
+    root_items, _etag = _build_project_file_tree_with_etag(
+        session, project_id, include_content=include_content
+    )
     return root_items
 
 
@@ -1719,7 +1830,8 @@ def get_file_tree(
         description="Whether to include full file content in tree nodes (default: false)",
     ),
     current_user: User = Depends(get_current_active_user),
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_session),
+    if_none_match: Annotated[str | None, Header(alias="If-None-Match")] = None,
 ):
     """
     Get the complete file tree for a project.
@@ -1730,9 +1842,30 @@ def get_file_tree(
     # Check project ownership
     verify_project_ownership(project_id, current_user, session)
 
-    root_items = build_project_file_tree(session, project_id, include_content=include_content)
+    if if_none_match:
+        file_count, max_revision, sum_revision, max_updated_at = _load_file_tree_fingerprint(
+            session, project_id
+        )
+        etag = _build_file_tree_etag(
+            project_id=project_id,
+            include_content=include_content,
+            file_count=file_count,
+            max_revision=max_revision,
+            sum_revision=sum_revision,
+            max_updated_at=max_updated_at,
+        )
+        if if_none_match_matches(if_none_match, etag):
+            return build_not_modified_response(etag)
 
-    return Response(content=_serialize_file_tree_json(root_items), media_type="application/json")
+    root_items, etag = _build_project_file_tree_with_etag(
+        session, project_id, include_content=include_content
+    )
+
+    return Response(
+        content=_serialize_file_tree_json(root_items),
+        media_type="application/json",
+        headers=build_conditional_headers(etag),
+    )
 
 
 # ==================== Material Upload ====================

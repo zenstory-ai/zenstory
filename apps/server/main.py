@@ -308,6 +308,8 @@ app.add_middleware(
     # to server logs, and the download filename the export endpoints send
     # (cross-origin JS cannot read Content-Disposition unless it is exposed).
     expose_headers=[
+        "ETag",
+        "X-Has-More",
         "X-Request-ID",
         "X-Trace-ID",
         "X-Agent-Run-ID",

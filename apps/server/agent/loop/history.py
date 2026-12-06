@@ -703,27 +703,72 @@ def client_tool_calls(raw: str | None) -> str | None:
     return json.dumps(projected, ensure_ascii=False)
 
 
-def client_message_metadata(raw: str | None) -> str | None:
+def client_message_metadata(
+    raw: str | None,
+    *,
+    include_thinking: bool = True,
+) -> str | None:
     """发给浏览器的 message_metadata：
     - LLM 摘要压缩点：去掉只给模型回放的作者原话（``kept_author_messages``，可达上万 token，前端不用）；
     - Stage 1 ``tool_archive`` 压缩记录：仅用于服务端跨轮回放，无前端展示摘要，移除 ``compaction`` 键；
+    - ``include_thinking=False`` 时：将 ``display_events`` 里非空的 ``thinking_content`` 块投影为轻量占位
+      （``content=""`` + ``has_content=True`` + ``char_count``），其余字段保留，且绝不改动原库数据。
     其余行原样返回同一个字符串。
     """
-    if not raw or (
-        '"kept_author_messages"' not in raw
-        and f'"{COMPACTION_MODE_TOOL_ARCHIVE}"' not in raw
-    ):
+    if not raw:
+        return raw
+    needs_compaction_check = (
+        '"kept_author_messages"' in raw
+        or f'"{COMPACTION_MODE_TOOL_ARCHIVE}"' in raw
+    )
+    needs_thinking_strip = not include_thinking and '"thinking_content"' in raw
+    if not needs_compaction_check and not needs_thinking_strip:
         return raw
     payload = _parse_json(raw)
-    compaction = payload.get("compaction") if isinstance(payload, dict) else None
-    if not isinstance(compaction, dict):
+    if not isinstance(payload, dict):
         return raw
-    if compaction.get("mode") == COMPACTION_MODE_TOOL_ARCHIVE:
-        cleaned = {key: value for key, value in payload.items() if key != "compaction"}
-        return json.dumps(cleaned, ensure_ascii=False)
-    if "kept_author_messages" not in compaction:
+
+    changed = False
+    if needs_compaction_check:
+        compaction = payload.get("compaction")
+        if isinstance(compaction, dict):
+            if compaction.get("mode") == COMPACTION_MODE_TOOL_ARCHIVE:
+                payload = {key: value for key, value in payload.items() if key != "compaction"}
+                changed = True
+            elif "kept_author_messages" in compaction:
+                payload = dict(payload)
+                payload["compaction"] = {
+                    key: value for key, value in compaction.items() if key != "kept_author_messages"
+                }
+                changed = True
+
+    if needs_thinking_strip:
+        display_events = payload.get("display_events")
+        if isinstance(display_events, list):
+            events_changed = False
+            projected_events: list[Any] = []
+            for ev in display_events:
+                if isinstance(ev, dict) and ev.get("type") == "thinking_content":
+                    text = ev.get("content")
+                    if isinstance(text, str) and text:
+                        projected_events.append(
+                            {
+                                **ev,
+                                "content": "",
+                                "has_content": True,
+                                "char_count": len(text),
+                            }
+                        )
+                        events_changed = True
+                        continue
+                projected_events.append(ev)
+            if events_changed:
+                payload = dict(payload)
+                payload["display_events"] = projected_events
+                changed = True
+
+    if not changed:
         return raw
-    payload["compaction"] = {key: value for key, value in compaction.items() if key != "kept_author_messages"}
     return json.dumps(payload, ensure_ascii=False)
 
 

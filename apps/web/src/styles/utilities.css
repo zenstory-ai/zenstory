@@ -43,6 +43,12 @@
     contain-intrinsic-size: auto 32px;
 }
 
+/* Defer off-screen layout/paint for settled historical chat message rows */
+.cv-auto-chat-row {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 180px;
+}
+
 /* ========================================
    Mobile Navigation Styles
    ======================================== */

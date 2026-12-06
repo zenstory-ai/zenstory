@@ -348,6 +348,10 @@ def get_project_bootstrap(
     project_id: str,
     file_id: str | None = Query(None, description="Optional preferred editable file ID"),
     chat_limit: int = Query(15, ge=1, le=50, description="Number of recent chat messages to include"),
+    include_thinking: bool = Query(
+        True,
+        description="Whether to include full thinking_content text in display_events (default: true)",
+    ),
     current_user: User = Depends(get_current_active_user),
     session: Session = Depends(get_session),
 ):
@@ -360,6 +364,7 @@ def get_project_bootstrap(
         project_id=project_id,
         user_id=current_user.id,
         limit=chat_limit,
+        include_thinking=include_thinking,
     )
 
     return Response(

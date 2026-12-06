@@ -3838,11 +3838,11 @@ describe("ChatPanel starter cards in a work's first chat", () => {
     // Zero duplicate GET /chat/session/project-1/recent calls on initial boot!
     expect(vi.mocked(getRecentMessages)).not.toHaveBeenCalled()
 
-    const expandedHistory = Array.from({ length: 50 }, (_, index) => ({
-      id: index === 49 ? 'boot-msg-1' : `older-msg-${index}`,
+    const expandedHistory = Array.from({ length: 35 }, (_, index) => ({
+      id: `older-msg-${index}`,
       session_id: 'session-boot',
       role: 'user' as const,
-      content: index === 49 ? '从 bootstrap 带来的消息' : `更早的对话消息 ${index}`,
+      content: `更早的对话消息 ${index}`,
       created_at: `2026-11-26T07:${String(index).padStart(2, '0')}:00Z`,
     }))
     vi.mocked(getRecentMessages).mockResolvedValueOnce(expandedHistory as never)
@@ -3851,15 +3851,15 @@ describe("ChatPanel starter cards in a work's first chat", () => {
 
     await waitFor(() => {
       expect(vi.mocked(getRecentMessages)).toHaveBeenCalledTimes(1)
-      expect(vi.mocked(getRecentMessages)).toHaveBeenCalledWith('project-1', 51)
+      expect(vi.mocked(getRecentMessages)).toHaveBeenCalledWith('project-1', 51, { beforeId: 'boot-msg-1' })
     })
     await waitFor(() => {
       const lastProps = mockMessageList.mock.calls.at(-1)?.[0] as { messages?: Array<{ id: string }> }
-      expect(lastProps.messages).toHaveLength(50)
+      expect(lastProps.messages).toHaveLength(36)
       expect(lastProps.messages?.[0]?.id).toBe('older-msg-0')
-      expect(lastProps.messages?.[49]?.id).toBe('boot-msg-1')
+      expect(lastProps.messages?.[35]?.id).toBe('boot-msg-1')
     })
-    // Exactly 50 messages returned (< 51), so button disappears cleanly with no spurious extra page.
+    // Exactly 35 older messages returned (< 36), so button disappears cleanly with no spurious extra page.
     await waitFor(() => {
       expect(screen.queryByTestId('chat-load-earlier-messages')).not.toBeInTheDocument()
     })
@@ -3960,7 +3960,7 @@ describe("ChatPanel starter cards in a work's first chat", () => {
     fireEvent.click(loadEarlierBtn)
 
     await waitFor(() => {
-      expect(vi.mocked(getRecentMessages)).toHaveBeenCalledWith('project-1', 51)
+      expect(vi.mocked(getRecentMessages)).toHaveBeenCalledWith('project-1', 51, { beforeId: 'boot-msg-1' })
     })
 
     // User sends a new message while Load earlier messages is still in flight; startRound runs

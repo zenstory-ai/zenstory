@@ -58,7 +58,7 @@ describe('chatApi', () => {
 
       expect(result).toEqual(mockMessages)
       expect(mockApiGet).toHaveBeenCalledWith(
-        '/api/v1/chat/session/project-1/recent?limit=20',
+        '/api/v1/chat/session/project-1/recent?limit=20&include_thinking=false',
         undefined,
       )
     })
@@ -71,7 +71,7 @@ describe('chatApi', () => {
       await getRecentMessages('project-1', 50, controller.signal)
 
       expect(mockApiGet).toHaveBeenCalledWith(
-        '/api/v1/chat/session/project-1/recent?limit=50',
+        '/api/v1/chat/session/project-1/recent?limit=50&include_thinking=false',
         { signal: controller.signal },
       )
     })
@@ -83,9 +83,57 @@ describe('chatApi', () => {
       await getRecentMessages('project-1', 50, controller.signal, 'assistant/1?tag=a&b')
 
       expect(mockApiGet).toHaveBeenCalledWith(
-        '/api/v1/chat/session/project-1/recent?limit=50&message_id=assistant%2F1%3Ftag%3Da%26b',
+        '/api/v1/chat/session/project-1/recent?limit=50&include_thinking=false&message_id=assistant%2F1%3Ftag%3Da%26b',
         { signal: controller.signal },
       )
+    })
+
+    it('passes before_id, after_id, and explicit include_thinking cursor options', async () => {
+      mockApiGet.mockResolvedValue([])
+
+      await getRecentMessages('project-1', 51, { beforeId: 'msg-oldest' })
+      expect(mockApiGet).toHaveBeenLastCalledWith(
+        '/api/v1/chat/session/project-1/recent?limit=51&include_thinking=false&before_id=msg-oldest',
+        undefined,
+      )
+
+      await getRecentMessages('project-1', 50, { afterId: 'msg-latest', includeThinking: true })
+      expect(mockApiGet).toHaveBeenLastCalledWith(
+        '/api/v1/chat/session/project-1/recent?limit=50&include_thinking=true&after_id=msg-latest',
+        undefined,
+      )
+    })
+
+    it('fetches and caches lazy thinking blocks with deduplication', async () => {
+      chatApiModule.clearThinkingBlockCache()
+      mockApiGet.mockResolvedValueOnce({
+        message_id: 'msg-1',
+        thinking_blocks: [{ index: 0, content: 'Full historical reasoning' }],
+      })
+
+      const [first, second] = await Promise.all([
+        chatApiModule.fetchMessageThinkingBlocks('msg-1'),
+        chatApiModule.fetchMessageThinkingBlocks('msg-1'),
+      ])
+      expect(first).toEqual([{ index: 0, content: 'Full historical reasoning' }])
+      expect(second).toEqual(first)
+      expect(mockApiGet).toHaveBeenCalledTimes(1)
+      expect(mockApiGet).toHaveBeenCalledWith('/api/v1/chat/messages/msg-1/thinking', undefined)
+
+      // Subsequent read serves from in-memory cache
+      const cached = await chatApiModule.fetchMessageThinkingBlocks('msg-1')
+      expect(cached).toEqual(first)
+      expect(mockApiGet).toHaveBeenCalledTimes(1)
+
+      // Clear on logout forces fresh fetch
+      chatApiModule.clearThinkingBlockCache()
+      mockApiGet.mockResolvedValueOnce({
+        message_id: 'msg-1',
+        thinking_blocks: [{ index: 0, content: 'Refetched' }],
+      })
+      const refetched = await chatApiModule.fetchMessageThinkingBlocks('msg-1')
+      expect(refetched[0].content).toBe('Refetched')
+      expect(mockApiGet).toHaveBeenCalledTimes(2)
     })
 
     it('propagates API errors', async () => {

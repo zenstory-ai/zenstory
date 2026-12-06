@@ -57,11 +57,17 @@ export const projectApi = {
    */
   getBootstrap: (
     projectId: string,
-    options?: { fileId?: string | null; chatLimit?: number; signal?: AbortSignal },
+    options?: {
+      fileId?: string | null;
+      chatLimit?: number;
+      includeThinking?: boolean;
+      signal?: AbortSignal;
+    },
   ) => {
     const params = new URLSearchParams();
     if (options?.fileId) params.set("file_id", options.fileId);
     if (options?.chatLimit !== undefined) params.set("chat_limit", String(options.chatLimit));
+    params.set("include_thinking", String(options?.includeThinking ?? false));
     const query = params.toString() ? `?${params.toString()}` : "";
     return api.get<ProjectBootstrapResponse>(
       `/api/v1/projects/${projectId}/bootstrap${query}`,
