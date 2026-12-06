@@ -577,11 +577,43 @@ def _body_in_reply_next_step(title: str, tool_name: str) -> str:
     return f"「{title}」的正文就是这条回复里 {tool_name} 之前写的那段 <file> 正文，已存进这个文件，不要再写一遍。"
 
 
-def _awaiting_body_data(data: dict[str, Any], title: str) -> dict[str, Any]:
+_DRAFT_PROSE_RECENCY_ANCHOR_ZH = (
+    " 落笔手艺（作者或本书另有文风要求时以作者为准）："
+    "1) 拒电报体：连贯动作、反应与主角内心盘算合进 1–3 句完整段，多用「可是/偏偏/干脆/哪知道/反正/省得/结果」等口语因果，禁把 4–15 字短句单拆成段；"
+    "2) 交锋可 3–6 轮裸对白直推，禁没抬头/声音不高/半拍/指节/端杯/敲桌/眸色一暗；"
+    "3) 重场按「苗头→初反应/误判→加压阻滞→掀牌与二次反应」四拍演透，续写直奔下一拍不倒带。"
+)
+_DRAFT_PROSE_RECENCY_ANCHOR_EN = (
+    " Prose anchor (author's requested voice always wins): "
+    "1) Avoid telegraph fragments—blend continuous action, reaction, and interior calculation into 1–3 sentence paragraphs with natural connectives (yet, still, turns out); "
+    "2) Allow 3–6 bare punchy dialogue turns in clashes, avoiding per-line sipping/sleeve-tugging/white knuckles; "
+    "3) Unfold key scenes in 4 beats and continue directly from the next beat without rewinding."
+)
+
+
+def _draft_prose_recency_anchor(file_type: str | None, language: str | None) -> str:
+    """Return a concise recency-edge prose anchor for novel/short-story draft writes only."""
+    if file_type != "draft":
+        return ""
+    from core.i18n import is_zh_language
+
+    return _DRAFT_PROSE_RECENCY_ANCHOR_ZH if (not language or is_zh_language(language)) else _DRAFT_PROSE_RECENCY_ANCHOR_EN
+
+
+def _awaiting_body_data(
+    data: dict[str, Any],
+    title: str,
+    *,
+    language: str | None = None,
+) -> dict[str, Any]:
     """create_file 建好了空文件：告诉模型下一次回复就写正文。
 
     下一次回复没写正文就调用的工具会被拒绝（``tools_adapter.file_body_pending_text``）。
     """
+    craft_anchor = _draft_prose_recency_anchor(
+        str(data.get("file_type")) if data.get("file_type") is not None else None,
+        language,
+    )
     return {
         **data,
         "awaiting_body": True,
@@ -590,6 +622,7 @@ def _awaiting_body_data(data: dict[str, Any], title: str) -> dict[str, Any]:
             "不要在思考里重新推演全盘方案或预写全文；回复第一行直接输出 <file> 写完整正文，写完用 </file> 结束；"
             "不要对新建空文件调用 edit_file 写入正文，写完 </file> 之前也不要调用任何其他工具"
             "（read_files / search_files / write_chapter / edit_file / update_project 都会被拒绝）。"
+            f"{craft_anchor}"
         ),
     }
 
@@ -665,7 +698,7 @@ def _repeat_of_pending_empty_file(
     )
     data = serialize_file(row, omit_fields=WRITE_FILE_OMITTED_FIELDS)
     data["content"] = ""
-    data = _awaiting_body_data(data, title)
+    data = _awaiting_body_data(data, title, language=req_ctx.language)
     data["next_step"] = "不要再调用 create_file。" + data["next_step"]
     return _make_result(
         {"status": "success", "mutation_applied": False, "data": data},
@@ -1516,7 +1549,7 @@ def _write_chapter_replace(
                 chapter=number,
             )
         # 这一章就是本请求刚建、还在等正文的那个文件：交回它，下一次回复照常写正文。
-        data = _awaiting_body_data(data, str(row.title or ""))
+        data = _awaiting_body_data(data, str(row.title or ""), language=req_ctx.language)
         data["action"] = WRITE_CHAPTER_ACTION_CREATED
         if content and req_ctx.pending_empty_file_version(file_id) is None:
             # 复用的已有文件（不是本请求建的）已经有正文：带上原长度，截断补全时不整体覆盖它。
@@ -1595,6 +1628,7 @@ def _write_chapter_replace(
                 "回复第一行直接输出 <file> 写这一章完整的新正文（不是改动片段），写完用 </file> 结束；"
                 "写完之前不要调用任何工具（read_files / search_files / write_chapter / edit_file / update_project 都会被拒绝）。"
                 "保存后原稿可在历史版本里找回（也可在聊天修改卡撤销）。"
+                f"{_draft_prose_recency_anchor(row.file_type, req_ctx.language)}"
             ),
         }
     )
@@ -1770,7 +1804,7 @@ def _create_file_sync(
             if body_in_reply:
                 data = {**data, "body_in_reply": True, "next_step": _body_in_reply_next_step(title, tool_name)}
             elif awaiting_body:
-                data = _awaiting_body_data(data, title)
+                data = _awaiting_body_data(data, title, language=req_ctx.language)
             elif empty_by_request:
                 data = {**data, "empty_by_request": True}
             return _make_result(

@@ -137,17 +137,17 @@ _BODY_CUT_CONTEXT_EN = (
 )
 # 正文写完后自查的精简 3 项高信号清单（由四种续跑模板共用，避免长清单诱发冗余深度思考和反复微调）。
 _BODY_SAVED_SELF_CHECK = (
-    "直接对照上方刚写完的正文快速自查（只写资料时跳过；勿调 read_files 重读本章）：\n"
-    "- 事实与连贯：核对关键人名、称谓、设定、时间线与大纲要点，避免剧透后续；\n"
-    "- 完整与硬伤：查有无截断、错别字或误混外文词；\n"
-    "- 确凿硬伤合并单次 edit_file 修正即停，勿为凑字数/润色反复改正文/大纲，勿重调 write_chapter，禁在对话复述正文或输出 <file>；"
-    "若本章确立或改写了核心剧情/角色/设定，按需同步对应大纲/角色/设定文件。"
+    "对照上方刚写正文自查（仅写资料跳过；勿调 read_files）：\n"
+    "- 事实连贯：核对人名称谓、大纲要点、时间天数算术、前章道具账目衔接与视角在场边界，不剧透后续；\n"
+    "- 硬伤：查截断、错字、外文词、元词(本章/上章/伏笔/细纲)及整段电报碎句/旁白——刷屏/卸力尾；\n"
+    "- 确凿硬伤限单次 edit_file 集中修正即停，勿为凑字/润色反复改正文/大纲，勿重调 write_chapter，禁在对话复述正文或输出 <file>；"
+    "核心剧情/角色/设定变动按需同步对应大纲/角色/设定文件。"
 )
 _BODY_SAVED_SELF_CHECK_EN = (
     "Do one quick self-check directly against the newly written text above "
     "(skip if only notes files were written; do not call read_files to re-read it):\n"
-    "- Facts & continuity: verify key names, timeline, outline beats, and no premature spoilers;\n"
-    "- Completeness & clear errors: check for a clean ending (no truncation), typos, or stray foreign words;\n"
+    "- Facts & continuity: verify key names, outline beats, timeline day-math, prior-chapter prop/ledger handoff, POV/in-scene knowledge boundaries, and no premature spoilers;\n"
+    "- Hard flaws: check for truncation, typos, stray foreign words, meta-words (\"this chapter\"/\"previous chapter\"/\"foreshadowing\"/\"outline\"), and glaring prose flaws (whole-passage telegraphic action fragments, narration em-dash spam, or wind-down clichés);\n"
     "- Fix hard errors in the chapter at most once: batch concrete fixes into one edit_file then stop; "
     "never churn edit_file for word-count padding or polishing on drafts/outlines, do not re-call write_chapter on this chapter, "
     "and never paste/rewrite chapter prose in chat or emit a <file> block without a file-creating tool. "

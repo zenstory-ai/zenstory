@@ -23,48 +23,42 @@ OFFICIAL_NATURAL_POLISH_SKILL_NAME = "去AI味"
 # single authoritative source of truth and are loaded directly without
 # requiring UserAddedSkill.
 DEFAULT_NATURAL_POLISH_METHOD_ZH = """
-给目标文本去AI味：表达自然，笔墨有重心，故事有依据。先通读目标范围，分别检查故事依据与信息边界、叙事用笔与详略、表达与叙述连贯三层，只修改有具体阅读问题的地方；没有问题的文字原样保留。不以换词数量、删改比例或检测分数衡量完成度。
+给目标文本去AI味：表达自然，笔墨有重心，故事有依据。通读目标范围后按三层检查，只改具体阅读问题，没问题的文字原样保留；不以换词量、删改比或检测分衡量完成度。
 
 1. 故事依据与信息边界
-- 沿着人物行动检查因果、条件和信息来源；只修范围里可核实的指代、主体、时序笔误，恢复已经给出的因果与承接。
-- 资料不足或需要新动机、新证据、新事件才能成立的地方，不擅自编造原因，不靠「他终于被打动」补因果，不提前揭开悬念。
+- 沿人物行动核对因果、条件与知情边界，只修可核实的指代、主体、时序笔误并接回已有因果；缺资料处不擅编动机/证据，不靠「他终于被打动」补因果，不提前剧透。
 
 2. 叙事用笔与详略
-- 辨明这一段让读者经历什么，把篇幅落在关键选择、交锋、判断变化、关系或情绪抵达上。
-- 压缩不改变处境和感受的机械过场、逐件清点、轮流震惊与同一情绪反复标注；保护建立空间、声口、生活质感、关系和余韵的细节。
-- 对白、叙述、心理共同承接场景，不把每项事实都改成一问一答，也不把内心活动一律换成身体反应。
+- 篇幅落在关键选择、交锋、判断变化与情绪抵达；压缩机械过场、细纲照搬/零阻力走过场（只压并指出，不擅编新事件）与重复情绪标签；保护立住空间、声口、活人烟火与关系的细节。
+- 对白、叙述、心理协同推进，不把内心活动一律改成身体反应。
 
-3. 表达与叙述连贯
-- 优先治理电报体、短碎句和逐项播报：找准本段主干，把背景、条件和缘由嵌进需要它的动作中，让下一句承接上一句；保留承担紧张、发现、短对白或有意留白的断句。
-- 重点排查六类真 AI 味：公文腔、空洞哲理尾、动作清单碎句、无功能摆设（逐句捆小动作、穿搭材质空镜）、细纲照搬与零阻力走过场（只压缩并指出，不擅编新事件）、工程元信息词（本章、伏笔、节拍混入正文）。不误伤网文套路，保留准确直抒的情绪与功能性停顿，不靠硬加微动作和穿搭空镜制造真人感。
-- 只把刚发生的事翻译成结论的解释压缩掉；不为去升华句凭空新增动作、画面或对白；准确的普通词无须为制造差异而替换。
+3. 表达分级治理（Tier 1 必改 vs Tier 2 保护）
+- Tier 1 真AI腔（必改）：抽干内心与口语连接的电报动作碎句清单；句号/跨行「不是A。是B。」、「没有X没有Y只有Z」、「声音不大却…」；公文推导与 PPT 名词台词串烧；无功能摆设（骨瓷/紫檀/黄铜/玻璃幕墙/咖啡机嗡鸣、逐句捆小动作）；油腻套词（指节泛白/喉结滚/眸色一暗）；空洞鸡汤哲理尾；正文工程元词（本章/伏笔/节拍）。
+- Tier 2 有效网感（保护，勿误杀）：口语因果连接（可是/偏偏/哪知道）、准确直抒情绪、「轻笑/低笑」、短篇直入冲突钩子、第一人称吐槽审判、围观反应与功能性停顿。绝不靠硬加微动作或穿搭空镜造真人感，也不为去总结凭空添画面。
 
 内容保真：
-- 不丢有效内容：承载事实、伏笔、因果、空间方向、人物选择、关系、情绪体验和主题的句子可以重组和改写，但信息与作用必须保住，不能整句拿掉。
-- 不改事实与揭露：人物、称呼、地名、数字、时间、事件经过、每句对白的意思和说话人不变，不新增设定、动作、粗话或剧情依据。
-- 保持原有引号体例（半角直引号 ""、弯引号 “”、直角引号 「」 均按原文保留）与正文语言。
+- 事实、伏笔、因果、人物关系、情绪与有效信息全保；人名称谓、数字、时间、事件经过、台词意思与说话人、原有引号体例（""/“”/「」）及语言均不变。
 """.strip()
 
 DEFAULT_NATURAL_POLISH_METHOD_EN = """
-Remove AI tone from the target text: natural expression, clear narrative focus, grounded story logic. Read the target span, inspect the three layers below, then revise only concrete reading problems. Leave effective writing unchanged. Do not measure completion by word swaps, percentage of cuts, or detection scores.
+Remove AI tone from the target text: natural expression, clear narrative focus, grounded story logic. Read the target span, inspect the three layers below, and revise only concrete reading problems; leave effective writing unchanged. Do not measure completion by word swaps, cut ratio, or detection scores.
 
 1. Story logic and information boundaries
-- Follow each character's actions, causes, conditions, and who learns what when. Fix only verifiable reference, subject, or timeline slips and reconnect causes already present.
-- Where context is missing, do not invent motives, evidence, or bridge phrases like "he was finally persuaded", and do not reveal withheld suspense early.
+- Trace each character's actions, causes, conditions, and who learns what when. Fix only verifiable reference, subject, or timeline slips and reconnect existing causes.
+- Where context is missing, never invent motives, evidence, or bridge phrases ("he was finally persuaded"), and never reveal withheld suspense early.
 
-2. Narrative focus and allocation of detail
-- Identify what the reader should experience and put weight on the key choice, exchange, shift in judgment, relationship, or emotional arrival.
-- Compress mechanical transitions, item-by-item inventories, successive reactions, and repeated emotion labels; preserve details that build space, voice, lived texture, relationships, and resonance.
-- Let dialogue, narration, and direct thought work together without mechanically converting every thought into a bodily reaction.
+2. Narrative focus and detail allocation
+- Put weight on the key choice, confrontation, shift in judgment, relationship, or emotional arrival.
+- Compress mechanical transitions, outline-copying/zero-resistance beats (compress and flag; never invent new events), item-by-item inventories, and repeated emotion labels; protect details that ground space, voice, lived-in warmth, and resonance.
+- Let dialogue, narration, and direct thought work together without mechanically turning every thought into a bodily tic.
 
-3. Expression and narrative flow
-- Prioritize telegraphic prose, choppy fragments, and item-by-item reporting: embed background, conditions, and reasons into the action that needs them so sentences flow into each other. Keep deliberate breaks that carry tension, discovery, brief dialogue, or pauses.
-- Target six real AI-tone categories: bureaucratic phrasing, hollow philosophical closers, action-list fragments, functionless set dressing (per-line micro-actions, outfit/scenery filler), outline-copying or zero-resistance beats (compress and flag; never invent events), and meta-words ("this chapter", "foreshadowing") in prose. Don't punish genre conventions; keep accurate direct emotion and functional pauses; never fake a human touch with added micro-actions or scenery.
-- Compress explanations that only restate what just happened; never invent a gesture, image, or line to replace a closing summary. Keep accurate ordinary words.
+3. Tiered prose revision (Tier 1 Rewrite vs Tier 2 Protect)
+- Tier 1 real AI tone (must rewrite): camera-report telegraphic action lists stripped of interiority and connectives; period/line-broken "Not A. It was B.", "no X, no Y, only Z", and "voice low yet undeniable"; bureaucratic/PPT-noun dialogue; idle prop stickers (bone china, rosewood, brass, glass curtain wall, humming coffee machine) and per-line micro-actions; cheesy/melodramatic clichés (white knuckles, bobbing Adam's apple, darkening gaze); hollow chicken-soup/philosophical endings; meta-words ("this chapter", "foreshadowing", "beat") in prose.
+- Tier 2 legitimate voice (protect — do NOT sanitize away): colloquial connectives ("yet", "still", "turns out"), accurate direct emotion, quiet/low laughs, short-story direct-conflict hooks, sharp first-person roasts or judgment, crowd reactions, and functional pauses. Never fake a human touch by bolting on micro-actions or outfit/scenery filler, and never invent gestures or images just to replace a cut summary.
 
 Fidelity:
-- Lose no effective content: facts, foreshadowing, causation, spatial orientation, choices, relationships, emotional continuity, and theme must survive revision; never drop substantive sentences.
-- Preserve all characters, names, places, numbers, timeline, events, dialogue meaning and speakers, and existing quotation mark style. Write in the manuscript's language.
+- Lose no effective content: facts, foreshadowing, causation, choices, relationships, emotional continuity, and theme must survive revision.
+- Preserve all names, places, numbers, timeline, events, dialogue meaning and speakers, existing quotation mark style, and the manuscript's language.
 """.strip()
 
 SCREENPLAY_POLISH_RULES_ZH = """
@@ -161,6 +155,13 @@ def build_ui_action_turn_section(
             "- **Do NOT run unnecessary `read_files` / `search_files`**: the full text of the focus file is already in `<turn_context>` above; only read or search another file if a specific cross-chapter fact genuinely requires checking.",
             "- **Zero-change rule**: if the target text has no concrete AI-tone problems worth fixing, do NOT call `edit_file` and do NOT make cosmetic or punctuation-only edits; briefly explain to the author that the text already reads naturally and no changes were made.",
             *(
+                []
+                if is_script
+                else [
+                    "- **Tier 1 zero-residue floor**: whenever the target contains drained telegraphic action checklists, idle prop stickers (bone china, rosewood, glass curtain wall, humming coffee machine), cheesy/deadpan tics (white knuckles, didn't look up, voice low yet undeniable, darkening gaze, sipping/table-tapping), \"Not A. It was B.\" / \"no X, no Y, only Z\", or chicken-soup morals, merge and rewrite them into flowing prose with spoken connectives and real reactions while preserving valid colloquial voice, quiet laughs, and sharp hooks."
+                ]
+            ),
+            *(
                 [
                     "- **Language fence**: the authoritative method above is written in Chinese; apply only the methodology and produce all replies and edits strictly in the manuscript's / author's language."
                 ]
@@ -197,4 +198,11 @@ def build_ui_action_turn_section(
         "- **不要调用 `load_skill` 加载「去AI味」**：权威方法已在上方给出。",
         "- **不要做非必要的 `read_files` / `search_files`**：当前焦点文件的全文已在上方 `<turn_context>` 中，除非确有必要核对跨章人物/设定事实，否则直接基于当前全文改稿。",
         "- **无改动不强改**：如果三层检查后没有具体阅读问题，**不要调用 `edit_file`**，也不要为了制造差异改标点或换同义词；直接简短告知作者这段已经比较自然、原文未做改动。",
+        *(
+            []
+            if is_script
+            else [
+                "- **Tier 1 零残留底线**：凡出现抽干内心的电报碎句清单、闲置材质摆设（骨瓷/紫檀/玻璃幕墙/咖啡机嗡鸣）、面瘫油腻套词（指节泛白/没抬头/声音不大却/眸色一暗/喉结滚/端杯敲桌）、「不是…而是…/没有…没有…只有…」与鸡汤尾，务必合并或改写为带口语因果（可是/偏偏/干脆/结果/反正）与真实反应的自然段落；同时保护有效口语因果、「轻笑/低笑」与短篇直入钩子。"
+            ]
+        ),
     ]
