@@ -35,7 +35,7 @@ export interface StreamFileSyncRefs {
   fileContentEndByFileIdRef: MutableRefObject<Set<string>>;
   fileEditMetaByIdRef: MutableRefObject<Map<string, { title: string; fileType?: string }>>;
   /** Files whose open editor has already been refreshed after their latest write in this round. */
-  refreshedFileIdsRef: MutableRefObject<Set<string>>;
+  refreshedFileIdsRef?: MutableRefObject<Set<string>>;
   /** Tracks which file currently owns the AI autosave lock (`aiEditingFileId`). */
   aiEditingTargetRef: MutableRefObject<string | null>;
   pendingFileTreeRefreshRef: MutableRefObject<boolean>;
@@ -108,7 +108,7 @@ export function createStreamFileSyncHandlers(
   };
 
   const triggerAndTrackEditorRefresh = (fileId: string) => {
-    refs.refreshedFileIdsRef.current.add(fileId);
+    refs.refreshedFileIdsRef?.current.add(fileId);
     triggerEditorRefresh(fileId);
   };
 
@@ -177,7 +177,7 @@ export function createStreamFileSyncHandlers(
   const resetFileSyncState = () => {
     refs.fileContentEndByFileIdRef.current.clear();
     refs.fileEditMetaByIdRef.current.clear();
-    refs.refreshedFileIdsRef.current.clear();
+    refs.refreshedFileIdsRef?.current.clear();
     refs.aiEditingTargetRef.current = null;
     refs.roundWroteFilesRef.current = false;
     refs.roundMayDeleteFilesRef.current = false;
@@ -209,7 +209,7 @@ export function createStreamFileSyncHandlers(
           `[Stream] Missing file_content_end for ${latestStreamingFileId}, forcing final refresh ${missingEndReason}`,
         );
         refs.pendingFileTreeRefreshRef.current = true;
-        refs.refreshedFileIdsRef.current.delete(latestStreamingFileId);
+        refs.refreshedFileIdsRef?.current.delete(latestStreamingFileId);
       }
       finishFileStreaming(latestStreamingFileId);
       refs.fileContentEndByFileIdRef.current.delete(latestStreamingFileId);
@@ -224,7 +224,7 @@ export function createStreamFileSyncHandlers(
         Boolean(
           selected &&
             selected.type !== "folder" &&
-            refs.refreshedFileIdsRef.current.has(selected.id),
+            refs.refreshedFileIdsRef?.current.has(selected.id),
         ) && !refs.roundMayDeleteFilesRef.current;
       if (!alreadyRefreshedSelected) {
         refreshOpenFileFromServer();
@@ -247,9 +247,9 @@ export function createStreamFileSyncHandlers(
         const targetFileId =
           typeof rawFileId === "string" && rawFileId.trim().length > 0 ? rawFileId : null;
         if (targetFileId) {
-          refs.refreshedFileIdsRef.current.delete(targetFileId);
+          refs.refreshedFileIdsRef?.current.delete(targetFileId);
         } else {
-          refs.refreshedFileIdsRef.current.clear();
+          refs.refreshedFileIdsRef?.current.clear();
         }
       }
       refs.roundWroteFilesRef.current = true;
@@ -276,7 +276,7 @@ export function createStreamFileSyncHandlers(
       // `edit_file` emits tool_result before `file_edit_end`: mark target unrefreshed
       // until `onFileEditEnd` runs (if it never arrives, cleanup still refreshes it).
       if (toolName === "edit_file" && targetFileId) {
-        refs.refreshedFileIdsRef.current.delete(targetFileId);
+        refs.refreshedFileIdsRef?.current.delete(targetFileId);
       }
       refs.roundWroteFilesRef.current = true;
     }
@@ -390,7 +390,7 @@ export function createStreamFileSyncHandlers(
   const onFileCreated = (fileId: string, fileType: string, title: string) => {
     // Auto-select newly created file so the editor can show streaming output
     refs.roundWroteFilesRef.current = true;
-    refs.refreshedFileIdsRef.current.delete(fileId);
+    refs.refreshedFileIdsRef?.current.delete(fileId);
     scheduleFileTreeRefresh();
     startFileStreaming(fileId);
     refs.fileContentEndByFileIdRef.current.delete(fileId);
@@ -399,7 +399,7 @@ export function createStreamFileSyncHandlers(
 
   const onFileContent = (fileId: string, chunk: string) => {
     // Append content chunk to streaming state
-    refs.refreshedFileIdsRef.current.delete(fileId);
+    refs.refreshedFileIdsRef?.current.delete(fileId);
     appendFileContent(fileId, chunk);
   };
 
@@ -415,7 +415,7 @@ export function createStreamFileSyncHandlers(
 
   const onFileEditStart = (fileId: string, title: string, totalEdits: number, fileType?: string) => {
     refs.fileEditMetaByIdRef.current.set(fileId, { title, fileType });
-    refs.refreshedFileIdsRef.current.delete(fileId);
+    refs.refreshedFileIdsRef?.current.delete(fileId);
     // 仅当目标文件是当前打开文件（或尚未选中文件）时挂起自动保存，
     // 避免 batch_replace_files 批量回放未打开文件时闪烁 aiEditingFileId。
     const currentSelected = getCurrentSelectedItem?.() ?? null;
