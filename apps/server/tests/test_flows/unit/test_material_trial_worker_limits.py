@@ -79,3 +79,38 @@ def test_a_paid_job_is_not_checked(db_session):
     job, ids = _job(db_session, chapters=[60_000] * 5, billing={"quota_charged": True, "chapter_limit": 3})
 
     _enforce_trial_scope(job.id, ids)
+
+
+def test_enforce_trial_scope_uses_sql_length_sum_without_fetching_chapter_bodies(db_session):
+    from sqlalchemy import event
+
+    job, ids = _job(db_session, chapters=[4_000, 4_000, 4_000], billing=TRIAL)
+    statements: list[str] = []
+    engine = db_session.get_bind()
+
+    def _on_exec(_conn, _cursor, statement, _parameters, _context, _executemany):
+        statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", _on_exec)
+    try:
+        _enforce_trial_scope(job.id, ids)
+    finally:
+        event.remove(engine, "before_cursor_execute", _on_exec)
+
+    chapter_selects = [
+        sql for sql in statements if sql.lstrip().upper().startswith("SELECT") and "FROM chapters" in sql
+    ]
+    assert len(chapter_selects) == 1
+    projection = chapter_selects[0].split("FROM chapters", 1)[0].lower()
+    assert "sum(" in projection and "length(" in projection
+
+
+def test_enforce_trial_scope_handles_empty_chapter_ids_and_null_content(db_session):
+    job, ids = _job(db_session, chapters=[0], billing=TRIAL)
+    chapter = db_session.get(Chapter, ids[0])
+    chapter.original_content = None
+    db_session.add(chapter)
+    db_session.commit()
+
+    _enforce_trial_scope(job.id, ids)
+    _enforce_trial_scope(job.id, [])

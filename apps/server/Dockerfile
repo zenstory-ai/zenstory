@@ -8,7 +8,8 @@ FROM python:3.13-slim
 # Set environment variables
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PORT=8080
+    PORT=8080 \
+    MALLOC_ARENA_MAX=2
 
 # Set working directory
 WORKDIR /app

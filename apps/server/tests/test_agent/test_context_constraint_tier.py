@@ -213,7 +213,7 @@ def test_retrieval_excludes_only_selected_items():
 def test_truncated_stub_below_threshold_is_dropped_outside_critical():
     budget = TokenBudget(max_tokens=4000)
     filler = _character("填充")
-    filler.content = _prose(2400, "填充")
+    filler.content = _prose(7600, "填充")
     long_lore = _lore("lore-long", "长设定", "high", 3000)
 
     selected, _ = budget.select_items([filler, long_lore])

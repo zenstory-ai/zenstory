@@ -1309,6 +1309,91 @@ describe('useChatStreaming', () => {
         // aiEditingFileId locks/unlocks strictly for open f1, never flashing f2/f3.
         expect(setAiEditingFileId.mock.calls).toEqual([['f1'], [null]])
       })
+
+      it('skips file-tree refresh for pure body-only edits on files already in the known tree', async () => {
+        const { result } = renderHook(() => useChatStreaming())
+        const knownIds = new Set(['file-known'])
+        const deps: UseChatStreamingDependencies = {
+          ...createMockDeps(),
+          getCurrentSelectedItem: vi.fn(() => ({
+            id: 'file-known',
+            type: 'draft',
+            title: '第一章',
+          })),
+          isFileInKnownTree: (id) => knownIds.has(id),
+        }
+        const callbacks = result.current.getStreamCallbacks(deps)
+
+        act(() => {
+          callbacks.onToolResult('edit_file', 'success', { data: { file_id: 'file-known' } })
+          callbacks.onFileEditStart('file-known', '第一章', 1, 'draft')
+          callbacks.onFileEditEnd('file-known', 1, undefined, undefined, 'draft', '第一章', {
+            failedCount: 0,
+            partialSuccess: false,
+            allFailed: false,
+            warnings: [],
+            contentChanged: true,
+          })
+          callbacks.onToolResult('write_chapter', 'success', { data: { file_id: 'file-known', body_saved: true } })
+          callbacks.onFileContentEnd('file-known')
+        })
+
+        await act(async () => {
+          await callbacks.onComplete([], { confirmedFileMutation: true })
+        })
+        act(() => {
+          vi.advanceTimersByTime(250)
+        })
+
+        expect(deps.triggerFileTreeRefresh).not.toHaveBeenCalled()
+        // Slim contentChanged: true still selects the edited file
+        expect(deps.setSelectedItem).toHaveBeenCalledWith({
+          id: 'file-known',
+          type: 'draft',
+          title: '第一章',
+        })
+        // Deduplicated: onFileEditEnd already refreshed file-known, so cleanup does not fire a duplicate refresh
+        expect(deps.triggerEditorRefresh).toHaveBeenCalledTimes(1)
+        expect(deps.triggerEditorRefresh).toHaveBeenCalledWith('file-known')
+      })
+
+      it('still refreshes file tree on structural mutations and unknown files, and refreshes open file if a later edit never ends', async () => {
+        const { result } = renderHook(() => useChatStreaming())
+        const knownIds = new Set(['file-known'])
+        const deps: UseChatStreamingDependencies = {
+          ...createMockDeps(),
+          getCurrentSelectedItem: vi.fn(() => ({
+            id: 'file-known',
+            type: 'draft',
+            title: '第一章',
+          })),
+          isFileInKnownTree: (id) => knownIds.has(id),
+        }
+        const callbacks = result.current.getStreamCallbacks(deps)
+
+        act(() => {
+          callbacks.onFileEditStart('file-known', '第一章', 1, 'draft')
+          callbacks.onFileEditEnd('file-known', 1, undefined, undefined, 'draft', '第一章', {
+            failedCount: 0,
+            partialSuccess: false,
+            allFailed: false,
+            warnings: [],
+            contentChanged: true,
+          })
+          // Second edit starts on the same file, then stream terminates before file_edit_end
+          callbacks.onFileEditStart('file-known', '第一章', 1, 'draft')
+          // Structural rename triggers tree refresh
+          callbacks.onToolResult('rename_file', 'success', { data: { id: 'file-other' } })
+        })
+
+        await act(async () => {
+          await callbacks.onComplete([], { confirmedFileMutation: true })
+        })
+
+        expect(deps.triggerFileTreeRefresh).toHaveBeenCalledTimes(1)
+        // 1 from first onFileEditEnd + 1 from cleanup because second onFileEditStart invalidated refresh state
+        expect(deps.triggerEditorRefresh).toHaveBeenCalledTimes(2)
+      })
     })
 
     describe('onSkillMatched callback', () => {
@@ -1527,6 +1612,52 @@ describe('useChatStreaming', () => {
 
         // After onComplete, items should be cleared
         expect(result.current.streamRenderItems).toHaveLength(0)
+      })
+
+      it('refreshes sidebar tree when write_chapter renames an existing known file', async () => {
+        const { result } = renderHook(() => useChatStreaming())
+        const deps = createMockDeps()
+        deps.isFileInKnownTree = (fileId) => fileId === 'ch-3'
+        const callbacks = result.current.getStreamCallbacks(deps)
+
+        act(() => {
+          callbacks.onToolResult('write_chapter', 'success', {
+            data: { id: 'ch-3', title: '第3章 雾散', title_changed: true },
+          })
+          vi.advanceTimersByTime(200)
+        })
+
+        expect(deps.triggerFileTreeRefresh).toHaveBeenCalledTimes(1)
+      })
+
+      it('refreshes open editor on completion when rename_file follows file_edit_end in the same round', async () => {
+        const { result } = renderHook(() => useChatStreaming())
+        const deps: UseChatStreamingDependencies = {
+          ...createMockDeps(),
+          isFileInKnownTree: (fileId) => fileId === 'f-open',
+          getCurrentSelectedItem: vi.fn(() => ({ id: 'f-open', type: 'draft', title: '旧标题' })),
+        }
+        const callbacks = result.current.getStreamCallbacks(deps)
+
+        act(() => {
+          callbacks.onFileEditEnd('f-open', 1, undefined, undefined, 'draft', '旧标题', {
+            contentChanged: true,
+          })
+        })
+        expect(deps.triggerEditorRefresh).toHaveBeenCalledTimes(1)
+
+        act(() => {
+          callbacks.onToolResult('rename_file', 'success', {
+            data: { file_id: 'f-open', title: '新标题' },
+          })
+        })
+
+        await act(async () => {
+          await callbacks.onComplete([{ id: '1', type: 'content', content: '改好了。' }])
+        })
+
+        expect(deps.triggerEditorRefresh).toHaveBeenCalledTimes(2)
+        expect(deps.triggerEditorRefresh).toHaveBeenLastCalledWith('f-open')
       })
     })
 

@@ -92,6 +92,31 @@ def test_chapters_service_crud_ordering_filter_core_fields_and_summary(db_sessio
     filtered = svc.list_by_novel_ordered(db_session, novel.id, chapter_ids=[ch1.id, ch3.id])
     assert [c.id for c in filtered] == [ch1.id, ch3.id]
 
+    # include_content=False defers Chapter.original_content in SQL without breaking ordering/filtering.
+    from sqlalchemy import event
+
+    db_session.expire_all()
+    sql_log: list[str] = []
+    engine = db_session.get_bind()
+
+    def _capture(_conn, _cursor, statement, _parameters, _context, _executemany):
+        sql_log.append(statement)
+
+    event.listen(engine, "before_cursor_execute", _capture)
+    try:
+        deferred = svc.list_by_novel_ordered(db_session, novel.id, include_content=False)
+        assert [c.chapter_number for c in deferred] == [1, 2, 3]
+        assert [c.summary for c in deferred] == ["Summary 1", "Summary 2", None]
+        assert all("original_content" not in c.__dict__ for c in deferred)
+    finally:
+        event.remove(engine, "before_cursor_execute", _capture)
+
+    assert sql_log and all(
+        "original_content" not in stmt.split("FROM", 1)[0].lower()
+        for stmt in sql_log
+        if stmt.lstrip().upper().startswith("SELECT")
+    )
+
     fields = svc.get_chapter_core_fields(db_session, ch1.id)
     assert fields["title"] == "Chapter 1" and fields["number"] == 1 and "content" in fields
     assert svc.get_chapter_core_fields(db_session, 99999) is None

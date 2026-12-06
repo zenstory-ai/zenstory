@@ -181,6 +181,7 @@ class MessageManager:
         """
         self.project_id = project_id
         self.user_id = user_id
+        self.last_saved_assistant_created_at: datetime | None = None
 
     async def save_messages(
         self,
@@ -324,6 +325,7 @@ class MessageManager:
         """
         from models import ChatMessage, ChatSession
 
+        self.last_saved_assistant_created_at = None
         if not self.user_id:
             return None
         if not session_id:
@@ -458,10 +460,12 @@ class MessageManager:
             # assistant 为空时 message_count 会越记越多，分页与"最近 N 条"全错。
             chat_session.message_count += rows_added
             chat_session.updated_at = utcnow()
-            # IDs are generated on construction; reading the expired row after
-            # commit would reload its entire message payload just to get the ID.
+            # IDs and created_at are generated on construction; reading the expired row after
+            # commit would reload its entire message payload just to get those fields.
             assistant_message_id = assistant_chat_message.id if assistant_chat_message else None
+            assistant_created_at = assistant_chat_message.created_at if assistant_chat_message else None
             session.commit()
+            self.last_saved_assistant_created_at = assistant_created_at
 
             # 压缩记录已安全提交后，尽力归档压缩点覆盖范围内（<= covers_through_message_id）
             # 的历史 query_files / parallel_execute 正文载荷；任何异常只记日志不阻断主保存。

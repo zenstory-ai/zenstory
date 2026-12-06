@@ -15,6 +15,7 @@ import { clearPendingUpgradeFunnelEvents } from '../lib/upgradeAnalytics';
 import { claimPreferredProjectType } from '../lib/preferredProjectType';
 import { supportedAccountLanguage, syncAccountLanguage } from '../lib/accountLanguage';
 import { clearPendingAgentRun } from '../lib/pendingAgentRun';
+import { clearKnownProjectTrees } from '../lib/fileRemovalEvents';
 import {
   clearAuthSessionUserSnapshot,
   clearWorkbenchSwrCache,
@@ -75,6 +76,7 @@ export const AuthIdentityQueryBoundary: React.FC<{ children: ReactNode }> = ({ c
     // removal also detaches non-cooperative in-flight requests from the cache.
     void queryClient.cancelQueries();
     queryClient.removeQueries();
+    clearKnownProjectTrees();
     setClearedIdentity(identity);
   }, [clearedIdentity, identity, queryClient]);
 
@@ -128,6 +130,7 @@ const CACHE_KEYS = {
 // Helper to clear auth state (including cache)
 const clearAuthState = (setUser: (user: User | null) => void, reason = 'auth_state_cleared') => {
   clearAuthStorage(reason);
+  clearKnownProjectTrees();
   // Queued funnel events belong to the account that is signing out.
   clearPendingUpgradeFunnelEvents();
   setUser(null);
@@ -428,6 +431,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       authGenerationRef.current += 1;
       clearAuthSessionUserSnapshot();
       clearWorkbenchSwrCache();
+      clearKnownProjectTrees();
       setUser(null);
     };
 

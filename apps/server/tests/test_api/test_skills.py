@@ -261,3 +261,150 @@ async def test_own_skills_stay_visible_while_official_ones_are_hidden(client: As
     added = {i["name"]: i for i in mine.json()["added_skills"]}
     assert (added["社区对白"]["instructions"], added["社区对白"]["instructions_hidden"]) == ("社区全文", False)
     assert (added["官方节奏"]["instructions"], added["官方节奏"]["instructions_hidden"], added["官方节奏"]["category"]) == ("", True, "plot")
+
+
+@pytest.mark.integration
+async def test_skills_list_and_my_skills_include_instructions_false_defers_blobs(
+    client: AsyncClient, db_session
+):
+    from sqlalchemy import event
+
+    user, headers = make_authed_user(db_session)
+    large_user_inst = "用户自建技能长指令正文。" * 1_000
+    large_community_inst = "社区分享技能长指令正文。" * 1_000
+    large_official_inst = "官方机密技能长指令正文。" * 1_000
+
+    _seed_user_skill(db_session, user.id, "长指令自建", instructions=large_user_inst)
+    community = _seed_public_skill(
+        db_session, "长指令社区", instructions=large_community_inst, source="community"
+    )
+    official = _seed_public_skill(
+        db_session, "长指令官方", instructions=large_official_inst, source="official"
+    )
+    db_session.add_all([
+        UserAddedSkill(user_id=user.id, public_skill_id=community.id, is_active=True),
+        UserAddedSkill(user_id=user.id, public_skill_id=official.id, is_active=True),
+    ])
+    db_session.commit()
+
+    full_list = await client.get("/api/v1/skills", headers=headers)
+    full_mine = await client.get("/api/v1/skills/my-skills", headers=headers)
+    assert full_list.status_code == 200 and full_mine.status_code == 200
+
+    statements: list[str] = []
+    engine = db_session.get_bind()
+
+    def _on_exec(_conn, _cursor, statement, _parameters, _context, _executemany):
+        statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", _on_exec)
+    try:
+        slim_list = await client.get("/api/v1/skills?include_instructions=false", headers=headers)
+        slim_mine = await client.get("/api/v1/skills/my-skills?include_instructions=false", headers=headers)
+    finally:
+        event.remove(engine, "before_cursor_execute", _on_exec)
+
+    assert slim_list.status_code == 200 and slim_mine.status_code == 200
+    assert len(slim_list.content) < len(full_list.content) // 20
+    assert len(slim_mine.content) < len(full_mine.content) // 20
+
+    # Verify instructions column was never selected from user_skill or public_skill.
+    select_instructions = [
+        sql
+        for sql in statements
+        if sql.lstrip().upper().startswith("SELECT")
+        and "INSTRUCTIONS" in sql.split("FROM", 1)[0].upper()
+    ]
+    assert select_instructions == []
+
+    by_name = {item["name"]: item for item in slim_list.json()["skills"]}
+    assert (by_name["长指令自建"]["instructions"], by_name["长指令自建"]["instructions_hidden"]) == ("", False)
+    assert (by_name["长指令社区"]["instructions"], by_name["长指令社区"]["instructions_hidden"]) == ("", False)
+    assert (by_name["长指令官方"]["instructions"], by_name["长指令官方"]["instructions_hidden"]) == ("", True)
+
+    mine_data = slim_mine.json()
+    assert mine_data["user_skills"][0]["instructions"] == ""
+    assert mine_data["user_skills"][0]["instructions_hidden"] is False
+    added_by_name = {item["name"]: item for item in mine_data["added_skills"]}
+    assert (added_by_name["长指令社区"]["instructions"], added_by_name["长指令社区"]["instructions_hidden"]) == ("", False)
+    assert (added_by_name["长指令官方"]["instructions"], added_by_name["长指令官方"]["instructions_hidden"]) == ("", True)
+
+
+@pytest.mark.integration
+async def test_get_single_skill_returns_instructions_with_auth_and_official_hiding(
+    client: AsyncClient, db_session
+):
+    user, headers = make_authed_user(db_session)
+    _, other_headers = make_authed_user(db_session)
+
+    own = _seed_user_skill(
+        db_session,
+        user.id,
+        "我的单条技能",
+        instructions="完整自建指令内容",
+        triggers=json.dumps(["/mine"]),
+    )
+    db_session.add(SkillResource(user_skill_id=own.id, path="references/r.md", content="ref", size=3))
+    community = _seed_public_skill(
+        db_session,
+        "社区单条技能",
+        instructions="完整社区指令内容",
+        source="community",
+        tags=json.dumps(["/comm"]),
+    )
+    official = _seed_public_skill(
+        db_session,
+        "官方单条技能",
+        instructions="绝不能泄露的官方正文",
+        source="official",
+        tags=json.dumps(["/off"]),
+    )
+    opted_out_official = _seed_public_skill(
+        db_session,
+        "已停用官方技能",
+        instructions="停用官方正文",
+        source="official",
+    )
+    added_comm = UserAddedSkill(user_id=user.id, public_skill_id=community.id, is_active=True)
+    added_opt_out = UserAddedSkill(user_id=user.id, public_skill_id=opted_out_official.id, is_active=False)
+    db_session.add_all([added_comm, added_opt_out])
+    db_session.commit()
+    db_session.refresh(added_comm)
+
+    # Requires auth.
+    assert (await client.get(f"/api/v1/skills/{own.id}")).status_code == 401
+
+    # Owner gets full user skill details.
+    own_resp = await client.get(f"/api/v1/skills/{own.id}", headers=headers)
+    assert own_resp.status_code == 200
+    own_data = own_resp.json()
+    assert own_data["id"] == own.id
+    assert own_data["instructions"] == "完整自建指令内容"
+    assert own_data["instructions_hidden"] is False
+    assert own_data["resource_count"] == 1
+    assert own_data["triggers"] == ["/mine"]
+
+    # Foreign user gets 404 (no existence leak).
+    assert (await client.get(f"/api/v1/skills/{own.id}", headers=other_headers)).status_code == 404
+
+    # Added community skill returns visible instructions.
+    comm_resp = await client.get(f"/api/v1/skills/{added_comm.id}", headers=headers)
+    assert comm_resp.status_code == 200
+    comm_data = comm_resp.json()
+    assert comm_data["instructions"] == "完整社区指令内容"
+    assert comm_data["instructions_hidden"] is False
+    assert comm_data["source"] == "added"
+
+    # Official skill hides instructions even on single-skill detail endpoint.
+    off_resp = await client.get(f"/api/v1/skills/{official.id}", headers=headers)
+    assert off_resp.status_code == 200
+    assert "绝不能泄露的官方正文" not in off_resp.text
+    assert off_resp.json()["instructions"] == ""
+    assert off_resp.json()["instructions_hidden"] is True
+
+    # Opted-out official skill by PublicSkill.id and missing ID return 404.
+    assert (await client.get(f"/api/v1/skills/{opted_out_official.id}", headers=headers)).status_code == 404
+    assert (await client.get("/api/v1/skills/00000000-0000-0000-0000-000000000000", headers=headers)).status_code == 404
+
+    # Static /my-skills route is not shadowed by /{skill_id}.
+    assert (await client.get("/api/v1/skills/my-skills", headers=headers)).status_code == 200

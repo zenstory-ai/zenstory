@@ -67,12 +67,18 @@ class SessionLoader:
         cancel_event: threading.Event | None = None,
         alert_state_out: list[tuple[str, str, int, int]] | None = None,
         failed_out: list[bool] | None = None,
+        include_content: bool = False,
     ) -> tuple[str, set[str], dict[str, Any] | None]:
         """用单次批量 ``FileVersion`` 元数据查询核对 ``ordered``（至多 ``AUTHOR_EDITS_MAX_FILES`` 个）
-        中哪些文件在最近一次 AI 写入之后被作者手动修改过，返回 ``(<author_edits> 块, 被手改 id 集, id → File)``。
+        中哪些文件在最近一次 AI 写入之后被作者手动修改过，返回 ``(<author_edits> 块, 被手改 id 集, id → FileSnapshot)``。
 
-        判定规则（零 ``FileVersion.content`` TOAST 读取，零 ``SequenceMatcher``）：
-        - 先按元数据投影过滤文件夹与已删文件，再仅对 ``[:AUTHOR_EDITS_MAX_FILES]`` 拉取正文；
+        判定规则（零无谓 ``File.content`` / ``FileVersion.content`` TOAST 传输，零 ``SequenceMatcher``）：
+        - 先按元数据投影（含 ``file_metadata``）过滤文件夹与已删文件，不触碰 ``File.content``；
+        - 批量查询 ``FileVersion`` 元数据汇总，跳过 0 版本或无 AI 版本的文件；
+        - 仅对有 AI 版本的候选在 SQL 侧查 ``length(coalesce(File.content, ''))``（零正文传输），
+          结合 ``cached_word_count(file_metadata)`` 判定长度/字数差异；
+        - 仅在缺少缓存字数、等长等字数候选或调用方显式传 ``include_content=True`` 时，
+          才按子集补查 ``File.content``；
         - 所有可选查询包裹在 ``session.begin_nested()`` savepoint 中，异常只回滚 savepoint 绝不破坏外层事务，
           失败时返回 ``None`` 避免暴露过期 ORM 对象；
         - 0 个版本或从未有过 AI 版本（作者原创/导入原稿）：不提醒；
@@ -86,6 +92,7 @@ class SessionLoader:
             render_manual_edit_alerts,
         )
         from models import File
+        from models.file_model import cached_word_count
         from models.file_version import FileVersion
 
         if not ordered:
@@ -95,10 +102,11 @@ class SessionLoader:
             return "", set(), {}
 
         unchecked_titles: list[str] = []
+        len_by_id: dict[str, int] = {}
         try:
             with session.begin_nested():
                 meta_rows = session.exec(
-                    select(File.id, File.title, File.updated_at).where(
+                    select(File.id, File.title, File.updated_at, File.file_metadata).where(
                         File.id.in_(ordered),
                         File.project_id == self.project_id,
                         File.is_deleted.is_(False),
@@ -106,14 +114,18 @@ class SessionLoader:
                     )
                 ).all()
 
-                meta_titles: dict[str, str] = {
-                    str(fid): str(title or "").strip() or ("(untitled)" if force_en else "（未命名）")
-                    for fid, title, _updated_at in meta_rows
+                meta_by_id: dict[str, tuple[str, datetime | None, int | None]] = {
+                    str(fid): (
+                        str(title or "").strip() or ("(untitled)" if force_en else "（未命名）"),
+                        updated_at,
+                        cached_word_count(raw_metadata),
+                    )
+                    for fid, title, updated_at, raw_metadata in meta_rows
                 }
-                present = [file_id for file_id in ordered if file_id in meta_titles]
+                present = [file_id for file_id in ordered if file_id in meta_by_id]
                 checked, unchecked = present[:AUTHOR_EDITS_MAX_FILES], present[AUTHOR_EDITS_MAX_FILES:]
                 unchecked_titles = [
-                    f'"{meta_titles[fid]}"' if force_en else f"《{meta_titles[fid]}》"
+                    f'"{meta_by_id[fid][0]}"' if force_en else f"《{meta_by_id[fid][0]}》"
                     for fid in unchecked
                 ]
 
@@ -126,39 +138,13 @@ class SessionLoader:
 
                 if cancel_event is not None and cancel_event.is_set():
                     all_unchecked = [
-                        f'"{meta_titles[fid]}"' if force_en else f"《{meta_titles[fid]}》"
+                        f'"{meta_by_id[fid][0]}"' if force_en else f"《{meta_by_id[fid][0]}》"
                         for fid in present
                     ]
                     return (
                         render_manual_edit_alerts([], force_en=force_en, unchecked_titles=all_unchecked),
                         set(),
                         {},
-                    )
-
-                checked_rows = session.exec(
-                    select(File.id, File.title, File.content, File.updated_at).where(
-                        File.id.in_(checked),
-                        File.project_id == self.project_id,
-                        File.is_deleted.is_(False),
-                        File.file_type != "folder",
-                    )
-                ).all()
-
-                snapshots_by_id = {
-                    str(fid): _FileSnapshot(
-                        id=str(fid),
-                        title=str(title or "").strip() or ("(untitled)" if force_en else "（未命名）"),
-                        content=content or "",
-                        updated_at=updated_at,
-                    )
-                    for fid, title, content, updated_at in checked_rows
-                }
-                checked = [fid for fid in checked if fid in snapshots_by_id]
-                if not checked:
-                    return (
-                        render_manual_edit_alerts([], force_en=force_en, unchecked_titles=unchecked_titles),
-                        set(),
-                        snapshots_by_id,
                     )
 
                 potential_ai_expr = or_(
@@ -270,10 +256,10 @@ class SessionLoader:
                 }
 
                 definite_edited_ids: set[str] = set()
-                equal_len_candidates: dict[str, int] = {}
+                need_len_ids: list[str] = []
+                alert_len_ids: list[str] = []
                 for file_id in checked:
-                    snap = snapshots_by_id[file_id]
-                    summary = version_summary.get(snap.id)
+                    summary = version_summary.get(file_id)
                     if summary is None:
                         continue
                     (
@@ -281,9 +267,9 @@ class SessionLoader:
                         potential_ai_count,
                         max_potential_ai_ver,
                         max_strict_ai_ver,
-                        latest_char_count,
-                        latest_word_count,
-                        latest_created_at,
+                        _latest_char_count,
+                        _latest_word_count,
+                        _latest_created_at,
                         latest_is_strict_ai,
                         ai_version_number,
                         ai_char_count,
@@ -302,33 +288,159 @@ class SessionLoader:
                             continue
                         if ai_version_number is None or ai_char_count is None or ai_word_count is None:
                             definite_edited_ids.add(file_id)
-                        elif len(snap.content) != ai_char_count or count_words(snap.content) != ai_word_count:
-                            # Distinct length/word count vs the AI version -> edited with 0 TOAST reads.
-                            definite_edited_ids.add(file_id)
-                        else:
-                            # Rare equal-length/equal-word-count candidate: resolve AI version text in batch
-                            # to distinguish same-length edits from no-op identical-content saves.
-                            equal_len_candidates[file_id] = ai_version_number
+                            if alert_state_out is not None:
+                                alert_len_ids.append(file_id)
+                            continue
+                    need_len_ids.append(file_id)
+
+                content_by_id: dict[str, str] = {}
+                if include_content:
+                    content_rows = session.exec(
+                        select(File.id, File.content).where(
+                            File.id.in_(checked),
+                            File.project_id == self.project_id,
+                            File.is_deleted.is_(False),
+                            File.file_type != "folder",
+                        )
+                    ).all()
+                    for fid, content in content_rows:
+                        text = content or ""
+                        content_by_id[str(fid)] = text
+                        len_by_id[str(fid)] = len(text)
+                    checked = [fid for fid in checked if fid in content_by_id]
+                else:
+                    len_query_ids = need_len_ids + alert_len_ids
+                    if len_query_ids:
+                        len_rows = session.exec(
+                            select(File.id, func.length(func.coalesce(File.content, ""))).where(
+                                File.id.in_(len_query_ids),
+                                File.project_id == self.project_id,
+                                File.is_deleted.is_(False),
+                                File.file_type != "folder",
+                            )
+                        ).all()
+                        len_by_id = {str(fid): int(length or 0) for fid, length in len_rows}
+
+                equal_len_candidates: dict[str, int] = {}
+                missing_wc_candidates: list[str] = []
+                for file_id in need_len_ids:
+                    if file_id not in len_by_id:
                         continue
-                    current_text = snap.content
-                    if len(current_text) != latest_char_count or count_words(current_text) != latest_word_count:
+                    char_len = len_by_id[file_id]
+                    _title, updated_at, cached_wc = meta_by_id[file_id]
+                    (
+                        max_ver,
+                        _potential_ai_count,
+                        _max_potential_ai_ver,
+                        _max_strict_ai_ver,
+                        latest_char_count,
+                        latest_word_count,
+                        latest_created_at,
+                        latest_is_strict_ai,
+                        ai_version_number,
+                        ai_char_count,
+                        ai_word_count,
+                    ) = version_summary[file_id]
+                    if not latest_is_strict_ai:
+                        assert ai_version_number is not None
+                        assert ai_char_count is not None
+                        assert ai_word_count is not None
+                        if char_len != ai_char_count:
+                            # Distinct char length vs the AI version -> edited with 0 content reads.
+                            definite_edited_ids.add(file_id)
+                        elif cached_wc is not None:
+                            if cached_wc != ai_word_count:
+                                definite_edited_ids.add(file_id)
+                            else:
+                                # Rare equal-length/equal-word-count candidate: resolve AI version text in batch
+                                # to distinguish same-length edits from no-op identical-content saves.
+                                equal_len_candidates[file_id] = ai_version_number
+                        else:
+                            missing_wc_candidates.append(file_id)
+                        continue
+                    if char_len != latest_char_count:
                         # Unversioned manual edit after the latest AI version (e.g. version quota exhausted).
                         definite_edited_ids.add(file_id)
-                    elif not isinstance(snap.updated_at, datetime) or not isinstance(latest_created_at, datetime):
+                    elif not isinstance(updated_at, datetime) or not isinstance(latest_created_at, datetime):
                         # Fail closed on missing timestamps.
                         definite_edited_ids.add(file_id)
-                    elif normalize_datetime_to_utc(snap.updated_at) > normalize_datetime_to_utc(latest_created_at):
-                        # Metadata-only writes (rename_file, sidebar reorder, timestamp advance) bump
-                        # file.updated_at without creating a FileVersion or editing text. Verify actual
-                        # content against the latest AI version in batch instead of blindly flagging.
-                        equal_len_candidates[file_id] = max_ver
+                    elif cached_wc is not None:
+                        if cached_wc != latest_word_count:
+                            definite_edited_ids.add(file_id)
+                        elif normalize_datetime_to_utc(updated_at) > normalize_datetime_to_utc(latest_created_at):
+                            # Metadata-only writes (rename_file, sidebar reorder, timestamp advance) bump
+                            # file.updated_at without creating a FileVersion or editing text. Verify actual
+                            # content against the latest AI version in batch instead of blindly flagging.
+                            equal_len_candidates[file_id] = max_ver
+                    else:
+                        missing_wc_candidates.append(file_id)
 
-                if equal_len_candidates:
+                # Targeted second query: fetch File.content ONLY for files that actually need text
+                # inspection (missing cached_word_count or equal-length edge cases).
+                need_content_ids = [
+                    fid
+                    for fid in checked
+                    if (fid in equal_len_candidates or fid in missing_wc_candidates) and fid not in content_by_id
+                ]
+                if need_content_ids:
+                    content_rows = session.exec(
+                        select(File.id, File.content).where(
+                            File.id.in_(need_content_ids),
+                            File.project_id == self.project_id,
+                            File.is_deleted.is_(False),
+                            File.file_type != "folder",
+                        )
+                    ).all()
+                    for fid, content in content_rows:
+                        text = content or ""
+                        content_by_id[str(fid)] = text
+                        len_by_id[str(fid)] = len(text)
+
+                for file_id in missing_wc_candidates:
+                    if file_id not in content_by_id:
+                        continue
+                    current_text = content_by_id[file_id]
+                    wc = count_words(current_text)
+                    _title, updated_at, _cached_wc = meta_by_id[file_id]
+                    (
+                        max_ver,
+                        _potential_ai_count,
+                        _max_potential_ai_ver,
+                        _max_strict_ai_ver,
+                        _latest_char_count,
+                        latest_word_count,
+                        latest_created_at,
+                        latest_is_strict_ai,
+                        ai_version_number,
+                        _ai_char_count,
+                        ai_word_count,
+                    ) = version_summary[file_id]
+                    if not latest_is_strict_ai:
+                        assert ai_version_number is not None
+                        assert ai_word_count is not None
+                        if wc != ai_word_count:
+                            definite_edited_ids.add(file_id)
+                        else:
+                            equal_len_candidates[file_id] = ai_version_number
+                    else:
+                        if wc != latest_word_count:
+                            definite_edited_ids.add(file_id)
+                        elif (
+                            isinstance(updated_at, datetime)
+                            and isinstance(latest_created_at, datetime)
+                            and normalize_datetime_to_utc(updated_at) > normalize_datetime_to_utc(latest_created_at)
+                        ):
+                            equal_len_candidates[file_id] = max_ver
+
+                active_equal_len = {
+                    fid: ver for fid, ver in equal_len_candidates.items() if fid in content_by_id
+                }
+                if active_equal_len:
                     from services.features.file_version_service import FileVersionService
 
                     pair_filters = [
                         and_(FileVersion.file_id == fid, FileVersion.version_number == ver)
-                        for fid, ver in equal_len_candidates.items()
+                        for fid, ver in active_equal_len.items()
                     ]
                     target_versions = {
                         str(v.file_id): v
@@ -339,10 +451,20 @@ class SessionLoader:
                         if target_versions
                         else {}
                     )
-                    for fid in equal_len_candidates:
+                    for fid in active_equal_len:
                         reconstructed = ai_contents.get(fid)
-                        if reconstructed is None or snapshots_by_id[fid].content != reconstructed:
+                        if reconstructed is None or content_by_id[fid] != reconstructed:
                             definite_edited_ids.add(fid)
+
+                snapshots_by_id = {
+                    fid: _FileSnapshot(
+                        id=fid,
+                        title=meta_by_id[fid][0],
+                        content=content_by_id.get(fid, ""),
+                        updated_at=meta_by_id[fid][1],
+                    )
+                    for fid in checked
+                }
         except Exception as exc:
             if failed_out is not None:
                 failed_out.append(True)
@@ -385,7 +507,8 @@ class SessionLoader:
                     )
                     summary_entry = version_summary.get(snap.id)
                     ver_num = summary_entry[0] if summary_entry is not None else 0
-                    alert_state_out.append((file_id, updated_iso, ver_num, len(snap.content)))
+                    char_count = len_by_id.get(file_id, len(snap.content))
+                    alert_state_out.append((file_id, updated_iso, ver_num, char_count))
 
         block = render_manual_edit_alerts(
             edited_files,

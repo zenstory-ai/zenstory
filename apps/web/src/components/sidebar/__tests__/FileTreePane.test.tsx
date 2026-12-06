@@ -1,4 +1,5 @@
 import { StrictMode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FileSearchProvider } from '../../../contexts/FileSearchContext';
@@ -12,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   switchToEditor: vi.fn(),
   clearSearch: vi.fn(),
   getTree: vi.fn(),
+  getFile: vi.fn(),
   loggerError: vi.fn(),
   createFile: vi.fn(),
   deleteFile: vi.fn(),
@@ -38,7 +40,7 @@ vi.mock('../../../contexts/MaterialAttachmentContext', () => ({
   useMaterialAttachment: () => ({ addMaterial: mocks.addMaterial, removeMaterial: vi.fn(), isMaterialAttached: () => false, isAtLimit: mocks.isAtLimit }),
 }));
 vi.mock('../../../lib/api', () => ({
-  fileApi: { getTree: mocks.getTree, create: mocks.createFile, delete: mocks.deleteFile, uploadDraft: mocks.uploadDraft, upload: mocks.uploadFile },
+  fileApi: { get: mocks.getFile, getTree: mocks.getTree, create: mocks.createFile, delete: mocks.deleteFile, uploadDraft: mocks.uploadDraft, upload: mocks.uploadFile },
 }));
 vi.mock('../../../lib/toast', () => ({ toast: { error: mocks.toastError, success: vi.fn(), info: mocks.toastInfo } }));
 vi.mock('../../../lib/logger', () => ({ logger: { error: mocks.loggerError } }));
@@ -673,5 +675,51 @@ describe('FileTreePane material and draft inline create vs upload split', () => 
       expect(row.lastElementChild).toBe(count);
       expect(count).toHaveClass('tabular-nums', 'text-right');
     }
+  });
+});
+
+describe('FileTreePane pointer-down prefetch', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.projectId = 'project-1';
+    mocks.selectedItem = null;
+    mocks.getTree.mockResolvedValue({
+      tree: [{
+        id: 'folder-drafts',
+        title: '正文',
+        file_type: 'folder',
+        children: [{ id: 'draft-prefetch-1', title: '第一章', file_type: 'draft', children: [] }],
+      }],
+    });
+    mocks.getFile.mockResolvedValue({
+      id: 'draft-prefetch-1',
+      project_id: 'project-1',
+      title: '第一章',
+      content: '正文内容',
+      file_type: 'draft',
+      updated_at: '2026-12-06T00:00:00Z',
+    });
+  });
+
+  it('prefetches on primary pointerDown and ignores hover, secondary clicks, and action buttons', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <FileSearchProvider><FileTreePane /></FileSearchProvider>
+      </QueryClientProvider>,
+    );
+
+    const chapterLabel = await screen.findByText('第一章');
+    const row = chapterLabel.closest('[role="treeitem"]')!;
+
+    fireEvent.pointerEnter(row);
+    fireEvent.focus(row);
+    fireEvent.pointerDown(row, { button: 2 });
+    fireEvent.pointerDown(within(row as HTMLElement).getByTitle('common:delete'), { button: 0 });
+    expect(mocks.getFile).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(row, { button: 0 });
+    await waitFor(() => expect(mocks.getFile).toHaveBeenCalledTimes(1));
+    expect(mocks.getFile).toHaveBeenCalledWith('draft-prefetch-1');
   });
 });

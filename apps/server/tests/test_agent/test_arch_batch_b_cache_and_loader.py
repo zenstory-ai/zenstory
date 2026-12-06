@@ -611,7 +611,8 @@ def test_author_edits_prequery_catches_same_length_unversioned_none_ts_reviewed_
                     row.updated_at = None  # type: ignore[assignment]
                     patched.append(row)
                 elif not isinstance(row, File) and hasattr(row, "__len__") and len(row) == 4 and str(row[0]) == same_len_none_ts.id:
-                    patched.append((row[0], row[1], row[2], None))
+                    # Query 1 projects (id, title, updated_at, file_metadata): clear updated_at at index 2.
+                    patched.append((row[0], row[1], None, row[3]))
                 else:
                     patched.append(row)
             return patched
@@ -678,7 +679,7 @@ def test_author_edits_rollback_isolation_survives_orm_expiration(
 
         def flaky_exec(statement: Any, *args: Any, **kwargs: Any) -> Any:
             exec_calls["n"] += 1
-            if exec_calls["n"] == 3:
+            if exec_calls["n"] == 2:
                 raise RuntimeError("simulated sql error on FileVersion metadata query")
             return real_exec(statement, *args, **kwargs)
 
@@ -694,8 +695,8 @@ def test_author_edits_rollback_isolation_survives_orm_expiration(
     assert by_id is None
     assert edited_ids == set()
     assert FAILED_LINE in block
-    # 1 lightweight metadata SELECT + 1 content SELECT for checked slice (zero lazy ORM reloads after savepoint rollback!).
-    assert len(file_selects) == 2, f"Expected 2 File SELECTs (metadata + checked content, no lazy reloads), got {len(file_selects)}"
+    # 1 lightweight metadata SELECT only (zero File.content read before FileVersion query and zero lazy ORM reloads!).
+    assert len(file_selects) == 1, f"Expected 1 File SELECT (metadata only, no lazy reloads), got {len(file_selects)}"
 
 
 # ---------------------------------------------------------------------------
@@ -811,13 +812,33 @@ def test_w3_p1_4_metadata_first_filters_folders_in_sql_and_fetches_content_only_
         for s, p in executed
         if s.lstrip().lower().startswith("select") and re.search(r"\bfrom\s+\"?file\"?\b", s.lower())
     ]
-    assert len(file_selects) == 2
-    # Query 1: lightweight metadata only (no file.content!) + SQL file_type != 'folder' filter
+    # Default path: zero AI versions -> ONLY 1 lightweight metadata SELECT (zero File.content read!).
+    assert len(file_selects) == 1
     meta_sql, _meta_params = file_selects[0]
     assert "file.content" not in meta_sql.lower()
     assert "file_type !=" in meta_sql.lower()
-    # Query 2: content fetched ONLY for the 30 checked IDs (never unchecked files or folders!)
-    content_sql, content_params = file_selects[1]
+
+    # When include_content=True, Query 2 fetches content ONLY for the 30 checked IDs (never unchecked files or folders!).
+    executed_with_content: list[tuple[str, Any]] = []
+
+    def _on_sql_content(_conn, _cursor, statement, params, _context, _execmany):
+        executed_with_content.append((statement, params))
+
+    event.listen(engine, "before_cursor_execute", _on_sql_content)
+    try:
+        SessionLoader(project.id, user.id).author_edits_for_files(
+            db_session, ordered, {}, include_content=True
+        )
+    finally:
+        event.remove(engine, "before_cursor_execute", _on_sql_content)
+
+    content_file_selects = [
+        (s, p)
+        for s, p in executed_with_content
+        if s.lstrip().lower().startswith("select") and re.search(r"\bfrom\s+\"?file\"?\b", s.lower())
+    ]
+    assert len(content_file_selects) == 2
+    content_sql, content_params = content_file_selects[1]
     assert "file.content" in content_sql.lower()
     assert "file_type !=" in content_sql.lower()
     param_values = set(content_params.values() if isinstance(content_params, dict) else content_params)

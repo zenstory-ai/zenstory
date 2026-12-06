@@ -77,7 +77,7 @@ import {
   getActiveStreamStatusText,
   isWriteToolResult,
 } from "../lib/agentRoundProgress";
-import { formatDailyResetLocalTime } from "../lib/dateUtils";
+import { formatDailyResetLocalTime, parseUTCDate } from "../lib/dateUtils";
 import { useQuotaRefreshAfterLeave } from "../hooks/useQuotaRefreshAfterLeave";
 import {
   exhaustionLeftFilesUnfinished,
@@ -554,6 +554,7 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
       const endedEarly =
         completionMeta?.partial === true || completionMeta?.stoppedByAuthor === true;
       const assistantMessageId = completionMeta?.assistantMessageId;
+      const assistantCreatedAt = completionMeta?.createdAt;
 
       const finishedItems = dropProgressOnlyItems(displayItems);
       const hasNonBlankFinishedItem = finishedItems.some(
@@ -576,7 +577,7 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
           backendMessageId: assistantMessageId,
           role: "assistant",
           content: accumulatedContent,
-          timestamp: new Date(),
+          timestamp: assistantCreatedAt ? parseUTCDate(assistantCreatedAt) : new Date(),
           statusCards: statusCards.length > 0 ? statusCards : undefined,
           toolResults,
           stopOutcome: completionMeta?.deliveryOutcome,
@@ -585,7 +586,10 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
         };
         setMessages((prev) => [...prev, aiMessage]);
 
-        if (currentProjectId && (!endedEarly || assistantMessageId)) {
+        // When SSE `done` already delivered both the persisted message ID and
+        // server timestamp, skip the redundant `GET /recent` hydration round-trip.
+        const hasDirectIdentity = Boolean(assistantMessageId && assistantCreatedAt);
+        if (currentProjectId && !hasDirectIdentity && (!endedEarly || assistantMessageId)) {
           void hydrateAssistantBackendMessage(
             currentProjectId,
             aiMessage.id,

@@ -33,12 +33,24 @@ log_with_context(
     database_url="***",
 )
 
+def _parse_pool_int(env_name: str, default: int, *, minimum: int) -> int:
+    """Parse an integer connection-pool setting from env with safe lower-bound clamping."""
+    raw = os.getenv(env_name)
+    if raw is None or not raw.strip():
+        return max(minimum, default)
+    try:
+        parsed = int(raw.strip())
+    except ValueError:
+        return max(minimum, default)
+    return max(minimum, parsed)
+
+
 # 同步与异步 PostgreSQL engine 共用的连接池参数。pool_pre_ping：PG 重启、
 # 故障切换或网络设备清掉闲置 TCP 后，池里的死连接会在借出前被探测并替换，
 # 而不是让拿到它的请求直接 OperationalError。
 POSTGRES_POOL_OPTIONS: dict[str, int | bool] = {
-    "pool_size": 10,
-    "max_overflow": 20,
+    "pool_size": _parse_pool_int("DB_POOL_SIZE", 10, minimum=1),
+    "max_overflow": _parse_pool_int("DB_MAX_OVERFLOW", 20, minimum=0),
     "pool_timeout": 30,
     "pool_recycle": 1800,
     "pool_pre_ping": True,

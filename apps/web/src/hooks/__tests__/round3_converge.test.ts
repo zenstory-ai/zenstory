@@ -142,7 +142,7 @@ describe('fileApi.update 的乐观并发令牌', () => {
     })
 
     expect(put).toHaveBeenCalledWith(
-      '/api/v1/files/f1',
+      '/api/v1/files/f1?include_content=false',
       expect.objectContaining({ base_updated_at: '2026-07-27T01:00:00Z' }),
     )
   })

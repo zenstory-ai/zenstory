@@ -14,6 +14,10 @@ export function buildCompletionMeta(data: StreamDoneData): StreamCompletionMeta 
       typeof data.assistant_message_id === "string" && data.assistant_message_id.trim()
         ? data.assistant_message_id
         : undefined,
+    createdAt:
+      typeof data.created_at === "string" && data.created_at.trim()
+        ? data.created_at
+        : undefined,
     sessionId:
       typeof data.session_id === "string" && data.session_id.trim()
         ? data.session_id

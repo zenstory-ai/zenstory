@@ -7,6 +7,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from sqlalchemy import and_, or_
+from sqlalchemy.orm import defer
 from sqlmodel import Session, func, select
 
 from models.material_models import (
@@ -233,9 +234,16 @@ class ChaptersService:
         return session.get(Chapter, chapter_id)
 
     def list_by_novel_ordered(
-        self, session: Session, novel_id: int, chapter_ids: list[int] | None = None
+        self,
+        session: Session,
+        novel_id: int,
+        chapter_ids: list[int] | None = None,
+        *,
+        include_content: bool = True,
     ) -> list[Chapter]:
         statement = select(Chapter).where(Chapter.novel_id == novel_id)
+        if not include_content:
+            statement = statement.options(defer(Chapter.original_content))
         if chapter_ids:
             statement = statement.where(Chapter.id.in_(chapter_ids))
         return list(session.exec(statement.order_by(Chapter.chapter_number)).all())

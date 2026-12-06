@@ -619,7 +619,10 @@ async def test_stream_chapter_replace_strips_duplicate_title_and_blank_lines_and
     assert isinstance(card.get("undo"), dict)
     edit_ends = [ev for ev in events if getattr(ev.type, "value", ev.type) == "file_edit_end"]
     assert len(edit_ends) == 1
-    assert edit_ends[0].data["new_content"] == expected
+    assert edit_ends[0].data["content_changed"] is True
+    assert edit_ends[0].data["new_content"] is None
+    assert edit_ends[0].data["original_content"] is None
+    assert edit_ends[0].data["new_length"] == len(expected)
 
 
 def test_crud_without_normalize_quotes_keeps_body_verbatim(db_session: Session, owner_project):

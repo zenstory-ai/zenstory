@@ -39,7 +39,6 @@ const DRAFT_FOLDER_NAMES = [
   "초고",
   "Bản thảo",
 ];
-const FILE_PREFETCH_DEBOUNCE_MS = 100;
 
 interface FileTreeLeafRowProps {
   node: FileTreeNode;
@@ -49,7 +48,6 @@ interface FileTreeLeafRowProps {
   attached: boolean;
   onSelect: (id: string, fileType: string, title: string) => void;
   onPrefetch?: (fileId: string) => void;
-  onCancelPrefetch?: (fileId: string) => void;
   onToggleSnippet: (e: React.MouseEvent, node: FileTreeNode) => void;
   onDelete: (e: React.MouseEvent, fileId: string, fileTitle: string) => void;
   addToChatLabel: string;
@@ -65,7 +63,6 @@ const FileTreeLeafRow = React.memo<FileTreeLeafRowProps>(({
   attached,
   onSelect,
   onPrefetch,
-  onCancelPrefetch,
   onToggleSnippet,
   onDelete,
   addToChatLabel,
@@ -73,11 +70,10 @@ const FileTreeLeafRow = React.memo<FileTreeLeafRowProps>(({
   deleteLabel,
 }) => {
   const activateNode = () => onSelect(node.id, node.file_type, node.title);
-  const handleIntentStart = () => {
-    if (!isSelected) onPrefetch?.(node.id);
-  };
-  const handleIntentEnd = () => {
-    onCancelPrefetch?.(node.id);
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || isSelected) return;
+    if (e.target instanceof Element && e.target.closest("button")) return;
+    onPrefetch?.(node.id);
   };
 
   const fileActions = (
@@ -143,10 +139,7 @@ const FileTreeLeafRow = React.memo<FileTreeLeafRowProps>(({
             }`}
         style={isMobileVariant ? { paddingLeft: `${12 + depth * 16}px` } : undefined}
         onClick={activateNode}
-        onPointerEnter={handleIntentStart}
-        onPointerLeave={handleIntentEnd}
-        onFocus={handleIntentStart}
-        onBlur={handleIntentEnd}
+        onPointerDown={handlePointerDown}
         onKeyDown={isMobileVariant ? undefined : (e) => {
           if (e.target !== e.currentTarget) return;
           if (e.key === "Enter" || e.key === " ") { e.preventDefault(); activateNode(); }
@@ -455,71 +448,49 @@ const FileTreePaneInner: React.FC<{
     }
   }, [addMaterial, removeMaterial, t]);
 
-  // Debounced hover/focus intent prefetch into preloadedFileCache (user/project-scoped, 10s TTL).
-  const prefetchTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  // Primary-button pointer-down prefetch into preloadedFileCache (user/project-scoped, 10s TTL).
   const prefetchInFlightRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
-    const timers = prefetchTimersRef.current;
     const inFlight = prefetchInFlightRef.current;
     return () => {
-      for (const timer of timers.values()) clearTimeout(timer);
-      timers.clear();
       inFlight.clear();
     };
   }, [currentProjectId]);
-
-  const cancelPrefetchFile = useCallback((fileId: string) => {
-    const timer = prefetchTimersRef.current.get(fileId);
-    if (timer !== undefined) {
-      clearTimeout(timer);
-      prefetchTimersRef.current.delete(fileId);
-    }
-  }, []);
 
   useEffect(() => {
     const handleFileRemoved = (event: Event) => {
       const detail = (event as CustomEvent<FileRemovedDetail>).detail;
       if (!detail?.fileId) return;
-      cancelPrefetchFile(detail.fileId);
       invalidatePreloadedFile(queryClient, userId, detail.projectId, detail.fileId);
     };
     window.addEventListener(FILE_REMOVED_EVENT, handleFileRemoved);
     return () => window.removeEventListener(FILE_REMOVED_EVENT, handleFileRemoved);
-  }, [cancelPrefetchFile, queryClient, userId]);
+  }, [queryClient, userId]);
 
-  const schedulePrefetchFile = useCallback((fileId: string) => {
+  const prefetchFile = useCallback((fileId: string) => {
     if (!queryClient || !currentProjectId || typeof fileApi?.get !== "function") return;
     if (isFileRemoved(currentProjectId, fileId)) return;
     if (peekPreloadedFile(queryClient, userId, currentProjectId, fileId)) return;
-    if (prefetchInFlightRef.current.has(fileId) || prefetchTimersRef.current.has(fileId)) return;
+    if (prefetchInFlightRef.current.has(fileId)) return;
 
-    const projectIdAtSchedule = currentProjectId;
-    const timer = setTimeout(() => {
-      prefetchTimersRef.current.delete(fileId);
-      if (!mountedRef.current || activeProjectIdRef.current !== projectIdAtSchedule) return;
-      if (isFileRemoved(projectIdAtSchedule, fileId)) return;
-      if (peekPreloadedFile(queryClient, userId, projectIdAtSchedule, fileId)) return;
-      if (prefetchInFlightRef.current.has(fileId)) return;
-
-      const epochAtFetch = getPreloadedFileEpoch(projectIdAtSchedule, fileId);
-      prefetchInFlightRef.current.add(fileId);
-      void fileApi.get(fileId)
-        .then((file) => {
-          if (!mountedRef.current || activeProjectIdRef.current !== projectIdAtSchedule) return;
-          if (isFileRemoved(projectIdAtSchedule, fileId)) return;
-          if (file && file.project_id === projectIdAtSchedule) {
-            seedPreloadedFile(queryClient, userId, projectIdAtSchedule, file, Date.now(), epochAtFetch);
-          }
-        })
-        .catch(() => {
-          // Intent prefetch is best-effort; click load surfaces real errors.
-        })
-        .finally(() => {
-          prefetchInFlightRef.current.delete(fileId);
-        });
-    }, FILE_PREFETCH_DEBOUNCE_MS);
-    prefetchTimersRef.current.set(fileId, timer);
+    const projectIdAtFetch = currentProjectId;
+    const epochAtFetch = getPreloadedFileEpoch(projectIdAtFetch, fileId);
+    prefetchInFlightRef.current.add(fileId);
+    void fileApi.get(fileId)
+      .then((file) => {
+        if (!mountedRef.current || activeProjectIdRef.current !== projectIdAtFetch) return;
+        if (isFileRemoved(projectIdAtFetch, fileId)) return;
+        if (file && file.project_id === projectIdAtFetch) {
+          seedPreloadedFile(queryClient, userId, projectIdAtFetch, file, Date.now(), epochAtFetch);
+        }
+      })
+      .catch(() => {
+        // Intent prefetch is best-effort; click load surfaces real errors.
+      })
+      .finally(() => {
+        prefetchInFlightRef.current.delete(fileId);
+      });
   }, [activeProjectIdRef, currentProjectId, mountedRef, queryClient, userId]);
 
   const addToChatLabel = t("editor:fileTree.addToChat");
@@ -601,8 +572,7 @@ const FileTreePaneInner: React.FC<{
           isSelected={isSelected}
           attached={attached}
           onSelect={handleSelect}
-          onPrefetch={schedulePrefetchFile}
-          onCancelPrefetch={cancelPrefetchFile}
+          onPrefetch={prefetchFile}
           onToggleSnippet={handleToggleSnippet}
           onDelete={handleDelete}
           addToChatLabel={addToChatLabel}

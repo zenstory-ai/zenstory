@@ -1350,9 +1350,11 @@ class StreamAdapter:
             file_id=file_id,
             edits_applied=1 if mutated else 0,
             new_length=int(replaced.get("new_length") or 0),
-            # 原稿与新稿一起给前端：同步直接保存的正文与恢复锚点。
-            new_content=new_content if mutated else None,
-            original_content=original if mutated else None,
+            # 正文已通过 file_content 流式发出并提交落库，不再重复塞入整章 original/new_content，
+            # 仅附 content_changed 标记供前端切换选中并刷新编辑器。
+            new_content=None,
+            original_content=None,
+            content_changed=bool(mutated),
             file_type=file_type,
             title=title,
         )
@@ -1364,6 +1366,7 @@ class StreamAdapter:
             {
                 "title": title,
                 "mutation_applied": mutated,
+                "title_changed": bool(replaced.get("title_changed")),
                 "body_saved": True,
                 "new_length": replaced.get("new_length"),
                 "new_word_count": replaced.get("new_word_count"),

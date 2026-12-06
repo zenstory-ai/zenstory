@@ -177,11 +177,13 @@ export const fileApi = {
       order?: number;
       metadata?: Record<string, unknown>;
     },
+    options?: { includeContent?: boolean },
   ) => {
     if (file.title !== undefined && isFileTitleTooLong(file.title)) {
       throw new ApiError(422, "ERR_FILE_TITLE_TOO_LONG");
     }
-    const updated = await api.put<File>(`/api/v1/files/${fileId}`, file);
+    const query = options?.includeContent ? "" : "?include_content=false";
+    const updated = await api.put<File>(`/api/v1/files/${fileId}${query}`, file);
     if (Object.prototype.hasOwnProperty.call(file, "content") && shouldTrackFileSaved(fileId)) {
       trackEvent("file_saved", {
         file_id: fileId,
@@ -295,6 +297,7 @@ export const fileApi = {
     projectId: string,
     file: globalThis.File,
     parentId?: string,
+    options?: { includeContent?: boolean },
   ): Promise<{ files: File[]; total: number; errors: string[] }> => {
     const formData = new FormData();
     formData.append("files", file);
@@ -302,8 +305,9 @@ export const fileApi = {
       formData.append("parent_id", parentId);
     }
 
+    const query = options?.includeContent ? "" : "?include_content=false";
     const response = await authenticatedFetch(
-      `/api/v1/projects/${projectId}/files/upload-drafts`,
+      `/api/v1/projects/${projectId}/files/upload-drafts${query}`,
       { method: "POST", body: formData },
       { includeLanguage: true },
     );

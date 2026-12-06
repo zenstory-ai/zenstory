@@ -141,6 +141,27 @@ export function formatAdminDate(value: string | null | undefined): string {
 }
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+const BEIJING_UTC_OFFSET_MS = 8 * 60 * 60 * 1000;
+const BEIJING_RESET_GRACE_MS = 5 * 1000; // 00:00:05 UTC+8
+
+/**
+ * Milliseconds until the next Beijing midnight quota reset (00:00:05 UTC+8).
+ */
+export function msUntilNextBeijingMidnightReset(nowMs: number = Date.now()): number {
+  const beijingNowMs = nowMs + BEIJING_UTC_OFFSET_MS;
+  const beijingDayStartMs = Math.floor(beijingNowMs / ONE_DAY_MS) * ONE_DAY_MS;
+  const todayResetMs = beijingDayStartMs + BEIJING_RESET_GRACE_MS;
+  const targetBeijingMs =
+    beijingNowMs < todayResetMs ? todayResetMs : todayResetMs + ONE_DAY_MS;
+  return Math.max(1000, targetBeijingMs - beijingNowMs);
+}
+
+/** True when two timestamps fall on different Beijing (UTC+8) calendar days. */
+export function isDifferentBeijingDay(aMs: number, bMs: number): boolean {
+  const dayA = Math.floor((aMs + BEIJING_UTC_OFFSET_MS) / ONE_DAY_MS);
+  const dayB = Math.floor((bMs + BEIJING_UTC_OFFSET_MS) / ONE_DAY_MS);
+  return dayA !== dayB;
+}
 
 /**
  * Format a quota period bound as a Beijing calendar date, the calendar quota

@@ -218,8 +218,9 @@ async def test_loop_chapter_replacement_round_persists_an_undoable_card_and_is_c
     assert "error" not in names and names.count("done") == 1
     release.assert_not_called()
     [edit_end] = [payload for name, payload in events if name == "file_edit_end"]
-    assert edit_end["original_content"] == "合成第三章原文。"
-    assert edit_end["new_content"].rstrip("\n") == NEW_BODY
+    assert edit_end["content_changed"] is True
+    assert edit_end.get("original_content") is None
+    assert edit_end.get("new_content") is None
     done = [payload for name, payload in events if name == "done"][0]
     assert done["file_mutated"] is True
     assert _content(db_session, one.id) == "合成第一章原文。"
@@ -230,6 +231,7 @@ async def test_loop_chapter_replacement_round_persists_an_undoable_card_and_is_c
     row = _assistant_row(db_session, project)
     [card] = [call for call in json.loads(row.tool_calls) if call["name"] == "write_chapter"]
     assert card["result"]["action"] == "replaced" and card["result"]["body_saved"] is True
+    assert card["result"]["title_changed"] is True
     undo = card["result"]["undo"]
     assert undo["before_title"] == "剑来 - 第3章 灯塔"
 

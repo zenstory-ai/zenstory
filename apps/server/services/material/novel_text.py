@@ -13,9 +13,6 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-import chardet
-import cn2an
-
 UTF8_BOM = b"\xef\xbb\xbf"
 UTF16_LE_BOM = b"\xff\xfe"
 UTF16_BE_BOM = b"\xfe\xff"
@@ -174,6 +171,8 @@ def decode_novel_bytes(data: bytes) -> tuple[str, str]:
         except UnicodeDecodeError as exc:
             raise NovelDecodeError("invalid utf-16 content") from exc
 
+    import chardet
+
     candidates: list[str] = []
     detected = chardet.detect(data[:ENCODING_DETECTION_SAMPLE_SIZE])
     detected_encoding = detected.get("encoding")
@@ -210,6 +209,8 @@ def chinese_num_to_int(token: str) -> int | None:
         return None
     if normalized.isdigit():
         return int(normalized)
+    import cn2an
+
     try:
         return int(cn2an.cn2an(normalized, "smart"))
     except Exception:
