@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FileTreeNode } from '@/types'
+import { getLocaleCode } from '@/lib/i18n-helpers'
 import { useFileSearch } from '../useFileSearch'
 
 function file(id: string, title: string, parentId: string | null = null): FileTreeNode {
@@ -31,7 +32,7 @@ describe.sequential('useFileSearch repeated work', () => {
     expect(constructor).not.toHaveBeenCalled()
     act(() => vi.advanceTimersByTime(300))
     expect(hook.result.current.results).toHaveLength(4)
-    expect(constructor).toHaveBeenCalledExactlyOnceWith('zh-CN')
+    expect(constructor).toHaveBeenCalledExactlyOnceWith(getLocaleCode())
     hook.rerender({ query: 'NEEDLE' })
     act(() => vi.advanceTimersByTime(300))
     hook.unmount()
@@ -60,7 +61,7 @@ describe.sequential('useFileSearch repeated work', () => {
       const score = title === lowerQuery ? 3 : title.startsWith(lowerQuery) ? 2 : title.includes(lowerQuery) ? 1 : 0
       return { entry, score }
     }).filter(match => match.score > 0)
-      .sort((a, b) => b.score - a.score || a.entry.title.localeCompare(b.entry.title, 'zh-CN'))
+      .sort((a, b) => b.score - a.score || a.entry.title.localeCompare(b.entry.title, getLocaleCode()))
       .slice(0, limit).map(match => match.entry) : []
     const tree = [parent]
     const hook = renderHook(({ query, maxResults }) => useFileSearch({ tree, query, maxResults }), {

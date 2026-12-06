@@ -73,7 +73,7 @@ describe('multilingual adaptation regressions', () => {
         'Checking plot continuity.\n…（思考过程过长，已截断保存）',
         (k) => k,
       );
-      expect(cleaned).toContain('thinking truncated for storage');
+      expect(cleaned).toContain('proses berpikir dipersingkat untuk penyimpanan');
       expect(cleaned).not.toContain('思考过程过长');
     } finally {
       Object.defineProperty(i18n, 'language', { value: prevLang, configurable: true });

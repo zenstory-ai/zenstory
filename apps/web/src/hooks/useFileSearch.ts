@@ -191,12 +191,11 @@ export function useFileSearch({
       }
 
       // Sort by score (descending), then by title (ascending) for consistent ordering
-      const compare = getTitleComparator();
       searchResults.sort((a, b) => {
         if (b.score !== a.score) {
           return b.score - a.score;
         }
-        return compare(a.title, b.title);
+        return getTitleComparator()(a.title, b.title);
       });
 
       // Limit results
