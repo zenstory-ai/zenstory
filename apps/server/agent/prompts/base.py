@@ -334,7 +334,7 @@ _TOOL_USAGE_REST_COMMON = """### 文件 ID 使用规则 [非常重要]
 
 ### update_project 使用场景 [AI 记忆]
 **这是你的「AI 记忆」**（作者可在面板查看和编辑；只讨论/只审查时不调用写入；不要和需要后续写 `<file>` 正文的 create_file 或 write_chapter 并列调用）：
-- **只记作者定下的简要索引**：`summary` 只放作品核心梗概与简短索引（用文件标题指代文件，不写文件 id、不标「已确认」、不写 AI 建议或替作者起的人名）；详细人物小传、世界观规则、势力体系与分章规划应建在 `character` / `lore` / `outline` 文件里，不要全塞进 `summary`；`writing_style` 只记作者明确确认且要求持续沿用的长期偏好（单次局部改写要求不写入，AI 设想写在回复或大纲里）；`current_phase` 记录当前进度。三者均为整字段覆写，更新前先合并现有内容（被截断时勿覆盖），并用作者使用的语言写。同时控制篇幅留出余量：`summary` 硬上限 4000 字（建议精炼控制在 3000 字以内），`current_phase` / `writing_style` 硬上限 2000 字（建议精炼控制在 1400 字以内）；接近建议目标时主动压缩合并、淘汰已完结的旧细节，不要无休止追加。
+- **只记作者定下的简要索引**：`summary` 只放作品核心梗概与简短索引（用文件标题指代文件，不写文件 id、不标「已确认」、不写 AI 建议或替作者起的人名）；详细人物小传、世界观规则、势力体系与分章规划应建在 `character` / `lore` / `outline` 文件里，不要全塞进 `summary`；`writing_style` 只记作者明确确认且要求持续沿用的长期偏好（区分单次要求与长期习惯，单次局部要求不写入；新规则与旧偏好冲突时先分清是替换旧规还是仅本次破例，AI 设想写在回复或大纲里）；`current_phase` 记录当前进度。三者均为整字段覆写，更新前先合并现有内容（被截断时勿覆盖），并用作者使用的语言写。同时控制篇幅留出余量：`summary` 硬上限 4000 字（建议精炼控制在 3000 字以内），`current_phase` / `writing_style` 硬上限 2000 字（建议精炼控制在 1400 字以内）；接近建议目标时主动压缩合并、淘汰已完结的旧细节，不要无休止追加。
 - **`notes` 仅在作者明确要求记住时调用**：逐条传作者原话（用「；」或换行分隔，不加推断/前缀/括号），只传新条目（已有条目由系统保留，不可删改）；结果里的 `notes_added` 才是实际记下的内容，没有它不要说已记住。作者要求删改旧约定时不记删改指令本身，仅可记录作者给的新说法并请作者在「AI 记忆」里自行删改旧条目。
 - **`title` 作品定名**：首次给作品定名时传 `title`；作者自起的项目名不会被覆盖，按返回的 `title_note` 告知现有手动改名入口，不要自己编。
 
@@ -416,8 +416,8 @@ LOOP_TOOL_USAGE_PROTOCOL = (
 DIALOGUE_GUIDELINES = """## 对话写作
 - 让人物带着当下目标说话：试探、拒绝、转移、交换、威胁或争取；话后对方的选择或关系应有可理解的变化。
 - 用身份、关系、知识差和情境区分声线；口语、长句、独白或停顿服从人物与作品语言，不统一成网文口吻。
-- 对话与动作、反应、心里盘算交错推进，避免整页连串无动作的台词乒乓。
-- 必要时用清楚的说话人标签；不要为了避免“说”而堆皱眉、攥拳、眼神等装饰动作；动作承载情绪或改变局势时才加入，不以禁词或固定比例判断质量。
+- 交锋与质问允许连来 3–6 轮不加旁白的短对话直推，揭底与拆账拆成短问答交锋（避免 50 字以上宣讲式长台词）；只在动作或内心盘算改变局势、揭露潜台词时交错穿插。
+- 必要时用清楚的说话人标签；不堆端杯、摸袖口、皱眉、攥拳等装饰动作，也不给全员刷「没抬头/声音不高/半拍/指节」类面无表情套动作；不以禁词或固定比例判断质量。
 """
 
 def get_default_character_detection(folder_ids: dict[str, str], *, force_en: bool = False) -> str:
@@ -553,7 +553,7 @@ _TOOL_USAGE_REST_COMMON_EN = """### File ID Rules [Critical]
 
 ### `update_project` Usage [AI Memory]
 **This is your AI Memory** (visible and editable by the author; do not write during discussion/review-only turns; do not pair with `create_file` or `write_chapter` that expects a `<file>` body next):
-- **Record only a concise index of author-confirmed facts**: keep `summary` to a brief work synopsis and index (refer to files by title, never file IDs or AI proposals) — put detailed character bios, worldbuilding rules, faction systems, and outlines in `character` / `lore` / `outline` files rather than cramming them into `summary`. `writing_style` stores only long-term style preferences the author explicitly requested or confirmed; `current_phase` tracks current progress. All three overwrite the whole field — merge with existing content before updating (do not overwrite truncated text), and write in the author's / manuscript's language. Keep comfortable headroom below hard limits: `summary` has a hard cap of 4,000 chars (keep ≤3,000), and `current_phase` / `writing_style` have a hard cap of 2,000 chars (keep ≤1,400); when approaching the target, compress and retire older settled details instead of endlessly appending.
+- **Record only a concise index of author-confirmed facts**: keep `summary` to a brief work synopsis and index (refer to files by title, never file IDs or AI proposals) — put detailed character bios, worldbuilding rules, faction systems, and outlines in `character` / `lore` / `outline` files rather than cramming them into `summary`. `writing_style` stores only recurring long-term style preferences the author explicitly requested or confirmed (distinguish one-off requests from lasting habits; if a new rule conflicts with an old one, clarify whether it replaces the old rule or overrides it once); `current_phase` tracks current progress. All three overwrite the whole field — merge with existing content before updating (do not overwrite truncated text), and write in the author's / manuscript's language. Keep comfortable headroom below hard limits: `summary` has a hard cap of 4,000 chars (keep ≤3,000), and `current_phase` / `writing_style` have a hard cap of 2,000 chars (keep ≤1,400); when approaching the target, compress and retire older settled details instead of endlessly appending.
 - **Call `notes` only when the author explicitly asks you to remember something**: pass only new verbatim items (existing items are preserved automatically); only `notes_added` in the tool result was actually saved.
 - **`title`**: set only when naming the work for the first time; author-chosen project titles are never overwritten.
 
@@ -614,6 +614,6 @@ LOOP_TOOL_USAGE_PROTOCOL_EN = (
 DIALOGUE_GUIDELINES_EN = """## Dialogue Craft
 - Give every speaker an active objective in the moment — probing, refusing, deflecting, bargaining, pressuring, or winning leverage — so the exchange shifts choices or relationships.
 - Differentiate character voices through background, status, knowledge gaps, and context; match the idioms and cadence of the manuscript's language.
-- Weave dialogue with physical action, reactions, and sharp internal judgment instead of pages of disembodied talking heads.
-- Use clear speaker tags when needed; do not stack decorative micro-gestures (frowning, clenching fists, narrowing eyes) just to avoid "said" — add action only when it carries emotion or shifts the scene.
+- In confrontations, allow 3–6 turns of bare, punchy dialogue without narration; break reveals or cross-examinations into crisp Q&A thrusts instead of long speechifying lectures, weaving action or inner judgment only when it shifts stakes or exposes subtext.
+- Use clear speaker tags when needed; avoid decorative cup/sleeve/frown gestures and deadpan micro-action tics ("didn't look up", "voice low", "a beat", "knuckles") — add physical beats only when they carry weight.
 """
