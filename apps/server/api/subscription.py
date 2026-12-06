@@ -405,10 +405,10 @@ def get_subscription_status(
 
 @router.get("/quota", response_model=QuotaResponse)
 def get_quota(
-    response: Response,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_active_user),
     if_none_match: Annotated[str | None, Header(alias="If-None-Match")] = None,
+    response: Response = None,  # type: ignore[assignment]
 ):
     """Get current usage quota."""
     plan = quota_service.get_user_plan(session, current_user.id)
@@ -493,7 +493,8 @@ def get_quota(
     if if_none_match_matches(if_none_match, etag):
         return build_not_modified_response(etag)
 
-    apply_conditional_headers(response, etag)
+    if response is not None:
+        apply_conditional_headers(response, etag)
     return payload
 
 

@@ -79,9 +79,11 @@ describe('workbenchSwrCache split-key storage (Wave 2)', () => {
     expect(sessionStorage.getItem(fileKey)).not.toBeNull();
     expect(JSON.parse(sessionStorage.getItem(treeKey)!)).not.toHaveProperty('initial_file');
 
-    const proto = Object.getPrototypeOf(window.sessionStorage) as Storage;
-    const setItemSpy = vi.spyOn(proto, 'setItem');
-    const getItemSpy = vi.spyOn(proto, 'getItem');
+    const storageTarget = Object.prototype.hasOwnProperty.call(window.sessionStorage, 'setItem')
+      ? window.sessionStorage
+      : (Object.getPrototypeOf(window.sessionStorage) as Storage);
+    const setItemSpy = vi.spyOn(storageTarget, 'setItem');
+    const getItemSpy = vi.spyOn(storageTarget, 'getItem');
 
     updateWorkbenchSwrInitialFile('u1', 'proj-1', {
       ...sampleFile,
