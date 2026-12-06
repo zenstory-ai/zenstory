@@ -48,7 +48,7 @@ async function createConcurrentProject(page: Page, testInfo: TestInfo, files: st
 
 async function waitForSave(page: Page, fileId: string) {
   return page.waitForResponse((response) =>
-    response.url().endsWith(`/api/v1/files/${fileId}`) && response.request().method() === 'PUT',
+    new URL(response.url()).pathname === `/api/v1/files/${fileId}` && response.request().method() === 'PUT',
   )
 }
 
