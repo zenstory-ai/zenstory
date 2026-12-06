@@ -28,8 +28,13 @@ def test_identify_story_frameworks_accepts_novel_id_keyword(monkeypatch):
     The task function must accept this keyword without TypeError.
     """
 
+    seen_include_content: list[bool] = []
+
     class _FakeChaptersService:
-        def list_by_novel_ordered(self, _db, _novel_id, _chapter_ids=None):
+        def list_by_novel_ordered(
+            self, _db, _novel_id, _chapter_ids=None, *, include_content=True
+        ):
+            seen_include_content.append(include_content)
             return []
 
     monkeypatch.setattr(decorator_mod, "get_run_logger", lambda: MagicMock())
@@ -43,6 +48,7 @@ def test_identify_story_frameworks_accepts_novel_id_keyword(monkeypatch):
     )
 
     assert result == {"story_frameworks": [], "novel_id": 42}
+    assert seen_include_content == [False]
 
 
 @pytest.mark.integration

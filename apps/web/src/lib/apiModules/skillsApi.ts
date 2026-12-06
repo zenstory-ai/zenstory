@@ -35,13 +35,28 @@ async function fetchSkillPackage(endpoint: string, init: RequestInit = {}): Prom
  */
 export const skillsApi = {
   /** Get all skills available to the current user (personal + added public skills). */
-  list: async () => api.get<{ skills: Skill[]; total: number }>("/api/v1/skills"),
+  list: async (options?: { includeInstructions?: boolean }) => {
+    const searchParams = new URLSearchParams();
+    if (options?.includeInstructions !== undefined) {
+      searchParams.set("include_instructions", String(options.includeInstructions));
+    }
+    const query = searchParams.toString();
+    return api.get<{ skills: Skill[]; total: number }>(
+      `/api/v1/skills${query ? `?${query}` : ""}`,
+    );
+  },
+
+  /** Get full details (including instructions) for a single skill. */
+  get: async (id: string) => api.get<Skill>(`/api/v1/skills/${id}`),
 
   /** Get the current user's personal skills with optional search. */
-  mySkills: async (params?: { search?: string }) => {
+  mySkills: async (params?: { search?: string; includeInstructions?: boolean }) => {
     const searchParams = new URLSearchParams();
     if (params?.search) {
       searchParams.set("search", params.search);
+    }
+    if (params?.includeInstructions !== undefined) {
+      searchParams.set("include_instructions", String(params.includeInstructions));
     }
     const query = searchParams.toString();
     return api.get<MySkillsResponse>(`/api/v1/skills/my-skills${query ? `?${query}` : ""}`);

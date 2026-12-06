@@ -124,8 +124,8 @@ class TokenBudget:
         """
         Estimate token count for text.
 
-        Uses simple character-based estimation.
-        For more accurate results, use tiktoken.
+        Uses language-aware character estimation (~2 chars/token for CJK,
+        ~4 chars/token for Latin) or a custom estimator if provided.
 
         Args:
             text: Text to estimate
@@ -371,9 +371,8 @@ class TokenBudget:
         max_chars = max(1, int(content_tokens * cpt))
         content = item.content[:max_chars]
 
-        # Guard against estimator/heuristic mismatch (tiktoken's true CJK ratio
-        # is lower than the heuristic): shrink until it actually measures within
-        # the token budget（截断后缀也计入预算）.
+        # Guard against custom estimator/heuristic mismatch: shrink until it
+        # actually measures within the token budget（截断后缀也计入预算）.
         guard = 0
         while (
             content

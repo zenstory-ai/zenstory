@@ -107,6 +107,7 @@ export interface MessageSegment {
 
 export interface StreamCompletionMeta {
   assistantMessageId?: string;
+  createdAt?: string;
   sessionId?: string;
   /** Server-confirmed indication that this completed turn committed a file mutation. */
   confirmedFileMutation?: boolean;
@@ -379,6 +380,8 @@ export interface UseChatStreamingDependencies {
    * project so the header shows the new name.
    */
   onProjectRenamed?: (projectId: string) => void;
+  /** Returns whether `fileId` already exists in the currently known project file tree. */
+  isFileInKnownTree?: (fileId: string) => boolean;
   /** Translation function for stream status text */
   t: (key: string, options?: Record<string, unknown>) => string;
 }

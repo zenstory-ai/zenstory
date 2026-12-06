@@ -6,6 +6,7 @@ import { ApiError } from '../../../lib/apiClient';
 import type { Skill } from '../../../types';
 
 const mockListSkills = vi.fn();
+const mockGetSkill = vi.fn();
 const mockCreateSkill = vi.fn();
 const mockSelectSkill = vi.fn();
 const mockRemoveSkill = vi.fn();
@@ -30,7 +31,8 @@ vi.mock('../../../contexts/SkillTriggerContext', () => ({
 
 vi.mock('../../../lib/api', () => ({
   skillsApi: {
-    list: () => mockListSkills(),
+    list: (options?: unknown) => mockListSkills(options),
+    get: (id: string) => mockGetSkill(id),
     create: (payload: unknown) => mockCreateSkill(payload),
   },
 }));
@@ -287,5 +289,23 @@ describe('SkillsPane', () => {
     expect(await screen.findByText('短句对话')).toBeInTheDocument();
     expect(screen.queryByText('common:loading')).not.toBeInTheDocument();
     resolveInitial({ skills: sampleSkills });
+  });
+
+  it('requests summary skills with includeInstructions=false and fetches full instructions via skillsApi.get on demand', async () => {
+    const summarySkill: Skill = {
+      ...sampleSkills[0],
+      instructions: '',
+      instructions_hidden: false,
+    };
+    mockListSkills.mockResolvedValue({ skills: [summarySkill], total: 1 });
+    mockGetSkill.mockResolvedValue(sampleSkills[0]);
+
+    render(<SkillsPane />);
+    const skillBtn = await screen.findByRole('button', { name: 'Dialogue Polish' });
+    expect(mockListSkills).toHaveBeenCalledWith({ includeInstructions: false });
+
+    fireEvent.click(skillBtn);
+    expect(await screen.findByText('Make dialogue crisp.')).toBeInTheDocument();
+    expect(mockGetSkill).toHaveBeenCalledWith('skill-1');
   });
 });

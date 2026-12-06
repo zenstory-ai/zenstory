@@ -93,6 +93,7 @@ class FileEditEndEventData(BaseModel):
     new_length: int = Field(..., description="New content length in characters")
     new_content: str | None = Field(default=None, description="Full content after edits (for diff review)")
     original_content: str | None = Field(default=None, description="Content before edits (for diff review)")
+    content_changed: bool | None = Field(default=None, description="Whether file content actually changed")
     file_type: str | None = Field(default=None, description="Type of the edited file")
     title: str | None = Field(default=None, description="Title of the edited file")
     # 批量编辑可以部分失败（continue_on_error）。只报 edits_applied 会让前端把
@@ -195,6 +196,7 @@ def done_event(
     written_files: list[dict[str, Any]] | None = None,
     unwritten_files: list[dict[str, Any]] | None = None,
     unconsumed_steering: list[dict[str, str]] | None = None,
+    created_at: str | None = None,
 ) -> StreamEvent:
     """Create a done event.
 
@@ -207,6 +209,8 @@ def done_event(
         "session_id": session_id,
     }
     # 只有提供这些可选回执时才带字段，其余 done 帧保持原样。
+    if created_at is not None:
+        data["created_at"] = created_at
     if stop_reason is not None:
         data["stop_reason"] = stop_reason
     if charged is not None:
@@ -343,6 +347,7 @@ def file_edit_end_event(
     new_length: int,
     new_content: str | None = None,
     original_content: str | None = None,
+    content_changed: bool | None = None,
     file_type: str | None = None,
     title: str | None = None,
     failed_count: int = 0,
@@ -359,6 +364,7 @@ def file_edit_end_event(
             new_length=new_length,
             new_content=new_content,
             original_content=original_content,
+            content_changed=content_changed,
             file_type=file_type,
             title=title,
             failed_count=max(0, failed_count),

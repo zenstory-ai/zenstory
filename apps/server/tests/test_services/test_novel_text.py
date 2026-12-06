@@ -399,3 +399,35 @@ def test_truncate_novel_text_does_not_subsplit_oversized_chapters_for_free_trial
     paid = split_novel_text(text)
     assert len(paid) > 2
     assert all(len(c["content"]) <= MAX_CHAPTER_CHARACTERS for c in paid)
+
+
+@pytest.mark.unit
+def test_importing_novel_text_defers_chardet_and_cn2an():
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    server_root = Path(__file__).resolve().parents[2]
+    script = """
+import sys
+import services.material.novel_text as nt
+assert "chardet" not in sys.modules, "chardet must be lazy-imported"
+assert "cn2an" not in sys.modules, "cn2an must be lazy-imported"
+assert nt.chinese_num_to_int("42") == 42
+assert "cn2an" not in sys.modules
+assert nt.decode_novel_bytes(b"\\xef\\xbb\\xbfhello") == ("hello", "utf-8-sig")
+assert "chardet" not in sys.modules
+assert nt.chinese_num_to_int("十二") == 12
+assert "cn2an" in sys.modules
+text, enc = nt.decode_novel_bytes("第一章 开端\\n".encode("gbk"))
+assert "第一章" in text and enc
+assert "chardet" in sys.modules
+"""
+    proc = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=str(server_root),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"stderr: {proc.stderr}\nstdout: {proc.stdout}"

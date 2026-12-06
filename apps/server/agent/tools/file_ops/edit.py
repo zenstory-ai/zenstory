@@ -2005,6 +2005,7 @@ class FileEditor:
             "title": file.title,
             "file_type": file.file_type,
             "mutation_applied": content_changed or title_changed,
+            "title_changed": title_changed,
             "previous_length": len(old_content),
             "previous_word_count": count_words(old_content),
             "new_length": len(content),

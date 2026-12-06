@@ -257,6 +257,7 @@ export interface RemovedPlaceholderFile {
  */
 export interface StreamDoneData {
   assistant_message_id?: string;
+  created_at?: string;
   session_id?: string;
   file_mutated?: boolean;
   stop_reason?: string;
@@ -725,6 +726,7 @@ export function streamAgentRequest(
               edits_applied: number;
               new_content?: string;
               original_content?: string;
+              content_changed?: boolean;
               file_type?: string;
               title?: string;
               failed_count?: number;
@@ -744,6 +746,9 @@ export function streamAgentRequest(
                 partialSuccess: Boolean(data.partial_success),
                 allFailed: Boolean(data.all_failed),
                 warnings: Array.isArray(data.warnings) ? data.warnings : [],
+                ...(typeof data.content_changed === "boolean"
+                  ? { contentChanged: data.content_changed }
+                  : {}),
               },
             );
             break;

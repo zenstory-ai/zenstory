@@ -68,30 +68,12 @@ export function useConflictReviewSession({
 }: UseConflictReviewSessionOptions) {
   const conflictReviewRef = useRef<ConflictReview | null>(null);
 
-  // Pre-warm lazy diff-match-patch / rebaseLocalEdits after idle so initial
-  // ProjectEditor boot never downloads utils-vendor on the critical path, while
-  // 409 conflict reviews open synchronously once warmed.
-  useEffect(() => {
-    if (getCachedRebaseLocalEditsModule()) return;
-    if (typeof window !== "undefined" && typeof window.requestIdleCallback === "function") {
-      const id = window.requestIdleCallback(() => {
-        void loadRebaseLocalEditsModule().catch(() => {});
-      }, { timeout: 5000 });
-      return () => {
-        if (typeof window.cancelIdleCallback === "function") {
-          window.cancelIdleCallback(id);
-        }
-      };
-    }
-    void loadRebaseLocalEditsModule().catch(() => {});
-  }, []);
-
   /**
    * Open the comparison for "the author has unsaved text written on an older
    * copy (`base`) and the server now holds a newer one".
    *
-   * Returns synchronously when `rebaseLocalEdits` is already warmed (the common
-   * case after idle) and falls back to loading the lazy chunk on demand.
+   * Loads the lazy `diff-match-patch` / `rebaseLocalEdits` chunk strictly on
+   * demand when a conflict actually occurs, returning synchronously once cached.
    */
   const openConflictReview = useCallback(
     (

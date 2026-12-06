@@ -1,8 +1,7 @@
 import { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import type { KeyboardEvent, RefObject } from "react";
 import { MAX_SELECTED_SKILLS, type SelectedSkill } from "../../contexts/SkillTriggerContext";
-import { skillsApi } from "../../lib/api";
-import { logger } from "../../lib/logger";
+import { useActiveSkillsSummaryQuery } from "../../hooks/useSkillsQuery";
 import type { Skill } from "../../types";
 
 interface UseSlashSkillMenuOptions {
@@ -21,27 +20,24 @@ export function useSlashSkillMenu({
   textareaRef,
 }: UseSlashSkillMenuOptions) {
   const [showSkillMenu, setShowSkillMenu] = useState(false);
-  const [skills, setSkills] = useState<Skill[]>([]);
   const [skillSearchQuery, setSkillSearchQuery] = useState("");
   const [selectedSkillIndex, setSelectedSkillIndex] = useState(0);
-  const [isLoadingSkills, setIsLoadingSkills] = useState(false);
-  const [skillsLoadFailed, setSkillsLoadFailed] = useState(false);
   const skillMenuRef = useRef<HTMLDivElement>(null);
 
+  const {
+    activeSkills: skills,
+    data: skillsData,
+    isLoading: isLoadingSkills,
+    isError: skillsQueryError,
+    refetch,
+  } = useActiveSkillsSummaryQuery({ enabled: showSkillMenu });
+
+  const skillsLoadFailed = skillsQueryError && !skillsData;
+
   const loadSkills = useCallback(async () => {
-    if (skills.length > 0) return;
-    setIsLoadingSkills(true);
-    setSkillsLoadFailed(false);
-    try {
-      const response = await skillsApi.list();
-      setSkills(response.skills.filter((s) => s.is_active));
-    } catch (error) {
-      logger.error("Failed to load skills:", error);
-      setSkillsLoadFailed(true);
-    } finally {
-      setIsLoadingSkills(false);
-    }
-  }, [skills.length]);
+    if (skillsData && !skillsQueryError) return;
+    await refetch();
+  }, [refetch, skillsData, skillsQueryError]);
 
   const filteredSkills = useMemo(() => {
     if (!skillSearchQuery) return skills;
@@ -104,13 +100,15 @@ export function useSlashSkillMenu({
         setSelectedSkillIndex(0);
         if (!showSkillMenu) {
           setShowSkillMenu(true);
-          void loadSkills();
+          if (skillsLoadFailed) {
+            void refetch();
+          }
         }
       } else if (showSkillMenu) {
         closeSkillMenu();
       }
     },
-    [closeSkillMenu, loadSkills, showSkillMenu]
+    [closeSkillMenu, refetch, showSkillMenu, skillsLoadFailed]
   );
 
   const handleSkillMenuKeyDown = useCallback(

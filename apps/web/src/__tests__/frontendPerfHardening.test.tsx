@@ -152,6 +152,39 @@ describe("frontend perf & Tier B audit hardening regressions", () => {
     expect(result.current.conflictReviewRef.current).toBeNull();
   });
 
+  it("does not idle pre-warm diff-match-patch on mount; loads strictly when a conflict occurs", async () => {
+    vi.spyOn(diffReviewLoader, "getCachedRebaseLocalEditsModule").mockReturnValue(null);
+    const loadSpy = vi.spyOn(diffReviewLoader, "loadRebaseLocalEditsModule").mockResolvedValue({
+      rebaseLocalEdits: () => ({
+        merged: "merged",
+        proposal: "merged",
+        conflictEditIds: [],
+      }),
+    });
+    const idleSpy = vi.fn();
+    vi.stubGlobal("requestIdleCallback", idleSpy);
+
+    const currentReviewRef = { current: null };
+    const { result } = renderHook(() =>
+      useConflictReviewSession({
+        currentReviewRef,
+        enterDiffReview: vi.fn(),
+        acceptEdit: vi.fn(),
+        rejectEdit: vi.fn(),
+        resetEdit: vi.fn(),
+        acceptAllEdits: vi.fn(),
+        rejectAllEdits: vi.fn(),
+        exitDiffReview: vi.fn(),
+      }),
+    );
+
+    expect(idleSpy).not.toHaveBeenCalled();
+    expect(loadSpy).not.toHaveBeenCalled();
+
+    await result.current.openConflictReview("file-a", "base", "server", "local");
+    expect(loadSpy).toHaveBeenCalledTimes(1);
+  });
+
   it("ProjectProgressLine only requests dashboard namespace (never lazy editor namespace)", () => {
     render(
       <ProjectProgressLine

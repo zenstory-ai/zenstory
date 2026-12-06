@@ -7,6 +7,7 @@
  * the chips, and at most 3 skills can be selected.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MessageInput } from '../MessageInput'
@@ -214,5 +215,32 @@ describe('Skill selection flow', () => {
     await user.type(screen.getByTestId('chat-input'), '继续')
     await user.click(screen.getByTestId('send-button'))
     expect(onSend).toHaveBeenCalledWith('继续', ['s1', 's2', 's3'])
+  })
+
+  it('shares the React Query skills summary cache between SkillsPane and MessageInput slash menu', async () => {
+    const user = userEvent.setup({ delay: null })
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <SkillTriggerProvider>
+          <SkillsPane />
+          <MessageInput onSend={vi.fn()} />
+        </SkillTriggerProvider>
+      </QueryClientProvider>,
+    )
+
+    await screen.findByText('节奏控制')
+    expect(skillsApi.list).toHaveBeenCalledTimes(1)
+    expect(skillsApi.list).toHaveBeenCalledWith({ includeInstructions: false })
+
+    // Typing `/` opens useSlashSkillMenu which reads the shared React Query cache with zero extra fetch
+    await user.type(screen.getByTestId('chat-input'), '/')
+    await waitFor(() => {
+      expect(screen.getAllByRole('button', { name: /节奏控制/ }).length).toBeGreaterThanOrEqual(3)
+    })
+    expect(skillsApi.list).toHaveBeenCalledTimes(1)
   })
 })

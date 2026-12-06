@@ -7,6 +7,11 @@ import { ApiError } from "../../lib/apiClient";
 import { toast } from "../../lib/toast";
 import { SKILL_FIELD_LIMITS } from "../../config/skills";
 import { getUpgradePromptDefinition } from "../../config/upgradeExperience";
+import {
+  skillsQueryKeys,
+  useActiveSkillsSummaryQuery,
+  useSkillDetailQuery,
+} from "../../hooks/useSkillsQuery";
 import { useIsMobile } from "../../hooks/useMediaQuery";
 import type { CreateSkillRequest, Skill } from "../../types";
 import { LazyMarkdown } from "../LazyMarkdown";
@@ -68,11 +73,38 @@ export const SkillsPane: React.FC = () => {
   );
   const selectionFull = selectedSkills.length >= MAX_SELECTED_SKILLS;
 
-  // Skills state
-  const [skills, setSkills] = useState<Skill[]>([]);
+  // Shared React Query summary cache (`include_instructions=false`)
+  const {
+    activeSkills: skills,
+    data: skillsData,
+    isLoading: skillsQueryLoading,
+    isError: skillsQueryError,
+    refetch: refetchSkills,
+    queryClient,
+  } = useActiveSkillsSummaryQuery({ enabled: true });
+
   const [selectedSkill, setSelectedSkill] = useState<Skill | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const loading = skillsQueryLoading && !skillsData;
+  const loadFailed = skillsQueryError && !skillsData;
+
+  const needsFullInstructions = Boolean(
+    selectedSkill && !selectedSkill.instructions_hidden && !selectedSkill.instructions,
+  );
+  const {
+    data: fullSkillDetail,
+    isLoading: loadingFullInstructions,
+    isError: fullInstructionsError,
+    refetch: refetchFullInstructions,
+  } = useSkillDetailQuery({
+    skillId: selectedSkill?.id ?? null,
+    enabled: needsFullInstructions,
+  });
+
+  const resolvedSelectedInstructions = useMemo(() => {
+    if (!selectedSkill) return "";
+    if (selectedSkill.instructions) return selectedSkill.instructions;
+    return fullSkillDetail?.instructions ?? "";
+  }, [fullSkillDetail, selectedSkill]);
 
   // Quick-create skill modal state
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -81,7 +113,6 @@ export const SkillsPane: React.FC = () => {
   const [showSkillCreateUpgradeModal, setShowSkillCreateUpgradeModal] = useState(false);
 
   const mountedRef = useRef(true);
-  const loadRequestRef = useRef(0);
   const creatingSkillRef = useRef(false);
 
   useEffect(() => {
@@ -91,34 +122,9 @@ export const SkillsPane: React.FC = () => {
     };
   }, []);
 
-  const fetchSkills = useCallback(async (options?: { silent?: boolean }) => {
-    const requestId = ++loadRequestRef.current;
-    const silent = options?.silent ?? false;
-    try {
-      if (!silent) {
-        setLoading(true);
-        setLoadFailed(false);
-      }
-      const response = await skillsApi.list();
-      if (!mountedRef.current || requestId !== loadRequestRef.current) return;
-      setSkills((response.skills || []).filter((skill) => skill.is_active));
-      setLoadFailed(false);
-    } catch (error) {
-      logger.error("Failed to load skills:", error);
-      // A failed request is not an empty skill list.
-      if (!mountedRef.current || requestId !== loadRequestRef.current) return;
-      if (!silent) setLoadFailed(true);
-    } finally {
-      if (mountedRef.current && requestId === loadRequestRef.current) {
-        setLoading(false);
-      }
-    }
-  }, []);
-
-  // Load skills on mount
-  useEffect(() => {
-    void fetchSkills();
-  }, [fetchSkills]);
+  const handleRetryLoadSkills = useCallback(() => {
+    void refetchSkills();
+  }, [refetchSkills]);
 
   // Handle skill click - show detail modal
   const handleSkillClick = useCallback((skill: Skill) => {
@@ -186,13 +192,23 @@ export const SkillsPane: React.FC = () => {
       };
       const created = await skillsApi.create(createData);
       if (!mountedRef.current) return;
+      await queryClient.cancelQueries({ queryKey: skillsQueryKeys.list(true) });
       if (created && created.is_active) {
-        setSkills((prev) =>
-          prev.some((skill) => skill.id === created.id) ? prev : [...prev, created],
+        queryClient.setQueryData<{ skills: Skill[]; total: number }>(
+          skillsQueryKeys.list(true),
+          (prev) => {
+            const existing = prev?.skills ?? [];
+            if (existing.some((skill) => skill.id === created.id)) {
+              return prev ?? { skills: existing, total: existing.length };
+            }
+            const next = [...existing, created];
+            return { skills: next, total: next.length };
+          },
         );
-        setLoadFailed(false);
       }
-      await fetchSkills({ silent: true });
+      await queryClient
+        .invalidateQueries({ queryKey: skillsQueryKeys.all() })
+        .catch(() => {});
       if (!mountedRef.current) return;
       setIsCreateModalOpen(false);
       setCreateFormData(emptySkillForm);
@@ -219,7 +235,7 @@ export const SkillsPane: React.FC = () => {
       creatingSkillRef.current = false;
       if (mountedRef.current) setCreatingSkill(false);
     }
-  }, [createFormData, creatingSkill, fetchSkills, skillCreateUpgradePrompt.surface, t]);
+  }, [createFormData, creatingSkill, queryClient, skillCreateUpgradePrompt.surface, t]);
 
   return (
     <div className="w-full h-full text-sm overflow-auto p-2">
@@ -265,7 +281,7 @@ export const SkillsPane: React.FC = () => {
             size="sm"
             variant="secondary"
             className="mt-2 max-md:min-h-11"
-            onClick={() => void fetchSkills()}
+            onClick={handleRetryLoadSkills}
           >
             {t('common:retry')}
           </Button>
@@ -435,9 +451,27 @@ export const SkillsPane: React.FC = () => {
                 {t('editor:fileTree.skillInstructions')}
               </h4>
               <div className="markdown-content p-3 bg-[hsl(var(--bg-tertiary))] rounded text-sm text-[hsl(var(--text-primary))]">
-                <LazyMarkdown>
-                  {selectedSkill.instructions}
-                </LazyMarkdown>
+                {needsFullInstructions && loadingFullInstructions && !resolvedSelectedInstructions ? (
+                  <p className="text-xs italic text-[hsl(var(--text-secondary))]">
+                    {t('common:loading')}
+                  </p>
+                ) : needsFullInstructions && fullInstructionsError && !resolvedSelectedInstructions ? (
+                  <div className="text-xs">
+                    <p className="text-[hsl(var(--error-text))]">{t('common:error')}</p>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      className="mt-2"
+                      onClick={() => void refetchFullInstructions()}
+                    >
+                      {t('common:retry')}
+                    </Button>
+                  </div>
+                ) : (
+                  <LazyMarkdown>
+                    {resolvedSelectedInstructions}
+                  </LazyMarkdown>
+                )}
               </div>
             </div>
           )}

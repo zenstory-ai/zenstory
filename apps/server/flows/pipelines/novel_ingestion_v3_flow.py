@@ -254,8 +254,9 @@ def _run_novel_ingestion(
 
     persisted_chapter_ids: list[int] | None = None
     if novel_id is not None:
-        from models.material_models import Novel
-        from services.material.chapters_service import ChaptersService
+        from sqlmodel import func, select
+
+        from models.material_models import Chapter, Novel
 
         with get_prefect_db_session() as session:
             existing_novel = session.get(Novel, novel_id)
@@ -266,16 +267,19 @@ def _run_novel_ingestion(
             if existing_novel.deleted_at is not None:
                 raise ValueError(f"小说已删除: novel_id={novel_id}")
 
-            persisted_chapters = ChaptersService().list_by_novel_ordered(
-                session, novel_id
-            )
-            if persisted_chapters and all(
-                chapter.original_content for chapter in persisted_chapters
-            ):
+            persisted_rows = session.exec(
+                select(
+                    Chapter.id,
+                    func.coalesce(func.length(Chapter.original_content), 0) > 0,
+                )
+                .where(Chapter.novel_id == novel_id)
+                .order_by(Chapter.chapter_number)
+            ).all()
+            if persisted_rows and all(has_content for _, has_content in persisted_rows):
                 persisted_chapter_ids = [
-                    chapter.id
-                    for chapter in persisted_chapters
-                    if chapter.id is not None
+                    chapter_id
+                    for chapter_id, _ in persisted_rows
+                    if chapter_id is not None
                 ]
 
     local_file_path: str | None = None
@@ -417,6 +421,10 @@ def _run_novel_ingestion(
             chapter_ids = stage0_result["chapter_ids"]
             checkpoint_manager = stage0_result["checkpoint_manager"]
             job_id = stage0_result["job_id"]
+
+        # Release the full decoded novel text once chapters are persisted so
+        # 2-10 MB strings are not pinned in worker RAM across Stage 1 & 2 LLM runs.
+        decoded_text = None
 
         # 确保novel_id不为None
         if novel_id is None:
@@ -659,6 +667,7 @@ def _execute_stage0(
         if novel_text is not None
         else parse_novel_chapters(file_path, encoding)
     )
+    novel_text = None
     chapters_data = parse_result["chapters"]
     inferred_title = parse_result["novel_title"]
 
@@ -865,7 +874,7 @@ def _enforce_trial_scope(job_id: int | None, chapter_ids: list[int]) -> None:
     """Before any model call: a trial job must hold valid limits and stay within them."""
     if job_id is None:
         return
-    from sqlmodel import select
+    from sqlmodel import func, select
 
     from config.material_settings import validated_trial_limits
     from models.material_models import Chapter, IngestionJob
@@ -877,13 +886,22 @@ def _enforce_trial_scope(job_id: int | None, chapter_ids: list[int]) -> None:
             return
         billing = IngestionJobsService.get_billing(job)
         limits = validated_trial_limits(billing.get("chapter_limit"), billing.get("character_limit"))
-        contents = session.exec(
-            select(Chapter.original_content).where(Chapter.id.in_(chapter_ids))
-        ).all()
+        total_characters = 0
+        if chapter_ids:
+            total_characters = int(
+                session.exec(
+                    select(
+                        func.coalesce(
+                            func.sum(func.coalesce(func.length(Chapter.original_content), 0)),
+                            0,
+                        )
+                    ).where(Chapter.id.in_(chapter_ids))
+                ).one()
+            )
     if (
         limits is None
         or len(chapter_ids) > limits.max_chapters
-        or sum(len(content or "") for content in contents) > limits.max_characters
+        or total_characters > limits.max_characters
     ):
         raise MaterialPipelineError(
             ErrorCode.MATERIAL_TRIAL_LIMIT_INVALID, "trial job outside its recorded limits"
