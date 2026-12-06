@@ -1,8 +1,19 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import type { FileTreeNode } from '../types';
+import { getLocaleCode } from "../lib/i18n-helpers";
 import { logger } from "../lib/logger";
 
+let cachedCollatorLocale: string | undefined;
 let compareTitles: Intl.Collator['compare'] | undefined;
+
+function getTitleComparator(): Intl.Collator['compare'] {
+  const locale = getLocaleCode();
+  if (!compareTitles || cachedCollatorLocale !== locale) {
+    cachedCollatorLocale = locale;
+    compareTitles = new Intl.Collator(locale).compare;
+  }
+  return compareTitles;
+}
 
 /**
  * Search result item with parent path information
@@ -180,12 +191,12 @@ export function useFileSearch({
       }
 
       // Sort by score (descending), then by title (ascending) for consistent ordering
+      const compare = getTitleComparator();
       searchResults.sort((a, b) => {
         if (b.score !== a.score) {
           return b.score - a.score;
         }
-        compareTitles ??= new Intl.Collator('zh-CN').compare;
-        return compareTitles(a.title, b.title);
+        return compare(a.title, b.title);
       });
 
       // Limit results

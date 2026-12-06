@@ -7,7 +7,7 @@
   "userSkills": "Kỹ năng tùy chỉnh",
   "addedSkills": "Kỹ năng đã thêm",
   "noUserSkills": "Chưa có kỹ năng tùy chỉnh nào",
-  "noUserSkillsHint": "Lưu lại các quy tắc viết bạn hay dùng thành kỹ năng — như \"kết mỗi chương bằng một điểm treo\" hoặc \"giữ lời thoại ngắn gọn\" — để AI tự tuân theo khi phù hợp.",
+  "noUserSkillsHint": "Lưu lại các quy tắc viết bạn hay dùng thành kỹ năng — như \"kết mỗi chương bằng một móc câu\" hoặc \"giữ lời thoại ngắn gọn\" — để AI tự tuân theo khi phù hợp.",
   "noAddedSkills": "Chưa thêm kỹ năng nào",
   "createFirst": "Tạo kỹ năng đầu tiên",
   "browsePublic": "Khám phá kỹ năng cộng đồng",
@@ -54,7 +54,7 @@
   },
   "form": {
     "name": "Tên kỹ năng",
-    "namePlaceholder": "VD: Điểm treo cuối chương",
+    "namePlaceholder": "VD: Móc câu cuối chương",
     "description": "Mô tả",
     "descriptionPlaceholder": "Công dụng và bối cảnh áp dụng. AI sẽ đọc mục này để quyết định khi nào dùng kỹ năng",
     "triggers": "Thẻ",
@@ -149,5 +149,5 @@
     "categoriesLoadFailed": "Không thể tải danh mục"
   },
   "noDiscoverableSkills": "Chưa có kỹ năng nào để khám phá",
-  "noDiscoverableSkillsHint": "Kỹ năng là các quy tắc viết bạn giao cho AI, chẳng hạn \"kết mỗi chương bằng một điểm treo\", \"giữ lời thoại gọn gàng\" hoặc \"miêu tả cảnh chiến đấu bằng hành động thay vì suy nghĩ\". Lưu những quy tắc hay dùng thành kỹ năng để AI tự áp dụng khi phù hợp."
+  "noDiscoverableSkillsHint": "Kỹ năng là các quy tắc viết bạn giao cho AI, chẳng hạn \"kết mỗi chương bằng một móc câu\", \"giữ lời thoại gọn gàng\" hoặc \"miêu tả cảnh chiến đấu bằng hành động thay vì suy nghĩ\". Lưu những quy tắc hay dùng thành kỹ năng để AI tự áp dụng khi phù hợp."
 }

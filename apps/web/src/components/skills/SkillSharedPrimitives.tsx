@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { CheckSquare, Download, Square } from "../icons";
 import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
+import { getLocaleCode } from "../../lib/i18n-helpers";
 import type { SkillShareStatus } from "../../types";
 
 export function SkillListError({ onRetry }: { onRetry: () => void }) {
@@ -81,7 +82,7 @@ export function CharCount({ value, max, inline }: { value: string; max: number; 
         nearLimit ? "text-[hsl(var(--warning-text))]" : "text-[hsl(var(--text-tertiary))]"
       }`}
     >
-      {value.length.toLocaleString()} / {max.toLocaleString()}
+      {value.length.toLocaleString(getLocaleCode())} / {max.toLocaleString(getLocaleCode())}
     </p>
   );
 }

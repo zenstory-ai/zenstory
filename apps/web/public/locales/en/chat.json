@@ -63,7 +63,7 @@
     "creatingSession": "Creating new chat",
     "newSessionFailed": "Couldn't create a new chat. Please try again.",
     "sessionRecoveryFailed": "Couldn't load this chat. Please try again.",
-    "readWrittenFiles": "Read it",
+    "readWrittenFiles": "Open saved file",
     "openWrittenFile": "Open “{{title}}”",
     "loadEarlierMessages": "Load earlier messages",
     "loadingEarlierMessages": "Loading earlier messages…"
@@ -105,7 +105,8 @@
       "Design a character bio for this role",
       "Start writing Chapter 1"
     ],
-    "tooLong": "This message has {{count}} characters, over the {{max}} limit. Shorten it, or attach long reference material as a file."
+    "tooLong": "This message has {{count}} characters, over the {{max}} limit. Shorten it, or attach long reference material as a file.",
+    "tooLong_one": "This message has {{count}} character, over the {{max}} limit. Shorten it, or attach long reference material as a file."
   },
   "actions": {
     "confirm": "Confirm",
@@ -118,6 +119,7 @@
     "writing": "Creating…",
     "assembling": "Gathering relevant notes…",
     "completed": "Completed {{count}} operations",
+    "completed_one": "Completed {{count}} operation",
     "currentFile": "Current file ID: {{id}}",
     "fileType": "File type: {{type}}",
     "selectedText": "Selected text:",
@@ -151,7 +153,7 @@
     "timeLimitSummary": "This step ran long and completed work is saved; if part of your request is still unfinished above, click \"Keep going\".",
     "timeLimitSummaryNoWrites": "This step ran long and no files were written this round; click \"Keep going\" or \"Split into steps\" to continue.",
     "unexecutedToolText": "A step did not run",
-    "unexecutedToolTextSummary": "Part of the reply only wrote an action out as text; it did not actually run, so no file was created or changed by it. Saved work is listed in the receipt; ask again if you still need that step.",
+    "unexecutedToolTextSummary": "Part of the reply only wrote an action out as text; it did not actually run, so no file was created or changed by it. Saved work is listed in the summary above; ask again if you still need that step.",
     "emptyFileUnfinished": "This round is unfinished",
     "emptyFileUnresolved": "\"{{titles}}\" has no text yet and could not be removed automatically. Click \"Keep going\" to write it, or delete it yourself.",
     "emptyFileRolledBack": "\"{{titles}}\" never got its text, so the empty file was removed. Click \"Keep going\" to write it again.",
@@ -336,7 +338,7 @@
       "invalidReadRange": "The requested read range was invalid, so the content could not be read.",
       "skillNotFound": "The requested active skill could not be found.",
       "skillResourceNotFound": "The requested reference file could not be found in that skill.",
-      "skillLimitExceeded": "The limit for loaded skills in this turn has been reached.",
+      "skillLimitExceeded": "The limit for loaded skills in this round has been reached.",
       "permissionDenied": "You don't have permission to modify this file; nothing was changed.",
       "sourceTextNotInMessage": "The referenced text did not match your message verbatim, so no file was created.",
       "invalidSourceText": "The referenced text parameters were invalid, so no file was created.",
@@ -348,9 +350,9 @@
       "chapterBodyRequiresWriteChapter": "Chapter text must be written through the chapter-writing flow, so the file was not changed.",
       "invalidToolInputJson": "The parameters for this step were malformed, so it did not run and no files were changed.",
       "pendingFileBody": "Another newly created file is still waiting for its text, so this step did not run.",
-      "chapterWrittenThisTurn": "This chapter was just written in this turn, so it was not rewritten again.",
+      "chapterWrittenThisTurn": "This chapter was just written in this round, so it was not rewritten again.",
       "wallClockWrapUp": "This round is wrapping up, so this step was deferred.",
-      "editRepeatLimit": "This file reached the per-turn edit limit, so repeated micro-edits were paused.",
+      "editRepeatLimit": "This file reached the per-round edit limit, so repeated micro-edits were paused.",
       "projectFieldTooLong": "Project details exceeded the character limit and were not saved.",
       "generic": "This step did not complete; the file was not changed."
     },

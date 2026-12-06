@@ -20,7 +20,7 @@
   "quotaExhausted": "You've used all {{limit}} breakdowns this month (resets {{resetAt}}). You can still browse and reference finished results.",
   "quotaResetFallback": "on the 1st of next month",
   "paidSubtitle": "Upload reference novels and use their characters, worldbuilding, and chapter summaries in your writing",
-  "teaserSubtitle": "The Materials Library is a Pro feature: break reference novels into chapter summaries, characters and settings to use while you write.",
+  "teaserSubtitle": "The Materials Library is a Pro feature: break down reference novels into chapter summaries, characters, and settings to use while you write.",
   "statusLoadError": "We couldn't check your Pro status. Please retry.",
   "upload": "Upload Novel",
   "viewMaterialDetail": "View material details",
@@ -34,7 +34,7 @@
   "uploadError": "Upload failed, please try again",
   "status": {
     "pending": "Queued",
-    "processing": "Decomposing",
+    "processing": "Breaking down",
     "completed": "Completed",
     "completed_with_errors": "Partly completed",
     "failed": "Failed"
@@ -48,7 +48,7 @@
     "titleLabel": "Novel title",
     "titlePlaceholder": "Leave blank to use the file name",
     "uploading": "Uploading…",
-    "upload": "Upload and decompose",
+    "upload": "Upload and break down",
     "selectFileFirst": "Select a .txt file first",
     "errors": {
       "invalidType": "Only .txt files are supported",
@@ -61,7 +61,7 @@
   },
   "deleteConfirm": {
     "title": "Delete Material",
-    "message": "This novel and everything decomposed from it will be deleted and can't be recovered. Files you've added to projects are kept."
+    "message": "This novel and everything extracted from it will be deleted and can't be recovered. Files you've added to projects are kept."
   },
   "detail": {
     "contents": "Contents",
@@ -90,7 +90,7 @@
     "emptyFolder": "No content",
     "noSearchResults": "No matching content",
     "failedBanner": "Breakdown failed",
-    "partialBanner": "Some content wasn't decomposed",
+    "partialBanner": "Some content wasn't broken down",
     "chapters": "Chapters",
     "chapter": "Chapter {{number}}",
     "chapterRange": "Chapter {{range}}",

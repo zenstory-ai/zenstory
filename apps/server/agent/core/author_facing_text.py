@@ -60,9 +60,9 @@ def format_localized_titles(
     if lang in ("zh", "zh-TW"):
         named = "、".join(f"《{t}》" for t in shown)
     elif lang == "ja":
-        named = "、".join(f"『{t}』" for t in shown)
+        named = "、".join(f"「{t}」" for t in shown)
     elif lang == "ko":
-        named = ", ".join(f"《{t}》" for t in shown)
+        named = ", ".join(f"‘{t}’" for t in shown)
     else:
         named = ", ".join(f'"{t}"' for t in shown)
     if extra > 0:
@@ -80,7 +80,7 @@ _REWRITE_NOT_SAVED_BY_LANG: dict[str, str] = {
     "pt": "Esta reescrita não foi salva. O texto original permanece inalterado.",
     "es": "Esta reescritura no se guardó. El texto original permanece sin cambios.",
     "ja": "この書き直しは保存されませんでした。元の本文は変更されていません。",
-    "ko": "이번 개고는 저장되지 않았습니다. 원문은 그대로 유지됩니다.",
+    "ko": "이번 다시 쓰기는 저장되지 않았어요. 원문은 그대로 유지돼요.",
     "vi": "Bản viết lại này chưa được lưu. Nội dung gốc vẫn giữ nguyên.",
 }
 
@@ -92,7 +92,7 @@ def rewrite_not_saved_notice(language_or_english: str | bool | None) -> str:
 
 _CHAPTER_REWRITE_REFUSED_BY_LANG: dict[str, str] = {
     "zh": "这一章的整章替换没有保存，原文保持不变。这一轮先停在这里，确认这一章后再继续。",
-    "zh-TW": "這一章的整章替換沒有儲存，原文保持不變。這一輪先停在這裡，確認這一章後再繼續。",
+    "zh-TW": "這一章的整章取代沒有儲存，原文保持不變。這一輪先停在這裡，確認這一章後再繼續。",
     "en": (
         "This chapter rewrite was not saved. The original text is unchanged. "
         "Stopping here; check the chapter and continue when ready."
@@ -114,8 +114,8 @@ _CHAPTER_REWRITE_REFUSED_BY_LANG: dict[str, str] = {
         "いったんここで止めますので、章の内容をご確認のうえ続けてください。"
     ),
     "ko": (
-        "이 장의 전체 교체는 저장되지 않았습니다. 원문은 그대로 유지됩니다. "
-        "여기서 멈춥니다. 해당 장을 확인한 뒤 이어서 진행해 주세요."
+        "이 화의 전체 교체는 저장되지 않았어요. 원문은 그대로 유지돼요. "
+        "여기서 멈출게요. 해당 화를 확인한 뒤 이어서 진행해 주세요."
     ),
     "vi": (
         "Bản thay thế toàn bộ chương này chưa được lưu. Nội dung gốc vẫn giữ nguyên. "
@@ -134,43 +134,43 @@ _SELF_CHECK_SAVED_NAMED_MUTATED: dict[str, str] = {
     "zh-TW": "{named}正文已儲存。",
     "en": "{named} saved.",
     "id": "{named} telah disimpan.",
-    "pt": "{named} salvo.",
-    "es": "{named} guardado.",
+    "pt": "Alterações salvas em {named}.",
+    "es": "Cambios guardados en {named}.",
     "ja": "{named}の本文を保存しました。",
-    "ko": "{named} 본문이 저장되었습니다.",
+    "ko": "{named} 본문이 저장됐어요.",
     "vi": "Đã lưu {named}.",
 }
 _SELF_CHECK_SAVED_NAMED_CLEAN: dict[str, str] = {
     "zh": "{named}正文已保存，本次自查未对正文作修改。",
-    "zh-TW": "{named}正文已儲存，本次自查未對正文作修改。",
+    "zh-TW": "{named}正文已儲存，本次自我檢查未對正文作修改。",
     "en": "{named} saved; no further changes were made during the self-check.",
     "id": "{named} telah disimpan; tidak ada perubahan tambahan saat pemeriksaan mandiri.",
-    "pt": "{named} salvo; nenhuma alteração adicional foi feita na revisão automática.",
-    "es": "{named} guardado; no se hicieron cambios adicionales durante la autorrevisión.",
+    "pt": "Alterações salvas em {named}; nenhuma alteração adicional foi feita na revisão automática.",
+    "es": "Cambios guardados en {named}; no se hicieron cambios adicionales durante la autorrevisión.",
     "ja": "{named}の本文を保存しました。自己チェックによる追加修正はありませんでした。",
-    "ko": "{named} 본문이 저장되었으며, 자체 점검에서 추가 수정은 없었습니다.",
+    "ko": "{named} 본문이 저장됐어요. 자체 점검에서 추가 수정은 없었어요.",
     "vi": "Đã lưu {named}; không có chỉnh sửa bổ sung nào trong bước tự kiểm tra.",
 }
 _SELF_CHECK_SAVED_GENERIC_MUTATED: dict[str, str] = {
     "zh": "正文已保存。",
     "zh-TW": "正文已儲存。",
-    "en": "The written body is saved.",
-    "id": "Teks yang ditulis telah disimpan.",
-    "pt": "O texto escrito foi salvo.",
-    "es": "El texto escrito se ha guardado.",
+    "en": "Your draft has been saved.",
+    "id": "Naskah Anda telah disimpan.",
+    "pt": "O texto foi salvo.",
+    "es": "El texto se guardó.",
     "ja": "本文を保存しました。",
-    "ko": "작성한 본문이 저장되었습니다.",
+    "ko": "작성한 본문이 저장됐어요.",
     "vi": "Nội dung đã được lưu.",
 }
 _SELF_CHECK_SAVED_GENERIC_CLEAN: dict[str, str] = {
     "zh": "正文已保存，本次自查未对正文作修改。",
-    "zh-TW": "正文已儲存，本次自查未對正文作修改。",
-    "en": "The written body is saved; no further changes were made during the self-check.",
-    "id": "Teks yang ditulis telah disimpan; tidak ada perubahan tambahan saat pemeriksaan mandiri.",
-    "pt": "O texto escrito foi salvo; nenhuma alteração adicional foi feita na revisão automática.",
-    "es": "El texto escrito se ha guardado; no se hicieron cambios adicionales durante la autorrevisión.",
+    "zh-TW": "正文已儲存，本次自我檢查未對正文作修改。",
+    "en": "Your draft has been saved; no further changes were made during the self-check.",
+    "id": "Naskah Anda telah disimpan; tidak ada perubahan tambahan saat pemeriksaan mandiri.",
+    "pt": "O texto foi salvo; nenhuma alteração adicional foi feita na revisão automática.",
+    "es": "El texto se guardó; no se hicieron cambios adicionales durante la autorrevisión.",
     "ja": "本文を保存しました。自己チェックによる追加修正はありませんでした。",
-    "ko": "작성한 본문이 저장되었으며, 자체 점검에서 추가 수정은 없었습니다.",
+    "ko": "작성한 본문이 저장됐어요. 자체 점검에서 추가 수정은 없었어요.",
     "vi": "Nội dung đã được lưu; không có chỉnh sửa bổ sung nào trong bước tự kiểm tra.",
 }
 
@@ -195,11 +195,11 @@ _BODY_CUT_BY_LANG: dict[str, str] = {
     "zh": BODY_CUT_AT_OUTPUT_CAP_NOTICE,
     "zh-TW": "{titles}寫到了單次回覆的輸出上限，正文已儲存到中斷處。",
     "en": BODY_CUT_AT_OUTPUT_CAP_NOTICE_EN,
-    "id": "{titles} mencapai batas keluaran satu balasan; teks hingga titik itu telah disimpan.",
+    "id": "{titles} mencapai batas panjang satu balasan; teks hingga titik itu telah disimpan.",
     "pt": "{titles} atingiu o limite de saída de uma única resposta; o texto até esse ponto foi salvo.",
-    "es": "{titles} alcanzó el límite de salida de una sola respuesta; el texto hasta ese punto se ha guardado.",
+    "es": "{titles} alcanzó el límite de salida de una sola respuesta; el texto hasta ese punto se guardó.",
     "ja": "{titles}は1回の返信の出力上限に達しました。中断箇所までの本文は保存されています。",
-    "ko": "{titles}이(가) 단일 응답 출력 한도에 도달했습니다. 중단 지점까지의 본문은 저장되었습니다.",
+    "ko": "{titles} 작성 중 단일 응답 출력 한도에 도달했어요. 중단 지점까지의 본문은 저장됐어요.",
     "vi": "{titles} đã chạm giới hạn độ dài của một lượt trả lời; phần nội dung đến điểm dừng đã được lưu.",
 }
 
@@ -211,7 +211,7 @@ _THIS_CHAPTER_FALLBACK: dict[str, str] = {
     "pt": "Este capítulo",
     "es": "Este capítulo",
     "ja": "この章",
-    "ko": "이 장",
+    "ko": "이 화",
     "vi": "Chương này",
 }
 
@@ -230,22 +230,22 @@ _SAVED_FILES_EMPTY_REPLY_NAMED: dict[str, str] = {
     "zh": "已完成并保存{named}。",
     "zh-TW": "已完成並儲存{named}。",
     "en": "Saved {named}.",
-    "id": "Berhasil menyimpan {named}.",
-    "pt": "{named} salvo com sucesso.",
-    "es": "Se ha guardado {named}.",
+    "id": "{named} telah disimpan.",
+    "pt": "Alterações salvas em {named}.",
+    "es": "Cambios guardados en {named}.",
     "ja": "{named}を保存しました。",
-    "ko": "{named} 저장을 완료했습니다.",
+    "ko": "{named} 내용을 저장했어요.",
     "vi": "Đã lưu {named}.",
 }
 _SAVED_FILES_EMPTY_REPLY_GENERIC: dict[str, str] = {
     "zh": "本轮文件改动已保存。",
     "zh-TW": "本輪檔案改動已儲存。",
     "en": "Your changes have been saved.",
-    "id": "Perubahan berkas telah disimpan.",
+    "id": "Perubahan file telah disimpan.",
     "pt": "As alterações foram salvas.",
-    "es": "Los cambios se han guardado.",
+    "es": "Los cambios se guardaron.",
     "ja": "ファイルへの変更を保存しました。",
-    "ko": "파일 변경 사항을 저장했습니다.",
+    "ko": "파일 변경 사항을 저장했어요.",
     "vi": "Các thay đổi đã được lưu.",
 }
 
@@ -269,34 +269,34 @@ _COMPACTION_STATUS: dict[str, dict[str, str]] = {
         "zh": "正在压缩对话…",
         "zh-TW": "正在壓縮對話…",
         "en": "Compacting conversation…",
-        "id": "Memadatkan percakapan…",
+        "id": "Meringkas percakapan…",
         "pt": "Compactando a conversa…",
         "es": "Compactando la conversación…",
         "ja": "会話を圧縮しています…",
         "ko": "대화를 압축하는 중…",
-        "vi": "Đang nén hội thoại…",
+        "vi": "Đang cô đọng cuộc trò chuyện…",
     },
     "archived": {
         "zh": "已归档较早的只读上下文以释放空间，继续生成…",
-        "zh-TW": "已歸檔較早的唯讀上下文以釋放空間，繼續生成…",
+        "zh-TW": "已封存較早的唯讀相關資料以釋放空間，繼續生成…",
         "en": "Archived earlier read results to free context; continuing…",
         "id": "Hasil bacaan lama telah diarsipkan untuk mengosongkan konteks; melanjutkan…",
         "pt": "Resultados de leitura anteriores arquivados para liberar contexto; continuando…",
         "es": "Se archivaron lecturas anteriores para liberar contexto; continuando…",
         "ja": "コンテキスト確保のため過去の閲覧結果をアーカイブしました。生成を続けます…",
-        "ko": "컨텍스트 확보를 위해 이전 읽기 결과를 보관했습니다. 계속 생성합니다…",
+        "ko": "컨텍스트 확보를 위해 이전 읽기 결과를 보관했어요. 계속 생성할게요…",
         "vi": "Đã lưu trữ kết quả đọc cũ để giải phóng ngữ cảnh; đang tiếp tục…",
     },
     "skipped": {
         "zh": "未能压缩对话，按原样继续",
         "zh-TW": "未能壓縮對話，按原樣繼續",
         "en": "Couldn't compact the conversation; continuing as is",
-        "id": "Tidak dapat memadatkan percakapan; melanjutkan apa adanya",
+        "id": "Tidak dapat meringkas percakapan; melanjutkan apa adanya",
         "pt": "Não foi possível compactar a conversa; continuando como está",
         "es": "No se pudo compactar la conversación; continuando tal cual",
         "ja": "会話を圧縮できませんでした。そのまま続行します",
-        "ko": "대화를 압축하지 못했습니다. 그대로 계속합니다",
-        "vi": "Không thể nén hội thoại; tiếp tục như hiện tại",
+        "ko": "대화를 압축하지 못했어요. 그대로 이어서 진행할게요",
+        "vi": "Không thể cô đọng cuộc trò chuyện; tiếp tục như hiện tại",
     },
 }
 
@@ -327,47 +327,47 @@ def untitled_label(language_or_english: str | bool | None) -> str:
 
 _MEMORY_OVERFLOW_PRIOR_CHAT: dict[str, str] = {
     "zh": "\n\n（项目记忆字段超出字数上限，本次暂未更新项目记忆，原有内容保持不变。）",
-    "zh-TW": "\n\n（專案記憶欄位超出字數上限，本次暫未更新專案記憶，原有內容保持不變。）",
-    "en": "\n\n(Project memory fields exceeded the length limit and were not updated this round; existing project memory remains unchanged.)",
-    "id": "\n\n(Kolom memori proyek melebihi batas panjang dan tidak diperbarui pada giliran ini; memori proyek yang ada tetap tidak berubah.)",
-    "pt": "\n\n(Os campos de memória do projeto excederam o limite de tamanho e não foram atualizados nesta rodada; a memória existente permanece inalterada.)",
-    "es": "\n\n(Los campos de memoria del proyecto superaron el límite de longitud y no se actualizaron en esta ronda; la memoria existente permanece sin cambios.)",
-    "ja": "\n\n（プロジェクトメモリの項目が文字数上限を超えたため、今回は更新しませんでした。既存のメモリは変更されていません。）",
-    "ko": "\n\n(프로젝트 메모리 항목이 길이 제한을 초과하여 이번 턴에는 업데이트하지 않았습니다. 기존 프로젝트 메모리는 그대로 유지됩니다.)",
-    "vi": "\n\n(Các trường bộ nhớ dự án vượt quá giới hạn độ dài nên chưa được cập nhật trong lượt này; bộ nhớ dự án hiện có vẫn giữ nguyên.)",
+    "zh-TW": "\n\n（AI 記憶欄位超出字數上限，本次暫未更新 AI 記憶，原有內容保持不變。）",
+    "en": "\n\n(AI Memory exceeded the length limit and was not updated this round; existing AI Memory remains unchanged.)",
+    "id": "\n\n(Memori AI melebihi batas panjang dan tidak diperbarui pada putaran ini; Memori AI yang ada tetap tidak berubah.)",
+    "pt": "\n\n(A Memória da IA excedeu o limite de tamanho e não foi atualizada nesta rodada; a memória existente permanece inalterada.)",
+    "es": "\n\n(La Memoria de la IA superó el límite de longitud y no se actualizó en esta ronda; la memoria existente permanece sin cambios.)",
+    "ja": "\n\n（AIメモリの項目が文字数上限を超えたため、このターンでは更新しませんでした。既存のAIメモリは変更されていません。）",
+    "ko": "\n\n(AI 메모리 항목이 길이 제한을 초과해서 이번 턴에는 업데이트하지 않았어요. 기존 AI 메모리는 그대로 유지돼요.)",
+    "vi": "\n\n(Bộ nhớ AI vượt quá giới hạn độ dài nên chưa được cập nhật trong lượt này; Bộ nhớ AI hiện có vẫn giữ nguyên.)",
 }
 _MEMORY_OVERFLOW_SAVED_NAMED: dict[str, str] = {
     "zh": "{named}已保存；项目记忆字段超出字数上限，本次暂未更新项目记忆，其余已完成内容不受影响。",
-    "zh-TW": "{named}已儲存；專案記憶欄位超出字數上限，本次暫未更新專案記憶，其餘已完成內容不受影響。",
-    "en": "Saved {named}. Project memory fields exceeded the length limit and were not updated this round, while all saved files remain intact.",
-    "id": "Menyimpan {named}. Kolom memori proyek melebihi batas panjang dan tidak diperbarui pada giliran ini, sementara semua berkas yang tersimpan tetap aman.",
-    "pt": "{named} salvo. Os campos de memória do projeto excederam o limite de tamanho e não foram atualizados nesta rodada; todos os arquivos salvos permanecem intactos.",
-    "es": "Se guardó {named}. Los campos de memoria del proyecto superaron el límite de longitud y no se actualizaron en esta ronda; todos los archivos guardados permanecen intactos.",
-    "ja": "{named}を保存しました。プロジェクトメモリの項目が上限を超えたためメモリは更新しませんでしたが、保存済みのファイルはそのまま保たれています。",
-    "ko": "{named}을(를) 저장했습니다. 프로젝트 메모리 항목이 길이 제한을 초과해 이번 턴에는 업데이트하지 않았으며, 저장된 파일은 모두 안전하게 유지됩니다.",
-    "vi": "Đã lưu {named}. Các trường bộ nhớ dự án vượt quá giới hạn độ dài nên chưa được cập nhật trong lượt này; toàn bộ tệp đã lưu vẫn nguyên vẹn.",
+    "zh-TW": "{named}已儲存；AI 記憶欄位超出字數上限，本次暫未更新 AI 記憶，其餘已完成內容不受影響。",
+    "en": "Saved {named}. AI Memory exceeded the length limit and was not updated this round, while all saved files remain intact.",
+    "id": "{named} telah disimpan. Memori AI melebihi batas panjang dan tidak diperbarui pada putaran ini, sementara semua file yang tersimpan tetap aman.",
+    "pt": "Alterações salvas em {named}. A Memória da IA excedeu o limite de tamanho e não foi atualizada nesta rodada; todos os arquivos salvos permanecem intactos.",
+    "es": "Cambios guardados en {named}. La Memoria de la IA superó el límite de longitud y no se actualizó en esta ronda; todos los archivos guardados permanecen intactos.",
+    "ja": "{named}を保存しました。AIメモリの項目が上限を超えたためこのターンでは更新しませんでしたが、保存済みのファイルはそのまま保たれています。",
+    "ko": "{named} 내용을 저장했어요. AI 메모리 항목이 길이 제한을 초과해 이번 턴에는 업데이트하지 않았고, 저장된 파일은 모두 안전하게 유지돼요.",
+    "vi": "Đã lưu {named}. Bộ nhớ AI vượt quá giới hạn độ dài nên chưa được cập nhật trong lượt này; toàn bộ tệp đã lưu vẫn nguyên vẹn.",
 }
 _MEMORY_OVERFLOW_WRITE_OK: dict[str, str] = {
     "zh": "本轮已完成的文件改动已保存；项目记忆字段超出字数上限，本次暂未更新项目记忆，原有内容保持不变。",
-    "zh-TW": "本輪已完成的檔案改動已儲存；專案記憶欄位超出字數上限，本次暫未更新專案記憶，原有內容保持不變。",
-    "en": "Your file changes have been saved. Project memory fields exceeded the length limit and were not updated this round; existing project memory remains unchanged.",
-    "id": "Perubahan berkas Anda telah disimpan. Kolom memori proyek melebihi batas panjang dan tidak diperbarui pada giliran ini; memori proyek yang ada tetap tidak berubah.",
-    "pt": "As alterações nos arquivos foram salvas. Os campos de memória do projeto excederam o limite de tamanho e não foram atualizados nesta rodada; a memória existente permanece inalterada.",
-    "es": "Se guardaron los cambios de los archivos. Los campos de memoria del proyecto superaron el límite de longitud y no se actualizaron en esta ronda; la memoria existente permanece sin cambios.",
-    "ja": "ファイルへの変更を保存しました。プロジェクトメモリの項目が上限を超えたため今回は更新しませんでした。既存のメモリは変更されていません。",
-    "ko": "파일 변경 사항을 저장했습니다. 프로젝트 메모리 항목이 길이 제한을 초과해 이번 턴에는 업데이트하지 않았으며, 기존 프로젝트 메모리는 그대로 유지됩니다.",
-    "vi": "Các thay đổi tệp đã được lưu. Các trường bộ nhớ dự án vượt quá giới hạn độ dài nên chưa được cập nhật trong lượt này; bộ nhớ dự án hiện có vẫn giữ nguyên.",
+    "zh-TW": "本輪已完成的檔案改動已儲存；AI 記憶欄位超出字數上限，本次暫未更新 AI 記憶，原有內容保持不變。",
+    "en": "Your file changes have been saved. AI Memory exceeded the length limit and was not updated this round; existing AI Memory remains unchanged.",
+    "id": "Perubahan file Anda telah disimpan. Memori AI melebihi batas panjang dan tidak diperbarui pada putaran ini; Memori AI yang ada tetap tidak berubah.",
+    "pt": "As alterações nos arquivos foram salvas. A Memória da IA excedeu o limite de tamanho e não foi atualizada nesta rodada; a memória existente permanece inalterada.",
+    "es": "Se guardaron los cambios en los archivos. La Memoria de la IA superó el límite de longitud y no se actualizó en esta ronda; la memoria existente permanece sin cambios.",
+    "ja": "ファイルへの変更を保存しました。AIメモリの項目が上限を超えたためこのターンでは更新しませんでした。既存のAIメモリは変更されていません。",
+    "ko": "파일 변경 사항을 저장했어요. AI 메모리 항목이 길이 제한을 초과해 이번 턴에는 업데이트하지 않았고, 기존 AI 메모리는 그대로 유지돼요.",
+    "vi": "Các thay đổi tệp đã được lưu. Bộ nhớ AI vượt quá giới hạn độ dài nên chưa được cập nhật trong lượt này; Bộ nhớ AI hiện có vẫn giữ nguyên.",
 }
 _MEMORY_OVERFLOW_NO_WRITE: dict[str, str] = {
     "zh": "项目记忆字段超出字数上限，本次暂未更新项目记忆，原有内容保持不变。您可以在项目记忆面板中适当精简后再试。",
-    "zh-TW": "專案記憶欄位超出字數上限，本次暫未更新專案記憶，原有內容保持不變。您可以在專案記憶面板中適當精簡後再試。",
-    "en": "Project memory fields exceeded the length limit and were not updated this round; existing project memory remains unchanged. You can trim them in the AI Memory panel and try again.",
-    "id": "Kolom memori proyek melebihi batas panjang dan tidak diperbarui pada giliran ini; memori proyek yang ada tetap tidak berubah. Anda dapat meringkasnya di panel Memori AI lalu mencoba lagi.",
-    "pt": "Os campos de memória do projeto excederam o limite de tamanho e não foram atualizados nesta rodada; a memória existente permanece inalterada. Você pode resumi-los no painel Memória de IA e tentar novamente.",
-    "es": "Los campos de memoria del proyecto superaron el límite de longitud y no se actualizaron en esta ronda; la memoria existente permanece sin cambios. Puedes acortarlos en el panel Memoria de IA e intentarlo de nuevo.",
-    "ja": "プロジェクトメモリの項目が文字数上限を超えたため、今回は更新しませんでした。既存のメモリは変更されていません。AIメモリパネルで内容を整理してから再度お試しください。",
-    "ko": "프로젝트 메모리 항목이 길이 제한을 초과하여 이번 턴에는 업데이트하지 않았습니다. 기존 프로젝트 메모리는 그대로 유지됩니다. AI 메모리 패널에서 내용을 정리한 뒤 다시 시도해 주세요.",
-    "vi": "Các trường bộ nhớ dự án vượt quá giới hạn độ dài nên chưa được cập nhật trong lượt này; bộ nhớ dự án hiện có vẫn giữ nguyên. Bạn có thể rút gọn trong bảng Bộ nhớ AI rồi thử lại.",
+    "zh-TW": "AI 記憶欄位超出字數上限，本次暫未更新 AI 記憶，原有內容保持不變。你可以在「AI 記憶」面板中適當精簡後再試。",
+    "en": "AI Memory exceeded the length limit and was not updated this round; existing AI Memory remains unchanged. You can trim it in the AI Memory panel and try again.",
+    "id": "Memori AI melebihi batas panjang dan tidak diperbarui pada putaran ini; Memori AI yang ada tetap tidak berubah. Anda dapat meringkasnya di panel Memori AI lalu mencoba lagi.",
+    "pt": "A Memória da IA excedeu o limite de tamanho e não foi atualizada nesta rodada; a memória existente permanece inalterada. Você pode resumi-la no painel Memória da IA e tentar novamente.",
+    "es": "La Memoria de la IA superó el límite de longitud y no se actualizó en esta ronda; la memoria existente permanece sin cambios. Puedes acortarla en el panel Memoria de la IA e intentarlo de nuevo.",
+    "ja": "AIメモリの項目が文字数上限を超えたため、このターンでは更新しませんでした。既存のAIメモリは変更されていません。AIメモリパネルで内容を整理してから再度お試しください。",
+    "ko": "AI 메모리 항목이 길이 제한을 초과해서 이번 턴에는 업데이트하지 않았어요. 기존 AI 메모리는 그대로 유지돼요. AI 메모리 패널에서 내용을 정리한 뒤 다시 시도해 주세요.",
+    "vi": "Bộ nhớ AI vượt quá giới hạn độ dài nên chưa được cập nhật trong lượt này; Bộ nhớ AI hiện có vẫn giữ nguyên. Bạn có thể rút gọn trong bảng Bộ nhớ AI rồi thử lại.",
 }
 
 
@@ -395,7 +395,7 @@ def memory_overflow_wrap_up_text(
 _STREAM_STATUS_LABELS: dict[str, dict[str, str]] = {
     "assembling_context": {
         "zh": "正在组装上下文...",
-        "zh-TW": "正在組裝上下文...",
+        "zh-TW": "正在整理參考內容…",
         "en": "Assembling context...",
         "id": "Menyiapkan konteks...",
         "pt": "Montando o contexto...",
@@ -406,7 +406,7 @@ _STREAM_STATUS_LABELS: dict[str, dict[str, str]] = {
     },
     "thinking": {
         "zh": "正在思考...",
-        "zh-TW": "正在思考...",
+        "zh-TW": "正在思考…",
         "en": "Thinking...",
         "id": "Sedang berpikir...",
         "pt": "Pensando...",
@@ -427,7 +427,7 @@ def stream_status_text(language_or_english: str | bool | None, kind: str) -> str
 
 _PERSISTED_THINKING_TRUNCATION_MARKERS: dict[str, str] = {
     "zh": "\n…（思考过程过长，已截断保存）",
-    "zh-TW": "\n…（思考過程過長，已截斷保存）",
+    "zh-TW": "\n…（思考過程過長，已截斷儲存）",
     "en": "\n… (thinking truncated for storage)",
     "id": "\n… (proses berpikir dipersingkat untuk penyimpanan)",
     "pt": "\n… (raciocínio truncado para armazenamento)",
@@ -449,7 +449,7 @@ _TOOL_PREPARING_LABELS_9: dict[str, dict[str, str]] = {
         "zh": "正在准备编辑文件…",
         "zh-TW": "正在準備編輯檔案…",
         "en": "Preparing file edits…",
-        "id": "Menyiapkan suntingan berkas…",
+        "id": "Menyiapkan editan file…",
         "pt": "Preparando edições no arquivo…",
         "es": "Preparando ediciones del archivo…",
         "ja": "ファイルの編集を準備中…",
@@ -470,19 +470,19 @@ _TOOL_PREPARING_LABELS_9: dict[str, dict[str, str]] = {
     "write_chapter": {
         "zh": "正在准备写入章节…",
         "zh-TW": "正在準備寫入章節…",
-        "en": "Preparing chapter write…",
+        "en": "Preparing to write chapter…",
         "id": "Menyiapkan penulisan bab…",
         "pt": "Preparando a escrita do capítulo…",
         "es": "Preparando la escritura del capítulo…",
         "ja": "章の執筆を準備中…",
-        "ko": "챕터 작성을 준비하는 중…",
+        "ko": "원고 화 작성을 준비하는 중…",
         "vi": "Đang chuẩn bị viết chương…",
     },
     "create_file": {
         "zh": "正在准备创建文件…",
         "zh-TW": "正在準備建立檔案…",
         "en": "Preparing new file…",
-        "id": "Menyiapkan berkas baru…",
+        "id": "Menyiapkan file baru…",
         "pt": "Preparando novo arquivo…",
         "es": "Preparando nuevo archivo…",
         "ja": "新しいファイルを準備中…",
@@ -492,8 +492,8 @@ _TOOL_PREPARING_LABELS_9: dict[str, dict[str, str]] = {
     "read_files": {
         "zh": "正在准备读取文件…",
         "zh-TW": "正在準備讀取檔案…",
-        "en": "Preparing file read…",
-        "id": "Menyiapkan pembacaan berkas…",
+        "en": "Reading files…",
+        "id": "Membaca file…",
         "pt": "Preparando leitura de arquivos…",
         "es": "Preparando lectura de archivos…",
         "ja": "ファイルの読み込みを準備中…",
@@ -504,7 +504,7 @@ _TOOL_PREPARING_LABELS_9: dict[str, dict[str, str]] = {
         "zh": "正在准备检索文件…",
         "zh-TW": "正在準備檢索檔案…",
         "en": "Preparing file search…",
-        "id": "Menyiapkan pencarian berkas…",
+        "id": "Menyiapkan pencarian file…",
         "pt": "Preparando busca nos arquivos…",
         "es": "Preparando búsqueda en archivos…",
         "ja": "ファイルの検索を準備中…",
@@ -515,7 +515,7 @@ _TOOL_PREPARING_LABELS_9: dict[str, dict[str, str]] = {
         "zh": "正在准备检索文件…",
         "zh-TW": "正在準備檢索檔案…",
         "en": "Preparing file lookup…",
-        "id": "Menyiapkan pencarian berkas…",
+        "id": "Menyiapkan pencarian file…",
         "pt": "Preparando consulta de arquivos…",
         "es": "Preparando consulta de archivos…",
         "ja": "ファイルの照会を準備中…",
@@ -537,7 +537,7 @@ _TOOL_PREPARING_LABELS_9: dict[str, dict[str, str]] = {
         "zh": "正在准备删除文件…",
         "zh-TW": "正在準備刪除檔案…",
         "en": "Preparing file deletion…",
-        "id": "Menyiapkan penghapusan berkas…",
+        "id": "Menyiapkan penghapusan file…",
         "pt": "Preparando exclusão de arquivo…",
         "es": "Preparando eliminación del archivo…",
         "ja": "ファイルの削除を準備中…",
@@ -548,7 +548,7 @@ _TOOL_PREPARING_LABELS_9: dict[str, dict[str, str]] = {
         "zh": "正在准备重命名文件…",
         "zh-TW": "正在準備重新命名檔案…",
         "en": "Preparing file rename…",
-        "id": "Menyiapkan penggantian nama berkas…",
+        "id": "Menyiapkan penggantian nama file…",
         "pt": "Preparando renomeação de arquivo…",
         "es": "Preparando cambio de nombre…",
         "ja": "ファイル名の変更を準備中…",
@@ -559,7 +559,7 @@ _TOOL_PREPARING_LABELS_9: dict[str, dict[str, str]] = {
         "zh": "正在加载写作技能…",
         "zh-TW": "正在載入寫作技能…",
         "en": "Loading writing skill…",
-        "id": "Memuat keterampilan menulis…",
+        "id": "Memuat skill menulis…",
         "pt": "Carregando habilidade de escrita…",
         "es": "Cargando habilidad de escritura…",
         "ja": "執筆スキルを読み込み中…",
@@ -570,7 +570,7 @@ _TOOL_PREPARING_LABELS_9: dict[str, dict[str, str]] = {
         "zh": "正在读取技能参考资料…",
         "zh-TW": "正在讀取技能參考資料…",
         "en": "Reading skill reference…",
-        "id": "Membaca referensi keterampilan…",
+        "id": "Membaca referensi skill…",
         "pt": "Lendo referência da habilidade…",
         "es": "Leyendo referencia de la habilidad…",
         "ja": "スキルの参考資料を読み込み中…",
@@ -595,7 +595,7 @@ _TOOL_ARG_PROGRESS_LABELS_9: dict[str, dict[str, str]] = {
         "zh": "正在生成文件修改内容（约 {chars} 字符）…",
         "zh-TW": "正在產生檔案修改內容（約 {chars} 字元）…",
         "en": "Generating file edits (~{chars} chars)…",
-        "id": "Membuat suntingan berkas (~{chars} karakter)…",
+        "id": "Membuat editan file (~{chars} karakter)…",
         "pt": "Gerando edições no arquivo (~{chars} caracteres)…",
         "es": "Generando ediciones del archivo (~{chars} caracteres)…",
         "ja": "ファイルの編集内容を作成中（約 {chars} 文字）…",
@@ -616,19 +616,19 @@ _TOOL_ARG_PROGRESS_LABELS_9: dict[str, dict[str, str]] = {
     "write_chapter": {
         "zh": "正在准备写入章节（约 {chars} 字符）…",
         "zh-TW": "正在準備寫入章節（約 {chars} 字元）…",
-        "en": "Preparing chapter write (~{chars} chars)…",
+        "en": "Preparing to write chapter (~{chars} chars)…",
         "id": "Menyiapkan penulisan bab (~{chars} karakter)…",
         "pt": "Preparando escrita do capítulo (~{chars} caracteres)…",
         "es": "Preparando escritura del capítulo (~{chars} caracteres)…",
         "ja": "章の執筆を準備中（約 {chars} 文字）…",
-        "ko": "챕터 작성을 준비하는 중(약 {chars}자)…",
+        "ko": "원고 화 작성을 준비하는 중(약 {chars}자)…",
         "vi": "Đang chuẩn bị viết chương (~{chars} ký tự)…",
     },
     "create_file": {
         "zh": "正在准备创建文件（约 {chars} 字符）…",
         "zh-TW": "正在準備建立檔案（約 {chars} 字元）…",
         "en": "Preparing new file (~{chars} chars)…",
-        "id": "Menyiapkan berkas baru (~{chars} karakter)…",
+        "id": "Menyiapkan file baru (~{chars} karakter)…",
         "pt": "Preparando novo arquivo (~{chars} caracteres)…",
         "es": "Preparando nuevo archivo (~{chars} caracteres)…",
         "ja": "新しいファイルを準備中（約 {chars} 文字）…",
@@ -650,13 +650,13 @@ _TOOL_ARG_PROGRESS_LABELS_9: dict[str, dict[str, str]] = {
 _TOOL_ARG_PROGRESS_DEFAULT: dict[str, str] = {
     "zh": "正在准备工具参数（约 {chars} 字符）…",
     "zh-TW": "正在準備工具參數（約 {chars} 字元）…",
-    "en": "Preparing tool arguments (~{chars} chars)…",
-    "id": "Menyiapkan parameter alat (~{chars} karakter)…",
+    "en": "Preparing action (~{chars} chars)…",
+    "id": "Menyiapkan tindakan (~{chars} karakter)…",
     "pt": "Preparando parâmetros da ferramenta (~{chars} caracteres)…",
     "es": "Preparando parámetros de la herramienta (~{chars} caracteres)…",
     "ja": "ツール引数を準備中（約 {chars} 文字）…",
-    "ko": "도구 인수를 준비하는 중(약 {chars}자)…",
-    "vi": "Đang chuẩn bị tham số công cụ (~{chars} ký tự)…",
+    "ko": "작업을 준비하는 중(약 {chars}자)…",
+    "vi": "Đang chuẩn bị thao tác (~{chars} ký tự)…",
 }
 
 

@@ -13,7 +13,7 @@ from collections.abc import Iterator
 from datetime import datetime
 from typing import Any, Literal
 
-from fastapi import APIRouter, Body, Depends, Form, Query, Response, UploadFile
+from fastapi import APIRouter, Body, Depends, Form, Header, Query, Response, UploadFile
 from fastapi import File as FastAPIFile
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic_core import PydanticCustomError
@@ -236,16 +236,38 @@ def _strip_heading_line(content: str, heading: str) -> str:
     return content
 
 
+_DRAFT_UPLOAD_FALLBACKS: dict[str, tuple[str, str]] = {
+    "zh": ("正文", "章节"),
+    "zh-TW": ("正文", "章節"),
+    "en": ("Draft", "Chapter"),
+    "id": ("Naskah", "Bab"),
+    "pt": ("Manuscrito", "Capítulo"),
+    "es": ("Manuscrito", "Capítulo"),
+    "ja": ("下書き", "章"),
+    "ko": ("초고", "회차"),
+    "vi": ("Bản thảo", "Chương"),
+}
+
+
+def _draft_upload_fallbacks(lang: str | None) -> tuple[str, str]:
+    from core.i18n import canonical_language
+
+    resolved = "zh" if (not lang or not lang.strip()) else (canonical_language(lang) or "en")
+    return _DRAFT_UPLOAD_FALLBACKS.get(resolved, _DRAFT_UPLOAD_FALLBACKS["en"])
+
+
 def _build_draft_chapters(
     base_title: str,
     content: str,
+    lang: str = "zh",
 ) -> list[tuple[str, str, int | None, int | None]]:
     """
     Build draft chapter list from uploaded novel text.
     Splits by chapter headings ONLY — no length-based splitting.
     No chapters = entire content as a single draft.
     """
-    normalized = _truncate_title(base_title.strip() or "draft")
+    fallback_draft, fallback_chapter = _draft_upload_fallbacks(lang)
+    normalized = _truncate_title(base_title.strip() or fallback_draft)
 
     chapter_segments = _extract_chapter_segments(content)
 
@@ -270,7 +292,7 @@ def _build_draft_chapters(
 
     chapters = []
     for heading, chapter_content in chapter_segments:
-        label = _truncate_title(heading or "章节", 60)
+        label = _truncate_title(heading or fallback_chapter, 60)
         body = _strip_heading_line(chapter_content, heading)
         chapters.append(
             (
@@ -1727,6 +1749,7 @@ def upload_drafts(
     parent_id: str | None = Form(None),
     current_user: User = Depends(get_current_active_user),
     session: Session = Depends(get_session),
+    accept_language: str | None = Header(default=None),
 ):
     """
     Upload .txt/.md files as draft(s) in the project.
@@ -1823,8 +1846,11 @@ def upload_drafts(
                 continue
 
             # 4f. Build chapters and create files
+            from core.i18n import resolve_user_language
+
+            resolved_lang = resolve_user_language(session, current_user.id, accept_language)
             base_title = os.path.splitext(upload_file.filename)[0]
-            chapters = _build_draft_chapters(base_title, content)
+            chapters = _build_draft_chapters(base_title, content, lang=resolved_lang)
             pending_drafts: list[File] = []
 
             for chapter_title, chapter_content, ordering_number, chapter_number in chapters:

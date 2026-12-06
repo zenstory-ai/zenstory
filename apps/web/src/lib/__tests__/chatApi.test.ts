@@ -131,6 +131,29 @@ describe('chatApi', () => {
       )
     })
 
+    it.each([
+      ['zh-TW', '新對話'],
+      ['id', 'Obrolan Baru'],
+      ['pt', 'Nova conversa'],
+      ['es', 'Nuevo Chat'],
+      ['ja', '新しいチャット'],
+      ['ko', '새 대화'],
+      ['vi', 'Cuộc trò chuyện mới'],
+    ] as const)('creates new session with localized default title for %s', async (locale, expectedTitle) => {
+      const { getLocale } = await import('../i18n-helpers')
+      const mockGetLocale = getLocale as ReturnType<typeof vi.fn>
+      mockGetLocale.mockReturnValue(locale)
+
+      mockApiPost.mockResolvedValue({ id: `session-${locale}` })
+
+      await createNewSession('project-1')
+
+      const expectedParams = new URLSearchParams({ title: expectedTitle }).toString()
+      expect(mockApiPost).toHaveBeenCalledWith(
+        `/api/v1/chat/session/project-1/new?${expectedParams}`,
+      )
+    })
+
     it('creates new session with custom title', async () => {
       mockApiPost.mockResolvedValue({ id: 'session-custom' })
 

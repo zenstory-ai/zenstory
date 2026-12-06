@@ -1,11 +1,11 @@
 {
   "banner": {
-    "regionLabel": "Anuncio",
-    "close": "Descartar anuncio"
+    "regionLabel": "Aviso",
+    "close": "Cerrar aviso"
   },
   "admin": {
-    "navigation": "Anuncios",
-    "title": "Anuncios",
+    "navigation": "Avisos",
+    "title": "Avisos",
     "visible": "Visible",
     "hidden": "Oculto",
     "version": "Versión {{version}}",
@@ -20,12 +20,12 @@
     "saveAndShow": "Guardar y mostrar",
     "stop": "Dejar de mostrar",
     "saving": "Guardando…",
-    "saved": "Anuncio guardado y visible",
-    "stopped": "Anuncio ocultado",
-    "loadFailed": "No se pudo cargar la configuración del anuncio",
+    "saved": "Aviso guardado y visible",
+    "stopped": "Aviso ocultado",
+    "loadFailed": "No se pudo cargar la configuración del aviso",
     "refreshFailedDraftKept": "Error al actualizar. Tu texto se conserva. Puedes reintentar la carga; al guardar se seguirá verificando la versión original.",
     "saveFailed": "No se pudo guardar. Inténtalo de nuevo.",
-    "conflict": "Otro administrador actualizó este anuncio. Actualiza la página e inténtalo de nuevo.",
+    "conflict": "Otro administrador actualizó este aviso. Actualiza la página e inténtalo de nuevo.",
     "conflictDraftKept": "Tu texto se conserva. Cargar la configuración más reciente reemplazará este borrador antes de seguir editando.",
     "reloadLatest": "Cargar configuración más reciente",
     "reloading": "Cargando…"

@@ -6,6 +6,7 @@
   "confirm": "Konfirmasi",
   "delete": "Hapus",
   "save": "Simpan",
+  "saving": "Menyimpan…",
   "edit": "Edit",
   "create": "Buat",
   "close": "Tutup",
@@ -28,6 +29,7 @@
   "unlimited": "Tanpa batas",
   "noData": "Tidak ada data",
   "untitled": "Tanpa judul",
+  "userFallback": "Pengguna",
   "showing": "Menampilkan {{from}}–{{to}} dari {{total}}",
   "confirmDelete": "Yakin ingin menghapus?",
   "operationFailed": "Operasi gagal",
@@ -40,7 +42,7 @@
     "lore": "Latar",
     "character": "Profil Karakter",
     "outline": "Kerangka",
-    "snippet": "Bahan",
+    "snippet": "Referensi",
     "draft": "Naskah",
     "script": "Skrip",
     "scene": "Adegan"
@@ -56,7 +58,7 @@
   },
   "productMenu": {
     "title": "Produk",
-    "aiStory": "AI Story"
+    "aiStory": "Cerita AI"
   },
   "separator": ", ",
   "language": {
@@ -84,7 +86,7 @@
     "mobileMenu": "Menu navigasi seluler",
     "openMenu": "Buka menu",
     "closeMenu": "Tutup menu",
-    "materials": "Bahan",
+    "materials": "Referensi",
     "docs": "Dokumentasi"
   },
   "feedback": {

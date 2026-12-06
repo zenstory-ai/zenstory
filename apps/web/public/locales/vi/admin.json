@@ -18,7 +18,7 @@
     "billing": "Thanh toán",
     "paymentOrders": "Đơn thanh toán",
     "subscriptions": "Gói đăng ký",
-    "codes": "Mã quy đổi",
+    "codes": "Mã kích hoạt",
     "plans": "Các gói",
     "operations": "Vận hành",
     "feedback": "Góp ý",
@@ -79,7 +79,7 @@
     "upgradeChannels": "Kênh nâng cấp",
     "upgradeChannel": {
       "zpay": "Thanh toán Alipay",
-      "redemption_code": "Mã quy đổi",
+      "redemption_code": "Mã kích hoạt",
       "points_redemption": "Đổi điểm",
       "admin_update": "Quản trị viên cấp",
       "other": "Khác"
@@ -199,10 +199,10 @@
     "collapseDetails": "Ẩn chi tiết"
   },
   "codes": {
-    "title": "Mã quy đổi",
+    "title": "Mã kích hoạt",
     "create": "Tạo mã",
     "batchCreate": "Tạo hàng loạt",
-    "createTitle": "Tạo mã quy đổi",
+    "createTitle": "Tạo mã kích hoạt",
     "batchCreateTitle": "Tạo mã hàng loạt",
     "createSuccess": "Đã tạo mã",
     "createFailed": "Không thể tạo mã. Vui lòng thử lại.",
@@ -237,7 +237,7 @@
     "batchCount": "Số lượng mã",
     "typeSingle": "Dùng một lần",
     "typeMulti": "Dùng nhiều lần",
-    "deactivateConfirmTitle": "Vô hiệu hóa mã quy đổi",
+    "deactivateConfirmTitle": "Vô hiệu hóa mã kích hoạt",
     "deactivateConfirmImpact": "Mã này sẽ không thể quy đổi cho đến khi bạn kích hoạt lại.",
     "confirmDeactivate": "Vô hiệu hóa",
     "maxUsesPerCode": "Lượt dùng mỗi mã",
@@ -375,7 +375,7 @@
     "ipAddress": "Địa chỉ IP",
     "resourceLabels": {
       "user": "Người dùng",
-      "code": "Mã quy đổi",
+      "code": "Mã kích hoạt",
       "subscription": "Gói đăng ký",
       "inspiration": "Cảm hứng",
       "plan": "Gói",
@@ -586,7 +586,7 @@
       "agent": "Trợ lý viết",
       "router": "Điều hướng ý định",
       "suggest": "Gợi ý",
-      "polish": "Làm tự nhiên",
+      "polish": "Khử mùi AI",
       "material": "Phân tích tư liệu"
     },
     "sortBy": "Sắp xếp",
@@ -630,7 +630,7 @@
         "attempts": "Lần thử: khi nhà cung cấp chính lỗi và nhà cung cấp dự phòng phản hồi, đó là hai lần thử, mỗi lần ghi theo mô hình tương ứng. Với tài khoản trả phí, thư viện OpenAI có thể thử lại tối đa 2 lần trong cùng một lần thử (tài khoản miễn phí không tự động thử lại); tác giả bấm Thử lại là một lần thử mới; các lần từ chối do hạn mức hệ thống không tính là lần thử. Một lượt gọi mô hình thành công không đồng nghĩa lượt viết đã hoàn tất.",
         "successRate": "Tỷ lệ thành công = thành công ÷ (thành công + lỗi + quá giờ). Các lần bị hủy (tác giả dừng, mất kết nối, quá hạn lượt, quá hạn gợi ý) và các lần chưa ghi nhận được tách khỏi mẫu số và liệt kê riêng.",
         "latency": "Tổng thời gian: tính từ lúc bắt đầu gọi đến khi nhận đủ phản hồi (kết thúc luồng với streaming), chỉ tính các lần thành công; với tài khoản miễn phí còn bao gồm hai giao dịch cơ sở dữ liệu tạm giữ chi phí trước khi gọi và quyết toán sau đó. Các phân vị dùng phương pháp nearest-rank trên toàn bộ mẫu; hàng Tất cả mô hình gộp toàn bộ mẫu thay vì lấy trung bình giữa các mô hình.",
-        "ttft": "Token đầu tiên: từ lúc bắt đầu gọi đến nội dung đầu tiên được sinh ra (văn bản, suy luận hoặc tham số công cụ); các sự kiện chưa có nội dung như mở kết nối không được tính, và với tài khoản miễn phí còn gồm bước tạm giữ chi phí trước khi gọi. Chỉ trợ lý viết dạng streaming mới có chỉ số này; điều hướng ý định, gợi ý và làm tự nhiên không streaming nên hiển thị N/A.",
+        "ttft": "Token đầu tiên: từ lúc bắt đầu gọi đến nội dung đầu tiên được sinh ra (văn bản, suy luận hoặc tham số công cụ); các sự kiện chưa có nội dung như mở kết nối không được tính, và với tài khoản miễn phí còn gồm bước tạm giữ chi phí trước khi gọi. Chỉ trợ lý viết dạng streaming mới có chỉ số này; điều hướng ý định, gợi ý và khử mùi AI không streaming nên hiển thị N/A.",
         "decode": "Tốc độ giải mã = tổng token đầu ra ÷ tổng thời gian sinh (từ token đầu tiên đến khi kết thúc luồng), không phải trung bình tốc độ từng lượt. Token đầu ra do nhà cung cấp báo về và bao gồm cả suy luận lẫn tham số công cụ; nếu nhà cung cấp không stream phần suy luận thì thời gian đó dồn vào token đầu tiên khiến tốc độ hiển thị cao hơn. Các lượt gọi không có báo cáo sử dụng được loại trừ.",
         "notRecorded": "Chưa ghi nhận: các lượt gọi trước khi có bộ chỉ số này, lịch sử chat điền bù (một hàng mỗi lượt) và phân tích tư liệu không có kết quả hoặc mốc thời gian; chúng vẫn tính vào lần thử, token và chi phí nhưng không tính vào tỷ lệ thành công và không bao giờ tính là 0. Các lượt lỗi và bị hủy hiếm khi trả về số liệu sử dụng nên token và chi phí là cận dưới."
       }

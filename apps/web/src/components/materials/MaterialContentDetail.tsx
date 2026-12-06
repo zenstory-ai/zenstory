@@ -1,6 +1,7 @@
 import { useId, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import i18n from "../../lib/i18n";
+import { getLocaleCode } from "../../lib/i18n-helpers";
 import { materialEnumLabel } from "../../lib/materialEnumLabels";
 import type {
   MaterialChapter,
@@ -96,7 +97,7 @@ export function MaterialContentDetail({ item }: MaterialContentDetailProps) {
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs tabular-nums text-[hsl(var(--text-secondary))]">
             <span>{t("materials:detail.chapterNumber")}: {chapter.chapter_number}</span>
-            <span>{t("materials:detail.wordCount")}: {chapter.word_count?.toLocaleString()}</span>
+            <span>{t("materials:detail.wordCount")}: {chapter.word_count?.toLocaleString(getLocaleCode())}</span>
           </div>
         </div>
 

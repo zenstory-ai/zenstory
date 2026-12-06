@@ -10,7 +10,7 @@
   "noUserSkillsHint": "將常用的寫作要求存成技能，例如「每章結尾留個鉤子」「對話多用短句」，AI 會在適當時機照著執行。",
   "noAddedSkills": "還沒有加入任何技能",
   "createFirst": "建立第一個技能",
-  "browsePublic": "瀏覽公共技能庫",
+  "browsePublic": "瀏覽公開技能庫",
   "readonly": "不可編輯",
   "added": "已加入",
   "remove": "移除",
@@ -62,7 +62,7 @@
     "triggersHint": "用於整理技能，也會作為觸發情境提示供 AI 參考；多個標籤請以逗號分隔",
     "instructions": "指令內容",
     "instructionsPlaceholder": "寫下具體做法，AI 使用此技能時會依循執行",
-    "instructionsHint": "可使用標題、列表分條寫清楚（支援 Markdown）",
+    "instructionsHint": "可使用標題、清單分條寫清楚（支援 Markdown）",
     "triggersTooLong": "標籤最多 {{count}} 個，每個不超過 {{max}} 個字",
     "requiredFieldsHint": "請先填寫技能名稱與指令內容"
   },

@@ -79,9 +79,9 @@
   },
   "quota": {
     "createTitle": "Limite de habilidades personalizadas atingido",
-    "createDescription": "Exclua uma habilidade que você não usa ou assine o Pro para ter mais habilidades personalizadas.",
+    "createDescription": "Exclua uma habilidade que você não usa ou ative o Pro para ter mais habilidades personalizadas.",
     "createPaidDescription": "Exclua uma habilidade que você não usa para liberar espaço.",
-    "upgradePrimary": "Assinar Pro",
+    "upgradePrimary": "Obter Pro",
     "upgradeSecondary": "Comparar planos"
   },
   "import": {

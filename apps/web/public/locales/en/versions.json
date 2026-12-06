@@ -25,9 +25,12 @@
   "currentText": "Current text",
   "latest": "Latest",
   "wordCount": "{{count}} words",
+  "wordCount_one": "{{count}} word",
   "versionTo": "Version {{v1}} → Version {{v2}}",
   "linesAdded": "{{count}} lines",
+  "linesAdded_one": "{{count}} line",
   "linesRemoved": "{{count}} lines",
+  "linesRemoved_one": "{{count}} line",
   "types": {
     "created": "Created",
     "edited": "Edited",

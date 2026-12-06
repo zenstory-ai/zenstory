@@ -17,7 +17,7 @@ from sqlmodel import Session, select
 from config.datetime_utils import normalize_datetime_to_utc, utcnow
 from core.error_codes import ErrorCode
 from core.error_handler import APIException
-from core.i18n import get_accept_language
+from core.i18n import get_accept_language, resolve_accept_language
 from core.messages import get_message
 from database import get_session
 from middleware.rate_limit import check_rate_limit, get_client_ip
@@ -408,8 +408,14 @@ async def register(
     except Exception:
         await run_in_threadpool(session.rollback)
         raise APIException(error_code=ErrorCode.AUTH_RESEND_FAILED, status_code=503) from None
+    explicit_language = (
+        request.language.strip()
+        if "language" in request.model_fields_set and isinstance(request.language, str) and request.language.strip()
+        else None
+    )
+    resolved_language = explicit_language or _accept_language or "zh"
     try:
-        success, error = await send_verification_code(normalized_email, language=request.language or "zh")
+        success, error = await send_verification_code(normalized_email, language=resolved_language)
     except InvalidRecipientError:
         await run_in_threadpool(session.rollback)
         raise APIException(error_code=ErrorCode.AUTH_EMAIL_UNDELIVERABLE, status_code=400) from None
@@ -418,7 +424,7 @@ async def register(
         from services.first_work_service import enroll_new_user
 
         enroll_new_user(session, new_user)
-        set_ui_language(session, new_user.id, request.language)
+        set_ui_language(session, new_user.id, resolved_language)
         session.commit()
         session.refresh(new_user)
 
@@ -491,9 +497,17 @@ async def change_registration_email(
             http_request=http_request, key=f"registration_email:{normalize_email_identity(str(request.email))}",
             max_requests=5, window_seconds=600, endpoint="registration-email", include_client_ip=False,
         )
+    explicit_language = (
+        request.language.strip()
+        if "language" in request.model_fields_set and isinstance(request.language, str) and request.language.strip()
+        else None
+    )
+    resolved_language = explicit_language or resolve_accept_language(
+        http_request.headers.get("accept-language")
+    )
     corrected = await correct_registration_email(
         session, email=str(request.email), password=request.password,
-        new_email=str(request.new_email), language=request.language,
+        new_email=str(request.new_email), language=resolved_language,
     )
     return {"email": corrected, "verification_sent": True}
 
@@ -1023,10 +1037,16 @@ async def request_password_reset(
 
         await run_in_threadpool(_enforce_reset_request_limits)
 
+    explicit_language = (
+        request.language.strip()
+        if "language" in request.model_fields_set and isinstance(request.language, str) and request.language.strip()
+        else None
+    )
+    resolved_language = explicit_language or accept_language
     await password_reset_service.request_reset(
         session,
         normalized_email,
-        request.language or accept_language,
+        resolved_language,
         background_tasks,
     )
     return {

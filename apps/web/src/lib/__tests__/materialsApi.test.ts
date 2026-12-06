@@ -273,6 +273,28 @@ describe('materialsApi', () => {
       }
     })
 
+    it.each([
+      ['zh-TW', '素材_拆解.txt'],
+      ['ja', '資料_分析.txt'],
+      ['ko', '자료_분석.txt'],
+      ['pt', 'material_análise.txt'],
+    ])('uses localized fallback filename for %s when title and Content-Disposition are absent', async (locale, expected) => {
+      vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:fallback-export')
+      vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+      vi.mocked(global.fetch).mockResolvedValueOnce({
+        ok: true, status: 200, headers: new Headers(),
+        blob: async () => new Blob(['# Breakdown'], { type: 'text/plain;charset=utf-8' }),
+      } as Response)
+
+      localStorage.setItem('zenstory-language', locale)
+      try {
+        expect(await materialsApi.exportBreakdown('novel-2')).toEqual({ filename: expected })
+      } finally {
+        localStorage.removeItem('zenstory-language')
+      }
+    })
+
     it('throws structured ApiError without downloading on 404 or non-JSON 502', async () => {
       const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
 

@@ -2,9 +2,11 @@ import { createInstance } from 'i18next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import enChat from '../../../../../public/locales/en/chat.json';
 import zhChat from '../../../../../public/locales/zh/chat.json';
+import zhTwChat from '../../../../../public/locales/zh-TW/chat.json';
 import {
   classifyToolFailure,
   formatWordCount,
+  isChineseUi,
   resolveToolFailure,
   type TranslateFn,
 } from '../toolCardHelpers';
@@ -13,7 +15,7 @@ import { formatDailyResetLocalTime } from '../../../../lib/dateUtils';
 import { passwordResetApi } from '../../../../lib/passwordResetApi';
 import i18n from '../../../../lib/i18n';
 
-async function makeTranslator(lng: 'en' | 'zh') {
+async function makeTranslator(lng: 'en' | 'zh' | 'zh-TW') {
   const instance = createInstance();
   await instance.init({
     lng,
@@ -22,6 +24,7 @@ async function makeTranslator(lng: 'en' | 'zh') {
     resources: {
       en: { chat: enChat },
       zh: { chat: zhChat },
+      'zh-TW': { chat: zhTwChat },
     },
   });
   return instance.t.bind(instance);
@@ -90,6 +93,30 @@ describe('toolCardHelpers international failure coverage & word unit parity', ()
     expect(formatWordCount(1500, enT as unknown as TranslateFn)).toBe('1.5k words');
     expect(formatWordCount(420, zhT as unknown as TranslateFn)).toBe('420 字');
     expect(formatWordCount(1500, zhT as unknown as TranslateFn)).toBe('1.5 千字');
+  });
+
+  it('treats only Simplified Chinese as isChineseUi and resolves zh-TW failures via zh-TW translations', async () => {
+    for (const simplified of ['zh', 'zh-CN', 'zh-Hans']) {
+      Object.defineProperty(i18n, 'language', { value: simplified, configurable: true });
+      expect(isChineseUi()).toBe(true);
+    }
+    for (const nonSimplified of ['zh-TW', 'zh-HK', 'zh-MO', 'zh-Hant', 'en', 'ja', 'ko']) {
+      Object.defineProperty(i18n, 'language', { value: nonSimplified, configurable: true });
+      expect(isChineseUi()).toBe(false);
+    }
+
+    const zhTwT = await makeTranslator('zh-TW');
+    Object.defineProperty(i18n, 'language', { value: 'zh-TW', configurable: true });
+    const resolved = resolveToolFailure(
+      {
+        error_type: 'source_text_conflict',
+        user_message: '仅限简体中文界面展示的提示',
+      },
+      zhTwT as unknown as TranslateFn,
+    );
+    expect(resolved.kind).toBe('sourceTextConflict');
+    expect(resolved.message).not.toContain('仅限简体');
+    expect(resolved.message).toBe(zhTwChat.tool.failureHint.sourceTextConflict);
   });
 });
 

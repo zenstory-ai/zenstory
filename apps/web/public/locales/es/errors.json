@@ -88,7 +88,7 @@
   "ERR_QUOTA_EXCEEDED": "Agotaste tu cuota disponible. Mejora tu plan o vuelve a intentarlo cuando se restablezca.",
 
   "ERR_POINTS_INSUFFICIENT_BALANCE": "Puntos insuficientes",
-  "ERR_POINTS_ALREADY_CHECKED_IN": "Ya registraste tu asistencia hoy",
+  "ERR_POINTS_ALREADY_CHECKED_IN": "Ya hiciste tu registro diario hoy",
   "ERR_POINTS_INVALID_AMOUNT": "Cantidad de puntos inválida",
   "ERR_POINTS_REDEMPTION_MINIMUM_NOT_MET": "Debes canjear al menos 7 días",
 
@@ -121,7 +121,7 @@
   "ERR_AGENT_RUN_TIMEOUT": "Esta ronda duró demasiado y se detuvo. Responde \"continuar\" para seguir.",
   "ERR_AGENT_SERVER_RESTARTING": "ZenStory se está actualizando, así que esta ronda se detuvo aquí. Todo lo ya escrito se conserva. Responde \"continuar\" en un momento para seguir.",
   "ERR_AGENT_MODEL_CALL_LIMIT": "Esta tarea requirió demasiados pasos, así que la IA hizo una pausa. Responde \"continuar\" para seguir.",
-  "ERR_AGENT_OUTPUT_TRUNCATED": "La IA alcanzó el límite de salida única al razonar y aún no pudo entregar este paso. Haz clic en \"Seguir adelante\" para reintentar o en \"Dividir en pasos\" para un alcance menor.",
+  "ERR_AGENT_OUTPUT_TRUNCATED": "La IA alcanzó el límite de salida única al razonar y aún no pudo entregar este paso. Haz clic en \"Continuar\" para reintentar o en \"Dividir en pasos\" para un alcance menor.",
   "ERR_AGENT_OUTPUT_REPEATEDLY_TRUNCATED": "La IA volvió a alcanzar el límite de salida única al razonar y no pudo entregar este paso. Haz clic en \"Dividir en pasos\" para acotar la solicitud, por ejemplo, un capítulo a la vez.",
   "ERR_AGENT_FILE_SAVE_FAILED": "No se pudo guardar el contenido de la IA en el archivo. Inténtalo de nuevo.",
   "ERR_PAYMENT_UNAVAILABLE": "El pago en línea no está disponible en este momento. ¿Tienes un código de canje? Abre Planes y Beneficios y usa \"Canjear código\".",

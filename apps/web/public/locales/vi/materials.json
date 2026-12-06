@@ -149,8 +149,8 @@
     "decomposeTitle": "Đã hết lượt phân tích trong tháng này",
     "upgradePrimary": "Nâng cấp Pro",
     "upgradeSecondary": "So sánh các gói",
-    "redeemPrimary": "Quy đổi mã",
-    "checkoutUnavailable": "Thanh toán trực tuyến hiện chưa khả dụng. Nếu bạn có mã quy đổi, hãy chọn “Quy đổi mã” để kích hoạt Pro."
+    "redeemPrimary": "Nhập mã kích hoạt",
+    "checkoutUnavailable": "Thanh toán trực tuyến hiện chưa khả dụng. Nếu bạn có mã kích hoạt, hãy chọn “Nhập mã kích hoạt” để kích hoạt Pro."
   },
   "retrySuccess": "Đã khởi chạy lại quá trình phân tích",
   "export": {

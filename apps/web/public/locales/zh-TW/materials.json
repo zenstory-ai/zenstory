@@ -100,7 +100,7 @@
     "plots": "情節點",
     "storylines": "故事線",
     "goldenfingers": "金手指",
-    "chapterNumber": "章節號",
+    "chapterNumber": "章節編號",
     "wordCount": "字數",
     "summary": "摘要",
     "aliases": "別名",
@@ -109,7 +109,7 @@
     "firstAppearance": "首次登場",
     "relatedChapters": "相關章節",
     "emptyTitle": "選擇要檢視的內容",
-    "emptyDescription": "從列表中選取章節、角色或世界觀",
+    "emptyDescription": "從清單中選取章節、角色或世界觀",
     "searchPlaceholder": "搜尋",
     "notFound": "找不到此素材",
     "backToMaterials": "返回素材庫",
@@ -150,7 +150,7 @@
     "upgradePrimary": "升級 Pro",
     "upgradeSecondary": "比較訂閱方案",
     "redeemPrimary": "使用兌換碼",
-    "checkoutUnavailable": "暫時無法線上付款。若有兌換碼，點擊「使用兌換碼」即可開通 Pro。"
+    "checkoutUnavailable": "暫時無法線上付款。若有兌換碼，點擊「使用兌換碼」即可啟用 Pro。"
   },
   "retrySuccess": "已重新開始拆解",
   "export": {
@@ -169,7 +169,7 @@
     "batchImportFailed": "無法加入專案，請重試"
   },
   "libraryLoadFailed": "素材庫載入失敗，請重試。",
-  "listLoadError": "素材列表載入失敗，請重試。",
+  "listLoadError": "素材清單載入失敗，請重試。",
   "searchLoadFailed": "素材搜尋失敗，請重試。",
   "enums": {
     "plotType": {

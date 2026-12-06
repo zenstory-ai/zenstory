@@ -197,13 +197,13 @@ function DashboardContent() {
     >
       <div className="flex items-center gap-3 rounded-xl border border-[hsl(var(--border-color))] bg-[hsl(var(--bg-tertiary)/0.45)] p-2.5">
         <UserAvatar
-          username={displayName || "User"}
+          username={displayName || t('common:userFallback')}
           avatarUrl={user?.avatar_url}
           size={36}
         />
         <div className="min-w-0">
           <div className="text-sm font-semibold text-[hsl(var(--text-primary))] truncate">
-            {displayName || "User"}
+            {displayName || t('common:userFallback')}
           </div>
           <div className="text-xs text-[hsl(var(--text-secondary))] truncate">
             {user?.email || ""}
@@ -371,7 +371,7 @@ function DashboardContent() {
                 aria-label={openUserPanelLabel}
               >
                 <UserAvatar
-                  username={displayName || "User"}
+                  username={displayName || t('common:userFallback')}
                   avatarUrl={user?.avatar_url}
                   size={32}
                 />
@@ -431,7 +431,7 @@ function DashboardContent() {
             aria-label={openUserPanelLabel}
           >
             <UserAvatar
-              username={displayName || "User"}
+              username={displayName || t('common:userFallback')}
               avatarUrl={user?.avatar_url}
               size={32}
             />
@@ -522,7 +522,7 @@ function DashboardContent() {
               {/* User section in mobile menu */}
               <div className="flex items-center gap-3 px-3 py-2">
                 <UserAvatar
-                  username={displayName || "User"}
+                  username={displayName || t('common:userFallback')}
                   avatarUrl={user?.avatar_url}
                   size={32}
                 />

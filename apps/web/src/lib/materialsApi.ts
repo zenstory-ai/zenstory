@@ -15,7 +15,19 @@
 import { api, authenticatedFetch, readApiError } from "./apiClient";
 import { parseContentDispositionFilename } from "./contentDisposition";
 import { downloadBlob } from "./downloadBlob";
-import { getLocale, isZhLocale, type SupportedLocale } from "./i18n-helpers";
+import { getLocale, type SupportedLocale } from "./i18n-helpers";
+
+const FALLBACK_MATERIAL_EXPORT_LABELS: Record<SupportedLocale, { stem: string; suffix: string }> = {
+  zh: { stem: "素材", suffix: "拆解" },
+  "zh-TW": { stem: "素材", suffix: "拆解" },
+  en: { stem: "material", suffix: "breakdown" },
+  id: { stem: "bahan", suffix: "bedah" },
+  pt: { stem: "material", suffix: "análise" },
+  es: { stem: "material", suffix: "análisis" },
+  ja: { stem: "資料", suffix: "分析" },
+  ko: { stem: "자료", suffix: "분석" },
+  vi: { stem: "tư liệu", suffix: "phân tích" },
+};
 
 // eslint-disable-next-line no-control-regex
 const UNSAFE_EXPORT_FILENAME_CHARS = /[\\/:*?"<>|\u0000-\u001f]/g;
@@ -25,9 +37,9 @@ function fallbackMaterialExportFilename(title: string | undefined, locale: Suppo
     .replace(UNSAFE_EXPORT_FILENAME_CHARS, " ")
     .replace(/\s+/g, " ")
     .replace(/^[.\s]+|[.\s]+$/g, "");
-  const isZh = isZhLocale(locale);
-  const stem = cleaned || (isZh ? "素材" : "material");
-  return `${stem}_${isZh ? "拆解" : "breakdown"}.txt`;
+  const labels = FALLBACK_MATERIAL_EXPORT_LABELS[locale] ?? FALLBACK_MATERIAL_EXPORT_LABELS.en;
+  const stem = cleaned || labels.stem;
+  return `${stem}_${labels.suffix}.txt`;
 }
 
 // ==================== Type Definitions ====================

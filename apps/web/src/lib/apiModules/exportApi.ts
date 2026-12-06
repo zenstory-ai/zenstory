@@ -1,7 +1,19 @@
 import { authenticatedFetch, readApiError } from "../apiClient";
 import { downloadBlob } from "../downloadBlob";
-import { getLocale, isZhLocale } from "../i18n-helpers";
+import { getLocale, type SupportedLocale } from "../i18n-helpers";
 import { parseContentDispositionFilename } from "../contentDisposition";
+
+const FALLBACK_EXPORT_FILENAMES: Record<SupportedLocale, string> = {
+  zh: "导出",
+  "zh-TW": "匯出",
+  en: "Export",
+  id: "Ekspor",
+  pt: "Exportar",
+  es: "Exportar",
+  ja: "エクスポート",
+  ko: "내보내기",
+  vi: "Xuất",
+};
 
 export interface DraftExportResult {
   /** Filename from Content-Disposition, or null when the header was unreadable. */
@@ -40,7 +52,7 @@ export const exportApi = {
     // Extract filename from Content-Disposition header
     const disposition = response.headers.get("Content-Disposition");
     const locale = getLocale();
-    const exportFilename = isZhLocale(locale) ? "导出" : "Export";
+    const exportFilename = FALLBACK_EXPORT_FILENAMES[locale] ?? FALLBACK_EXPORT_FILENAMES.en;
     // The server names the file `{项目名}_正文.txt`; the generic name is only
     // for a response without a readable Content-Disposition.
     const serverFilename = parseContentDispositionFilename(disposition);

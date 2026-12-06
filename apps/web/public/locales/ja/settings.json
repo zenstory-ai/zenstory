@@ -85,7 +85,7 @@
     },
     "form": {
       "name": "名前",
-      "namePlaceholder": "例：マイAPIキー",
+      "namePlaceholder": "例：執筆用APIキー",
       "description": "説明",
       "descriptionPlaceholder": "任意（例：使用しているPC名など）",
       "permissions": "権限",
@@ -109,10 +109,10 @@
     "connectGuide": {
       "title": "AIコーディングエージェントから ZenStory を使う",
       "description": "ZenStory CLI とスキルをインストールすると、Claude Code、Codex、OpenClaw などのエージェントから小説プロジェクトを直接読み書きできます。Node.js 20 以降が必要です。",
-      "step1": "APIキーを作成する（読み取り専用、または読み書き）",
-      "step2": "ターミナルからログインし、プロンプトが表示されたらキーを貼り付ける（キーはローカル端末のみに保存されます）",
+      "step1": "APIキーを作成します（読み取り専用、または読み書き）",
+      "step2": "ターミナルからログインし、プロンプトが表示されたらキーを貼り付けます（キーはローカル端末のみに保存されます）",
       "step2Hint": "プロンプトが表示されたらキーを貼り付けてください（入力内容は非表示になり、シェル履歴にも残りません）。",
-      "step3": "お使いのエージェントに ZenStory スキルをインストールする",
+      "step3": "お使いのエージェントに ZenStory スキルをインストールします",
       "step3Hint": "デフォルトでは Claude Code 向けにインストールされます。他のエージェントを使う場合は --target codex または --target openclaw を追加してください。",
       "otherAgents": "その他のAIエージェントは以下の連携ガイドを直接参照できます："
     }

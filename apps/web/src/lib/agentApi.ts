@@ -33,6 +33,7 @@ import { resolveApiErrorMessage, toUserErrorMessage, translateError } from "./er
 import { logger } from "./logger";
 import { formatRoundDelivery, parseIterationExhaustedFiles, parseWrittenFiles } from "./chatRoundEnd";
 import i18n from "./i18n";
+import { resolveSupportedLocale } from "./localeNamespaces";
 import { createAgentStreamTelemetry, type AgentStreamTelemetry } from "./agentStreamTelemetry";
 
 const TRACE_ID_HEADER = "X-Trace-ID";
@@ -296,7 +297,7 @@ const SERVER_WORDED_STOP_CODES = new Set([
  * 选出 error 帧要展示的原始文案（之后仍交给 toUserErrorMessage 翻译错误码）。
  *
  * 帧带 reason（无进展、熔断等停止原因），或错误码属于 SERVER_WORDED_STOP_CODES 且
- * message 非空时，优先用服务端的具体说明；这些说明只有中文，英文界面仍用错误码文案。
+ * message 非空时，优先用服务端的具体说明；这些说明只有简体中文，繁体中文及其他语言界面仍用错误码文案。
  */
 export function selectStreamErrorMessage(
   data: StreamErrorEventData,
@@ -306,7 +307,7 @@ export function selectStreamErrorMessage(
   const message = typeof data.message === "string" ? data.message.trim() : "";
   const hasReason = typeof data.reason === "string" && data.reason.trim().length > 0;
   const serverWorded = hasReason || (code !== undefined && SERVER_WORDED_STOP_CODES.has(code));
-  if (serverWorded && message && language.toLowerCase().startsWith("zh")) {
+  if (serverWorded && message && resolveSupportedLocale(language) === "zh") {
     return message;
   }
   return (code?.startsWith("ERR_") ? code : undefined)
@@ -915,7 +916,7 @@ export function streamAgentRequest(
       const transportFailed = failurePhase !== "callback";
       callbacks.onError?.(
         // Browser network messages ("network error", "Load failed") mean nothing to authors.
-        transportFailed ? i18n.t('chat:stream.connectionInterrupted') : toUserErrorMessage(err.message || "Stream error"),
+        transportFailed ? i18n.t('chat:stream.connectionInterrupted') : toUserErrorMessage(err.message || "ERR_INTERNAL_SERVER_ERROR"),
         "STREAM_ERROR",
         transportFailed,
       );

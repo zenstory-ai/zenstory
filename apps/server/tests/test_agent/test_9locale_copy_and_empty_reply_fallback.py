@@ -157,7 +157,7 @@ def test_service_default_session_title_supports_all_9_locales():
     assert _default_session_title("vi") == "Trợ lý AI"
     assert _default_session_title("zh-TW") == "AI 助手對話"
     assert _default_session_title("es") == "Asistente de IA"
-    assert _default_session_title("ja") == "AI アシスタント"
+    assert _default_session_title("ja") == "AIアシスタント"
     assert _default_session_title("ko") == "AI 어시스턴트"
 
 
@@ -513,4 +513,194 @@ async def test_process_stream_does_not_emit_saved_fallback_on_readonly_empty_rep
 
     content_events = [ev for ev in events if "event: content\n" in ev]
     assert content_events == []
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_native_copy_polish_invariants_across_all_locales():
+    from core.i18n import default_chat_session_title, new_chat_session_title
+
+    def _collect_all(lang: str) -> list[str]:
+        titles = ["Chapter 1"]
+        return [
+            author_facing_text.format_localized_titles(lang, titles),
+            author_facing_text.rewrite_not_saved_notice(lang),
+            author_facing_text.chapter_rewrite_refused_notice(lang),
+            author_facing_text.self_check_saved_fallback_text(lang, titles, mutated=False),
+            author_facing_text.self_check_saved_fallback_text(lang, titles, mutated=True),
+            author_facing_text.self_check_saved_fallback_text(lang, [], mutated=False),
+            author_facing_text.self_check_saved_fallback_text(lang, [], mutated=True),
+            author_facing_text.body_cut_at_output_cap_notice(lang, "Chapter 1"),
+            author_facing_text.this_chapter_fallback_label(lang),
+            author_facing_text.saved_files_empty_reply_fallback_text(lang, titles),
+            author_facing_text.saved_files_empty_reply_fallback_text(lang, []),
+            author_facing_text.compaction_status_text(lang, "compacting"),
+            author_facing_text.compaction_status_text(lang, "archived"),
+            author_facing_text.compaction_status_text(lang, "skipped"),
+            author_facing_text.memory_overflow_wrap_up_text(lang, titles, has_prior_chat_text=True),
+            author_facing_text.memory_overflow_wrap_up_text(lang, titles, has_prior_chat_text=False),
+            author_facing_text.memory_overflow_wrap_up_text(
+                lang, [], has_prior_chat_text=False, write_succeeded=True
+            ),
+            author_facing_text.memory_overflow_wrap_up_text(
+                lang, [], has_prior_chat_text=False, write_succeeded=False
+            ),
+            author_facing_text.stream_status_text(lang, "assembling_context"),
+            author_facing_text.stream_status_text(lang, "thinking"),
+            author_facing_text.persisted_thinking_truncation_marker(lang),
+            *(
+                author_facing_text.tool_preparing_text(lang, tool)
+                for tool in (
+                    "edit_file",
+                    "batch_replace_files",
+                    "write_chapter",
+                    "create_file",
+                    "read_files",
+                    "search_files",
+                    "query_files",
+                    "update_project",
+                    "delete_file",
+                    "rename_file",
+                    "load_skill",
+                    "read_skill_resource",
+                    "unknown_tool",
+                )
+            ),
+            *(
+                author_facing_text.tool_arg_progress_text(lang, tool, 1800)
+                for tool in (
+                    "edit_file",
+                    "batch_replace_files",
+                    "write_chapter",
+                    "create_file",
+                    "update_project",
+                    "unknown_tool",
+                )
+            ),
+            run_support.wrap_up_self_check_skipped_text(lang, titles),
+            run_support.wrap_up_self_check_skipped_text(lang, []),
+            default_chat_session_title(lang),
+            new_chat_session_title(lang),
+        ]
+
+    # zh-TW invariants
+    tw_bundle = "\n".join(
+        _collect_all("zh-TW")
+        + [
+            await run_support.wrap_up_text("zh-TW", request_context=None),
+            await run_support.collaboration_cap_text("zh-TW", 8, ["第1章"], request_context=None),
+        ]
+    )
+    for forbidden in ("專案記憶", "您", "已歸檔", "上下文", "已截斷保存", "自查", "整章替換", "..."):
+        assert forbidden not in tw_bundle, f"zh-TW leaked forbidden term {forbidden!r}"
+    assert "AI 記憶" in tw_bundle and "「AI 記憶」面板" in tw_bundle
+
+    # ja invariants
+    ja_bundle = "\n".join(
+        _collect_all("ja")
+        + [
+            await run_support.wrap_up_text("ja", request_context=None),
+            await run_support.collaboration_cap_text("ja", 8, ["第1章"], request_context=None),
+        ]
+    )
+    for forbidden in ("プロジェクトメモリ", "AI アシスタント", "『Chapter 1』"):
+        assert forbidden not in ja_bundle, f"ja leaked forbidden term {forbidden!r}"
+    assert "AIメモリ" in ja_bundle
+    assert "「Chapter 1」" in author_facing_text.format_localized_titles("ja", ["Chapter 1"])
+    assert "このターン" in await run_support.collaboration_cap_text("ja", 8, [], request_context=None)
+
+    # ko invariants: 100% warm 해요체, web-novel terminology, no mechanical particles
+    ko_bundle = "\n".join(
+        _collect_all("ko")
+        + [
+            await run_support.wrap_up_text("ko", request_context=None),
+            await run_support.collaboration_cap_text("ko", 8, ["1화"], request_context=None),
+            await run_support.collaboration_cap_text("ko", 8, [], request_context=None),
+        ]
+    )
+    for forbidden in ("습니다", "합니다", "됩니다", "입니다", "개고", "《", "이(가)", "을(를)", "이 장", "챕터", "프로젝트 메모리"):
+        assert forbidden not in ko_bundle, f"ko leaked forbidden term {forbidden!r}"
+    assert "AI 메모리" in ko_bundle
+    assert "‘Chapter 1’" in author_facing_text.format_localized_titles("ko", ["Chapter 1"])
+    assert author_facing_text.this_chapter_fallback_label("ko") == "이 화"
+    assert "원고 화" in author_facing_text.tool_preparing_text("ko", "write_chapter")
+
+    # en invariants
+    assert author_facing_text.self_check_saved_fallback_text("en", [], mutated=True) == "Your draft has been saved."
+    assert "Project memory fields" not in author_facing_text.memory_overflow_wrap_up_text(
+        "en", [], has_prior_chat_text=False
+    )
+    assert "AI Memory" in author_facing_text.memory_overflow_wrap_up_text("en", [], has_prior_chat_text=False)
+    assert author_facing_text.tool_preparing_text("en", "write_chapter") == "Preparing to write chapter…"
+    assert author_facing_text.tool_preparing_text("en", "read_files") == "Reading files…"
+    assert author_facing_text.tool_arg_progress_text("en", "unknown_tool", 1800) == "Preparing action (~1800 chars)…"
+
+    # id invariants
+    id_bundle = "\n".join(
+        _collect_all("id")
+        + [
+            await run_support.wrap_up_text("id", request_context=None),
+            await run_support.collaboration_cap_text("id", 8, ["Bab 1"], request_context=None),
+            await run_support.collaboration_cap_text("id", 8, [], request_context=None),
+        ]
+    )
+    for forbidden in (
+        "berkas",
+        "keterampilan",
+        "suntingan",
+        "Memadatkan",
+        "memadatkan",
+        "batas keluaran",
+        "giliran",
+        "Kolom memori proyek",
+        "Menyimpan ",
+    ):
+        assert forbidden not in id_bundle, f"id leaked forbidden term {forbidden!r}"
+    assert "Memori AI" in id_bundle
+    assert "Meringkas percakapan…" in id_bundle
+    assert "skill menulis" in author_facing_text.tool_preparing_text("id", "load_skill")
+
+    # pt invariants
+    pt_bundle = "\n".join(
+        _collect_all("pt")
+        + [
+            await run_support.wrap_up_text("pt", request_context=None),
+            await run_support.collaboration_cap_text("pt", 8, ["Cap 1"], request_context=None),
+        ]
+    )
+    assert "Memória de IA" not in pt_bundle
+    assert "Memória da IA" in pt_bundle
+    assert '"Chapter 1" salvo' not in pt_bundle
+    assert "Salvo " not in pt_bundle
+    assert new_chat_session_title("pt") == "Nova conversa"
+
+    # es invariants
+    es_bundle = "\n".join(
+        _collect_all("es")
+        + [
+            await run_support.wrap_up_text("es", request_context=None),
+            await run_support.collaboration_cap_text("es", 8, ["Cap 1"], request_context=None),
+        ]
+    )
+    assert "Memoria de IA" not in es_bundle
+    assert "Memoria de la IA" in es_bundle
+    assert '"Chapter 1" guardado' not in es_bundle
+    assert "Se ha guardado" not in es_bundle
+    assert "El texto se guardó." in author_facing_text.self_check_saved_fallback_text("es", [], mutated=True)
+
+    # vi invariants
+    vi_bundle = "\n".join(
+        _collect_all("vi")
+        + [
+            await run_support.wrap_up_text("vi", request_context=None),
+            await run_support.collaboration_cap_text("vi", 8, ["Chương 1"], request_context=None),
+        ]
+    )
+    for forbidden in ("nén hội thoại", "bộ nhớ dự án", "tham số công cụ", "số lần chạy mỗi lượt"):
+        assert forbidden not in vi_bundle, f"vi leaked forbidden term {forbidden!r}"
+    assert "Đang cô đọng cuộc trò chuyện…" in vi_bundle
+    assert "Bộ nhớ AI" in vi_bundle
+    assert "Đang chuẩn bị thao tác (~1800 ký tự)…" in vi_bundle
+    assert "số bước xử lý trong một lượt" in vi_bundle
+
 

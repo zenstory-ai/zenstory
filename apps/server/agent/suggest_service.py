@@ -15,6 +15,7 @@ from sqlmodel import Session, col, select
 
 from config.env import get_positive_float_env
 from core.error_handler import APIException
+from core.i18n import canonical_language
 from database import create_session
 from models.llm_usage import LLM_USAGE_SOURCE_SUGGEST
 from services.chat_session_service import latest_active_chat_session
@@ -64,6 +65,86 @@ FALLBACK_SUGGESTIONS_EN = [
     "Plan the next chapter's opening",
     "Review and fix foreshadowing",
 ]
+
+FALLBACK_SUGGESTIONS: dict[str, list[str]] = {
+    "zh": FALLBACK_SUGGESTIONS_ZH,
+    "zh-TW": [
+        "寫下一章的劇情發展",
+        "完善角色的人物動機",
+        "設計一個情節轉折點",
+        "描寫關鍵場景的細節",
+        "增加角色之間的互動",
+        "補充世界觀設定的細節",
+        "構思下一章的開場方式",
+        "回顧並補強前文的伏筆",
+    ],
+    "en": FALLBACK_SUGGESTIONS_EN,
+    "id": [
+        "Kembangkan alur bab berikutnya",
+        "Perdalam motivasi karakter",
+        "Buat kejutan alur cerita",
+        "Perkaya detail adegan penting",
+        "Tambahkan interaksi antarkarakter",
+        "Lengkapi detail dunia cerita",
+        "Rancang pembukaan bab berikutnya",
+        "Tinjau dan rapikan petunjuk cerita sebelumnya",
+    ],
+    "pt": [
+        "Desenvolver o enredo do próximo capítulo",
+        "Aprofundar as motivações dos personagens",
+        "Criar uma reviravolta na trama",
+        "Detalhar uma cena importante",
+        "Adicionar interações entre personagens",
+        "Ampliar detalhes da construção de mundo",
+        "Planejar a abertura do próximo capítulo",
+        "Revisar e ajustar presságios anteriores",
+    ],
+    "es": [
+        "Desarrollar la trama del próximo capítulo",
+        "Profundizar en las motivaciones de los personajes",
+        "Diseñar un giro argumental",
+        "Detallar una escena clave",
+        "Agregar interacciones entre personajes",
+        "Ampliar detalles de la construcción de mundo",
+        "Planear el inicio del próximo capítulo",
+        "Revisar y ajustar pistas anteriores",
+    ],
+    "ja": [
+        "次の章の展開を書く",
+        "キャラクターの動機を掘り下げる",
+        "展開のどんでん返しを考える",
+        "重要なシーンの描写を深める",
+        "キャラクター同士の掛け合いを増やす",
+        "世界観設定の細部を補う",
+        "次の章の冒頭を構想する",
+        "これまでの伏線を見直す",
+    ],
+    "ko": [
+        "다음 화의 줄거리를 전개해 줘",
+        "등장인물의 동기를 더 다듬어 줘",
+        "극적인 반전 포인트를 만들어 줘",
+        "핵심 장면의 묘사를 살려 줘",
+        "인물 간 대사와 상호작용을 늘려 줘",
+        "세계관 설정의 세부 요소를 보강해 줘",
+        "다음 화의 도입부를 구상해 줘",
+        "앞선 복선을 점검하고 정리해 줘",
+    ],
+    "vi": [
+        "Viết tiếp diễn biến chương sau",
+        "Hoàn thiện động cơ của nhân vật",
+        "Thiết kế một cú đảo chiều cốt truyện",
+        "Miêu tả chi tiết một phân cảnh then chốt",
+        "Thêm tương tác giữa các nhân vật",
+        "Bổ sung chi tiết thiết lập thế giới",
+        "Lên ý tưởng mở đầu cho chương tiếp theo",
+        "Rà soát và chỉnh lại các phục bút trước đó",
+    ],
+}
+
+ZH_TW_OUTPUT_RULE = (
+    "輸出語言：所有建議都必須使用繁體中文（台灣常用語彙），不可出現簡體字；"
+    "維持上述 JSON 格式與作者口吻。"
+)
 
 
 # 建议提示词是中文；非中文界面要单独说清输出语言：严格跟随作者最近消息的语言（支持 en/id/pt/vi/es/ru/ko/fr/pl/ar 等），
@@ -298,14 +379,22 @@ class SuggestService:
         with create_session() as read_session:
             return self._get_recent_chat_history(read_session, project_id, user_id)
 
+    def _resolve_canonical_language(self, language: str | None) -> str | None:
+        if not isinstance(language, str) or not language.strip():
+            return None
+        return canonical_language(language.split(",")[0].strip())
+
     def _get_fallback_suggestions(
         self,
         _count: int,
         language: str | None = None,
     ) -> list[str]:
-        """Get fallback suggestions when LLM fails."""
-        is_non_zh = self._is_non_zh(language)
-        fallbacks = FALLBACK_SUGGESTIONS_EN if is_non_zh else FALLBACK_SUGGESTIONS_ZH
+        """Get fallback suggestions when LLM fails across all 9 canonical locales."""
+        if not isinstance(language, str) or not language.strip():
+            resolved = "zh"
+        else:
+            resolved = self._resolve_canonical_language(language) or "en"
+        fallbacks = FALLBACK_SUGGESTIONS.get(resolved, FALLBACK_SUGGESTIONS_EN)
         return fallbacks[:_count]
 
     def _get_recent_chat_history(
@@ -517,6 +606,8 @@ class SuggestService:
         language: str | None = None,
     ) -> str:
         """Build the static, cache-stable system prompt for suggestion generation."""
+        if self._resolve_canonical_language(language) == "zh-TW":
+            return f"{system_prompt}\n\n{ZH_TW_OUTPUT_RULE}"
         if self._is_non_zh(language):
             return f"{system_prompt}\n\n{ENGLISH_OUTPUT_RULE}"
         return system_prompt

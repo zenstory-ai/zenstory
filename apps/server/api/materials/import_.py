@@ -38,11 +38,11 @@ router = APIRouter()
 
 
 def _resolve_folder_title_candidates(project_type: str, file_type: str) -> list[str]:
-    """Resolve possible folder titles for a target file type across zh/en templates."""
-    from config.project_templates import get_file_type_mapping
+    """Resolve possible folder titles for a target file type across all localized templates."""
+    from config.project_templates import PROJECT_TEMPLATES_BY_LANG, get_file_type_mapping
 
     candidates: list[str] = []
-    for lang in ("zh", "en"):
+    for lang in PROJECT_TEMPLATES_BY_LANG:
         mapping = get_file_type_mapping(project_type, lang)
         candidates.extend(
             folder_title

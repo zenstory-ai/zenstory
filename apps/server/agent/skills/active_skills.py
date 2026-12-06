@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from sqlmodel import Session, col, select
 
-from config.official_skill_translations import localized_skill_text
+from config.official_skill_translations import TRANSLATED_SKILL_LANGUAGES, localized_skill_text
 from models import PublicSkill, SkillResource, UserAddedSkill, UserSkill
 
 # 显式选择的技能数上限（与前端 SkillTriggerContext 一致）
@@ -195,10 +195,10 @@ def duplicate_name_keys(skills: list[ActiveSkill], *, language: str | None = Non
 
 
 def _skill_name_keys(skill: ActiveSkill) -> set[str]:
-    """Stored name key plus official EN and zh-TW display aliases (when not custom-renamed)."""
+    """Stored name key plus official localized display aliases across all supported locales (when not custom-renamed)."""
     keys = {skill_name_key(skill.name)}
     if skill.is_official and not skill.has_custom_name:
-        for alias_lang in ("en", "zh-TW"):
+        for alias_lang in TRANSLATED_SKILL_LANGUAGES:
             localized_name, _ = skill.localized_display(alias_lang)
             if localized_name:
                 keys.add(skill_name_key(localized_name))
@@ -254,7 +254,7 @@ def find_active_skill(skills: list[ActiveSkill], name_or_id: str) -> ActiveSkill
 
     for skill in skills:
         if skill.is_official and not skill.has_custom_name:
-            for alias_lang in ("en", "zh-TW"):
+            for alias_lang in TRANSLATED_SKILL_LANGUAGES:
                 localized_name, _ = skill.localized_display(alias_lang)
                 if localized_name and skill_name_key(localized_name) == folded:
                     return skill

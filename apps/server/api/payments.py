@@ -11,6 +11,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlmodel import Session
 
 from config.payment_settings import get_creem_settings, get_payment_settings
+from core.error_codes import ErrorCode
+from core.error_handler import APIException
 from database import get_session, session_scope
 from middleware.rate_limit import check_rate_limit
 from models.entities import User
@@ -207,7 +209,11 @@ def _get_own_order_or_404(session: Session, user: User, out_trade_no: str):
         session, user_id=user.id, out_trade_no=out_trade_no
     )
     if not order:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Payment order not found")
+        raise APIException(
+            error_code=ErrorCode.NOT_FOUND,
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Payment order not found",
+        )
     return order
 
 

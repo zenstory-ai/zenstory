@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { materialsApi, type MaterialNovel } from "../../lib/materialsApi";
 import { ApiError } from "../../lib/apiClient";
 import { handleApiError } from "../../lib/errorHandler";
+import { getLocaleCode } from "../../lib/i18n-helpers";
 import { subscriptionApi, subscriptionQueryKeys } from "../../lib/subscriptionApi";
 import { trackEvent } from "../../lib/analytics";
 import { toast } from "../../lib/toast";
@@ -74,7 +75,7 @@ export function useMaterialsPageState() {
 
   const materialTrial = quota?.material_trial;
   const trialAvailable = materialsAccess === false && materialTrial?.available === true;
-  const trialCharacterLimit = (materialTrial?.max_characters ?? 0).toLocaleString("en-US");
+  const trialCharacterLimit = (materialTrial?.max_characters ?? 0).toLocaleString(getLocaleCode(i18n?.language));
   // A free author who used the trial reads their trial book in the library.
   const trialUsed = materialsAccess === false && materialTrial?.used === true;
   const canReadLibrary = hasWorkspaceAccess || trialUsed;

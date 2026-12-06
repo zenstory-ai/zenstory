@@ -586,7 +586,7 @@
       "agent": "執筆アシスタント",
       "router": "意図ルーティング",
       "suggest": "提案生成",
-      "polish": "AI感除去・推敲",
+      "polish": "AIっぽさ除去・推敲",
       "material": "資料分析"
     },
     "sortBy": "並び替え",

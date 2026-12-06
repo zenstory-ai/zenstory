@@ -1,5 +1,6 @@
 import { ApiError } from "./apiClient";
 import { translateError } from "./errorHandler";
+import { getLocaleCode } from "./i18n-helpers";
 import { countCharacters, truncateNovelText } from "./novelChapterSplit";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
@@ -59,15 +60,16 @@ function tooManyCharactersMessage(
   charCount: number,
   trial?: { chapters: number; limit: number },
 ): string {
+  const localeCode = getLocaleCode();
   const counts = {
     wan: (charCount / 10_000).toFixed(1),
-    chars: charCount.toLocaleString("en-US"),
+    chars: charCount.toLocaleString(localeCode),
   };
   return trial
     ? t("materials:uploadModal.errors.trialTooManyCharacters", {
         ...counts,
         chapters: trial.chapters,
-        limit: trial.limit.toLocaleString("en-US"),
+        limit: trial.limit.toLocaleString(localeCode),
       })
     : t("materials:uploadModal.errors.tooManyCharactersCounted", counts);
 }

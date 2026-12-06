@@ -46,7 +46,7 @@
     },
     "context": {
       "title": "Deep Context Understanding",
-      "description": "AI remembers your character sheets, world-building, and plot to maintain story consistency"
+      "description": "AI remembers your character sheets, worldbuilding, and plot to maintain story consistency"
     },
     "multiType": {
       "title": "Multi-format Support",
@@ -140,7 +140,7 @@
   },
   "preview": {
     "projectFiles": "Project Files",
-    "worldBuilding": "World Building",
+    "worldBuilding": "Worldbuilding",
     "characters": "Character Sheets",
     "outline": "Outline",
     "draft": "Manuscript",

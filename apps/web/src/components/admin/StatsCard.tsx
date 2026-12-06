@@ -3,6 +3,7 @@ import { TrendingUp, TrendingDown, Minus } from 'lucide-react';
 import { Skeleton } from '../ui/Skeleton';
 import { Card } from '../ui/Card';
 import { IconWrapper } from '../ui/IconWrapper';
+import { getLocaleCode } from '../../lib/i18n-helpers';
 
 interface StatsCardProps {
   icon: ReactNode;
@@ -74,7 +75,7 @@ export function StatsCard({
           <p className="text-sm text-[hsl(var(--text-secondary))] break-words">{title}</p>
           <div className="flex flex-wrap items-baseline gap-2">
             <p className="text-xl sm:text-2xl leading-tight font-semibold tabular-nums text-[hsl(var(--text-primary))] whitespace-nowrap">
-              {typeof value === 'number' ? value.toLocaleString() : value}
+              {typeof value === 'number' ? value.toLocaleString(getLocaleCode()) : value}
             </p>
             {trend && trendValue && (
               <span className={`flex items-center gap-1 text-xs ${trendColor[trend]}`}>

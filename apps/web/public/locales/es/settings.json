@@ -113,7 +113,7 @@
       "step2": "Inicia sesión desde tu terminal y pega la clave cuando se te pida — solo se guarda en tu equipo",
       "step2Hint": "Pega la clave cuando se te pida (la entrada permanece oculta para no quedar en el historial de tu terminal).",
       "step3": "Instala la habilidad de ZenStory para tu agente",
-      "step3Hint": "Se instala para Claude Code por defecto; añade --target codex o --target openclaw para otros agentes.",
+      "step3Hint": "Se instala para Claude Code por defecto; agrega --target codex o --target openclaw para otros agentes.",
       "otherAgents": "Otros agentes de IA pueden leer la guía de integración directamente:"
     }
   },
@@ -129,7 +129,7 @@
     "proExpiringTodayTitle": "Pro termina hoy · Renovar Pro",
     "proExpiredCompact": "Pro vencido",
     "proExpiredTitle": "Pro terminó el {{date}} · Renovar Pro",
-    "upgradePrimary": "Pasarse a Pro",
+    "upgradePrimary": "Obtener Pro",
     "redeemCode": "Canjear código",
     "redeemTitle": "Canjear un código",
     "redeem": "Canjear",
@@ -144,17 +144,17 @@
     "aiUsageCountWithLifetime": "Mensajes de IA hoy {{used}}/{{limit}} · {{lifetimeUsed}}/{{lifetimeLimit}} en total",
     "aiUsageLifetimeExhausted": "Se usaron los {{used}}/{{limit}} mensajes gratuitos de IA",
     "aiUsageUnlimited": "Mensajes de IA ilimitados",
-    "upgradeNow": "Pasarse a Pro",
+    "upgradeNow": "Obtener Pro",
     "upgradeSuggestion": "Pásate a Pro para tener mensajes de IA ilimitados",
     "notIncluded": "No incluido",
     "redeemDone": "Empezar a usar",
     "loadFailed": "No se pudo cargar el estado del plan. Inténtalo de nuevo."
   },
   "points": {
-    "alreadyCheckedIn": "Ya registraste tu asistencia hoy",
-    "checkIn": "Registrar asistencia por puntos",
+    "alreadyCheckedIn": "Ya hiciste tu registro diario hoy",
+    "checkIn": "Registro diario por puntos",
     "redeemPro": "Canjear puntos por Pro",
-    "statusLoadFailed": "No se pudo cargar el estado de asistencia. Toca para reintentar"
+    "statusLoadFailed": "No se pudo cargar el estado del registro diario. Toca para reintentar"
   },
   "common": {
     "previous": "Anterior",

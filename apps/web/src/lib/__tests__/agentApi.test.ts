@@ -261,8 +261,13 @@ describe('agentApi', () => {
       ).toBe('ERR_AGENT_NO_PROGRESS')
     })
 
-    it('keeps code-based copy in the English UI (server explanations are Chinese only)', () => {
+    it('keeps code-based copy in non-Simplified UI including zh-TW (server explanations are Simplified Chinese only)', () => {
       expect(selectStreamErrorMessage(noProgress, 'en')).toBe('ERR_AGENT_TOOL_FAILURE_LIMIT')
+      expect(selectStreamErrorMessage(noProgress, 'zh-TW')).toBe('ERR_AGENT_TOOL_FAILURE_LIMIT')
+      expect(selectStreamErrorMessage(noProgress, 'zh-HK')).toBe('ERR_AGENT_TOOL_FAILURE_LIMIT')
+      expect(selectStreamErrorMessage(noProgress, 'zh-Hant')).toBe('ERR_AGENT_TOOL_FAILURE_LIMIT')
+      expect(selectStreamErrorMessage(noProgress, 'ja')).toBe('ERR_AGENT_TOOL_FAILURE_LIMIT')
+      expect(selectStreamErrorMessage(noProgress, 'ko')).toBe('ERR_AGENT_TOOL_FAILURE_LIMIT')
     })
 
     it('never surfaces raw messages for other error codes', () => {

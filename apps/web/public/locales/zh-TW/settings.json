@@ -4,7 +4,7 @@
     "profile": "個人資料",
     "general": "一般",
     "subscription": "訂閱方案",
-    "points": "積分",
+    "points": "點數",
     "referral": "邀請",
     "agent": "API 金鑰"
   },
@@ -124,11 +124,11 @@
     "cancelled": "已取消",
     "activeUntil": "有效期至 {{date}} · 剩餘 {{days}} 天",
     "proDaysLeftCompact": "Pro 剩 {{days}} 天",
-    "proDaysLeftTitle": "Pro 剩餘 {{days}} 天 · 續費 Pro",
+    "proDaysLeftTitle": "Pro 剩餘 {{days}} 天 · 續訂 Pro",
     "proExpiringTodayCompact": "今日到期",
-    "proExpiringTodayTitle": "Pro 今日到期 · 續費 Pro",
+    "proExpiringTodayTitle": "Pro 今日到期 · 續訂 Pro",
     "proExpiredCompact": "Pro 已到期",
-    "proExpiredTitle": "Pro 已於 {{date}} 到期 · 續費 Pro",
+    "proExpiredTitle": "Pro 已於 {{date}} 到期 · 續訂 Pro",
     "upgradePrimary": "升級 Pro",
     "redeemCode": "兌換碼",
     "redeemTitle": "使用兌換碼",
@@ -152,8 +152,8 @@
   },
   "points": {
     "alreadyCheckedIn": "今日已簽到",
-    "checkIn": "簽到領積分",
-    "redeemPro": "用積分兌換 Pro",
+    "checkIn": "簽到領點數",
+    "redeemPro": "用點數兌換 Pro",
     "statusLoadFailed": "簽到狀態載入失敗，點擊重試"
   },
   "common": {

@@ -11,7 +11,7 @@ Provides FastAPI router for public skill discovery:
 
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Header, Query
 from pydantic import BaseModel
 from sqlalchemy import case, delete, literal, update
 from sqlalchemy.exc import IntegrityError
@@ -20,7 +20,7 @@ from sqlmodel import Session, and_, col, func, select
 from config.official_skill_translations import localized_skill_text, official_names_matching
 from core.error_codes import ErrorCode
 from core.error_handler import APIException
-from core.i18n import get_accept_language
+from core.i18n import resolve_user_language
 from database import get_session
 from models import PublicSkill, User, UserAddedSkill
 from services.core.auth_service import get_current_active_user
@@ -92,6 +92,15 @@ class AddSkillResponse(BaseModel):
 
 
 # ==================== Helper Functions ====================
+
+
+def _resolve_request_language(
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_active_user),
+    accept_language: str | None = Header(None, alias="Accept-Language"),
+) -> str:
+    """Resolve response language from Accept-Language header with authenticated ui_language fallback."""
+    return resolve_user_language(session, getattr(current_user, "id", None), accept_language)
 
 
 def _skill_to_response(
@@ -176,7 +185,7 @@ def list_public_skills(
     page_size: int = Query(20, ge=1, le=100, description="Items per page"),
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_active_user),
-    language: str = Depends(get_accept_language),
+    language: str = Depends(_resolve_request_language),
 ) -> PublicSkillListResponse:
     """List public skills with filtering and pagination."""
     # Build base query for approved skills
@@ -189,7 +198,7 @@ def list_public_skills(
     if search:
         search_pattern = f"%{search}%"
         search_condition = PublicSkill.name.ilike(search_pattern) | PublicSkill.description.ilike(search_pattern)
-        # Non-zh-CN readers search the localized names they see (English or zh-TW); official rows are stored in Simplified Chinese.
+        # Non-zh-CN readers search the localized names they see across all supported locales; official rows are stored in Simplified Chinese.
         localized_matches = (
             official_names_matching(search, language=language)
             if language and language != "zh"
@@ -319,7 +328,7 @@ def get_public_skill(
     skill_id: str,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_active_user),
-    language: str = Depends(get_accept_language),
+    language: str = Depends(_resolve_request_language),
 ) -> PublicSkillResponse:
     """Get a public skill by ID."""
     skill = session.get(PublicSkill, skill_id)

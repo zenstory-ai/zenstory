@@ -40,7 +40,7 @@ _DEFAULT_CHAT_SESSION_TITLES: dict[str, str] = {
     "id": "Asisten AI",
     "pt": "Assistente de IA",
     "es": "Asistente de IA",
-    "ja": "AI アシスタント",
+    "ja": "AIアシスタント",
     "ko": "AI 어시스턴트",
     "vi": "Trợ lý AI",
 }
@@ -50,7 +50,7 @@ _NEW_CHAT_SESSION_TITLES: dict[str, str] = {
     "zh-TW": NEW_CHAT_SESSION_TITLE_ZH_TW,
     "en": NEW_CHAT_SESSION_TITLE_EN,
     "id": "Obrolan Baru",
-    "pt": "Nova Conversa",
+    "pt": "Nova conversa",
     "es": "Nuevo Chat",
     "ja": "新しいチャット",
     "ko": "새 대화",

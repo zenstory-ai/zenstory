@@ -1,11 +1,11 @@
 {
   "banner": {
-    "regionLabel": "Anúncio",
-    "close": "Dispensar anúncio"
+    "regionLabel": "Aviso",
+    "close": "Fechar aviso"
   },
   "admin": {
-    "navigation": "Anúncios",
-    "title": "Anúncios",
+    "navigation": "Avisos",
+    "title": "Avisos",
     "visible": "Visível",
     "hidden": "Oculto",
     "version": "Versão {{version}}",
@@ -20,12 +20,12 @@
     "saveAndShow": "Salvar e exibir",
     "stop": "Parar de exibir",
     "saving": "Salvando…",
-    "saved": "Anúncio salvo e exibido",
-    "stopped": "Anúncio ocultado",
-    "loadFailed": "Não foi possível carregar as configurações do anúncio",
+    "saved": "Aviso salvo e exibido",
+    "stopped": "Aviso ocultado",
+    "loadFailed": "Não foi possível carregar as configurações do aviso",
     "refreshFailedDraftKept": "Falha ao atualizar. Seu texto foi mantido. Você pode tentar carregar novamente; ao salvar, a versão original continuará sendo verificada.",
     "saveFailed": "Não foi possível salvar. Tente novamente.",
-    "conflict": "Outro administrador atualizou este anúncio. Atualize a página e tente novamente.",
+    "conflict": "Outro administrador atualizou este aviso. Atualize a página e tente novamente.",
     "conflictDraftKept": "Seu texto foi mantido. Carregar as configurações mais recentes substituirá este rascunho antes de continuar editando.",
     "reloadLatest": "Carregar configurações mais recentes",
     "reloading": "Carregando…"

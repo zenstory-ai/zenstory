@@ -5,7 +5,7 @@
     "materials": "Materials",
     "skills": "Skills",
     "billing": "Plans & Benefits",
-    "logout": "Logout",
+    "logout": "Log out",
     "lab": "Lab",
     "inspirations": "Inspirations"
   },
@@ -73,7 +73,7 @@
     "skillsUnit": "skills",
     "versionsUnit": "versions",
     "metricMaterialDecompositions": "Material breakdowns",
-    "metricMaterialDecompositionsOutcome": "Break reference novels into characters, plot and other key points",
+    "metricMaterialDecompositionsOutcome": "Break down reference novels into characters, plot, and other key points",
     "metricCustomSkills": "Custom skills",
     "metricCustomSkillsOutcome": "Save your go-to writing instructions as skills and reuse them",
     "metricFileVersions": "Versions kept per file",
@@ -274,7 +274,7 @@
     "refresh": "Refresh"
   },
   "folders": {
-    "worldBuilding": "World Building",
+    "worldBuilding": "Worldbuilding",
     "characters": "Characters",
     "materials": "Materials",
     "outlines": "Outlines",

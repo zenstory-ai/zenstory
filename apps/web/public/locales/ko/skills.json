@@ -61,7 +61,7 @@
     "triggersPlaceholder": "예: 등장인물, 도입부",
     "triggersHint": "스킬을 정리하고 AI에게 적용 시점 힌트를 제공하는 데 쓰여요. 쉼표로 구분해 입력해 주세요",
     "instructions": "지침 내용",
-    "instructionsPlaceholder": "구체적인 집필 방법을 적어 주세요. AI가 이 스킬을 사용할 때 그대로 따릅니다.",
+    "instructionsPlaceholder": "구체적인 집필 방법을 적어 주세요. AI가 이 스킬을 사용할 때 그대로 따라요.",
     "instructionsHint": "제목과 목록을 활용해 정리해 보세요 (Markdown 지원)",
     "triggersTooLong": "태그는 최대 {{count}}개, 각 태그는 {{max}}자 이하로 입력해 주세요",
     "requiredFieldsHint": "먼저 스킬 이름과 지침 내용을 입력해 주세요"
@@ -73,7 +73,7 @@
   "share": {
     "title": "스킬 공유",
     "category": "카테고리 선택",
-    "notice": "제출한 스킬은 먼저 검수를 거칩니다. 승인되면 다른 작가들도 둘러보기에서 찾아 추가할 수 있어요.",
+    "notice": "제출한 스킬은 먼저 검수를 거쳐요. 승인되면 다른 작가들도 둘러보기에서 찾아 추가할 수 있어요.",
     "submit": "검수 요청",
     "error": "공유하지 못했어요. 잠시 후 다시 시도해 주세요."
   },
@@ -106,7 +106,7 @@
     "count_one": "파일 {{count}}개",
     "count_other": "파일 {{count}}개",
     "count": "파일 {{count}}개",
-    "hint": "AI가 이 스킬을 사용할 때 참고할 수 있는 파일이에요. 경로는 references/, assets/, examples/, templates/로 시작해야 하며 .md .txt .json .yaml .yml .csv 형식을 지원합니다.",
+    "hint": "AI가 이 스킬을 사용할 때 참고할 수 있는 파일이에요. 경로는 references/, assets/, examples/, templates/로 시작해야 하며 .md .txt .json .yaml .yml .csv 형식을 지원해요.",
     "empty": "아직 리소스 파일이 없어요",
     "add": "파일 추가",
     "view": "파일 보기",

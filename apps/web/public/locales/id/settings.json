@@ -5,7 +5,7 @@
     "general": "Umum",
     "subscription": "Langganan",
     "points": "Poin",
-    "referral": "Rujukan",
+    "referral": "Undang Teman",
     "agent": "Kunci API"
   },
   "profile": {
@@ -48,7 +48,7 @@
   "privacy": {
     "title": "Privasi",
     "analytics": "Analitik produk dan pelacakan kesalahan",
-    "analyticsDescription": "Mengirim laporan penggunaan dan kesalahan ke PostHog untuk membantu kami meningkatkan produk. Teks naskah, prompt, dan obrolan tidak pernah disertakan. Hanya berlaku untuk peramban ini.",
+    "analyticsDescription": "Mengirim laporan penggunaan dan kesalahan ke PostHog untuk membantu kami meningkatkan produk. Teks naskah, prompt, dan obrolan tidak pernah disertakan. Hanya berlaku untuk browser ini.",
     "privacyLink": "Pelajari lebih lanjut"
   },
   "actions": {

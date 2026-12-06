@@ -2,6 +2,7 @@
 import React, { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '../../../lib/i18n';
+import { resolveSupportedLocale } from '../../../lib/localeNamespaces';
 import {
   RotateCcw,
   FileText,
@@ -282,7 +283,8 @@ export const classifyToolFailure = (errorType: string | undefined): ToolFailureK
   return 'generic';
 };
 
-export const isChineseUi = (): boolean => (i18n.language ?? '').startsWith('zh');
+/** True only for Simplified Chinese UI (backend `user_message` strings are Simplified Chinese). */
+export const isChineseUi = (): boolean => resolveSupportedLocale(i18n.language) === 'zh';
 
 /**
  * Notes entries an update_project call appended because the author asked the AI to remember them

@@ -14,6 +14,7 @@ from config.feature_flags import get_first_work_rollout_percent, is_first_work_o
 from config.project_templates import get_default_project_name
 from core.error_codes import ErrorCode
 from core.error_handler import APIException
+from core.i18n import canonical_language
 from models import File, Project, User, UserPersonaProfile, WorkspaceOnboarding
 from services.quota_service import quota_service
 from utils.logger import get_logger
@@ -22,6 +23,25 @@ logger = get_logger(__name__)
 
 VALID_TYPES = {"novel", "short", "screenplay"}
 PERSONA_TYPES = {"short_story": "short", "screenwriter": "screenplay"}
+
+# Localized starter file titles: (draft_title, script_title)
+_STARTER_TITLES_BY_LANG: dict[str, tuple[str, str]] = {
+    "zh": ("正文", "剧本"),
+    "zh-TW": ("正文", "劇本"),
+    "en": ("Draft", "Script"),
+    "id": ("Naskah", "Skrip"),
+    "pt": ("Manuscrito", "Roteiro"),
+    "es": ("Manuscrito", "Guion"),
+    "ja": ("下書き", "脚本"),
+    "ko": ("초고", "대본"),
+    "vi": ("Bản thảo", "Kịch bản"),
+}
+
+
+def _resolve_starter_title(lang: str | None, *, is_script: bool) -> str:
+    resolved = "zh" if (not isinstance(lang, str) or not lang.strip()) else (canonical_language(lang) or "en")
+    draft_title, script_title = _STARTER_TITLES_BY_LANG.get(resolved, _STARTER_TITLES_BY_LANG["en"])
+    return script_title if is_script else draft_title
 
 
 class FirstWorkState(BaseModel):
@@ -125,20 +145,12 @@ def initialize_first_work(
                 personas = []
             if isinstance(personas, list):
                 project_type = next((PERSONA_TYPES[p] for p in personas if isinstance(p, str) and p in PERSONA_TYPES), "novel")
-        lang_norm = (lang or "zh").strip().replace("_", "-").lower()
-        non_zh = bool(lang_norm) and not lang_norm.startswith("zh")
-        is_zh_tw = lang_norm in {"zh-tw", "zh-hk", "zh-mo", "zh-hant"} or lang_norm.startswith(("zh-hant-", "zh-tw-", "zh-hk-", "zh-mo-"))
         # The same default name as a work of this type created from the dashboard.
         project = Project(name=get_default_project_name(project_type, lang),
                           owner_id=user_id, project_type=project_type)
         stage_project_with_default_folders(session, project, lang)
         script = project_type == "screenplay"
-        if non_zh:
-            starter_title = "Script" if script else "Draft"
-        elif is_zh_tw:
-            starter_title = "劇本" if script else "正文"
-        else:
-            starter_title = "剧本" if script else "正文"
+        starter_title = _resolve_starter_title(lang, is_script=script)
         file = File(project_id=project.id,
                     parent_id=f"{project.id}-{'script' if script else 'draft'}-folder",
                     title=starter_title,

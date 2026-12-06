@@ -43,7 +43,9 @@
     "uploadMaterial": "Upload a reference text to this project (.txt / .md, up to 200k characters)",
     "uploadDraft": "Import manuscript (.txt / .md, split into chapters automatically)",
     "draftUploadSuccess": "Imported {{count}} chapters",
+    "draftUploadSuccess_one": "Imported {{count}} chapter",
     "draftUploadPartial": "Imported {{count}} chapters. Some files were not imported: {{errors}}",
+    "draftUploadPartial_one": "Imported {{count}} chapter. Some files were not imported: {{errors}}",
     "draftUploadEmpty": "The file is empty, so no chapters were imported",
     "removeFromChat": "Remove from chat",
     "addToChat": "Add to chat",
@@ -113,7 +115,7 @@
     "searching": "Searching…",
     "shortcutHint": "Ctrl+K",
     "pathSeparator": " > ",
-    "titleTooLong": "File names can contain up to 255 characters. Paste your text into the editor."
+    "titleTooLong": "File names can be up to 255 characters. Paste story text in the editor instead."
   },
   "placeholder": {
     "selectFile": "Select a file from left to start creating",
@@ -134,6 +136,7 @@
   "paragraphBlocksCount_other": "{{count}} paragraph blocks",
   "paragraphBlocksCount": "{{count}} paragraph blocks",
   "paragraphLength": "{{count}} chars",
+  "paragraphLength_one": "{{count}} char",
   "pendingCount": "{{count}} pending",
   "acceptAll": "Accept all",
   "rejectAll": "Reject all",
@@ -228,7 +231,9 @@
   "editor": {
     "aiWriting": "AI is writing",
     "wordCount": "{{count}} words generated",
+    "wordCount_one": "{{count}} word generated",
     "paragraphCount": "{{count}} paragraphs",
+    "paragraphCount_one": "{{count}} paragraph",
     "history": "History",
     "saving": "Saving…",
     "savedJustNow": "Saved just now",

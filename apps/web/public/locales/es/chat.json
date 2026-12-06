@@ -64,20 +64,20 @@
     "newSessionFailed": "No se pudo crear un nuevo chat. Inténtalo de nuevo.",
     "sessionRecoveryFailed": "No se pudo cargar este chat. Inténtalo de nuevo.",
     "readWrittenFiles": "Leer",
-    "openWrittenFile": "Abrir «{{title}}»",
+    "openWrittenFile": "Abrir “{{title}}”",
     "loadEarlierMessages": "Cargar mensajes anteriores",
     "loadingEarlierMessages": "Cargando mensajes anteriores…"
   },
   "input": {
-    "placeholder": "¿Qué escribimos o revisamos ahora…",
+    "placeholder": "¿Qué escribimos o revisamos ahora?",
     "placeholderWhileProcessing": "Escribiendo… anota tu próxima idea si quieres",
     "placeholderQuotaExhausted": "Anota tu idea aquí para enviarla después…",
     "stop": "Detener generación",
     "stopping": "Deteniendo…",
     "stopArming": "Iniciando… podrás detener en un momento",
-    "steerPlaceholder": "Escribiendo… añade una nota en cualquier momento para guiar el siguiente paso",
-    "steerButton": "Añadir indicación",
-    "steerSent": "Añadida — la IA la usará en el siguiente paso",
+    "steerPlaceholder": "Escribiendo… agrega una nota en cualquier momento para guiar el siguiente paso",
+    "steerButton": "Agregar indicación",
+    "steerSent": "Agregada — la IA la usará en el siguiente paso",
     "steerSentAsNextMessage": "Esta respuesta está terminando — tu nota saldrá como el siguiente mensaje",
     "steerReturnedToInput": "Tu nota no se envió — volvió a la caja de entrada",
     "steerFailed": "No se pudo enviar. Inténtalo de nuevo.",
@@ -148,14 +148,14 @@
     "iterationExhausted": "Pausamos aquí por ahora",
     "collaborationExhaustedSummary": "Esta tarea tiene varios pasos; el trabajo completado está guardado y puedes continuar o avanzar paso a paso.",
     "toolCallExhaustedSummary": "Esta tarea tiene varios pasos; el trabajo completado está guardado y puedes continuar o avanzar paso a paso.",
-    "timeLimitSummary": "Este paso tardó bastante y el trabajo completado se guardó; si parte de tu solicitud sigue pendiente arriba, haz clic en \"Seguir adelante\".",
-    "timeLimitSummaryNoWrites": "Este paso tardó bastante y no se guardó ningún archivo en esta ronda; haz clic en \"Seguir adelante\" o \"Dividir en pasos\" para continuar.",
+    "timeLimitSummary": "Este paso tardó bastante y el trabajo completado se guardó; si parte de tu solicitud sigue pendiente arriba, haz clic en \"Continuar\".",
+    "timeLimitSummaryNoWrites": "Este paso tardó bastante y no se guardó ningún archivo en esta ronda; haz clic en \"Continuar\" o \"Dividir en pasos\" para continuar.",
     "unexecutedToolText": "Un paso no se ejecutó",
     "unexecutedToolTextSummary": "Parte de la respuesta solo describió una acción como texto; no llegó a ejecutarse, así que no creó ni cambió ningún archivo. El trabajo guardado aparece en el resumen; vuelve a pedirlo si aún necesitas ese paso.",
     "emptyFileUnfinished": "Esta ronda quedó incompleta",
-    "emptyFileUnresolved": "\"{{titles}}\" todavía no tiene texto y no se pudo eliminar automáticamente. Haz clic en \"Seguir adelante\" para escribirlo o elimínalo tú mismo.",
-    "emptyFileRolledBack": "\"{{titles}}\" no recibió texto, por lo que el archivo vacío fue eliminado. Haz clic en \"Seguir adelante\" para volver a escribirlo.",
-    "emptyFileUnfinishedSummary": "Un archivo aún no tiene contenido. Haz clic en \"Seguir adelante\" para terminar de escribirlo.",
+    "emptyFileUnresolved": "\"{{titles}}\" todavía no tiene texto y no se pudo eliminar automáticamente. Haz clic en \"Continuar\" para escribirlo o elimínalo tú mismo.",
+    "emptyFileRolledBack": "\"{{titles}}\" no recibió texto, por lo que el archivo vacío fue eliminado. Haz clic en \"Continuar\" para volver a escribirlo.",
+    "emptyFileUnfinishedSummary": "Un archivo aún no tiene contenido. Haz clic en \"Continuar\" para terminar de escribirlo.",
     "stepLimitSummaryPaused": "Esta tarea tiene varios pasos; el trabajo completado se conserva.",
     "timeLimitSummaryPaused": "Este paso tardó bastante; el trabajo completado se conserva.",
     "timeLimitSummaryNoWritesPaused": "Este paso tardó bastante; no se escribió ningún archivo en esta ronda.",
@@ -163,7 +163,7 @@
     "emptyFileRolledBackPaused": "\"{{titles}}\" no recibió texto, por lo que el archivo vacío fue eliminado.",
     "emptyFileUnfinishedSummaryPaused": "Un archivo aún no tiene contenido.",
     "nextStepHint": "¿Qué hacemos ahora?",
-    "actionContinue": "Seguir adelante",
+    "actionContinue": "Continuar",
     "actionSplit": "Dividir en pasos",
     "actionManual": "Solo sugerir ediciones",
     "actionPrompt": {
@@ -174,7 +174,7 @@
     "waitingForReply": "Esperando tu respuesta",
     "needsConfirmation": "La IA necesita tu confirmación para continuar",
     "taskCompleted": "Tarea completada",
-    "stoppedGeneric": "La IA se detuvo. Añade detalles y vuelve a enviarlo.",
+    "stoppedGeneric": "La IA se detuvo. Agrega detalles y vuelve a enviarlo.",
     "stoppedTitle": "IA en pausa",
     "handoffMessage": "{{agent}} toma el relevo: {{reason}}",
     "handoffMessageShort": "{{agent}} toma el relevo",
@@ -336,7 +336,7 @@
       "invalidReadRange": "El rango de lectura solicitado no era válido, así que no se pudo leer el contenido.",
       "skillNotFound": "No se encontró la habilidad activa solicitada.",
       "skillResourceNotFound": "No se encontró el archivo de referencia solicitado dentro de esa habilidad.",
-      "skillLimitExceeded": "Se alcanzó el límite de habilidades cargadas en este turno.",
+      "skillLimitExceeded": "Se alcanzó el límite de habilidades cargadas en esta ronda.",
       "permissionDenied": "No tienes permiso para modificar este archivo; no hubo cambios.",
       "sourceTextNotInMessage": "El texto referenciado no coincidía literalmente con tu mensaje, así que no se creó ningún archivo.",
       "invalidSourceText": "Los parámetros del texto referenciado no eran válidos, así que no se creó ningún archivo.",
@@ -348,9 +348,9 @@
       "chapterBodyRequiresWriteChapter": "El texto de un capítulo debe escribirse mediante el flujo de redacción de capítulos, así que el archivo no cambió.",
       "invalidToolInputJson": "Los parámetros de este paso estaban mal formados, así que no se ejecutó y ningún archivo cambió.",
       "pendingFileBody": "Otro archivo recién creado sigue esperando su texto, así que este paso no se ejecutó.",
-      "chapterWrittenThisTurn": "Este capítulo se acaba de escribir en este turno, así que no se volvió a reescribir.",
+      "chapterWrittenThisTurn": "Este capítulo se acaba de escribir en esta ronda, así que no se volvió a reescribir.",
       "wallClockWrapUp": "Esta ronda está finalizando, así que este paso se pospuso.",
-      "editRepeatLimit": "Este archivo alcanzó el límite de ediciones por turno, así que se pausaron las microediciones repetidas.",
+      "editRepeatLimit": "Este archivo alcanzó el límite de ediciones por ronda, así que se pausaron las microediciones repetidas.",
       "projectFieldTooLong": "Los detalles del proyecto superaron el límite de caracteres y no se guardaron.",
       "generic": "Este paso no se completó; el archivo no cambió."
     },
@@ -390,9 +390,9 @@
   },
   "edit": {
     "label_delete": "Eliminar",
-    "label_add": "Añadir",
-    "append_content": "Añadido al final",
-    "prepend_content": "Añadido al principio",
+    "label_add": "Agregar",
+    "append_content": "Agregado al final",
+    "prepend_content": "Agregado al principio",
     "insert_content": "Contenido insertado",
     "delete_content": "Contenido eliminado"
   },
@@ -403,7 +403,7 @@
     "recognizing": "Reconociendo…",
     "mobile_stop": "Suelta para detener la grabación",
     "desktop_stop": "Haz clic para detener la grabación; clic derecho para cancelar",
-    "mobile_hold": "Mantén pulsado para hablar",
+    "mobile_hold": "Mantén presionado para hablar",
     "input": "Entrada de voz",
     "noRecordingData": "No se grabó nada. Inténtalo de nuevo.",
     "audioTooLarge": "La grabación es demasiado larga. Acórtala e inténtalo de nuevo.",
@@ -416,7 +416,7 @@
     "micNotFound": "No se encontró ningún micrófono",
     "recording": "Grabando",
     "requesting": "Solicitando acceso al micrófono…",
-    "permissionReady": "Micrófono listo. Mantén pulsado de nuevo para hablar."
+    "permissionReady": "Micrófono listo. Mantén presionado de nuevo para hablar."
   },
   "stream": {
     "processing": "Procesando…",
@@ -440,7 +440,7 @@
     "hint": "↑↓ Navegar · Enter Seleccionar · Esc Cancelar",
     "selectedLabel": "Habilidades ({{count}}/{{max}})",
     "removeSelected": "Quitar habilidad {{name}}",
-    "selectionFull": "Hasta {{max}} habilidades por mensaje. Quita una para añadir otra."
+    "selectionFull": "Hasta {{max}} habilidades por mensaje. Quita una para agregar otra."
   },
   "feedback": {
     "like": "Me gusta",
@@ -472,10 +472,10 @@
     "thinkingDrafting": "Preparando respuesta y ediciones…",
     "longWaitHint": "Los pasajes largos pueden tardar unos minutos.",
     "longWaitHintMobile": "Los pasajes largos pueden tardar unos minutos. Mantén esta página abierta.",
-    "preparingBody": "Redactando el inicio de «{{title}}»…",
-    "writingBody": "Escribiendo el texto de «{{title}}»…",
-    "writingBodyWords_one": "Escribiendo el texto de «{{title}}» · {{words}} palabra hasta ahora",
-    "writingBodyWords_other": "Escribiendo el texto de «{{title}}» · {{words}} palabras hasta ahora",
+    "preparingBody": "Redactando el inicio de “{{title}}”…",
+    "writingBody": "Escribiendo el texto de “{{title}}”…",
+    "writingBodyWords_one": "Escribiendo el texto de “{{title}}” · {{words}} palabra hasta ahora",
+    "writingBodyWords_other": "Escribiendo el texto de “{{title}}” · {{words}} palabras hasta ahora",
     "seconds": "{{seconds}}s"
   },
   "backgroundRun": {
@@ -572,7 +572,7 @@
     "quota": "Quedan {{count}} mensajes gratis hoy"
   },
   "notesAdded": {
-    "title": "Añadido a Convenciones de escritura",
+    "title": "Agregado a Convenciones de escritura",
     "open": "Ver y editar",
     "full": "Convenciones de escritura está cerca del límite de 4000 caracteres, así que esto no se guardó"
   },

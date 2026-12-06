@@ -57,7 +57,7 @@
     "noDifferences": "No hay diferencias clave de funciones entre planes en este momento",
     "noDiffMetric": "Estos planes no difieren en ningún elemento",
     "ctaFreeStart": "Empezar gratis",
-    "ctaUpgradePro": "Pasarse a Pro",
+    "ctaUpgradePro": "Obtener Pro",
     "trustTitle": "Mejora tu plan con confianza",
     "trustFlexible": "Pago único sin renovación automática. Paga en USD con tarjeta o en CNY con Alipay.",
     "trustSecurity": "Tu obra se transmite por conexiones cifradas",
@@ -80,8 +80,8 @@
     "metricFileVersionsOutcome": "Revisa y restaura contenido anterior en cada archivo",
     "metricInspirationCopies": "Copias de inspiración",
     "metricInspirationCopiesOutcome": "Convierte inspiraciones de la biblioteca en tus propios proyectos",
-    "ctaBuyPro": "Pasarse a Pro",
-    "paymentTitle": "Pasarse a Pro",
+    "ctaBuyPro": "Obtener Pro",
+    "paymentTitle": "Obtener Pro",
     "paymentTitleRenew": "Renovar Pro",
     "paymentBenefits": "Mensajes de IA ilimitados · Proyectos ilimitados · {{limit}} análisis de materiales al mes",
     "paymentBenefitsBase": "Mensajes de IA ilimitados · Proyectos ilimitados",
@@ -124,7 +124,7 @@
     "paymentRedirectingCard": "Abriendo pago seguro de Creem…",
     "ctaProNeutral": "Obtener o renovar Pro",
     "paymentPageOutdated": "Esta página se actualizó. Recarga la página e inténtalo de nuevo.",
-    "redeemSuccessDays": "¡Listo! Se añadieron {{days}} días de Pro.",
+    "redeemSuccessDays": "¡Listo! Se agregaron {{days}} días de Pro.",
     "redeeming": "Canjeando…",
     "dailyQuotaResetHint": "Los mensajes diarios de IA se restablecen a las 00:00 UTC+8.",
     "dailyQuotaResetHintLocal": "Los mensajes diarios de IA se restablecen a las {{localTime}} hora local (00:00 UTC+8).",
@@ -217,9 +217,9 @@
     }
   },
   "ideaQuota": {
-    "descriptionOnDay": "Vuelven el {{day}} a las 00:00 UTC+8. Tu idea sigue guardada en el recuadro; pulsa \"Empezar a escribir\" entonces para retomarla. Para escribir ahora, pásate a Pro: sin límite diario de mensajes.",
-    "descriptionTomorrow": "Vuelven mañana a las 00:00 UTC+8. Tu idea sigue guardada en el recuadro; pulsa \"Empezar a escribir\" entonces para retomarla. Para escribir ahora, pásate a Pro: sin límite diario de mensajes.",
-    "descriptionLocal": "Vuelven el {{local}} hora local (00:00 UTC+8). Tu idea sigue guardada en el recuadro; pulsa \"Empezar a escribir\" entonces para retomarla. Para escribir ahora, pásate a Pro: sin límite diario de mensajes.",
+    "descriptionOnDay": "Vuelven el {{day}} a las 00:00 UTC+8. Tu idea sigue guardada en el recuadro; haz clic en \"Empezar a escribir\" entonces para retomarla. Para escribir ahora, pásate a Pro: sin límite diario de mensajes.",
+    "descriptionTomorrow": "Vuelven mañana a las 00:00 UTC+8. Tu idea sigue guardada en el recuadro; haz clic en \"Empezar a escribir\" entonces para retomarla. Para escribir ahora, pásate a Pro: sin límite diario de mensajes.",
+    "descriptionLocal": "Vuelven el {{local}} hora local (00:00 UTC+8). Tu idea sigue guardada en el recuadro; haz clic en \"Empezar a escribir\" entonces para retomarla. Para escribir ahora, pásate a Pro: sin límite diario de mensajes.",
     "descriptionLifetime": "Tu idea sigue guardada en el recuadro. Pásate a Pro para escribir con IA sin límites: tus borradores y exportaciones actuales siguen disponibles."
   },
   "inspirations": {

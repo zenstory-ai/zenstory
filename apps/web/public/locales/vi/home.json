@@ -187,7 +187,7 @@
     "sectionLabel": "Kết nối trợ lý AI của bạn",
     "badge": "Mới",
     "title": "Viết tiểu thuyết ngay từ Claude Code và các trợ lý AI khác",
-    "subtitle": "Tạo khóa API trong Cài đặt, đăng nhập bằng ZenStory CLI trên terminal rồi cài đặt kỹ năng ZenStory cho tác nhân của bạn — sau đó Claude Code, Codex hoặc OpenClaw có thể đọc và chỉnh sửa trực tiếp các dự án của bạn.",
+    "subtitle": "Tạo khóa API trong Cài đặt, đăng nhập bằng ZenStory CLI trên terminal rồi cài đặt kỹ năng ZenStory cho AI Agent của bạn — sau đó Claude Code, Codex hoặc OpenClaw có thể đọc và chỉnh sửa trực tiếp các dự án của bạn.",
     "supportedAgents": "Tương thích với",
     "cta": "Tạo khóa API",
     "ctaAriaLabel": "Vào Cài đặt để tạo khóa API"

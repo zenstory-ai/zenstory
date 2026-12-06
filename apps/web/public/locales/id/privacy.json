@@ -33,14 +33,14 @@
             "Halaman yang dikunjungi dan fitur yang digunakan",
             "Durasi kunjungan pada halaman",
             "Interaksi editor dan statistik penulisan",
-            "Informasi perangkat dan peramban"
+            "Informasi perangkat dan browser"
           ]
         },
         "technical": {
           "title": "2.4 Data Teknis",
           "items": [
             "Alamat IP",
-            "Jenis dan versi peramban",
+            "Jenis dan versi browser",
             "Sistem operasi",
             "Situs web perujuk"
           ]
@@ -70,7 +70,7 @@
         },
         "analytics": {
           "title": "4.2 Analitik Produk dan Pelacakan Kesalahan",
-          "content": "Kami menggunakan PostHog (PostHog Cloud, wilayah AS) untuk analitik produk dan pelacakan kesalahan front-end. Kami mengirimkan tayangan halaman, peristiwa penggunaan fitur (misalnya masuk akun, pembuatan proyek, penyimpanan file, dan apakah obrolan AI selesai), metrik performa halaman, serta detail kesalahan front-end bersama informasi peramban dan perangkat, jalur halaman, dan ID akun Anda (bukan email atau nama pengguna Anda); server PostHog juga menerima alamat IP asal permintaan. Sebelum dikirim, kami menghapus token masuk, alamat email, kode undangan, dan parameter serupa dari URL halaman. Kami tidak mengirimkan teks naskah, prompt, isi percakapan AI, atau file yang diunggah ke PostHog, dan perekaman sesi dinonaktifkan. PostHog menyimpan pengenal acak berawalan ph_ di cookie dan localStorage peramban Anda untuk mengenali kunjungan dari peramban yang sama. Data ini ditransfer dan diproses di Amerika Serikat. Anda dapat menonaktifkan analitik produk kapan saja di Pengaturan → Umum; setelah itu, peramban ini tidak lagi mengirim apa pun ke PostHog, termasuk laporan kesalahan."
+          "content": "Kami menggunakan PostHog (PostHog Cloud, wilayah AS) untuk analitik produk dan pelacakan kesalahan front-end. Kami mengirimkan tayangan halaman, peristiwa penggunaan fitur (misalnya masuk akun, pembuatan proyek, penyimpanan file, dan apakah obrolan AI selesai), metrik performa halaman, serta detail kesalahan front-end bersama informasi browser dan perangkat, jalur halaman, dan ID akun Anda (bukan email atau nama pengguna Anda); server PostHog juga menerima alamat IP asal permintaan. Sebelum dikirim, kami menghapus token masuk, alamat email, kode undangan, dan parameter serupa dari URL halaman. Kami tidak mengirimkan teks naskah, prompt, isi percakapan AI, atau file yang diunggah ke PostHog, dan perekaman sesi dinonaktifkan. PostHog menyimpan pengenal acak berawalan ph_ di cookie dan localStorage browser Anda untuk mengenali kunjungan dari browser yang sama. Data ini ditransfer dan diproses di Amerika Serikat. Anda dapat menonaktifkan analitik produk kapan saja di Pengaturan → Umum; setelah itu, browser ini tidak lagi mengirim apa pun ke PostHog, termasuk laporan kesalahan."
         },
         "aiTraining": {
           "title": "4.3 Pelatihan Model AI",
@@ -175,7 +175,7 @@
       },
       "subscriptionBilling": {
         "title": "6. Langganan dan Penagihan",
-        "content": "Fitur berbayar mengikuti rincian paket, periode, dan harga yang ditampilkan saat checkout. Pembayaran kartu dalam USD ditangani oleh pengecer daring kami Creem selaku Merchant of Record untuk pesanan tersebut, yang memproses pembayaran, memungut pajak penjualan atau PPN yang berlaku, dan menerbitkan tanda terima. Pembayaran CNY dilakukan dengan Alipay melalui penyedia pembayaran kami. Kecuali dinyatakan lain, harga yang tertera belum termasuk pajak yang berlaku. Anda memberi wewenang kepada kami dan penyedia pembayaran kami untuk membebankan biaya pada metode pembayaran yang Anda pilih sesuai paket yang dibeli."
+        "content": "Fitur berbayar mengikuti rincian paket, periode, dan harga yang ditampilkan saat checkout. Pembayaran kartu dalam USD ditangani oleh pengecer online kami Creem selaku Merchant of Record untuk pesanan tersebut, yang memproses pembayaran, memungut pajak penjualan atau PPN yang berlaku, dan menerbitkan tanda terima. Pembayaran CNY dilakukan dengan Alipay melalui penyedia pembayaran kami. Kecuali dinyatakan lain, harga yang tertera belum termasuk pajak yang berlaku. Anda memberi wewenang kepada kami dan penyedia pembayaran kami untuk membebankan biaya pada metode pembayaran yang Anda pilih sesuai paket yang dibeli."
       },
       "autoRenewalCancellation": {
         "title": "7. Masa Berlaku dan Perpanjangan",

@@ -11,10 +11,12 @@ See feature/2026-10-31-new-user-screen-activation-events.md.
 import logging
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Request, status
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 from sqlmodel import Session
 
+from core.error_codes import ErrorCode
+from core.error_handler import APIException
 from database import get_session
 from middleware.rate_limit import check_rate_limit
 from models import (
@@ -88,7 +90,11 @@ def record_client_activation_event(
         http_request, f"activation_events:{current_user.id}", 60, 60, include_client_ip=False
     )
     if not allowed:
-        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Rate limit exceeded")
+        raise APIException(
+            error_code=ErrorCode.AUTH_RATE_LIMIT_EXCEEDED,
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Rate limit exceeded",
+        )
 
     user_id = current_user.id
     try:

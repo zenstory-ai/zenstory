@@ -6,10 +6,12 @@ Defines folder structures and file type mappings for different project types:
 - short: Short story (5000-20000字)
 - screenplay: Short drama script
 
-Supports both Chinese (zh) and English (en) languages.
+Supports all 9 canonical UI languages: zh, zh-TW, en, id, pt, es, ja, ko, vi.
 """
 
 from typing import Any, cast
+
+from core.i18n import canonical_language
 
 # Project template definitions - Chinese (default)
 PROJECT_TEMPLATES_ZH: dict[str, dict[str, Any]] = {
@@ -197,11 +199,389 @@ PROJECT_TEMPLATES_ZH_TW: dict[str, dict[str, Any]] = {
     },
 }
 
+# Project template definitions - Indonesian
+PROJECT_TEMPLATES_ID: dict[str, dict[str, Any]] = {
+    "novel": {
+        "name": "Novel",
+        "description": "Cocok untuk novel berseri di atas 50 ribu kata",
+        "icon": "book",
+        "folders": [
+            {"id": "lore-folder", "title": "Dunia Cerita", "file_type": "folder", "order": 0},
+            {"id": "character-folder", "title": "Karakter", "file_type": "folder", "order": 1},
+            {"id": "material-folder", "title": "Bahan", "file_type": "folder", "order": 2},
+            {"id": "outline-folder", "title": "Kerangka", "file_type": "folder", "order": 3},
+            {"id": "draft-folder", "title": "Naskah", "file_type": "folder", "order": 4},
+        ],
+        "file_type_mapping": {
+            "Dunia Cerita": "lore",
+            "Karakter": "character",
+            "Bahan": "snippet",
+            "Kerangka": "outline",
+            "Naskah": "draft",
+        },
+        "default_project_name": "Novel Baru",
+    },
+    "short": {
+        "name": "Cerita Pendek",
+        "description": "Cocok untuk cerita pendek mandiri sepanjang 5–20 ribu kata",
+        "icon": "file-text",
+        "folders": [
+            {"id": "character-folder", "title": "Karakter", "file_type": "folder", "order": 0},
+            {"id": "outline-folder", "title": "Konsep", "file_type": "folder", "order": 1},
+            {"id": "material-folder", "title": "Bahan", "file_type": "folder", "order": 2},
+            {"id": "draft-folder", "title": "Naskah", "file_type": "folder", "order": 3},
+        ],
+        "file_type_mapping": {
+            "Karakter": "character",
+            "Konsep": "outline",
+            "Bahan": "snippet",
+            "Naskah": "draft",
+        },
+        "default_project_name": "Cerpen Baru",
+    },
+    "screenplay": {
+        "name": "Naskah Drama Pendek",
+        "description": "Cocok untuk naskah video pendek dan drama mini",
+        "icon": "clapperboard",
+        "folders": [
+            {"id": "character-folder", "title": "Karakter", "file_type": "folder", "order": 0},
+            {"id": "lore-folder", "title": "Dunia Cerita", "file_type": "folder", "order": 1},
+            {"id": "material-folder", "title": "Bahan", "file_type": "folder", "order": 2},
+            {"id": "outline-folder", "title": "Kerangka Episode", "file_type": "folder", "order": 3},
+            {"id": "script-folder", "title": "Skrip", "file_type": "folder", "order": 4},
+        ],
+        "file_type_mapping": {
+            "Karakter": "character",
+            "Dunia Cerita": "lore",
+            "Bahan": "snippet",
+            "Kerangka Episode": "outline",
+            "Skrip": "script",
+        },
+        "default_project_name": "Drama Pendek Baru",
+    },
+}
+
+# Project template definitions - Brazilian Portuguese
+PROJECT_TEMPLATES_PT: dict[str, dict[str, Any]] = {
+    "novel": {
+        "name": "Romance",
+        "description": "Ideal para romances seriados com mais de 50 mil palavras",
+        "icon": "book",
+        "folders": [
+            {"id": "lore-folder", "title": "Construção de mundo", "file_type": "folder", "order": 0},
+            {"id": "character-folder", "title": "Personagens", "file_type": "folder", "order": 1},
+            {"id": "material-folder", "title": "Materiais", "file_type": "folder", "order": 2},
+            {"id": "outline-folder", "title": "Esboços", "file_type": "folder", "order": 3},
+            {"id": "draft-folder", "title": "Manuscritos", "file_type": "folder", "order": 4},
+        ],
+        "file_type_mapping": {
+            "Construção de mundo": "lore",
+            "Personagens": "character",
+            "Materiais": "snippet",
+            "Esboços": "outline",
+            "Manuscritos": "draft",
+        },
+        "default_project_name": "Novo romance",
+    },
+    "short": {
+        "name": "Conto",
+        "description": "Ideal para contos independentes de 5 a 20 mil palavras",
+        "icon": "file-text",
+        "folders": [
+            {"id": "character-folder", "title": "Personagens", "file_type": "folder", "order": 0},
+            {"id": "outline-folder", "title": "Conceito", "file_type": "folder", "order": 1},
+            {"id": "material-folder", "title": "Materiais", "file_type": "folder", "order": 2},
+            {"id": "draft-folder", "title": "Manuscritos", "file_type": "folder", "order": 3},
+        ],
+        "file_type_mapping": {
+            "Personagens": "character",
+            "Conceito": "outline",
+            "Materiais": "snippet",
+            "Manuscritos": "draft",
+        },
+        "default_project_name": "Novo conto",
+    },
+    "screenplay": {
+        "name": "Roteiro de drama curto",
+        "description": "Ideal para roteiros de vídeos curtos e minisséries",
+        "icon": "clapperboard",
+        "folders": [
+            {"id": "character-folder", "title": "Personagens", "file_type": "folder", "order": 0},
+            {"id": "lore-folder", "title": "Construção de mundo", "file_type": "folder", "order": 1},
+            {"id": "material-folder", "title": "Materiais", "file_type": "folder", "order": 2},
+            {"id": "outline-folder", "title": "Esboços de episódios", "file_type": "folder", "order": 3},
+            {"id": "script-folder", "title": "Roteiros", "file_type": "folder", "order": 4},
+        ],
+        "file_type_mapping": {
+            "Personagens": "character",
+            "Construção de mundo": "lore",
+            "Materiais": "snippet",
+            "Esboços de episódios": "outline",
+            "Roteiros": "script",
+        },
+        "default_project_name": "Novo drama curto",
+    },
+}
+
+# Project template definitions - Spanish (neutral LatAm)
+PROJECT_TEMPLATES_ES: dict[str, dict[str, Any]] = {
+    "novel": {
+        "name": "Novela",
+        "description": "Ideal para novelas por entregas de más de 50 mil palabras",
+        "icon": "book",
+        "folders": [
+            {"id": "lore-folder", "title": "Construcción de mundo", "file_type": "folder", "order": 0},
+            {"id": "character-folder", "title": "Personajes", "file_type": "folder", "order": 1},
+            {"id": "material-folder", "title": "Materiales", "file_type": "folder", "order": 2},
+            {"id": "outline-folder", "title": "Esquemas", "file_type": "folder", "order": 3},
+            {"id": "draft-folder", "title": "Manuscritos", "file_type": "folder", "order": 4},
+        ],
+        "file_type_mapping": {
+            "Construcción de mundo": "lore",
+            "Personajes": "character",
+            "Materiales": "snippet",
+            "Esquemas": "outline",
+            "Manuscritos": "draft",
+        },
+        "default_project_name": "Nueva novela",
+    },
+    "short": {
+        "name": "Relato corto",
+        "description": "Ideal para relatos independientes de 5 a 20 mil palabras",
+        "icon": "file-text",
+        "folders": [
+            {"id": "character-folder", "title": "Personajes", "file_type": "folder", "order": 0},
+            {"id": "outline-folder", "title": "Concepto", "file_type": "folder", "order": 1},
+            {"id": "material-folder", "title": "Materiales", "file_type": "folder", "order": 2},
+            {"id": "draft-folder", "title": "Manuscritos", "file_type": "folder", "order": 3},
+        ],
+        "file_type_mapping": {
+            "Personajes": "character",
+            "Concepto": "outline",
+            "Materiales": "snippet",
+            "Manuscritos": "draft",
+        },
+        "default_project_name": "Nuevo relato corto",
+    },
+    "screenplay": {
+        "name": "Guion de serie corta",
+        "description": "Ideal para guiones de videos cortos y miniseries",
+        "icon": "clapperboard",
+        "folders": [
+            {"id": "character-folder", "title": "Personajes", "file_type": "folder", "order": 0},
+            {"id": "lore-folder", "title": "Construcción de mundo", "file_type": "folder", "order": 1},
+            {"id": "material-folder", "title": "Materiales", "file_type": "folder", "order": 2},
+            {"id": "outline-folder", "title": "Esquemas de episodios", "file_type": "folder", "order": 3},
+            {"id": "script-folder", "title": "Guiones", "file_type": "folder", "order": 4},
+        ],
+        "file_type_mapping": {
+            "Personajes": "character",
+            "Construcción de mundo": "lore",
+            "Materiales": "snippet",
+            "Esquemas de episodios": "outline",
+            "Guiones": "script",
+        },
+        "default_project_name": "Nueva serie corta",
+    },
+}
+
+# Project template definitions - Japanese
+PROJECT_TEMPLATES_JA: dict[str, dict[str, Any]] = {
+    "novel": {
+        "name": "長編小説",
+        "description": "5万字以上の連載小説に適しています",
+        "icon": "book",
+        "folders": [
+            {"id": "lore-folder", "title": "世界観設定", "file_type": "folder", "order": 0},
+            {"id": "character-folder", "title": "キャラクター", "file_type": "folder", "order": 1},
+            {"id": "material-folder", "title": "資料", "file_type": "folder", "order": 2},
+            {"id": "outline-folder", "title": "アウトライン", "file_type": "folder", "order": 3},
+            {"id": "draft-folder", "title": "下書き", "file_type": "folder", "order": 4},
+        ],
+        "file_type_mapping": {
+            "世界観設定": "lore",
+            "キャラクター": "character",
+            "資料": "snippet",
+            "アウトライン": "outline",
+            "下書き": "draft",
+        },
+        "default_project_name": "無題の小説",
+    },
+    "short": {
+        "name": "短編小説",
+        "description": "5,000〜20,000字の読み切り短編に適しています",
+        "icon": "file-text",
+        "folders": [
+            {"id": "character-folder", "title": "キャラクター", "file_type": "folder", "order": 0},
+            {"id": "outline-folder", "title": "構想", "file_type": "folder", "order": 1},
+            {"id": "material-folder", "title": "資料", "file_type": "folder", "order": 2},
+            {"id": "draft-folder", "title": "下書き", "file_type": "folder", "order": 3},
+        ],
+        "file_type_mapping": {
+            "キャラクター": "character",
+            "構想": "outline",
+            "資料": "snippet",
+            "下書き": "draft",
+        },
+        "default_project_name": "無題の短編",
+    },
+    "screenplay": {
+        "name": "ショートドラマ脚本",
+        "description": "ショート動画や縦型ドラマの脚本制作に適しています",
+        "icon": "clapperboard",
+        "folders": [
+            {"id": "character-folder", "title": "キャラクター", "file_type": "folder", "order": 0},
+            {"id": "lore-folder", "title": "世界観設定", "file_type": "folder", "order": 1},
+            {"id": "material-folder", "title": "資料", "file_type": "folder", "order": 2},
+            {"id": "outline-folder", "title": "各話構成", "file_type": "folder", "order": 3},
+            {"id": "script-folder", "title": "脚本", "file_type": "folder", "order": 4},
+        ],
+        "file_type_mapping": {
+            "キャラクター": "character",
+            "世界観設定": "lore",
+            "資料": "snippet",
+            "各話構成": "outline",
+            "脚本": "script",
+        },
+        "default_project_name": "無題のショートドラマ",
+    },
+}
+
+# Project template definitions - Korean
+PROJECT_TEMPLATES_KO: dict[str, dict[str, Any]] = {
+    "novel": {
+        "name": "장편 소설",
+        "description": "5만 자 이상의 연재 소설 집필에 잘 맞아요",
+        "icon": "book",
+        "folders": [
+            {"id": "lore-folder", "title": "세계관", "file_type": "folder", "order": 0},
+            {"id": "character-folder", "title": "등장인물", "file_type": "folder", "order": 1},
+            {"id": "material-folder", "title": "자료", "file_type": "folder", "order": 2},
+            {"id": "outline-folder", "title": "개요", "file_type": "folder", "order": 3},
+            {"id": "draft-folder", "title": "초고", "file_type": "folder", "order": 4},
+        ],
+        "file_type_mapping": {
+            "세계관": "lore",
+            "등장인물": "character",
+            "자료": "snippet",
+            "개요": "outline",
+            "초고": "draft",
+        },
+        "default_project_name": "새 장편 소설",
+    },
+    "short": {
+        "name": "단편 소설",
+        "description": "5,000~20,000자 분량의 단편 소설에 잘 맞아요",
+        "icon": "file-text",
+        "folders": [
+            {"id": "character-folder", "title": "등장인물", "file_type": "folder", "order": 0},
+            {"id": "outline-folder", "title": "구상", "file_type": "folder", "order": 1},
+            {"id": "material-folder", "title": "자료", "file_type": "folder", "order": 2},
+            {"id": "draft-folder", "title": "초고", "file_type": "folder", "order": 3},
+        ],
+        "file_type_mapping": {
+            "등장인물": "character",
+            "구상": "outline",
+            "자료": "snippet",
+            "초고": "draft",
+        },
+        "default_project_name": "새 단편 소설",
+    },
+    "screenplay": {
+        "name": "숏드라마 대본",
+        "description": "숏폼 영상과 미니 드라마 대본 집필에 잘 맞아요",
+        "icon": "clapperboard",
+        "folders": [
+            {"id": "character-folder", "title": "등장인물", "file_type": "folder", "order": 0},
+            {"id": "lore-folder", "title": "세계관", "file_type": "folder", "order": 1},
+            {"id": "material-folder", "title": "자료", "file_type": "folder", "order": 2},
+            {"id": "outline-folder", "title": "회차별 개요", "file_type": "folder", "order": 3},
+            {"id": "script-folder", "title": "대본", "file_type": "folder", "order": 4},
+        ],
+        "file_type_mapping": {
+            "등장인물": "character",
+            "세계관": "lore",
+            "자료": "snippet",
+            "회차별 개요": "outline",
+            "대본": "script",
+        },
+        "default_project_name": "새 숏드라마",
+    },
+}
+
+# Project template definitions - Vietnamese
+PROJECT_TEMPLATES_VI: dict[str, dict[str, Any]] = {
+    "novel": {
+        "name": "Tiểu thuyết",
+        "description": "Phù hợp cho tiểu thuyết dài kỳ trên 50 nghìn từ",
+        "icon": "book",
+        "folders": [
+            {"id": "lore-folder", "title": "Thiết lập thế giới", "file_type": "folder", "order": 0},
+            {"id": "character-folder", "title": "Nhân vật", "file_type": "folder", "order": 1},
+            {"id": "material-folder", "title": "Tư liệu", "file_type": "folder", "order": 2},
+            {"id": "outline-folder", "title": "Dàn ý", "file_type": "folder", "order": 3},
+            {"id": "draft-folder", "title": "Bản thảo", "file_type": "folder", "order": 4},
+        ],
+        "file_type_mapping": {
+            "Thiết lập thế giới": "lore",
+            "Nhân vật": "character",
+            "Tư liệu": "snippet",
+            "Dàn ý": "outline",
+            "Bản thảo": "draft",
+        },
+        "default_project_name": "Tiểu thuyết mới",
+    },
+    "short": {
+        "name": "Truyện ngắn",
+        "description": "Phù hợp cho truyện ngắn độc lập từ 5 đến 20 nghìn từ",
+        "icon": "file-text",
+        "folders": [
+            {"id": "character-folder", "title": "Nhân vật", "file_type": "folder", "order": 0},
+            {"id": "outline-folder", "title": "Ý tưởng", "file_type": "folder", "order": 1},
+            {"id": "material-folder", "title": "Tư liệu", "file_type": "folder", "order": 2},
+            {"id": "draft-folder", "title": "Bản thảo", "file_type": "folder", "order": 3},
+        ],
+        "file_type_mapping": {
+            "Nhân vật": "character",
+            "Ý tưởng": "outline",
+            "Tư liệu": "snippet",
+            "Bản thảo": "draft",
+        },
+        "default_project_name": "Truyện ngắn mới",
+    },
+    "screenplay": {
+        "name": "Kịch bản phim ngắn",
+        "description": "Phù hợp cho kịch bản video ngắn và phim ngắn nhiều tập",
+        "icon": "clapperboard",
+        "folders": [
+            {"id": "character-folder", "title": "Nhân vật", "file_type": "folder", "order": 0},
+            {"id": "lore-folder", "title": "Thiết lập thế giới", "file_type": "folder", "order": 1},
+            {"id": "material-folder", "title": "Tư liệu", "file_type": "folder", "order": 2},
+            {"id": "outline-folder", "title": "Dàn ý từng tập", "file_type": "folder", "order": 3},
+            {"id": "script-folder", "title": "Kịch bản", "file_type": "folder", "order": 4},
+        ],
+        "file_type_mapping": {
+            "Nhân vật": "character",
+            "Thiết lập thế giới": "lore",
+            "Tư liệu": "snippet",
+            "Dàn ý từng tập": "outline",
+            "Kịch bản": "script",
+        },
+        "default_project_name": "Phim ngắn mới",
+    },
+}
+
 # All language templates
 PROJECT_TEMPLATES_BY_LANG: dict[str, dict[str, dict[str, Any]]] = {
     "zh": PROJECT_TEMPLATES_ZH,
     "zh-TW": PROJECT_TEMPLATES_ZH_TW,
     "en": PROJECT_TEMPLATES_EN,
+    "id": PROJECT_TEMPLATES_ID,
+    "pt": PROJECT_TEMPLATES_PT,
+    "es": PROJECT_TEMPLATES_ES,
+    "ja": PROJECT_TEMPLATES_JA,
+    "ko": PROJECT_TEMPLATES_KO,
+    "vi": PROJECT_TEMPLATES_VI,
 }
 
 # Default templates (Chinese)
@@ -209,14 +589,12 @@ PROJECT_TEMPLATES = PROJECT_TEMPLATES_ZH
 
 
 def _resolve_templates_for_lang(lang: str | None) -> dict[str, dict[str, Any]]:
-    """Return matching templates: Traditional Chinese for zh-TW/HK/Hant, Simplified for zh/empty, English for all other locales."""
+    """Return matching templates across all 9 locales, falling back to zh when empty and en for unsupported locales."""
     if not lang or not lang.strip():
         return PROJECT_TEMPLATES_ZH
-    normalized = lang.strip().replace("_", "-").lower()
-    if normalized in {"zh-tw", "zh-hk", "zh-mo", "zh-hant"} or normalized.startswith(("zh-hant-", "zh-tw-", "zh-hk-", "zh-mo-")):
-        return PROJECT_TEMPLATES_ZH_TW
-    if normalized.startswith("zh"):
-        return PROJECT_TEMPLATES_ZH
+    resolved = canonical_language(lang)
+    if resolved is not None and resolved in PROJECT_TEMPLATES_BY_LANG:
+        return PROJECT_TEMPLATES_BY_LANG[resolved]
     return PROJECT_TEMPLATES_EN
 
 
