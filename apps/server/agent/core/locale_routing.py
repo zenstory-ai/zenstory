@@ -1,11 +1,12 @@
-"""Minor-locale DeepSeek provider routing with plan/currency gate and session stickiness.
+"""Non-Chinese locale DeepSeek provider routing with plan/currency gate and session stickiness.
 
-Routes the 6 minor UI locales (``id``, ``pt``, ``es``, ``ja``, ``ko``, ``vi``) to DeepSeek
-(when configured as a provider, e.g. backup ``deepseek-flash``) ONLY for:
+Routes all 7 non-Chinese UI locales (``en``, ``id``, ``pt``, ``es``, ``ja``, ``ko``, ``vi`` —
+which also covers unsupported foreign locales normalized to ``en`` by ``resolve_user_language``)
+to DeepSeek (when configured as a provider, e.g. backup ``deepseek-flash``) ONLY for:
 - Free accounts (already capped by daily/lifetime message limits, IP limits, and the ¥5 daily cost backstop)
 - Active paid accounts whose latest entitlement came from USD checkout (Creem)
 
-Major locales (``zh``, ``zh-TW``, ``en``) and non-USD Pro accounts (Zpay CNY Alipay,
+Chinese locales (``zh``, ``zh-TW``) and non-USD Pro accounts (Zpay CNY Alipay,
 redemption codes, admin manual grants) always remain on the default primary provider (MiniMax),
 preventing CNY Pro arbitrage while keeping prompt-cache stickiness per session.
 """
@@ -25,7 +26,7 @@ from models.payment import PaymentOrder
 from models.subscription import SubscriptionHistory
 from services.subscription.subscription_service import subscription_service
 
-MINOR_LOCALE_DEEPSEEK_LANGUAGES: frozenset[str] = frozenset({"id", "pt", "es", "ja", "ko", "vi"})
+MINOR_LOCALE_DEEPSEEK_LANGUAGES: frozenset[str] = frozenset({"en", "id", "pt", "es", "ja", "ko", "vi"})
 DEEPSEEK_PROVIDER_NAME = "deepseek"
 LLM_PROVIDER_ROUTE_METADATA_KEY = "llm_provider_route"
 _GRANT_ACTIONS: tuple[str, ...] = ("created", "upgraded", "renewed")
@@ -40,7 +41,7 @@ def is_minor_locale_deepseek_enabled() -> bool:
 
 
 def is_minor_locale_for_deepseek(language: str | None) -> bool:
-    """True only for the 6 minor UI locales; ``zh``, ``zh-TW``, ``en`` and unknown tags return False."""
+    """True for the 7 non-Chinese UI locales (including ``en``); ``zh``, ``zh-TW``, empty and unknown tags return False."""
     resolved = canonical_language(language)
     return resolved in MINOR_LOCALE_DEEPSEEK_LANGUAGES
 
