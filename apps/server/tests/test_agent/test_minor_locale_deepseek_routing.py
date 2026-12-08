@@ -1,5 +1,6 @@
-"""Regression tests for minor-locale DeepSeek routing (6 minor locales, Free + Creem USD Pro gate,
-durable session stickiness in ChatMessage metadata, mid-session CNY Pro revocation, and symmetric failover).
+"""Regression tests for non-Chinese locale DeepSeek routing (7 non-zh locales including ``en``,
+Free + Creem USD Pro gate, durable session stickiness in ChatMessage metadata, mid-session
+CNY Pro revocation, and symmetric failover).
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from agent.core.locale_routing import (
     resolve_session_provider_route,
 )
 from config.datetime_utils import utcnow
+from core.i18n import resolve_accept_language
 from models import ChatMessage, ChatSession, Project, User
 from models.payment import PaymentOrder
 from models.subscription import SubscriptionHistory, SubscriptionPlan, UserSubscription
@@ -148,15 +150,26 @@ def _configure_minimax_primary_deepseek_backup(monkeypatch: pytest.MonkeyPatch) 
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("lang", [*sorted(MINOR_LOCALE_DEEPSEEK_LANGUAGES), "vi-VN", "pt-BR", "es-MX", "id-ID"])
+@pytest.mark.parametrize(
+    "lang",
+    [*sorted(MINOR_LOCALE_DEEPSEEK_LANGUAGES), "en-US", "en-GB", "vi-VN", "pt-BR", "es-MX", "id-ID"],
+)
 def test_minor_locales_allowed_for_deepseek(lang: str):
     assert is_minor_locale_for_deepseek(lang) is True
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("lang", ["zh", "zh-CN", "zh-TW", "zh-HK", "en", "en-US", "", None, "fr", "ru"])
-def test_major_and_unknown_locales_excluded_from_deepseek(lang: str | None):
+@pytest.mark.parametrize("lang", ["zh", "zh-CN", "zh-TW", "zh-HK", "", None, "fr", "ru"])
+def test_chinese_and_unknown_locales_excluded_from_deepseek(lang: str | None):
     assert is_minor_locale_for_deepseek(lang) is False
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("header", ["ru-RU,ru;q=0.9", "fr-FR,fr;q=0.9", "bn-BD,bn;q=0.9", "en-US,en;q=0.9"])
+def test_unsupported_foreign_accept_language_fallback_routes_to_deepseek(header: str):
+    resolved = resolve_accept_language(header)
+    assert resolved == "en"
+    assert is_minor_locale_for_deepseek(resolved) is True
 
 
 @pytest.mark.unit
@@ -361,8 +374,11 @@ def test_ordered_providers_respects_preferred_provider_and_fails_over_symmetrica
     ("is_cny_pro", "lang", "expected_pref", "expected_route"),
     [
         (False, "vi", "deepseek", "deepseek"),
-        (False, "en", None, "minimax"),
+        (False, "en", "deepseek", "deepseek"),
+        (False, "zh", None, "minimax"),
+        (False, "zh-TW", None, "minimax"),
         (True, "vi", None, "minimax"),
+        (True, "en", None, "minimax"),
     ],
 )
 async def test_process_stream_threads_preferred_provider_and_persists_route(
