@@ -72,10 +72,14 @@ _READ_MISS_ERROR_TYPE = "files_not_found"
 # 同样不能计入熔断（否则模型并行发出多个工具时会误触发致命 tool_failure_circuit_open 错误，破坏干净软着陆）。
 _PARALLEL_BATCH_ORDERING_ERROR_TYPES = frozenset({"pending_empty_file_unwritten", "wall_clock_wrap_up"})
 
-# 建文件后的**下一次**模型回复仍未先写 <file> 正文就调工具时，tools_adapter 在执行前以
-# file_body_pending 挡回，并由 runner 结束当前 run 交回 FILE_BODY_RESUME 纠偏：不参与「同参数连续
-# 三次失败」熔断（否则纠偏轮跑不到），但仍计入请求累计失败上限作兜底。
-_ORDERING_ERROR_TYPES = frozenset({"file_body_pending"})
+# 内部顺序/自查守卫拒绝：
+# - file_body_pending：建文件后的下一次模型回复仍未先写 <file> 正文就调工具时挡回，由 runner
+#   结束当前 run 交回 FILE_BODY_RESUME 纠偏；
+# - chapter_written_this_turn：多章写作/自查时对本轮已落库章节重复调用 write_chapter 的内部引导
+#   （与前端 INTERNAL_ORDERING_ERROR_TYPES 一致）。
+# 两类均不参与「同参数连续三次失败」熔断（同一模型回复批次内并列重试最多按 1 次计），
+# 仍计入请求连续/累计失败上限兜底，防止真正死循环。
+_ORDERING_ERROR_TYPES = frozenset({"file_body_pending", "chapter_written_this_turn"})
 
 # 重复读取守卫（repeat_read_guard.GUARD_ERROR_TYPES）主动拦下的结果：不是工具失败，由守卫
 # 自己计数并判定「无进展」；熔断器若也记账，同一文件第 4～6 次读取会先以「相同参数连续失败」

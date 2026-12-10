@@ -399,3 +399,106 @@ def test_delete_large_file_location_hint_and_location_prefix_stripping():
     assert stripped["old"] == target_para
     assert stripped["new"] == "新正文。"
 
+
+@pytest.mark.unit
+def test_complete_top_level_item_is_safely_folded_into_non_empty_complete_edits():
+    # Exact MiniMax XML-to-JSON bridge bleed shape (47% of prod invalid_edit):
+    # edits closed early after item 1, sibling top-level `item` carries complete item 2.
+    parsed_dict, err_dict = validate_tool_input(
+        EditFileInput,
+        {
+            "id": "f-1",
+            "edits": [{"op": "replace", "old": "原文一", "new": "新文一"}],
+            "item": {"op": "replace", "old": "原文二", "new": "新文二"},
+        },
+        tool_name="edit_file",
+    )
+    assert err_dict is None and parsed_dict is not None
+    assert parsed_dict.edits == [
+        {"op": "replace", "old": "原文一", "new": "新文一"},
+        {"op": "replace", "old": "原文二", "new": "新文二"},
+    ]
+    assert parsed_dict.continue_on_error is True
+
+    # Multiple spilled items as a list of complete dicts (including camelCase alias + insert_after)
+    parsed_list, err_list = validate_tool_input(
+        EditFileInput,
+        {
+            "id": "f-1",
+            "edits": [{"op": "replace", "old": "甲", "new": "乙"}],
+            "item": [
+                {"op": "replace", "oldText": "丙", "newText": "丁"},
+                {"op": "insert_after", "anchor": "锚点", "text": "\n新段落"},
+            ],
+        },
+        tool_name="edit_file",
+    )
+    assert err_list is None and parsed_list is not None
+    assert len(parsed_list.edits) == 3
+    assert parsed_list.edits[1]["old"] == "丙" and parsed_list.edits[1]["new"] == "丁"
+    assert parsed_list.edits[2] == {"op": "insert_after", "anchor": "锚点", "text": "\n新段落"}
+
+    # Coupled move split across edits (delete via replace new="") and item (insert_after)
+    # must fold AND keep continue_on_error=False so a half-applied move rolls back cleanly.
+    parsed_move, err_move = validate_tool_input(
+        EditFileInput,
+        {
+            "id": "f-1",
+            "edits": [{"op": "replace", "old": "要搬走的段落", "new": ""}],
+            "item": {"op": "insert_after", "anchor": "目标锚点", "text": "\n要搬走的段落"},
+        },
+        tool_name="edit_file",
+    )
+    assert err_move is None and parsed_move is not None
+    assert len(parsed_move.edits) == 2
+    assert parsed_move.continue_on_error is False
+
+    # Incomplete top-level item (missing `new` or `anchor`) must NOT fold -> structural error
+    for bad_item in (
+        {"op": "replace", "old": "原文二"},
+        {"op": "insert_after", "text": "缺少锚点"},
+        {"op": "insert_after", "anchor": "缺少正文"},
+        {"text": "缺少操作类型"},
+        [],
+        "not-a-dict",
+    ):
+        parsed_bad, err_bad = validate_tool_input(
+            EditFileInput,
+            {
+                "id": "f-1",
+                "edits": [{"op": "replace", "old": "原文一", "new": "新文一"}],
+                "item": bad_item,
+            },
+            tool_name="edit_file",
+        )
+        assert parsed_bad is None and err_bad is not None
+        assert "item" in err_bad["error"]
+
+    # Incomplete existing edit alongside complete item must NOT fold -> structural error
+    parsed_inc, err_inc = validate_tool_input(
+        EditFileInput,
+        {
+            "id": "f-1",
+            "edits": [{"op": "replace", "old": "缺new的原文"}],
+            "item": {"op": "replace", "old": "原文二", "new": "新文二"},
+        },
+        tool_name="edit_file",
+    )
+    assert parsed_inc is None and err_inc is not None
+    assert "item" in err_inc["error"]
+
+    # Conflicting top-level text/new alongside complete edits + complete item must NOT fold
+    parsed_conflict, err_conflict = validate_tool_input(
+        EditFileInput,
+        {
+            "id": "f-1",
+            "edits": [{"op": "replace", "old": "原文一", "new": "新文一"}],
+            "item": {"op": "replace", "old": "原文二", "new": "新文二"},
+            "text": "外层残留文本",
+        },
+        tool_name="edit_file",
+    )
+    assert parsed_conflict is None and err_conflict is not None
+    assert "item" in err_conflict["error"]
+
+

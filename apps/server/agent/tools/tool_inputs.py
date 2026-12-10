@@ -276,13 +276,6 @@ class CreateFileInput(_ToolInputModel):
         default=None,
         description="文件元数据（JSON对象）",
     )
-    empty: CoercedOptionalBool = Field(
-        default=None,
-        description=(
-            "仅在作者明确要求只建空文件、这一轮不写内容时（如「只建空档」「先建标题不写内容」）设为 true："
-            "文件保持空白，不再用 <file> 写入；需要写入内容时不要设 true"
-        ),
-    )
     # Kept open as Any at runtime so _source_copy_content preserves exact
     # SOURCE_TEXT_INVALID_ERROR_TYPE / SOURCE_TEXT_CONFLICT_ERROR_TYPE contracts.
     source_text: Annotated[Any, WithJsonSchema({"type": "string"})] = Field(
@@ -290,7 +283,7 @@ class CreateFileInput(_ToolInputModel):
         description=(
             "仅用于把作者本轮最新一条消息中的一段完整连续原文逐字归档为单个文件（含原有标题与分隔行，勿改写或补字段）。"
             "拆分/整理/提炼为多张卡片、处理更早轮次资料或 AI 自写内容时务必省略 source_text，"
-            "逐个建空文件后用 <file> 写入（勿并行调用多个无 source_text 的 create_file）。不能与 empty/content 同用。"
+            "逐个建空文件后用 <file> 写入（勿并行调用多个无 source_text 的 create_file）。不能与 content 同用。"
         ),
     )
     # Internal-only fields (used by write_chapter & tests; hidden from LLM JSON Schema)
@@ -351,10 +344,6 @@ class WriteChapterInput(_ToolInputModel):
     parent_id: StrictOptionalStr = Field(
         default=None,
         description="可选；默认省略，系统自动放入正文目录。仅分卷写作需指明某一卷目录时传入文件夹 ID（也可传逻辑目录名如 draft / script）",
-    )
-    empty: CoercedOptionalBool = Field(
-        default=None,
-        description="作者明确只要建空章节、这一轮不写正文时设为 true：这一章不存在就建一个空文件，已存在就不动",
     )
     # Internal pass-through for _write_chapter_create; hidden from LLM schema
     metadata: dict[str, Any] | None = None
@@ -542,6 +531,7 @@ def _fold_top_level_single_edit(data: Mapping[str, Any]) -> list[dict[str, Any]]
 
 _EDIT_INSERT_OPS = frozenset({"insert_after", "insert_before", "append", "prepend"})
 # Keep full parity with FileEditor (edit.py:1510-1516 & _INSERT_TEXT_ALIASES / _REPLACE_NEW_ALIASES).
+_EDIT_REPLACE_OLD_ALIASES = ("old", "old_text", "oldText", "from")
 _EDIT_INSERT_TEXT_ALIASES = ("content", "new", "new_text", "newText", "replacement")
 _EDIT_REPLACE_NEW_ALIASES = ("text", "content", "to", "new_text", "newText", "replacement")
 _TOP_LEVEL_NEW_KEYS = ("new", "new_text", "newText")
@@ -591,6 +581,70 @@ def _present_top_level_payload_keys(normalized: Mapping[str, Any]) -> list[str]:
         if isinstance(normalized.get(key), str):
             present.append(key)
     return present
+
+
+def _is_complete_edit_item(item: Any) -> bool:
+    """Whether a normalized edit item carries all required fields for its operation."""
+    if not isinstance(item, Mapping):
+        return False
+    op = _edit_item_effective_op(item)
+    if op == "replace":
+        has_old = any(isinstance(item.get(k), str) and item[k] != "" for k in _EDIT_REPLACE_OLD_ALIASES)
+        has_new = isinstance(item.get("new"), str) or any(
+            isinstance(item.get(k), str) for k in _EDIT_REPLACE_NEW_ALIASES
+        )
+        return has_old and has_new
+    if op in ("insert_after", "insert_before"):
+        has_anchor = isinstance(item.get("anchor"), str) and item["anchor"] != ""
+        has_text = (isinstance(item.get("text"), str) and item["text"] != "") or any(
+            isinstance(item.get(k), str) and item[k] != "" for k in _EDIT_INSERT_TEXT_ALIASES
+        )
+        return has_anchor and has_text
+    if op in ("append", "prepend"):
+        return (isinstance(item.get("text"), str) and item["text"] != "") or any(
+            isinstance(item.get(k), str) and item[k] != "" for k in _EDIT_INSERT_TEXT_ALIASES
+        )
+    if op == "delete":
+        return any(isinstance(item.get(k), str) and item[k] != "" for k in _EDIT_REPLACE_OLD_ALIASES)
+    return False
+
+
+def _fold_misplaced_top_level_item(normalized: dict[str, Any]) -> None:
+    """Fold a complete top-level ``item`` (dict or list of dicts) into non-empty complete ``edits``.
+
+    MiniMax's XML-to-JSON tool parser occasionally closes ``edits`` after the first element and
+    spills subsequent complete edit element(s) into a sibling top-level ``item`` key. Only folds
+    when ALL of the following hold:
+    - ``edits`` is a non-empty list where every entry is already a complete edit operation,
+    - no conflicting top-level ``text`` / ``new`` payload keys are present,
+    - ``item`` is a mapping or non-empty list of mappings, and
+    - every normalized candidate entry in ``item`` is a complete, self-contained edit operation.
+    Otherwise leaves ``item`` untouched so ``_check_misplaced_top_level_edit_keys`` raises a clear error.
+    """
+    raw_item = normalized.get("item")
+    if raw_item is None:
+        return
+    edits = normalized.get("edits")
+    if not isinstance(edits, list) or not edits:
+        return
+    if _present_top_level_payload_keys(normalized):
+        return
+    if not all(_is_complete_edit_item(elem) for elem in edits):
+        return
+
+    if isinstance(raw_item, Mapping):
+        candidates = [raw_item]
+    elif isinstance(raw_item, list) and raw_item and all(isinstance(elem, Mapping) for elem in raw_item):
+        candidates = raw_item
+    else:
+        return
+
+    normalized_candidates = [_normalize_edit_item(elem) for elem in candidates]
+    if not all(_is_complete_edit_item(elem) for elem in normalized_candidates):
+        return
+
+    edits.extend(normalized_candidates)
+    normalized.pop("item", None)
 
 
 def _fold_misplaced_top_level_payload(normalized: dict[str, Any]) -> None:
@@ -694,6 +748,7 @@ def normalize_edit_file_args(data: Any) -> Any:
 
     if isinstance(normalized.get("edits"), list):
         normalized["edits"] = [_normalize_edit_item(item) for item in normalized["edits"]]
+        _fold_misplaced_top_level_item(normalized)
         _fold_misplaced_top_level_payload(normalized)
     return normalized
 

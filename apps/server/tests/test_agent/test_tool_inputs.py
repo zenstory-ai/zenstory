@@ -116,7 +116,8 @@ def test_exported_schemas_preserve_required_properties_constraints_and_open_meta
     create_schema = TOOL_SCHEMAS["create_file"]["input_schema"]
     assert create_schema["required"] == ["title", "file_type"]
     create_props = create_schema["properties"]
-    assert list(create_props.keys()) == ["title", "file_type", "parent_id", "metadata", "empty", "source_text"]
+    assert list(create_props.keys()) == ["title", "file_type", "parent_id", "metadata", "source_text"]
+    assert "empty" not in create_props
     assert create_props["title"]["maxLength"] == 255
     assert create_props["file_type"]["enum"] == ["outline", "character", "lore", "snippet", "document", "folder"]
     assert create_props["metadata"] == {"type": "object", "description": "文件元数据（JSON对象）"}
@@ -133,6 +134,7 @@ def test_exported_schemas_preserve_required_properties_constraints_and_open_meta
     assert wc_schema["properties"]["title"]["maxLength"] == 255
     assert wc_schema["properties"]["file_type"]["enum"] == ["draft", "script"]
     assert "metadata" not in wc_schema["properties"]
+    assert "empty" not in wc_schema["properties"]
 
     # edit_file (B3): 4 core ops, hidden match_mode / ignore_punct_whitespace / replace_all
     edit_schema = TOOL_SCHEMAS["edit_file"]["input_schema"]

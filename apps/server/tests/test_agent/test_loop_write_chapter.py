@@ -932,26 +932,31 @@ async def test_created_chapter_without_a_body_is_refunded_and_removable(loop_too
         assert [entry["id"] for entry in tracker.removable_placeholders()] == [created["data"]["id"]]
 
 
-async def test_write_chapter_empty_builds_missing_chapters_and_leaves_existing_ones(loop_tools):
+async def test_write_chapter_ignores_legacy_empty_arg_and_enforces_single_body_slot(loop_tools):
+    """Removing `empty` from write_chapter prevents batch empty-chapter shell creation."""
     from agent.tools.mcp_tools import write_chapter
 
-    existing = _ai_chapter(loop_tools.session, loop_tools.project, "第1章 雨夜", "合成第一章原文。")
-    results = [
-        _payload(
-            await write_chapter(
-                {"chapter": n, "title": f"第{n}章", "file_type": "draft", "empty": True},
-                request_context=loop_tools.req_ctx,
-            )
+    first = _payload(
+        await write_chapter(
+            {"chapter": 2, "title": "第2章", "file_type": "draft", "empty": True},
+            request_context=loop_tools.req_ctx,
         )
-        for n in (1, 2, 3)
-    ]
+    )
+    second = _payload(
+        await write_chapter(
+            {"chapter": 3, "title": "第3章", "file_type": "draft", "empty": True},
+            request_context=loop_tools.req_ctx,
+        )
+    )
 
-    assert [r["status"] for r in results] == ["success"] * 3
-    assert results[0]["data"]["action"] == "exists" and results[0]["data"]["id"] == existing.id
-    assert [r["data"]["action"] for r in results[1:]] == ["created", "created"]
-    assert loop_tools.req_ctx.has_pending_empty_file() is False
-    assert _content(loop_tools, existing.id) == "合成第一章原文。"
-    assert sorted(f.title for f in _drafts(loop_tools)) == ["第1章 雨夜", "第2章", "第3章"]
+    assert first["status"] == "success"
+    assert first["data"]["action"] == "created"
+    assert first["data"]["awaiting_body"] is True
+    assert "empty_by_request" not in first["data"]
+    assert loop_tools.req_ctx.has_pending_empty_file() is True
+    assert second["status"] == "error"
+    assert second["error_type"] == "pending_empty_file_unwritten"
+    assert [f.title for f in _drafts(loop_tools)] == ["第2章"]
 
 
 @pytest.mark.parametrize(
@@ -961,9 +966,8 @@ async def test_write_chapter_empty_builds_missing_chapters_and_leaves_existing_o
         ("script", "draft", "第1集 小说", "第1集 新稿"),
     ],
 )
-@pytest.mark.parametrize("empty", [True, False], ids=["existence-check", "replacement-arming"])
 async def test_write_chapter_ignores_same_number_from_the_other_body_type(
-    loop_tools, requested_type, wrong_type, wrong_title, requested_title, empty
+    loop_tools, requested_type, wrong_type, wrong_title, requested_title
 ):
     from agent.tools.mcp_tools import write_chapter
 
@@ -977,7 +981,7 @@ async def test_write_chapter_ignores_same_number_from_the_other_body_type(
 
     created = _payload(
         await write_chapter(
-            {"chapter": 1, "title": requested_title, "file_type": requested_type, "empty": empty},
+            {"chapter": 1, "title": requested_title, "file_type": requested_type},
             request_context=loop_tools.req_ctx,
         )
     )

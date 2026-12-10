@@ -206,6 +206,7 @@ export function appendIterationExhausted(
   limit?: string,
   files?: IterationExhaustedFiles,
 ): StreamRenderItem[] {
+  const { rolledBackFileIds: _rolledBackFileIds, ...displayFiles } = files ?? {};
   return [
     ...prev,
     {
@@ -217,7 +218,7 @@ export function appendIterationExhausted(
       reason,
       lastAgent,
       limit,
-      ...files,
+      ...displayFiles,
       timestamp: new Date(),
     },
   ];

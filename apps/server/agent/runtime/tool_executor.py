@@ -313,16 +313,12 @@ async def invoke_project_tool(
 def _is_non_slotted_create_file(
     raw_arguments: str, *, parsed_args: dict[str, Any] | None = None
 ) -> bool:
-    """Whether ``create_file`` does not occupy a ``<file>`` slot (folder / empty=True / source_text)."""
-    from agent.constants import coerce_bool
-
+    """Whether ``create_file`` does not occupy a ``<file>`` slot (folder / source_text)."""
     parsed = _resolve_parsed_args(raw_arguments, "create_file", parsed_args)
     if parsed is None:
         return False
     file_type = parsed.get("file_type")
     if isinstance(file_type, str) and file_type.strip().lower() == "folder":
-        return True
-    if coerce_bool(parsed.get("empty"), default=False):
         return True
     source_text = parsed.get("source_text")
     return isinstance(source_text, str) and bool(source_text.strip())
@@ -379,7 +375,7 @@ def _match_same_target_pending_writer_repeat(
         validated, validation_error = validate_tool_input(
             WriteChapterInput, parsed, tool_name="write_chapter"
         )
-        if validation_error is not None or validated is None or bool(validated.empty):
+        if validation_error is not None or validated is None:
             return None
 
         unit = "章" if validated.file_type == "draft" else "集"

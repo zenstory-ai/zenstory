@@ -946,7 +946,7 @@ describe('agentApi', () => {
       streamAgentRequest({ project_id: 'test-project', message: 'Write two chapters' }, { onIterationExhausted })
       await vi.waitFor(() => expect(onIterationExhausted).toHaveBeenCalledTimes(1))
       expect(onIterationExhausted).toHaveBeenCalledWith(layer, 2, 2, 'internal', 'writer', undefined,
-        { unfinishedFiles: ['Chapter 1'], rolledBackFiles: ['Chapter 2'] })
+        { unfinishedFiles: ['Chapter 1'], rolledBackFiles: ['Chapter 2'], rolledBackFileIds: ['gone'] })
     })
 
     it('calls onError on network failure', async () => {

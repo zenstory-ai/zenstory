@@ -999,10 +999,6 @@ class AgentRequestContext:
 
         return self.current_agent == LOOP_AGENT_TYPE
 
-    def author_wants_no_body(self) -> bool:
-        """create_file 的 empty 是否生效（单循环 agent 由模型按提示判断，不从原话推断）。"""
-        return self.is_loop_agent
-
     # ---- Session & executor lifecycle --------------------------------------
     @contextlib.contextmanager
     def session_scope(self) -> Iterator[Session]:

@@ -939,6 +939,7 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
       if (exhaustionLeftFilesUnfinished({ layer, ...files })) {
         roundProgressRef.current.endedIncomplete = true;
       }
+      const { rolledBackFileIds: _rolledBackFileIds, ...displayFiles } = files ?? {};
       terminalStatusCardsRef.current = [
         {
           type: "iteration_exhausted",
@@ -948,7 +949,7 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
           reason,
           lastAgent,
           limit,
-          ...files,
+          ...displayFiles,
         },
       ];
       streamCallbacks.onIterationExhausted(

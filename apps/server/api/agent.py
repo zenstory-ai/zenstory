@@ -709,7 +709,7 @@ class _AgentStreamSettlement:
             if isinstance(card_data, dict):
                 if card_data.get("limit") == WALL_CLOCK_LIMIT:
                     self.wall_clock_card_seen = True
-                if card_data.get("layer") == "tool_call":
+                elif card_data.get("layer") == "tool_call":
                     self.runaway_stop = True
         elif isinstance(frame, str) and frame.startswith("event: error\n"):
             _, err_data = _parse_sse(frame)
@@ -1243,12 +1243,13 @@ class _AgentStreamSettlement:
         # Persist 1 narrow numeric/enum fact row (zero prose/PII) in a fresh
         # short-lived session; failures are logged and never affect SSE delivery.
         try:
+            metric_deadline_exceeded = self.deadline_exceeded or self.wall_clock_card_seen
             fallback_stop_reason = (
                 USER_STOPPED_REASON
                 if self.user_stopped
                 else (
                     RUN_DEADLINE_STOP_REASON
-                    if self.deadline_exceeded
+                    if metric_deadline_exceeded
                     else (
                         STOP_KIND_CLIENT_DISCONNECTED
                         if self.client_disconnected and not self.tracker.saw_terminal_event
@@ -1269,7 +1270,7 @@ class _AgentStreamSettlement:
                 total_duration_ms=int((time.monotonic() - self.tracker.started_at) * 1000),
                 user_stopped=self.user_stopped,
                 client_disconnected=self.client_disconnected,
-                deadline_exceeded=self.deadline_exceeded,
+                deadline_exceeded=metric_deadline_exceeded,
                 write_succeeded=self.tracker.write_succeeded,
                 runaway_stop=self.runaway_stop,
                 unexecuted_tool_text=self.written_files.unexecuted_tool_text,

@@ -370,7 +370,6 @@ _LOOP_TOOL_USAGE_FILE_WRITES = """## 写正文：write_chapter + <file> [必须�
 5. 一次只写一章：上一章的 `</file>` 闭合之前不调用下一个 write_chapter / create_file 或其他工具，否则工具会报错拒绝。
 6. 标记只能是小写、无空格、无属性的 `<file>` 和 `</file>`，成对使用；`<File>`、`< file >`、`<file name="xxx">`、`<file/>`、`[file]` 都会导致内容丢失。
 7. 标题和正文分开存：`<file>` 后的第一行直接从正文第一句（剧本从 `1-1` 场景标题）开始，绝不在 `<file>` 内重复写「第N章/第N集 标题」。第一段的段首格式、换行与空行严格服从作者要求及作品已有章节体例（作者要求正文无空行或已有章节为单换行时，全程单换行、绝不插空行；中文小说章节段首用「　　」时第一段也用；剧本、英文作品按各自的格式）。替换已有章节时传入新章名会在保存正文时一并更新文件标题，只传章号则沿用原标题；不重写正文、只改文件标题时用 rename_file。
-8. 作者明确只要建空章节、这一轮不写正文时，write_chapter 传 empty=true。
 
 **示例**（写第3章，再写第4章）：
 ```
@@ -398,7 +397,7 @@ _LOOP_TOOL_USAGE_FILE_WRITES = """## 写正文：write_chapter + <file> [必须�
 
 ### 资料文件：create_file
 - 录入作者本轮消息里的成型资料原文时传 `source_text`（详细逐字录入规范见「工作方式」），服务端核对后直接保存，不再输出 `<file>`；只有极简的一两句书名/梗概才只记进 `update_project(summary=...)`，一旦包含具体核心规则、世界观体系、主要人物设定或分章规划，应在对应 `lore` / `character` / `outline` 目录建档维护。
-- AI 生成新的大纲、人物、设定、素材等资料时，先单独调一次 `create_file`（写明 `file_type` 和 `parent_id`，不并列其他工具），下一次回复用 `<file>…</file>` 写入，多份资料逐个创建；作者明确只要建空文件时传 `empty=true`。改已有资料文件用 `edit_file`。
+- AI 生成新的大纲、人物、设定、素材等资料时，先单独调一次 `create_file`（写明 `file_type` 和 `parent_id`，不并列其他工具），下一次回复用 `<file>…</file>` 写入，多份资料逐个创建。改已有资料文件用 `edit_file`。
 
 **移动文件**：没有移动文件的工具。作者要求移动时，告诉作者在文件树里拖动文件，不用新建文件的方式复制正文。
 
@@ -586,7 +585,6 @@ Manuscript body (novel chapters `draft`, episode scripts `script`) MUST be writt
 5. One chapter at a time: never call another `write_chapter`, `create_file`, or any other tool before closing `</file>` for the armed chapter.
 6. Tags MUST be exact lowercase `<file>` and `</file>` with no spaces or attributes (`<File>`, `< file >`, `<file name="...">`, `[file]` will lose content).
 7. Titles and body are stored separately: start line 1 inside `<file>` directly with the opening prose sentence (or first script scene heading) — never repeat the chapter/episode title inside `<file>`. Strictly obey author layout rules and match existing chapters' indentation and line breaks (when the author forbids blank lines or existing chapters use single line breaks, insert zero blank lines; no CJK `　　` indentation for non-CJK prose).
-8. Pass `empty=true` only when the author explicitly asks to create an empty chapter placeholder without body text this turn.
 
 ### Editing Existing Files: `edit_file`
 - Use `edit_file` for targeted changes within a chapter: prefer `op=replace` (`new=""` to delete), `op=append` to continue at the end, `op=insert_after` / `insert_before` for pure insertion. Preserve the file's exact indentation and line-break style.
@@ -597,7 +595,7 @@ Manuscript body (novel chapters `draft`, episode scripts `script`) MUST be writt
 
 ### Reference & Planning Files: `create_file`
 - Pass `source_text` to archive formed material pasted by the author verbatim (server verifies and saves directly; do not stream `<file>`). Keep `update_project(summary=...)` for a brief 1–2 sentence premise/index; once concrete worldbuilding rules, character rosters, or multi-chapter plans are established, save and maintain them in `lore` / `character` / `outline` files.
-- For AI-generated outlines, character sheets, lore, or snippets, call `create_file` alone (with `file_type` and `parent_id`, matching the author/manuscript language in `title`), then stream `<file>…</file>` in the next reply. Create multiple files one at a time. Pass `empty=true` only when explicitly asked for an empty file. Use `edit_file` to update existing reference files.
+- For AI-generated outlines, character sheets, lore, or snippets, call `create_file` alone (with `file_type` and `parent_id`, matching the author/manuscript language in `title`), then stream `<file>…</file>` in the next reply. Create multiple files one at a time. Use `edit_file` to update existing reference files.
 
 **Moving files**: there is no move-file tool. If asked to move a file, tell the author to drag it in the file tree rather than copying its body into a new file.
 

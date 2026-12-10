@@ -100,6 +100,16 @@ export function parseIterationExhaustedFiles(unfinished: unknown, rolledBack: un
   };
 }
 
+/** Extract non-empty file IDs from live `iteration_exhausted.rolled_back_files` entries. */
+export function parseIterationExhaustedRolledBackIds(rolledBack: unknown): string[] {
+  if (!Array.isArray(rolledBack)) return [];
+  return rolledBack.flatMap((item) => {
+    if (!item || typeof item !== 'object') return [];
+    const { id } = item as { id?: unknown };
+    return typeof id === 'string' && id.trim().length > 0 ? [id] : [];
+  });
+}
+
 /**
  * Whether an iteration_exhausted card says the round stopped unfinished because a created file never
  * got its text: the empty_file_correction layer, or any card that names such files.

@@ -974,9 +974,9 @@ def _source_copy_content(
             error_type=SOURCE_TEXT_INVALID_ERROR_TYPE,
             tool_name="create_file",
         )
-    if "content" in args or coerce_bool(args.get("empty")):
+    if "content" in args:
         return None, _make_structured_error(
-            "source_text 不能与 content 或 empty 同用；没有新建文件。",
+            "source_text 不能与 content 同用；没有新建文件。",
             error_type=SOURCE_TEXT_CONFLICT_ERROR_TYPE,
             tool_name="create_file",
         )
@@ -1364,8 +1364,7 @@ def _write_chapter_sync(
                 error_type=WRITE_CHAPTER_AMBIGUOUS_ERROR_TYPE,
                 candidates=[{"id": row.id, "title": row.title, "parent_id": row.parent_id} for row in matches[:6]],
             )
-        empty = bool(parsed.empty)
-        if matches and requested_parent_id is None and not empty:
+        if matches and requested_parent_id is None:
             body_folders = {
                 row.parent_id or None
                 for row in rows
@@ -1397,25 +1396,6 @@ def _write_chapter_sync(
                 unit=unit,
                 file_type=file_type,
                 parent_id=parent_id,
-                empty=empty,
-            )
-        if empty:
-            # 只建空章节：这一章已经有文件，什么也不做。
-            existing = matches[0]
-            return _make_result(
-                {
-                    "status": "success",
-                    "mutation_applied": False,
-                    "data": {
-                        "id": existing.id,
-                        "title": existing.title,
-                        "file_type": existing.file_type,
-                        "chapter": number,
-                        "action": "exists",
-                        "result": f"第{number}{unit}《{existing.title}》已经有文件，没有改动。",
-                    },
-                },
-                tool_name=tool_name,
             )
         existing_title = (matches[0].title or "").strip()
         if (raw_title and raw_title == existing_title) or not _chapter_title_has_subtitle(raw_title, unit):
@@ -1479,9 +1459,8 @@ def _write_chapter_create(
     unit: str,
     file_type: str,
     parent_id: str | None,
-    empty: bool,
 ) -> dict[str, Any]:
-    create_args: dict[str, Any] = {"title": title, "file_type": file_type, "content": "", "empty": empty}
+    create_args: dict[str, Any] = {"title": title, "file_type": file_type, "content": ""}
     if parent_id is not None:
         create_args["parent_id"] = parent_id
     if args.get("metadata") is not None:
@@ -1697,7 +1676,6 @@ def _create_file_sync(
         "file_type": parsed.file_type,
         "parent_id": parsed.parent_id,
         "metadata": parsed.metadata,
-        "empty": bool(parsed.empty),
     }
     if "source_text" in parsed.model_fields_set:
         validated_args["source_text"] = parsed.source_text
@@ -1718,10 +1696,6 @@ def _create_file_sync(
                 return body_refusal
         content = source_content if source_content is not None else (parsed.content or "")
         executor = req_ctx.executor(active_session)
-        # 作者明确只要建文件（「只建标题，不写内容」）：这个空文件就是交付物，不等正文。
-        # 只在单循环 agent 里生效，模型传了 empty=true 才不进入待写状态。
-        empty_requested = bool(parsed.empty)
-        empty_by_request = empty_requested and not content and req_ctx.author_wants_no_body()
 
         # 检查是否已有待写入的空文件（防止连续创建空文件导致内容丢失）。
         # 检查与置位必须原子完成：两者之间隔着 DB INSERT（还跨 asyncio.to_thread
@@ -1729,7 +1703,7 @@ def _create_file_sync(
         # 空文件，后置位的把先置位的覆盖掉——先建的空文件从此没有任何指针。
         # 因此这里先 try_reserve 占坑，落库后再 bind 真实 file_id。
         reservation: str | None = None
-        if not content and not empty_by_request and parsed.file_type != "folder":
+        if not content and parsed.file_type != "folder":
             reservation = f"reserve-{uuid4().hex}"
             acquired, blocking_title = req_ctx.try_reserve_pending_empty_file(
                 reservation, title
@@ -1805,8 +1779,6 @@ def _create_file_sync(
                 data = {**data, "body_in_reply": True, "next_step": _body_in_reply_next_step(title, tool_name)}
             elif awaiting_body:
                 data = _awaiting_body_data(data, title, language=req_ctx.language)
-            elif empty_by_request:
-                data = {**data, "empty_by_request": True}
             return _make_result(
                 {
                     "status": "success",

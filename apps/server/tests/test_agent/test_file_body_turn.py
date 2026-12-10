@@ -414,7 +414,6 @@ async def test_breaker_and_budget_stops_keep_priority_over_the_pending_stop(tool
         ("load_skill", '{"name": "去AI味"}'),
         ("read_skill_resource", '{"name": "去AI味", "path": "references/表达.md"}'),
         ("create_file", '{"title": "第一卷", "file_type": "folder"}'),
-        ("create_file", '{"title": "占位大纲", "file_type": "outline", "empty": true}'),
         ("create_file", '{"title": "设定原稿", "file_type": "lore", "source_text": "作者粘贴的设定原文"}'),
     ],
 )
@@ -557,10 +556,10 @@ async def test_wall_clock_wrap_up_still_blocks_non_conflicting_tools_when_overdu
     ("tool_name", "pending_title", "pending_type", "args"),
     [
         ("write_chapter", "第1章 细纲", "outline", '{"chapter": 1, "title": "起势", "file_type": "draft"}'),
-        ("write_chapter", "第1章 细纲", "outline", '{"chapter": 1, "title": "起势", "file_type": "draft", "empty": true}'),
-        ("write_chapter", "第1章 启程", "draft", '{"chapter": 1, "title": "启程", "file_type": "draft", "empty": true}'),
         ("write_chapter", "第2集 交锋", "script", '{"chapter": 2, "title": "交锋", "file_type": "draft"}'),
         ("create_file", "第1章 细纲", "outline", '{"title": "第1章 细纲", "file_type": "character"}'),
+        # Legacy empty=true on a different file must NOT bypass file_body_pending (NU-010).
+        ("create_file", "第1章 细纲", "outline", '{"title": "占位大纲", "file_type": "outline", "empty": true}'),
     ],
 )
 async def test_overdue_blocks_cross_type_or_empty_writer_repeat_as_file_body_pending(
