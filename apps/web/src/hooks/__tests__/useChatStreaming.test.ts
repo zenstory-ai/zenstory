@@ -2,6 +2,7 @@ import { renderHook, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { useChatStreaming, generateUniqueId } from '../useChatStreaming'
 import { PROJECT_STATUS_UPDATED_EVENT } from '../../lib/projectStatusEvents'
+import { clearFileRemoved, isFileRemoved } from '../../lib/fileRemovalEvents'
 import type { UseChatStreamingDependencies } from '../useChatStreaming'
 import { dropProgressOnlyItems } from '../../lib/chatDisplayEvents'
 
@@ -771,6 +772,70 @@ describe('useChatStreaming', () => {
         })
 
         expect(result.current.streamRenderItems[0].lastAgent).toBeUndefined()
+      })
+
+      it('evicts rolled-back empty files from selection and skips post-round editor GET (NU-005)', async () => {
+        const { result } = renderHook(() => useChatStreaming())
+        let currentSelected: { id: string; type: 'draft'; title: string } | null = null
+        let currentStreaming: string | null = null
+        const deps = createMockDeps()
+        deps.setSelectedItem = vi.fn((item) => {
+          currentSelected = item as { id: string; type: 'draft'; title: string } | null
+        })
+        deps.getCurrentSelectedItem = vi.fn(() => currentSelected)
+        deps.startFileStreaming = vi.fn((fileId: string) => {
+          currentStreaming = fileId
+        })
+        deps.finishFileStreaming = vi.fn((fileId: string) => {
+          if (currentStreaming === fileId) currentStreaming = null
+        })
+        deps.getCurrentStreamingFileId = vi.fn(() => currentStreaming)
+
+        clearFileRemoved('test-project-id', 'rolled-back-file-1')
+        const callbacks = result.current.getStreamCallbacks(deps)
+
+        act(() => {
+          callbacks.onFileCreated('rolled-back-file-1', 'draft', '第三章 空白占位')
+        })
+        expect(currentSelected?.id).toBe('rolled-back-file-1')
+        expect(currentStreaming).toBe('rolled-back-file-1')
+
+        act(() => {
+          callbacks.onIterationExhausted(
+            'empty_file_correction',
+            2,
+            2,
+            'empty file rolled back',
+            undefined,
+            undefined,
+            {
+              rolledBackFiles: ['第三章 空白占位'],
+              rolledBackFileIds: ['rolled-back-file-1'],
+            },
+          )
+        })
+
+        act(() => {
+          vi.advanceTimersByTime(200)
+        })
+
+        expect(isFileRemoved('test-project-id', 'rolled-back-file-1')).toBe(true)
+        expect(deps.finishFileStreaming).toHaveBeenCalledWith('rolled-back-file-1')
+        expect(deps.setSelectedItem).toHaveBeenLastCalledWith(null)
+        expect(deps.triggerFileTreeRefresh).toHaveBeenCalled()
+
+        // Display item keeps only author-visible titles, never internal IDs
+        const card = result.current.streamRenderItems.find((item) => item.type === 'iteration_exhausted')
+        expect(card?.rolledBackFiles).toEqual(['第三章 空白占位'])
+        expect(card && 'rolledBackFileIds' in card).toBe(false)
+
+        // End-of-round cleanup must NOT attempt GET /api/v1/files/rolled-back-file-1 (404)
+        await act(async () => {
+          await callbacks.onComplete([], { confirmedFileMutation: true })
+        })
+        expect(deps.triggerEditorRefresh).not.toHaveBeenCalledWith('rolled-back-file-1')
+
+        clearFileRemoved('test-project-id', 'rolled-back-file-1')
       })
     })
 

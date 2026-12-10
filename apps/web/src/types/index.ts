@@ -266,6 +266,8 @@ export type IterationExhaustedLayer = "collaboration" | "tool_call" | "empty_fil
 export interface IterationExhaustedFiles {
   unfinishedFiles?: string[];
   rolledBackFiles?: string[];
+  /** Live-only IDs of rolled-back empty files so file sync can evict selection and skip 404 refresh. */
+  rolledBackFileIds?: string[];
   savedFiles?: boolean;
 }
 

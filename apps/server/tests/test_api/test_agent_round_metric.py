@@ -332,6 +332,79 @@ def test_record_agent_round_metric_is_idempotent_on_duplicate_run_id(db_session:
     assert record_agent_round_metric(second) is False
 
 
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("layer", "limit", "expected_deadline", "expected_runaway", "expected_stop_reason"),
+    [
+        ("tool_call", "wall_clock", True, False, "run_deadline_exceeded"),
+        ("collaboration", "wall_clock", True, False, "run_deadline_exceeded"),
+        ("tool_call", "max_turns", False, True, "max_turns_exceeded"),
+    ],
+)
+async def test_stream_round_metric_separates_wall_clock_soft_landing_from_runaway_stop(
+    client: AsyncClient,
+    db_session: Session,
+    layer: str,
+    limit: str,
+    expected_deadline: bool,
+    expected_runaway: bool,
+    expected_stop_reason: str,
+):
+    """NU-004 regression: wall_clock soft-landing pause cards (layer=tool_call or collaboration,
+    limit=wall_clock) must be recorded as deadline_exceeded=True and runaway_stop=False in
+    agent_round_metric, while genuine tool_call exhaustion keeps runaway_stop=True."""
+    from agent.core.events import EventType, StreamEvent, done_event, iteration_exhausted_event
+
+    writer = _create_user(db_session, f"wc_metric_{layer}_{limit}")
+    project = _create_project(db_session, writer, "Wall Clock Metric Novel")
+    headers = await _auth_headers(client, f"wc_metric_{layer}_{limit}")
+
+    class _SoftLandingAgentService:
+        async def process_stream(self, **kwargs: Any):
+            run_report = kwargs.get("run_report")
+            if isinstance(run_report, dict):
+                run_report.update(
+                    {
+                        "model": "minimax-m2.7",
+                        "duration_ms": 540_000 if limit == "wall_clock" else 120_000,
+                        "stop_reason": expected_stop_reason,
+                        "session_id": f"sess-{layer}-{limit}",
+                    }
+                )
+            yield StreamEvent(
+                type=EventType.SESSION_STARTED,
+                data={"session_id": f"sess-{layer}-{limit}"},
+            ).to_sse()
+            yield iteration_exhausted_event(
+                layer=layer,
+                iterations_used=12,
+                max_iterations=60,
+                reason="wall clock wrap up" if limit == "wall_clock" else "max turns reached",
+                limit=limit,
+            ).to_sse()
+            yield done_event(session_id=f"sess-{layer}-{limit}", file_mutated=True).to_sse()
+
+    with patch("api.agent.get_agent_service", return_value=_SoftLandingAgentService()):
+        resp = await client.post(
+            "/api/v1/agent/stream",
+            headers=headers,
+            json={"project_id": project.id, "message": "继续写"},
+        )
+    assert resp.status_code == 200
+    assert "event: done" in resp.text
+    run_id = resp.headers["X-Agent-Run-ID"]
+
+    from api.agent import wait_for_stream_cleanup
+
+    await wait_for_stream_cleanup(5.0)
+    db_session.expire_all()
+    row = db_session.exec(select(AgentRoundMetric).where(AgentRoundMetric.agent_run_id == run_id)).first()
+    assert row is not None
+    assert row.deadline_exceeded is expected_deadline
+    assert row.runaway_stop is expected_runaway
+    assert row.stop_reason == expected_stop_reason
+
+
 # ---------------------------------------------------------------------------
 # 3. Admin Stage Latency & 24h AI Draft Survival API
 # ---------------------------------------------------------------------------

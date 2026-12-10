@@ -31,7 +31,12 @@ import { api, ApiError, authenticatedFetch } from "./apiClient";
 import { debugContext } from "./debugContext";
 import { resolveApiErrorMessage, toUserErrorMessage, translateError } from "./errorHandler";
 import { logger } from "./logger";
-import { formatRoundDelivery, parseIterationExhaustedFiles, parseWrittenFiles } from "./chatRoundEnd";
+import {
+  formatRoundDelivery,
+  parseIterationExhaustedFiles,
+  parseIterationExhaustedRolledBackIds,
+  parseWrittenFiles,
+} from "./chatRoundEnd";
 import i18n from "./i18n";
 import { resolveSupportedLocale } from "./localeNamespaces";
 import { createAgentStreamTelemetry, type AgentStreamTelemetry } from "./agentStreamTelemetry";
@@ -765,8 +770,13 @@ export function streamAgentRequest(
           case "iteration_exhausted": {
             const data = event.data as SSEIterationExhaustedData;
             const parsed = parseIterationExhaustedFiles(data.unfinished_files, data.rolled_back_files);
+            const rolledBackFileIds = parseIterationExhaustedRolledBackIds(data.rolled_back_files);
             const savedMeta = typeof data.saved_files === "boolean" ? { savedFiles: data.saved_files } : {};
-            const meta = { ...parsed, ...savedMeta };
+            const meta = {
+              ...parsed,
+              ...(rolledBackFileIds.length > 0 ? { rolledBackFileIds } : {}),
+              ...savedMeta,
+            };
             const files = data.layer === "empty_file_correction" || Object.keys(meta).length > 0
               ? meta
               : undefined;

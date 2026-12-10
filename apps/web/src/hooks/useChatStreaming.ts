@@ -163,6 +163,10 @@ export function useChatStreaming(): UseChatStreamingReturn {
           limit?: string,
           files?: IterationExhaustedFiles,
         ) => {
+          fileSync.onFilesRolledBack(
+            files?.rolledBackFileIds ?? [],
+            Boolean(files?.rolledBackFiles?.length && !files?.rolledBackFileIds?.length),
+          );
           updateStreamItems((prev) =>
             appendIterationExhausted(
               prev,

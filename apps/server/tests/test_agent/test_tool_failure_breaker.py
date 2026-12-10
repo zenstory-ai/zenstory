@@ -1479,3 +1479,41 @@ async def test_sdk_run_soft_stops_stubborn_4th_update_project_overflow_with_fact
     assert "《第5章 破局》已保存" in reply
     assert "项目记忆字段超出字数上限" in reply
     assert "run_items" not in state
+
+
+@pytest.mark.unit
+def test_chapter_written_this_turn_skips_identical_strike_breaker_and_dedups_reply_batch():
+    """NU-007 regression: repeated write_chapter returning chapter_written_this_turn across a
+    multi-chapter / self-check turn must NOT trip the 3-strike identical-failure breaker or
+    append generic DB-lock retry hints; parallel retries in the same reply count at most once,
+    while max_failures_per_request still caps genuine infinite loops."""
+    breaker = ToolFailureBreaker()
+    rejection = _error(
+        "第1章《第一章 初遇》的正文这一轮已经用 write_chapter 写好并保存了，不再整章重写，没有写入。",
+        error_type="chapter_written_this_turn",
+    )
+    args = json.dumps({"chapter": 1, "title": "第一章 初遇", "file_type": "draft"}, ensure_ascii=False)
+
+    # 3+ identical calls across distinct replies must NOT trip repeated_identical_tool_failure
+    for seq in range(1, MAX_IDENTICAL_TOOL_FAILURES + 3):
+        output = breaker.observe("write_chapter", args, rejection, reply_seq=seq)
+        assert output == rejection
+    assert not breaker.is_open
+    assert breaker.total_failures == MAX_IDENTICAL_TOOL_FAILURES + 2
+
+    # Parallel retries within the SAME reply_seq count at most once
+    before_parallel = breaker.total_failures
+    for _ in range(4):
+        breaker.observe("write_chapter", args, rejection, reply_seq=99)
+    assert breaker.total_failures == before_parallel + 1
+    assert not breaker.is_open
+
+    # Still bounded by max_failures_per_request if a broken model truly loops without progress
+    next_seq = 100
+    while breaker.total_failures < MAX_TOOL_FAILURES_PER_REQUEST:
+        breaker.observe("write_chapter", args, rejection, reply_seq=next_seq)
+        next_seq += 1
+    assert breaker.is_open
+    assert breaker.trip is not None
+    assert breaker.trip.reason == TRIP_REASON_TOTAL
+

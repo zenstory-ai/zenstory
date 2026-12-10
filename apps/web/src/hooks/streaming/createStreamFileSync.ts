@@ -77,6 +77,7 @@ export interface StreamFileSyncHandlers {
     title?: string,
     outcome?: FileEditOutcome,
   ) => void;
+  onFilesRolledBack: (fileIds: string[], hasUnnamedRollback?: boolean) => void;
 }
 
 export function createStreamFileSyncHandlers(
@@ -535,6 +536,33 @@ export function createStreamFileSyncHandlers(
     refs.fileEditMetaByIdRef.current.delete(fileId);
   };
 
+  const onFilesRolledBack = (fileIds: string[], hasUnnamedRollback = false) => {
+    if (fileIds.length > 0) {
+      const removedIds = new Set(fileIds);
+      const activeStreamFileId = getCurrentStreamingFileId?.() ?? null;
+      for (const fileId of removedIds) {
+        if (activeProjectId) {
+          notifyFileRemoved(activeProjectId, fileId);
+        }
+        refs.refreshedFileIdsRef?.current.delete(fileId);
+        if (activeStreamFileId === fileId) {
+          refs.fileContentEndByFileIdRef.current.add(fileId);
+          finishFileStreaming(fileId);
+        }
+      }
+      const selected = getCurrentSelectedItem?.() ?? null;
+      if (selected && removedIds.has(selected.id)) {
+        setSelectedItem(null);
+      }
+      scheduleFileTreeRefresh();
+      return;
+    }
+    if (hasUnnamedRollback) {
+      refs.roundMayDeleteFilesRef.current = true;
+      scheduleFileTreeRefresh();
+    }
+  };
+
   return {
     resetFileSyncState,
     cleanupStreamFileState,
@@ -545,5 +573,6 @@ export function createStreamFileSyncHandlers(
     onFileEditStart,
     onFileEditApplied,
     onFileEditEnd,
+    onFilesRolledBack,
   };
 }

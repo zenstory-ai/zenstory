@@ -1383,10 +1383,10 @@ async def test_keyword_query_returns_verbatim_match_snippets(db_session):
 @pytest.mark.asyncio
 @pytest.mark.unit
 @pytest.mark.parametrize("loop_agent", [True, False])
-async def test_empty_create_file_only_skips_the_body_turn_for_the_loop_agent(db_session, loop_agent):
-    """Production (2026-10-21): 「建立第10章、第11章，不用写内容，建立标题就行」 was refused four times and tripped
-    the breaker, because every empty create_file waited for a <file> body. The loop agent's empty=true is its own
-    judgement; without the loop agent `empty` does not switch off the body turn."""
+async def test_legacy_empty_arg_is_ignored_and_always_enforces_body_slot(db_session, loop_agent):
+    """Removing `empty` from LLM schemas prevents batch empty-shell misuse (NU-010/NU-011):
+    even if a legacy session passes empty=True, create_file still arms awaiting_body and blocks
+    concurrent empty file creation via pending_empty_file_unwritten."""
     from agent.tools.registry import LOOP_AGENT_TYPE
 
     user, project = _make_user_and_project(db_session, f"empty{int(loop_agent)}")
@@ -1405,14 +1405,10 @@ async def test_empty_create_file_only_skips_the_body_turn_for_the_loop_agent(db_
     )
 
     assert first["status"] == "success"
-    if not loop_agent:
-        assert first["data"]["awaiting_body"] is True
-        assert second["error_type"] == "pending_empty_file_unwritten"
-    else:
-        for payload in (first, second):
-            assert payload["status"] == "success"
-            assert payload["data"]["empty_by_request"] is True
-            assert "awaiting_body" not in payload["data"]
+    assert first["data"]["awaiting_body"] is True
+    assert "empty_by_request" not in first["data"]
+    assert second["status"] == "error"
+    assert second["error_type"] == "pending_empty_file_unwritten"
 
 
 # ---------------------------------------------------------------------------

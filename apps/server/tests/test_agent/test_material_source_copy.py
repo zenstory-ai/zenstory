@@ -77,10 +77,6 @@ async def test_source_text_is_saved_byte_for_byte_from_current_author_message():
             {"title": "陈默", "file_type": "character", "source_text": "陈默原文", "content": "改写内容"},
             "source_text_conflict",
         ),
-        (
-            {"title": "陈默", "file_type": "character", "source_text": "陈默原文", "empty": True},
-            "source_text_conflict",
-        ),
         ({"title": "资料", "file_type": "folder", "source_text": "陈默原文"}, "invalid_source_text_file_type"),
         ({"title": "第一章", "file_type": "draft", "source_text": "陈默原文"}, "invalid_source_text_file_type"),
     ],

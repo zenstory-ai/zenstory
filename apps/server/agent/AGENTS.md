@@ -153,12 +153,11 @@ agent/
   若结构化 `pending_self_check` 为真，或任意单循环 run 通过 `runner.RunExecutionPolicy(defer_wall_clock_soft_landing=True)` 将内层 `limit=wall_clock` 软着陆延迟交回外层循环（记录 `wall_clock_interrupted` 区分自然收束与思考截停/拦截耗尽）后，属于正在跑的 `in_self_check` 且无未完结构化待办、或属于正文写入 run 刚在闭合 `</file>` 完整落库且仅剩写后自查（有新落库正文、停在闭合 `</file>`、非强制中断、未撞输出上限、无待写空文件/截断残稿/未保存替换/未执行工具与插话），均直接按 `end_turn` 正常收尾（停在 `</file>` 尚未写总结或自查 run 未输出文字时补一句确定性的已保存说明），不发暂停卡；资料文件等停在闭合 `</file>` 撞上内层墙钟软着陆时先补一句确定性收尾说明再发 `wall_clock` 暂停卡（避免空白回复）；其余未完成续跑照旧补发 `wall_clock` 暂停卡（`StreamAdapter` 随之将 `stop_reason` 记为 `run_deadline_exceeded`）；工具轮数耗尽、熔断、无进展、重复、截断都由 runner 原样处理（API 墙钟硬超时补发暂停卡时 `iterations_used` 取 `RunOutcome.runs_started`；单循环不再透传死字段 `last_agent`）。[prod-review-followups][n-prod-review]、[prod-audit-round2][n-prod-audit2]、[tools-simplification][n-tools-simplification]
   收尾提醒（`runtime/runner.py` Hook 1 临时追加，不写入历史）用 `LOOP_SOFT_LANDING_PROMPT` / `LOOP_TIME_LANDING_PROMPT`
   （刚调用 write_chapter 或 create_file 还没写 `<file>` 的先写完）。空文件的核验与回滚在 `core/empty_files.py`，收尾说明、插话追加轮提示与续跑说明里的字数在 `loop/run_support.py`。
-- **工具与权限**：`registry.LOOP_TOOL_NAMES` 是唯一的工具集（顺序即请求里工具清单的顺序，前缀缓存依赖它），请求里直接从 `tool_schemas.TOOL_SCHEMAS` 按序取出（`get_exposed_tools()`；`CREATE_FILE_TOOL` 只列资料文件与文件夹，不列 draft / script）。没有路由的 read_only / scope_constraints：改不改文件由模型按提示判断，写入直接落库并保留修改卡撤销、历史版本及草稿冲突与版本并发保护（[direct-ai-edits][n-direct-edits]）；
+- **工具与权限**：`registry.LOOP_TOOL_NAMES` 是唯一的工具集（顺序即请求里工具清单的顺序，前缀缓存依赖它），请求里直接从 `tool_schemas.TOOL_SCHEMAS` 按序取出（`get_exposed_tools()`；`CREATE_FILE_TOOL` 只列资料文件与文件夹，不列 draft / script；`create_file` 与 `write_chapter` 均不再暴露 `empty` 参数，见 [remove-llm-empty-file-param][n-remove-empty]）。没有路由的 read_only / scope_constraints：改不改文件由模型按提示判断，写入直接落库并保留修改卡撤销、历史版本及草稿冲突与版本并发保护（[direct-ai-edits][n-direct-edits]）；
   写作约定追加许可放开（只追加、`expected_notes` 冲突保护不变）。
-  create_file 的 `empty=true` 在单循环轮次里直接生效（`AgentRequestContext.author_wants_no_body`，由模型判断，不从原话推断）。
 - **改稿恢复**：`FileEditor._commit_ai_content` 在文件写锁内为 edit_file 与 write_chapter(replaced) 先用 `stage_pre_ai_write_backup` 备份未进历史的原稿（非空原稿拿不到历史锚点时抛 `PreWriteHistoryUnavailableError` 拒绝覆盖），在同一事务内创建 AI `FileVersion` 并返回轻量 `undo` 锚点（`before_version_number`、`expected_after_updated_at`、`expected_after_content_sha256`；write_chapter 整章替换顺带改名时另记 `before_title`）。聊天修改卡复用既有的条件版本回滚（`file_version_service.rollback_to_version` + `record_edit_card_undone`；整章替换改名卡在标题未被作者改写且无同级重名时同事务恢复 `before_title`），后续又有编辑时由文件版本历史面板查看或恢复任意旧稿；不再维护独立的 `FileEditOperation` 账本或三方合并撤销接口。正文来源只通过 `author_changes` 帮助模型理解手改，不决定能否改写。
 - **可恢复删除**：`delete_file(id, recursive=false)` 对目标文件（及 `recursive=true` 时的存活子树）执行软删除并统一打上同一 `deleted_at` 时间戳，结果卡返回 `id`、`title`、`file_type`、`restored=false`；作者点击聊天删除卡上的「恢复」调用 `POST /api/v1/files/{file_id}/restore`，在项目排他锁与文件写锁下校验父目录存活及同级重名，按同一 `deleted_at` 恢复该次删除的文件或目录子树（不复活更早单独删除的子项），并通过 `record_delete_card_restored` 将 `restored=true` 写回 `ChatMessage.tool_calls` 供刷新展示与后续轮次历史回放。工作台不单独设侧栏回收站。
-- **正文按章号写入**（`mcp_tools.write_chapter`）：`write_chapter(chapter, title, file_type=draft|script, parent_id?, empty?)` 在本项目未删除的
+- **正文按章号写入**（`mcp_tools.write_chapter`）：`write_chapter(chapter, title, file_type=draft|script, parent_id?)` 在本项目未删除的
   draft / script 里按标题开头的章号（draft）或集号（script）解析目标（`utils.title_sequence.extract_sequence_number(unit=…)`，无前缀章号时按 `file_type` 回退读取 `file_metadata` 的 `chapter_number` / `episode_number` 以识别导入拆章，有界的标识符解析；
   给了 parent_id 只看那个目录，先按 `file_ops.crud.resolve_create_target` 与 create_file 同样归一父节点（支持确定性逻辑目录别名 `draft`/`outline`/`character`/`lore`/`material`/`script`——仅在当前项目存在唯一匹配顶级目录或唯一默认模板目录时解析，多义不猜测；`create_file(file_type="folder")` 误传 `parent_id=project_id` 归一为根目录、`write_chapter` 误传 `parent_id=project_id` 在单正文目录无歧义时等同省略，系统提示词默认要求 `write_chapter` 省略 `parent_id`；父目录校验失败抛 `invalid_parent_id` 且 `create_file` 纳入客户端安全错误白名单 `_SAFE_FILE_ERROR_TOOLS`）；正文分在多个目录而没给 parent_id 时
   不把唯一的同号章节当替换目标（`chapter_target_ambiguous`）；标题里的编号与 chapter 不一致时拒绝，没有编号时补上）。没有 → 走 `_create_file_sync` 的新建路径（没给 parent_id 时放进同类型章节所在的唯一目录，没有则放项目默认正文目录 `-draft-folder` / `-script-folder`，不落在项目根）
@@ -166,7 +165,7 @@ agent/
   记下 `updated_at` 与原长度、绑定待写守卫（传入了非裸章号的新章名时记为 `new_title`，在 `</file>` 落库同一事务内一并更新标题；不记建好时的版本：补不成不回滚、不算可取消的空文件；记下替换的定位结果，
   `<file>` 落库前对同一文件再调 `write_chapter`、`rename_file` 或 `edit_file` 一律返回 `chapter_replace_pending` 且 `mutation_applied=false`，不推进 `updated_at`）；不止一个 → `chapter_target_ambiguous`
   列出候选，不写。作者保存过或没有来源记录的原稿同样可按本轮请求重写，不再做来源权限判断。
-  `empty=true` 只建缺的空章节（已有的 `action=exists` 不动）。StreamAdapter 在 `</file>` 后把整章替换交给 `FileEditor.replace_body`
+  StreamAdapter 在 `</file>` 后把整章替换交给 `FileEditor.replace_body`
   （与 edit_file 共用 `_commit_ai_content`：写锁内重读、版本核对、原稿备份、AI 版本「AI 整章替换」、同事务更新新标题与 `FileVersion` 撤销锚点），
   然后发 `file_content_end`、`file_edit_start/applied/end`（end 带 `original_content` / `new_content`，前端直接刷新展示最新正文），
   并以同一个 tool_use_id 补发一条 write_chapter 的 tool_result（`body_saved`、`new_word_count`、`previous_word_count`、`undo`；落库卡片随之更新，
@@ -261,7 +260,7 @@ agent/
 
 工具清单以 `tools/registry.LOOP_TOOL_NAMES` 为准，每一轮在请求里看到的都是同一份（前缀缓存不分裂）；各工具的 JSON Schema 与运行时参数校验统一以 `tools/tool_inputs.py` 的 Pydantic v2 入参模型（`TOOL_INPUT_MODELS`）为单一真相源，由 `export_tool_schema` 剔除 `title`/`$defs`/`anyOf[..., null]` 冗余并保持 `strict_json_schema=False` + `json_repair` + 结构化中文错误 [pydantic-tool-inputs][n-pydantic-tool-inputs]。旧会话历史里调用已删除的工具
 （handoff_to_agent / request_clarification / parallel_execute）时，`runtime/tool_executor.py` 返回本地化 `tool_not_found` 结构化错误交还模型而不中断 run。
-create_file 录入本轮作者资料时可传 `source_text`：只接受原始作者消息中的非空连续原文（兼容 CRLF、行尾多余空白与连续空行个数差异，唯一命中时截取对应原始切片保存，禁止改写、跳段拼接或补字段），直接沿用创建路径保存；不与 content/empty 混用、不建正文或文件夹，不覆盖同名旧文件。原文复制不进入待写正文状态；模型仍负责选择资料范围，程序不从自然语言判断意图。
+create_file 录入本轮作者资料时可传 `source_text`：只接受原始作者消息中的非空连续原文（兼容 CRLF、行尾多余空白与连续空行个数差异，唯一命中时截取对应原始切片保存，禁止改写、跳段拼接或补字段），直接沿用创建路径保存；不与 content 混用、不建正文或文件夹，不覆盖同名旧文件。原文复制不进入待写正文状态；模型仍负责选择资料范围，程序不从自然语言判断意图。
 普通 create_file 建好空文件后返回 `awaiting_body` 与 `next_step`（同条模型回复里并列发出的后续流式 `create_file` 以 `pending_empty_file_unwritten` 顺序化挡回，不计入请求级失败熔断上限）；下一次回复没先以 <file> 写完正文就调用的工具
 （按精确 id 非递归删除本请求新建的这份待写文件除外，删成功后守卫随之清除；此外每轮待写正文逾期后至多允许穿插 2 次 `read_files`/`search_files`/`update_project` 等非冲突工具并附 `pending_file_reminder`，第 3 次起一律拒绝）以 `file_body_pending` 拒绝（`runtime/tool_executor.py`，按 Hook 1 `begin_model_reply()` 记的回复序号判断；单次工具调用对入参与出参各只做一次 JSON 解析并透传 `edit_plan.arguments`），
 拒绝后 runner 在 Hook 5 同步结束当前 run，由单循环 agent 核验并经 `FILE_BODY_RESUME` 安排纠偏轮；这类拒绝不参与同参数熔断，仍计入请求累计上限。
@@ -371,3 +370,4 @@ create_file 录入本轮作者资料时可传 `source_text`：只接受原始作
 [n-intl-writing]: ../../../.agents/notes/implemented/feature/2026-11-28-intl-writing-experience.md
 [n-native-runtime]: ../../../.agents/notes/implemented/architecture/2026-12-01-native-agent-core-phase1.md
 [n-detach]: ../../../.agents/notes/implemented/architecture/2026-12-03-agent-detach-on-disconnect.md
+[n-remove-empty]: ../../../.agents/notes/implemented/simplification/2026-12-10-remove-llm-empty-file-param.md

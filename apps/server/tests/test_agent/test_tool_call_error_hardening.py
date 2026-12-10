@@ -268,22 +268,24 @@ async def test_p0b_logical_aliases_project_id_handling_and_invalid_parent_id(db_
         # 1) Logical folder alias in create_file (character -> {project_id}-character-folder)
         char_res = _payload(
             await mcp_tools.create_file(
-                {"title": "林舟", "file_type": "character", "parent_id": "character", "empty": True},
+                {"title": "林舟", "file_type": "character", "parent_id": "character"},
                 request_context=ctx,
             )
         )
         assert char_res["status"] == "success"
         assert char_res["data"]["parent_id"] == f"{project.id}-character-folder"
+        ctx.clear_pending_empty_file(char_res["data"]["id"])
 
         # 2) Logical folder alias in write_chapter (draft -> {project_id}-draft-folder)
         ch_res = _payload(
             await mcp_tools.write_chapter(
-                {"chapter": 1, "title": "第一章 雨夜", "file_type": "draft", "parent_id": "draft", "empty": True},
+                {"chapter": 1, "title": "第一章 雨夜", "file_type": "draft", "parent_id": "draft"},
                 request_context=ctx,
             )
         )
         assert ch_res["status"] == "success"
         assert ch_res["data"]["parent_id"] == f"{project.id}-draft-folder"
+        ctx.clear_pending_empty_file(ch_res["data"]["id"])
 
         # 3) create_file(file_type="folder", parent_id=project_id) resolves cleanly to root (parent_id=None)
         folder_res = _payload(
@@ -298,17 +300,18 @@ async def test_p0b_logical_aliases_project_id_handling_and_invalid_parent_id(db_
         # 4) write_chapter(parent_id=project_id) in unambiguous single-folder project treats as omitted
         ch2_res = _payload(
             await mcp_tools.write_chapter(
-                {"chapter": 2, "title": "第二章 渡口", "file_type": "draft", "parent_id": project.id, "empty": True},
+                {"chapter": 2, "title": "第二章 渡口", "file_type": "draft", "parent_id": project.id},
                 request_context=ctx,
             )
         )
         assert ch2_res["status"] == "success"
         assert ch2_res["data"]["parent_id"] == f"{project.id}-draft-folder"
+        ctx.clear_pending_empty_file(ch2_res["data"]["id"])
 
         # 5) Invalid parent_id returns structured error_type="invalid_parent_id" + safe user_message
         bad_parent = _payload(
             await mcp_tools.create_file(
-                {"title": "废稿", "file_type": "outline", "parent_id": f"{project.id}-bad-folder", "empty": True},
+                {"title": "废稿", "file_type": "outline", "parent_id": f"{project.id}-bad-folder"},
                 request_context=ctx,
             )
         )
@@ -321,7 +324,7 @@ async def test_p0b_logical_aliases_project_id_handling_and_invalid_parent_id(db_
         _add_file(db_session, project, title="设定", file_type="folder", parent_id=None)
         ambig_alias = _payload(
             await mcp_tools.create_file(
-                {"title": "世界观", "file_type": "lore", "parent_id": "lore", "empty": True},
+                {"title": "世界观", "file_type": "lore", "parent_id": "lore"},
                 request_context=ctx,
             )
         )
@@ -333,7 +336,7 @@ async def test_p0b_logical_aliases_project_id_handling_and_invalid_parent_id(db_
         _add_file(db_session, project, title="第1章 卷二开篇", file_type="draft", parent_id=vol2.id)
         ambig_ch = _payload(
             await mcp_tools.write_chapter(
-                {"chapter": 3, "title": "第三章 歧路", "file_type": "draft", "parent_id": project.id, "empty": True},
+                {"chapter": 3, "title": "第三章 歧路", "file_type": "draft", "parent_id": project.id},
                 request_context=ctx,
             )
         )

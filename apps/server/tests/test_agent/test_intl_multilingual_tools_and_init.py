@@ -508,15 +508,16 @@ async def test_write_chapter_empty_title_uses_project_language_and_preserves_mul
         current_agent="loop",
     )
     res_empty = _payload(
-        await mcp_tools.write_chapter({"chapter": 1, "title": "", "empty": True}, request_context=req_ctx)
+        await mcp_tools.write_chapter({"chapter": 1, "title": ""}, request_context=req_ctx)
     )
     assert res_empty["status"] == "success"
     assert res_empty["data"]["title"] == "Chapter 1"
+    req_ctx.clear_pending_empty_file(res_empty["data"]["id"])
 
     # Non-English titled chapter ("Bab 2: Konflik") must NOT get "Chapter 2: " prepended!
     res_id = _payload(
         await mcp_tools.write_chapter(
-            {"chapter": 2, "title": "Bab 2: Konflik", "empty": True},
+            {"chapter": 2, "title": "Bab 2: Konflik"},
             request_context=req_ctx,
         )
     )
@@ -541,7 +542,7 @@ async def test_write_chapter_empty_title_uses_project_language_and_preserves_mul
         current_agent="loop",
     )
     res_zh = _payload(
-        await mcp_tools.write_chapter({"chapter": 1, "title": "", "empty": True}, request_context=zh_ctx)
+        await mcp_tools.write_chapter({"chapter": 1, "title": ""}, request_context=zh_ctx)
     )
     assert res_zh["status"] == "success"
     assert res_zh["data"]["title"] == "第1章"
