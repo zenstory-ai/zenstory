@@ -61,6 +61,7 @@ EDIT_FILE_TOOL: dict[str, Any] = build_tool_schema(
     description=(
         '对单个文件做精确局部编辑。优先用 replace（删文传 new=""，插文在 old 基础上增写）；'
         "文末续写用 append；仅纯位置插入用 insert_after/insert_before。多处独立修改合并进一次 edits。"
+        "知道段落号（[Pxx]）时优先传 paragraph：old 只需写段内几个字，或整段改写/删除/前后另起一段。"
         "old/anchor 里双引号的半角、全角、「」写法差异视为一致。整章重写用 write_chapter。"
     ),
     model_cls=EditFileInput,
@@ -88,7 +89,8 @@ READ_FILES_TOOL: dict[str, Any] = build_tool_schema(
     "read_files",
     description=(
         "按 ID 读取 1-5 个文件全文；支持单文件或批量传 tail_chars / start_char+max_chars 读局部，"
-        ">25000字超长单文件或合集/大纲也可用 section 按标题段读（section 仅限单文件）。本轮已读勿重读。"
+        ">25000字超长单文件或合集/大纲也可用 section 按标题段读（section 仅限单文件），单文件可用 paragraphs 按段落号读。"
+        "本轮已读或上下文已给全文勿重读。"
     ),
     model_cls=ReadFilesInput,
 )

@@ -315,6 +315,8 @@
     "failed": "{{label}}失败",
     "failureHint": {
       "notFound": "未在原文中找到对应段落，文件未改动。",
+      "notInParagraph": "指定段落中没有找到要改的文字，文件未改动。",
+      "paragraphOutOfRange": "指定的段落编号超出了原文范围，文件未改动。",
       "ambiguous": "要修改的片段在原文中出现多处，文件未改动。",
       "fileMissing": "目标文件已不存在或已被删除，文件未改动。",
       "repeatRead": "《{{title}}》刚才已经读过，AI 直接用已读内容继续。",

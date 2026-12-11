@@ -1008,6 +1008,80 @@ describe('ToolResultCard', () => {
       expect(screen.getByText('Edit success')).toBeInTheDocument()
     })
 
+    it('shows a paragraph deletion without an empty add block and never renders updated_paragraphs', async () => {
+      const user = userEvent.setup()
+      const { container } = render(
+        <ToolResultCard
+          type="tool_result"
+          toolName="edit_file"
+          result={{
+            data: {
+              id: 'file-1',
+              mutation_applied: true,
+              edits_applied: 1,
+              details: [{ op: 'replace', old_preview: '雨停了。', new_preview: '' }],
+              // Model-facing numbered context after the edit: never shown to the author.
+              updated_paragraphs: '[P11 · 4字] 她回头。\n[P12 · 5字] 风更大了。',
+            },
+          }}
+        />
+      )
+      await user.click(screen.getByText('View edit details'))
+      expect(screen.getByText('Edit success')).toBeInTheDocument()
+      expect(await screen.findByText('雨停了。')).toBeInTheDocument()
+      expect(screen.queryByText('Add')).not.toBeInTheDocument()
+      expect(container.textContent).not.toContain('[P11')
+      expect(container.textContent).not.toContain('风更大了')
+    })
+
+    it('shows a paragraph-numbered insert as an insert, not as deleting the untouched neighbour', async () => {
+      const user = userEvent.setup()
+      render(
+        <ToolResultCard
+          type="tool_result"
+          toolName="edit_file"
+          result={{
+            data: {
+              id: 'file-1',
+              mutation_applied: true,
+              edits_applied: 2,
+              // Server-side shape of paragraph-targeted edits: one detail per model edit.
+              details: [
+                {
+                  op: 'insert_after',
+                  match_mode: 'exact',
+                  anchor_preview: '　　第一段，雨下了一夜。',
+                  text_preview: '　　新段。',
+                  new_preview: '　　新段。',
+                  paragraphs: [1],
+                  edit_indices: [0],
+                  paragraph_ops: ['insert_after'],
+                },
+                {
+                  op: 'replace',
+                  match_mode: 'exact',
+                  old_preview: '雨',
+                  new_preview: '雪',
+                  paragraphs: [2],
+                  edit_indices: [1],
+                  paragraph_ops: ['replace'],
+                },
+              ],
+              updated_paragraphs: { paragraph_count: 5, windows: [{ from: 1, to: 3, text: '[P01 · 10字] x' }] },
+            },
+          }}
+        />
+      )
+      await user.click(screen.getByText('View edit details'))
+      expect(await screen.findByText('　　第一段，雨下了一夜。', { normalizer: (s) => s })).toBeInTheDocument()
+      expect(screen.getByText('Insert content')).toBeInTheDocument()
+      expect(screen.getByText('　　新段。', { normalizer: (s) => s })).toBeInTheDocument()
+      // Only the in-paragraph replace has a Delete block, and it shows just the quoted word.
+      expect(screen.getAllByText('Delete')).toHaveLength(1)
+      expect(screen.getByText('雨')).toBeInTheDocument()
+      expect(screen.getByText('雪')).toBeInTheDocument()
+    })
+
     it('says when an edit rewrote text the author wrote and opens the details', () => {
       const { container } = render(
         <ToolResultCard
@@ -1478,6 +1552,8 @@ describe('ToolResultCard', () => {
 
     it.each([
       ['anchor_not_found', 'chat:tool.failureHint.notFound'],
+      ['old_not_in_paragraph', 'chat:tool.failureHint.notInParagraph'],
+      ['paragraph_out_of_range', 'chat:tool.failureHint.paragraphOutOfRange'],
       ['ambiguous_match', 'chat:tool.failureHint.ambiguous'],
       ['file_not_found', 'chat:tool.failureHint.fileMissing'],
       ['files_not_found', 'chat:tool.failureHint.fileMissing'],

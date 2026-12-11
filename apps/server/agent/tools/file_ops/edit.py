@@ -52,7 +52,7 @@ from utils.file_write_lock import (
 from utils.logger import get_logger, log_with_context
 from utils.text_metrics import count_words, has_cjk_or_kana
 
-from .content_range import format_match_snippets
+from .content_range import PARAGRAPH_OUT_OF_RANGE_ERROR_TYPE, format_match_snippets
 from .paragraph_layout import (
     NOTE_INDENT_FOLLOWS_FILE,
     NOTE_SENTENCE_SNAP,
@@ -63,6 +63,12 @@ from .paragraph_layout import (
     is_sentence_shaped,
     layout_insertion,
     snap_to_sentence_boundary,
+)
+from .paragraph_targets import (
+    OLD_NOT_IN_PARAGRAPH_ERROR_TYPE,
+    hit_positions,
+    plan_paragraph_edits,
+    updated_paragraph_windows,
 )
 from .text_matching import (
     _edge_punct_class,
@@ -318,6 +324,8 @@ EDIT_ERROR_SKILL_NOT_FOUND = "skill_not_found"
 EDIT_ERROR_SKILL_RESOURCE_NOT_FOUND = "skill_resource_not_found"
 EDIT_ERROR_SKILL_LIMIT_EXCEEDED = "skill_limit_exceeded"
 EDIT_ERROR_PROJECT_FIELD_TOO_LONG = "project_field_too_long"
+EDIT_ERROR_OLD_NOT_IN_PARAGRAPH = OLD_NOT_IN_PARAGRAPH_ERROR_TYPE
+EDIT_ERROR_PARAGRAPH_OUT_OF_RANGE = PARAGRAPH_OUT_OF_RANGE_ERROR_TYPE
 
 EDIT_ERROR_USER_MESSAGES: dict[str, str] = {
     EDIT_ERROR_ANCHOR_NOT_FOUND: "未在原文中找到对应段落，文件未改动。",
@@ -339,6 +347,8 @@ EDIT_ERROR_USER_MESSAGES: dict[str, str] = {
     EDIT_ERROR_SKILL_RESOURCE_NOT_FOUND: "未找到该技能对应的参考资料。",
     EDIT_ERROR_SKILL_LIMIT_EXCEEDED: "本轮加载的技能数量已达上限。",
     EDIT_ERROR_PROJECT_FIELD_TOO_LONG: "项目信息超出字数上限，未保存。",
+    EDIT_ERROR_OLD_NOT_IN_PARAGRAPH: "要改的文字不在指定的段落里，文件未改动。",
+    EDIT_ERROR_PARAGRAPH_OUT_OF_RANGE: "指定的段落号超出了正文段落数，文件未改动。",
 }
 EDIT_ERROR_GENERIC_USER_MESSAGE = "此次修改未能生效，文件未改动。"
 
@@ -587,6 +597,15 @@ def _has_exact_or_nfc_match(content: str, target: str) -> bool:
     if not (unicodedata.is_normalized("NFC", content) and unicodedata.is_normalized("NFC", target)):
         return bool(locate_nfc_equivalent_spans(content, target, max_matches=1))
     return False
+
+
+def _merged_paragraph_edit_ops(target: dict[str, Any]) -> list[tuple[int, str]]:
+    """段落合成修改所含的原始修改：(下标, 模型写的 op)，按下标排序。"""
+    ops: dict[int, str] = {}
+    for detail in target["details"]:
+        for index, op in zip(detail["edit_indices"], detail["paragraph_ops"], strict=False):
+            ops.setdefault(index, op)
+    return sorted(ops.items())
 
 
 def _batch_anchor_invalidated(original: str, staged: str, edit: dict[str, Any]) -> bool:
@@ -1196,6 +1215,56 @@ def extract_batch_replace_ui_payload(result: dict[str, Any]) -> dict[str, Any]:
     return overlay
 
 
+def _paragraph_old_candidates(old: str, *, strip_stats: bool) -> list[str]:
+    """段内查找 old / anchor 的写法：原样 → 去首尾换行 → 去掉误带的 [Pxx · N字] / [Pxx] 前缀。"""
+    trimmed = old.strip("\r\n")
+    candidates = [old, trimmed]
+    if strip_stats:
+        candidates.append(_strip_paragraph_stats_marker_prefixes(trimmed)[0].strip("\r\n"))
+        if _all_non_empty_lines_have_marker_prefix(trimmed):
+            candidates.append(_strip_marker_prefixes(trimmed).strip("\r\n"))
+    return [c for c in dict.fromkeys(candidates) if c.strip()]
+
+
+def _shift_paragraph_span(
+    span: tuple[int, int], hunks: Sequence[tuple[int, int, int]]
+) -> tuple[tuple[int, int], bool]:
+    """按一次修改的 hunks（修改前坐标、互不重叠）平移区间；返回 (新区间, 是否被碰到)。碰到时区间扩展覆盖它。
+
+    紧贴边界的修改（在区间起点前结束或恰在起点插入、在终点后开始）只平移，不算碰到。
+    """
+    start, end = span
+    touched = False
+    for h_start, h_end, repl_len in sorted(hunks, reverse=True):
+        delta = repl_len - (h_end - h_start)
+        if h_end <= start:
+            start, end = start + delta, end + delta
+        elif h_start < end:
+            start, end, touched = min(start, h_start), max(end, h_end) + delta, True
+    return (start, end), touched
+
+
+def _edit_meets_paragraph_edge(
+    core: tuple[int, int], hunks: Sequence[tuple[int, int, int]], new_content: str
+) -> bool:
+    """一次修改是否紧贴段落正文 ``core``（修改前坐标）的首尾写进了这一行。
+
+    在段尾之后紧接着写、或在段首之前紧挨着写的文字与这一段同在一行（例如在段尾补一句），按调用前段落号
+    合成的整段替换会把它挤到新段落旁边，算碰到这一段；写入的文字自成一行（以换行开头 / 结尾）时不算。
+    """
+    c_start, c_end = core
+    offset = 0
+    for h_start, h_end, repl_len in sorted(hunks):
+        new_start = h_start + offset
+        written = new_content[new_start : new_start + repl_len]
+        offset += repl_len - (h_end - h_start)
+        if h_start == c_end and written[:1] not in ("\r", "\n"):
+            return True
+        if h_end == c_start and written[-1:] not in ("\r", "\n"):
+            return True
+    return False
+
+
 def _span_within_seen(start: int, end: int, seen_spans: Sequence[tuple[int, int]]) -> bool:
     return any(seen_start <= start and end <= seen_end for seen_start, seen_end in seen_spans)
 
@@ -1489,7 +1558,39 @@ class FileEditor:
                 order=file.order,
             )
 
-        for i, edit in enumerate(edits):
+        # 按段落号定位（#584）：按调用前的正文把同一段上的修改合成一条精确 replace，仍按数组顺序执行；
+        # 解析失败（越界、old 不在段里、参数冲突）整批不执行。
+        work_items: list[tuple[int, Any]] = list(enumerate(edits)) if isinstance(edits, list) else []
+        paragraph_written_spans: list[tuple[int, int]] = []  # 段落修改写下的区间（随后续修改平移），用于 updated_paragraphs
+        # 尚未执行的段落合成修改（按执行项下标；span / core 随已执行修改平移）。只认 plan_paragraph_edits
+        # 返回的下标，不读修改里的任何字段：模型传来的修改不能冒充合成修改。
+        paragraph_pending: dict[int, dict[str, Any]] = {}
+        if any(isinstance(edit, dict) and edit.get("paragraph") not in (None, "") for _i, edit in work_items):
+            work_items, paragraph_failures, paragraph_pending = plan_paragraph_edits(
+                old_content,
+                edits,
+                quote_style=quote_style,
+                clean_write_text=(
+                    None if original_has_paragraph_stats_marker else _strip_paragraph_stats_marker_prefixes
+                ),
+                old_candidates=lambda old: _paragraph_old_candidates(
+                    old, strip_stats=not original_has_paragraph_stats_marker
+                ),
+                is_seen=(lambda s, e: _span_within_seen(s, e, active_spans or [])) if exact_only else None,
+            )
+            if paragraph_failures:
+                for item in paragraph_failures:
+                    item.setdefault("user_message", edit_error_user_message(item.get("error_type")))
+                raise EditBatchError(
+                    paragraph_failures,
+                    edits_total=len(edits),
+                    file_id=file.id,
+                    title=file.title,
+                    file_type=file.file_type,
+                )
+
+        for i, edit in work_items:
+            paragraph_target = paragraph_pending.pop(i, None)
             try:
                 if not isinstance(edit, dict):
                     raise ValueError(f"Edit {i}: invalid edit object, must be JSON object")
@@ -1600,6 +1701,8 @@ class FileEditor:
                 warnings_before_edit = len(warnings)
                 edit_hunks: list[tuple[int, int, int]] = []
                 replace_already_matched: list[bool] = []
+                if paragraph_target is not None:
+                    self._realign_paragraph_edit(content, edit, i, paragraph_target)
 
                 try:
                     content, is_noop = self._run_single_edit_attempt(
@@ -1611,7 +1714,8 @@ class FileEditor:
                         unchanged_edits,
                         warnings,
                         file_id=file.id,
-                        quote_style=quote_style,
+                        # 段落合成修改的新片段已在解析时规范过引号；整段原文的其余文字不再改动。
+                        quote_style=None if paragraph_target is not None else quote_style,
                         active_spans=active_spans,
                         edit_hunks=edit_hunks,
                         replace_already_matched=replace_already_matched,
@@ -1668,7 +1772,28 @@ class FileEditor:
                         effective_edits.append(edit)
                         continue
                     raise _no_change_error(i, edit, quote_style)
-                effective_edits.append(edit)
+                if edit_hunks:
+                    paragraph_written_spans = [
+                        _shift_paragraph_span(sp, edit_hunks)[0] for sp in paragraph_written_spans
+                    ]
+                    for target in paragraph_pending.values():
+                        if target["span"] is None:
+                            continue
+                        # 段落合成修改之间按调用前正文一起排好，互不重叠，紧挨着也不冲突；其他修改紧贴某段
+                        # 首尾写进这一行（例如在段尾补一句）也算碰到它，否则整段替换会把那句挤到新段落旁边。
+                        edge_touched = paragraph_target is None and _edit_meets_paragraph_edge(
+                            target["core"], edit_hunks, content
+                        )
+                        target["span"], touched = _shift_paragraph_span(target["span"], edit_hunks)
+                        target["core"] = _shift_paragraph_span(target["core"], edit_hunks)[0]
+                        target["span"] = None if touched or edge_touched else target["span"]
+                if paragraph_target is not None:
+                    # body_guards 与改动明细都按模型原本的段落级修改（段内 old/new、整段、删段、插段），不是合成的整段替换。
+                    effective_edits.extend(paragraph_target["guard_edits"])
+                    applied_edits[applied_before_edit:] = paragraph_target["details"]
+                    paragraph_written_spans.extend((start, start + new_len) for start, _end, new_len in edit_hunks)
+                else:
+                    effective_edits.append(edit)
                 if active_spans is not None and edit_hunks:
                     from agent.tools.tool_context import shift_spans_for_hunks
 
@@ -1713,6 +1838,23 @@ class FileEditor:
                 failed_edits.append(failed_edit)
                 if continue_on_error:
                     warnings.append(f"Edit {i}: failed and skipped ({error_type})")
+                if paragraph_target is not None:
+                    # 合成修改代表同一段上的几条原始修改：每一条都要列为失败，否则模型会以为没报错的那几条已经生效。
+                    reason = error_text.removeprefix(f"Edit {i}: ")
+                    for merged_index, merged_op in _merged_paragraph_edit_ops(paragraph_target):
+                        if merged_index == i:
+                            failed_edit["op"] = merged_op
+                            continue
+                        failed_edits.append(
+                            {
+                                **failed_edit,
+                                "index": merged_index,
+                                "op": merged_op,
+                                "error": f"Edit {merged_index}: 与 edit {i} 改的是同一段，一并未执行：{reason}",
+                            }
+                        )
+                        if continue_on_error:
+                            warnings.append(f"Edit {merged_index}: failed and skipped ({error_type})")
                 # continue_on_error=false 时也继续检查后面的编辑（只在内存里），
                 # 一次把所有失败项报给模型；循环结束后整批回滚，不会落库。
 
@@ -1737,6 +1879,14 @@ class FileEditor:
                     file_type=file.file_type,
                 ) from None
 
+        # 改动处前后几段的新编号原文：模型接着改下一处不用重读全文；展示过的段落算本请求看过。
+        updated_paragraphs = None
+        commit_seen_spans = active_spans
+        if content != old_content and paragraph_written_spans:
+            updated_paragraphs, shown_spans = updated_paragraph_windows(content, paragraph_written_spans)
+            if exact_only and shown_spans:
+                commit_seen_spans = [*(active_spans or []), *shown_spans]
+
         undo: dict[str, Any] | None = None
         if content != old_content:
             undo = self._commit_ai_content(
@@ -1745,7 +1895,7 @@ class FileEditor:
                 content,
                 create_version=lambda: self._create_edit_version(id, content, applied_edits),
                 tool="edit_file",
-                seen_spans=active_spans,
+                seen_spans=commit_seen_spans,
             )
 
         # 统一补齐 new_preview：replace 类操作的 detail 里叫 new_preview，
@@ -1770,7 +1920,28 @@ class FileEditor:
         }
         if undo is not None:
             result["undo"] = undo
+        if updated_paragraphs is not None:
+            result["updated_paragraphs"] = updated_paragraphs
         return result
+
+    @staticmethod
+    def _realign_paragraph_edit(content: str, edit: dict[str, Any], edit_index: int, target: dict[str, Any]) -> None:
+        """段落合成修改执行前：核对这一段没被前面的修改碰过，并按当时的正文算出 occurrence。"""
+        label = "、".join(f"第 {n} 段" for n in target["paragraphs"])
+        span = target["span"]
+        old_text = edit["old"]
+        if span is None or content[span[0] : span[1]] != old_text:
+            raise ValueError(
+                f"Edit {edit_index}: 同一次调用里排在前面的修改已经改到了{label}（在段首段尾紧接着写字，或改了它旁边一并处理的分隔空行），"
+                "按调用前的段落号无法再对准原位置，这一段的修改没有执行。对同一段的修改请都用 paragraph 写在一起，"
+                "或拆成两次调用。"
+            )
+        hits = hit_positions(content, old_text)
+        if span[0] not in hits:
+            raise ValueError(
+                f"Edit {edit_index}: {label}的原文与相邻文字重叠，无法按位置唯一定位；请改用 old / anchor 原文修改这一段。"
+            )
+        edit["occurrence"] = hits.index(span[0]) + 1
 
     def _commit_ai_content(
         self,
@@ -4153,6 +4324,8 @@ __all__ = [
     "EDIT_ERROR_INVALID_PARENT_ID",
     "EDIT_ERROR_INVALID_READ_RANGE",
     "EDIT_ERROR_NO_CHANGE",
+    "EDIT_ERROR_OLD_NOT_IN_PARAGRAPH",
+    "EDIT_ERROR_PARAGRAPH_OUT_OF_RANGE",
     "EDIT_ERROR_PERMISSION_DENIED",
     "EDIT_ERROR_PRE_WRITE_HISTORY_UNAVAILABLE",
     "EDIT_ERROR_SKILL_LIMIT_EXCEEDED",

@@ -2022,6 +2022,8 @@ class AgentService:
                 ui_action=ui_action,
                 # 本轮开始时模型看到的正文：edit_file 拒绝基于旧正文的修改（作者生成期间又改了）。
                 read_snapshots=loop_turn.read_snapshots,
+                # 本轮 <turn_context> 以带段落号的 [全文] 发出的文件：没改过时不带范围的 read_files 只回简短说明。
+                turn_context_marked_file_ids=frozenset(loop_turn.marked_full_text_file_ids),
                 # 截停后还在线程里的写工具登记在 run_outcome 上，收尾时等它们的真实结果。
                 inflight_tool_writes=run_outcome.inflight_tool_writes if run_outcome is not None else None,
             )

@@ -497,7 +497,11 @@ class RepeatEditGuard:
         if isinstance(raw_query, str) and raw_query.strip():
             self._consecutive_intercepts = 0
             return EditPlan()
-        if args.get("section") not in (None, "") or args.get("tail_chars") not in (None, ""):
+        if (
+            args.get("section") not in (None, "")
+            or args.get("tail_chars") not in (None, "")
+            or args.get("paragraphs") not in (None, "")
+        ):
             self._consecutive_intercepts = 0
             return EditPlan()
 

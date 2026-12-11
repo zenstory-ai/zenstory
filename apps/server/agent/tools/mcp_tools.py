@@ -20,12 +20,15 @@ from sqlmodel import Session, and_, col, select
 from agent.constants import CONTENT_FILE_TYPES, coerce_bool
 from agent.tools.file_ops.content_range import (
     INVALID_READ_RANGE_ERROR_TYPE,
+    PARAGRAPH_OUT_OF_RANGE_ERROR_TYPE,
     ContentRangeError,
     apply_content_range,
+    apply_paragraph_range,
     count_paragraphs,
     find_literal_matches,
     format_paragraph_stats,
     paragraph_index_at_offset,
+    parse_paragraph_range,
     wants_range,
 )
 from agent.tools.file_ops.edit import (
@@ -2268,6 +2271,15 @@ def _read_files_sync(
                     tool_name=tool_name,
                 )
 
+            # paragraphs="a-b"（#584）：单文件按段落号读局部，带 [Pxx · N字]。
+            paragraph_range: tuple[int, int] | None = None
+            if parsed.paragraphs is not None:
+                if len(requested_ids) != 1 or wants_range(range_args) or parsed.max_chars not in (None, ""):
+                    raise ContentRangeError(
+                        "paragraphs 只支持单个文件，且不能与 section、tail_chars、start_char、max_chars 同时使用。"
+                    )
+                paragraph_range = parse_paragraph_range(parsed.paragraphs)
+
             range_read = wants_range(range_args)
             read_ticket = req_ctx.read_ticket()
             result = executor.query_files(
@@ -2302,7 +2314,26 @@ def _read_files_sync(
                     continue
                 fid = str(row.get("id") or "")
                 raw_body = row["content"]
-                if range_read:
+                if paragraph_range is not None:
+                    row = apply_paragraph_range(row, *paragraph_range)
+                    if row is None:
+                        total = count_paragraphs(raw_body)
+                        return _make_structured_error(
+                            f'paragraphs="{parsed.paragraphs}" 超出范围：这个文件共 {total} 段（一个非空行算一段）。',
+                            error_type=PARAGRAPH_OUT_OF_RANGE_ERROR_TYPE,
+                            user_message=edit_error_user_message(PARAGRAPH_OUT_OF_RANGE_ERROR_TYPE),
+                            tool_name=tool_name,
+                            id=fid,
+                            paragraph_count=total,
+                        )
+                    if row["content_partial"]:
+                        span = (row["content_range"]["start"], row["content_range"]["end"])
+                        partial_snapshots.append((fid, raw_body, span))
+                    else:
+                        raw_contents[fid] = raw_body
+                        full_rows.append(row)
+                        row["raw_content_sha256"] = content_sha256(raw_body)
+                elif range_read:
                     row = apply_content_range(row, range_args)
                     row["paragraph_count"] = count_paragraphs(raw_body)
                     if row.get("content_partial"):

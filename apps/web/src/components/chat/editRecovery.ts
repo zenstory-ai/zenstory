@@ -2,7 +2,8 @@
  * Which failed or partial edit cards in one round were repaired by a later edit.
  *
  * Purely structural: compares target file ids and call order within the same
- * assistant round. A failed (text not found / ambiguous / invalid) or partial
+ * assistant round. A failed (text not found / not in the named paragraph / paragraph
+ * out of range / ambiguous / invalid) or partial
  * `edit_file` call counts as recovered only when a LATER `edit_file` on the same
  * file id succeeded cleanly with `mutation_applied=true`, or a later
  * `batch_replace_files` committed a change to that file. Without such a later
@@ -20,6 +21,8 @@ const BATCH_REPLACE_TOOL_NAME = 'batch_replace_files';
 /** Failures a re-quoted edit can repair (not author-protection / stale / guard refusals). */
 const RECOVERABLE_FAILURE_KINDS: ReadonlySet<ToolFailureKind> = new Set([
   'notFound',
+  'notInParagraph',
+  'paragraphOutOfRange',
   'ambiguous',
   'invalidEdit',
 ]);

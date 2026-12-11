@@ -43,7 +43,13 @@ from agent.constants import coerce_bool
 from agent.runtime.guards.events import parse_json_object, tool_error_text
 from agent.skills.active_skills import skill_name_key
 from agent.skills.package import normalize_resource_path
-from agent.tools.file_ops.content_range import DEFAULT_RANGE_CHARS, wants_range
+from agent.tools.file_ops.content_range import (
+    DEFAULT_RANGE_CHARS,
+    ContentRangeError,
+    count_paragraphs,
+    parse_paragraph_range,
+    wants_range,
+)
 from agent.tools.file_ops.serialization import (
     QUERY_FILES_MAX_BATCH_IDS,
     normalize_query_file_ids,
@@ -91,6 +97,17 @@ _SUMMARY_READ_HINT_TEXT = "该文件摘要本次运行中已读取过且之后�
 _RANGE_READ_HINT_TEXT = "该文件的这一段内容本次运行中已读取过且之后未被修改，请直接使用本次运行中之前的工具结果。"
 _SKILL_LOAD_HINT_TEXT = "该技能正文本次运行中已加载过，请直接使用本次运行中之前的工具结果。"
 _SKILL_RESOURCE_HINT_TEXT = "该技能的这一参考内容本次运行中已读取过，请直接使用本次运行中之前的工具结果。"
+# 本轮上下文已给出带段落号的全文且本请求内没改过的文件（#584）：不带范围再读只回这句说明。
+_TURN_CONTEXT_UNCHANGED_HINT_TEXT = (
+    "全文已在本轮上下文中给出（[全文]，每段带 [Pxx · N字] 段落号），"
+    "本请求内没有改动，这次没有重复返回全文，请直接使用上下文里的全文。"
+    '需要核对某几段时用 read_files(ids=[...], paragraphs="a-b")，查找词句用 search_files(query=...)；'
+    "edit_file 可用 paragraph=段落号定位。"
+)
+# 精简行里不保留的正文类字段。
+_UNCHANGED_ROW_DROPPED_KEYS: frozenset[str] = frozenset(
+    {"content", "raw_content_sha256", "paragraph_stats_annotated", "content_length", "note"}
+)
 
 # 无进展停止时给作者看的说明（ERROR 事件的 error；前端按 ERR_AGENT_NO_PROGRESS 取 i18n）。
 NO_PROGRESS_USER_MESSAGE = (
@@ -113,6 +130,13 @@ def _range_part(value: Any) -> str:
 
 def _range_mode(params: dict[str, Any]) -> str | None:
     """按范围读取时的归一化范围（与 content_range 用同一组参数）；不是范围读取时为 None。"""
+    paragraphs = params.get("paragraphs")
+    if paragraphs not in (None, ""):
+        try:
+            first, last = parse_paragraph_range(paragraphs)
+        except ContentRangeError:
+            return f"paragraphs:{str(paragraphs).strip()}"
+        return f"paragraphs:{first}-{last}"
     if not wants_range(params):
         return None
     section = params.get("section")
@@ -696,7 +720,8 @@ class RepeatReadGuard:
         max_count = 0
         hints: list[str] = []
         recorded_any = False
-        for row in data:
+        new_rows = list(data)
+        for n, row in enumerate(data):
             if not isinstance(row, dict):
                 continue
             fid = str(row.get("id") or "").strip()
@@ -714,7 +739,13 @@ class RepeatReadGuard:
             recorded_any = True
             if count > max_count:
                 max_count = count
-            hint = self._hint_for(key, count)
+            # 只精简普通全文读取：show_paragraph_stats=true 是明确要带段落号的那一份，照常返回。
+            slim_row = self._turn_context_unchanged_row(row) if key[2] == "full" and complete else None
+            if slim_row is not None:
+                new_rows[n] = slim_row
+                hint = _TURN_CONTEXT_UNCHANGED_HINT_TEXT
+            else:
+                hint = self._hint_for(key, count)
             if hint is not None:
                 hints.append(f"{self._file_label(key[1])}：{hint}" if len(keys) > 1 else hint)
 
@@ -724,6 +755,8 @@ class RepeatReadGuard:
         if not hints and not blocked_ids and not truncated_ids:
             return output_text
         hinted = dict(payload)
+        if any(new is not old for new, old in zip(new_rows, data, strict=True)):
+            hinted["data"] = new_rows
         if max_count >= READ_HINT_AT:
             hinted["repeated_reads"] = max_count
         if blocked_ids:
@@ -742,6 +775,27 @@ class RepeatReadGuard:
         if hints:
             hinted["read_hint"] = " ".join(hints)
         return json.dumps(hinted, ensure_ascii=False, separators=(",", ":"))
+
+    def _turn_context_unchanged_row(self, row: dict[str, Any]) -> dict[str, Any] | None:
+        """本轮上下文已给出全文、本请求内没改过（读到的正文与上下文那份逐字相同）时的精简行。"""
+        getter = getattr(self.request_context, "turn_context_full_text", None)
+        fid = str(row.get("id") or "").strip()
+        given = getter(fid) if callable(getter) and fid else None
+        if not isinstance(given, str):
+            return None
+        content = row.get("content")
+        if row.get("paragraph_stats_annotated") is True:
+            from services.features.file_version_service import content_sha256
+
+            if row.get("raw_content_sha256") != content_sha256(given):
+                return None
+        elif not (isinstance(content, str) and content == given):
+            return None
+        slim = {k: v for k, v in row.items() if k not in _UNCHANGED_ROW_DROPPED_KEYS}
+        slim.setdefault("paragraph_count", count_paragraphs(given))
+        slim["content_omitted"] = True
+        slim["unchanged_since_turn_context"] = True
+        return slim
 
     def _forget_reads(self, file_id: str) -> None:
         """这个文件读过之后被别人改了：之前的读取计数作废。"""

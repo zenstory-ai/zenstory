@@ -317,6 +317,8 @@
     "failed": "Error en {{label}}",
     "failureHint": {
       "notFound": "No se encontró el pasaje objetivo en el texto; el archivo no cambió.",
+      "notInParagraph": "El pasaje objetivo no estaba en el párrafo indicado; el archivo no cambió.",
+      "paragraphOutOfRange": "El número de párrafo indicado supera el texto; el archivo no cambió.",
       "ambiguous": "Ese pasaje aparece más de una vez en el texto; el archivo no cambió.",
       "fileMissing": "Este archivo ya no existe; no se cambió nada.",
       "repeatRead": "\"{{title}}\" ya se había leído; continuando con él.",
