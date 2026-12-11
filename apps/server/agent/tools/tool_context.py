@@ -884,6 +884,12 @@ class _ReadSnapshots:
         with self._lock:
             return self._latest_locked(file_id)
 
+    def initial(self, file_id: str) -> str | None:
+        """本轮开始时给出的正文（上下文全文 / 会话结转）；已撤销时为 None。"""
+        with self._lock:
+            entry = self._sources["initial"].get(file_id)
+            return entry[1] if entry is not None else None
+
     def _is_fully_seen_locked(self, file_id: str) -> bool:
         return (
             file_id in self._sources["initial"]
@@ -986,6 +992,9 @@ class AgentRequestContext:
     )
     skill_tokens_used: dataclasses.InitVar[int] = 0
     in_self_check: bool = False
+    # 本轮 <turn_context> 以带 [Pxx · N字] 段落号的 [全文] 发出的文件 id（#584）：本请求内没改过时，
+    # 不带范围的 read_files 只返回简短说明（见 RepeatReadGuard），不再把同一份全文灌回上下文。
+    turn_context_marked_file_ids: frozenset[str] = frozenset()
 
     def __post_init__(self, skill_tokens_used: int) -> None:
         if skill_tokens_used and self.skill_content_budget._used == 0:
@@ -1112,6 +1121,15 @@ class AgentRequestContext:
         if isinstance(self.read_snapshots, _ReadSnapshots):
             return self.read_snapshots.seen(str(file_id or ""))
         return False
+
+    def turn_context_full_text(self, file_id: str) -> str | None:
+        """本轮 <turn_context> 以带段落号的 [全文] 发出、本请求内没写过的文件的那份正文；否则 None。"""
+        fid = str(file_id or "")
+        if not fid or fid not in self.turn_context_marked_file_ids:
+            return None
+        if not isinstance(self.read_snapshots, _ReadSnapshots) or self.read_snapshots.has_written(fid):
+            return None
+        return self.read_snapshots.initial(fid)
 
     def has_written_file(self, file_id: str) -> bool:
         """模型在本请求里已对这个文件提交过写入（edit_file / 落库正文等）。"""

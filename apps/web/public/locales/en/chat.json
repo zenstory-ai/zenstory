@@ -317,6 +317,8 @@
     "failed": "{{label}} failed",
     "failureHint": {
       "notFound": "Could not find the target passage in the text; the file was not changed.",
+      "notInParagraph": "The target passage was not in the specified paragraph; the file was not changed.",
+      "paragraphOutOfRange": "The specified paragraph number is beyond the text; the file was not changed.",
       "ambiguous": "That passage appears more than once in the text; the file was not changed.",
       "fileMissing": "This file no longer exists; nothing was changed.",
       "repeatRead": "\"{{title}}\" was already read; continuing with it.",

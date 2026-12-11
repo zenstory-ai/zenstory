@@ -695,3 +695,81 @@ def find_literal_matches(
         max_matches=max_matches,
         context_chars=context_chars,
     )
+
+
+# ---------------------------------------------------------------------------
+# 段落号（#584）：一段 = 一个非空行，从 1 开始，与 format_paragraph_stats 的 [Pxx · N字] 一致。
+# ---------------------------------------------------------------------------
+
+PARAGRAPH_OUT_OF_RANGE_ERROR_TYPE = "paragraph_out_of_range"
+_PARAGRAPH_RANGE_SPLIT_RE = re.compile(r"[-–—~～]")
+
+
+def paragraph_line_spans(content: str) -> list[tuple[int, int]]:
+    """``content[start:end]`` of paragraph N is ``spans[N - 1]``: the line with its indent, without ``\r\n``."""
+    spans: list[tuple[int, int]] = []
+    pos = 0
+    for line in content.split("\n") if content else []:
+        if line.strip():
+            spans.append((pos, pos + len(line) - (1 if line.endswith("\r") else 0)))
+        pos += len(line) + 1
+    return spans
+
+
+def parse_paragraph_range(value: Any) -> tuple[int, int]:
+    """Parse ``paragraphs`` (``"12-18"``, ``"P12"``, ``12``) into a 1-based inclusive range."""
+    text = str(value).strip() if isinstance(value, int | str) and not isinstance(value, bool) else ""
+    parts = [part.strip().lstrip("Pp").strip() for part in _PARAGRAPH_RANGE_SPLIT_RE.split(text)]
+    if len(parts) not in (1, 2) or not all(part.isdigit() for part in parts):
+        raise ContentRangeError('paragraphs 必须是段落号范围，例如 "12-18" 或 "12"')
+    first, last = int(parts[0]), int(parts[-1])
+    if first < 1 or last < first:
+        raise ContentRangeError(f"paragraphs 范围无效（{value}）：段落号从 1 开始，且结束段不能小于起始段")
+    return first, last
+
+
+def apply_paragraph_range(row: dict[str, Any], first: int, last: int) -> dict[str, Any] | None:
+    """Cut ``row["content"]`` to paragraphs ``first..last`` with ``[Pxx · N字]`` markers.
+
+    Returns None when ``first`` is past the last paragraph.
+    """
+    content: str = row["content"]
+    spans = paragraph_line_spans(content)
+    total = len(spans)
+    if first > total:
+        return None
+    notes: list[str] = []
+    if last > total:
+        notes.append(f"这个文件只有 {total} 段，已读到最后一段 P{total:02d}。")
+        last = total
+    start = spans[first - 1][0]
+    capped = last
+    while capped > first and spans[capped - 1][1] - start > MAX_RANGE_CHARS:
+        capped -= 1
+    if capped < last:
+        notes.append(
+            f"范围超过单次读取上限（{MAX_RANGE_CHARS} 字符），只读到 P{capped:02d}；"
+            f'后面的段落请接着用 paragraphs="{capped + 1}-{last}" 读取。'
+        )
+        last = capped
+    end = spans[last - 1][1]
+    whole = first == 1 and last == total
+    out = dict(row)
+    out["content"], _count = format_paragraph_stats(content[start:end], start_paragraph=first)
+    out.update(
+        paragraph_stats_annotated=True,
+        paragraph_count=total,
+        paragraph_range={"from": first, "to": last},
+        content_partial=not whole,
+    )
+    if not whole:
+        out.update(content_range={"start": start, "end": end}, content_length=len(content))
+        out["range_word_count"] = count_words(content[start:end])
+        notes.insert(
+            0,
+            f"只包含第 {first}–{last} 段（全文共 {total} 段）；范围外的内容没有读到，不要当成全文。"
+            "每段前的 [Pxx · N字] 不是原文，edit_file 可直接用 paragraph=段落号定位。",
+        )
+    if notes:
+        out["note"] = "".join(notes)
+    return out

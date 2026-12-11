@@ -403,6 +403,8 @@ _TOP_LEVEL_EDIT_OPTIONAL_KEYS: tuple[str, ...] = (
     "match_mode",
     "occurrence",
     "ignore_punct_whitespace",
+    # 段落号（#584）：顶层单条修改带 paragraph 时必须跟进折叠后的修改，否则短 old 会在全文里找。
+    "paragraph",
 )
 
 
@@ -546,7 +548,11 @@ def _edit_item_effective_op(item: Mapping[str, Any]) -> str:
     norm_op = _EDIT_OP_INSERT_ALIASES.get(norm_op, norm_op)
     if norm_op == "replace_all":
         norm_op = "replace"
-    if not norm_op and isinstance(item.get("old"), str) and item.get("anchor") is None:
+    # 段落号（#584）整段改写 / 删段只给 new：同样推断为 replace。
+    by_paragraph = (
+        item.get("paragraph") not in (None, "") and isinstance(item.get("new"), str) and item.get("text") is None
+    )
+    if not norm_op and item.get("anchor") is None and (isinstance(item.get("old"), str) or by_paragraph):
         return "replace"
     return norm_op
 
@@ -588,14 +594,17 @@ def _is_complete_edit_item(item: Any) -> bool:
     if not isinstance(item, Mapping):
         return False
     op = _edit_item_effective_op(item)
+    has_paragraph = item.get("paragraph") not in (None, "")
     if op == "replace":
-        has_old = any(isinstance(item.get(k), str) and item[k] != "" for k in _EDIT_REPLACE_OLD_ALIASES)
+        has_old = has_paragraph or any(
+            isinstance(item.get(k), str) and item[k] != "" for k in _EDIT_REPLACE_OLD_ALIASES
+        )
         has_new = isinstance(item.get("new"), str) or any(
             isinstance(item.get(k), str) for k in _EDIT_REPLACE_NEW_ALIASES
         )
         return has_old and has_new
     if op in ("insert_after", "insert_before"):
-        has_anchor = isinstance(item.get("anchor"), str) and item["anchor"] != ""
+        has_anchor = has_paragraph or (isinstance(item.get("anchor"), str) and item["anchor"] != "")
         has_text = (isinstance(item.get("text"), str) and item["text"] != "") or any(
             isinstance(item.get(k), str) and item[k] != "" for k in _EDIT_INSERT_TEXT_ALIASES
         )
@@ -605,7 +614,9 @@ def _is_complete_edit_item(item: Any) -> bool:
             isinstance(item.get(k), str) and item[k] != "" for k in _EDIT_INSERT_TEXT_ALIASES
         )
     if op == "delete":
-        return any(isinstance(item.get(k), str) and item[k] != "" for k in _EDIT_REPLACE_OLD_ALIASES)
+        return has_paragraph or any(
+            isinstance(item.get(k), str) and item[k] != "" for k in _EDIT_REPLACE_OLD_ALIASES
+        )
     return False
 
 
@@ -792,6 +803,14 @@ class EditOperationInput(_ToolInputModel):
         default=None,
         ge=1,
         description="命中多处时指定第几处（1-based）",
+    )
+    paragraph: OptionalNonBoolInt = Field(
+        default=None,
+        ge=1,
+        description=(
+            '段落号（同 [Pxx]，按调用前正文计）：给了只在该段找 old（几个字即可）；'
+            '不给 old 时 replace 整段改写、new="" 删段，insert_* 在该段后/前另起一段'
+        ),
     )
     replace_all: CoercedBool = Field(
         default=False,
@@ -1121,6 +1140,16 @@ class ReadFilesInput(_ToolInputModel):
         default=False,
         description="true 时每段标 [P01 · N字]（edit_file 仍传原文，勿抄前缀）",
     )
+    paragraphs: Annotated[Any, WithJsonSchema({"type": "string"})] = Field(
+        default=None,
+        description='仅单文件按段落号读局部，如 "12-18"（同 [Pxx] 编号，结果带段落号）',
+    )
+
+    @field_validator("paragraphs", mode="before")
+    @classmethod
+    def _blank_paragraphs_to_none(cls, value: Any) -> Any:
+        # 取值由 content_range.parse_paragraph_range 校验（错误为 invalid_read_range）。
+        return (value.strip() or None) if isinstance(value, str) else value
 
     @model_validator(mode="before")
     @classmethod

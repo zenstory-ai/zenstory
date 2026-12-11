@@ -70,6 +70,16 @@ _PREAMBLE_EN = (
     "materials and quotes the author attached, and the project information. Items marked [Full] are complete "
     "as of the start of this turn; where they differ from earlier conversation, follow this block."
 )
+# 全文正文带段落号（#584）时附在说明后面：[Pxx · N字] 是视图标注，不是原文。
+_PARAGRAPH_MARKERS_NOTE = (
+    "[全文] 正文每段开头的 [Pxx · N字] 是段落号与字数标注（一个非空行算一段），不是原文："
+    "edit_file 可用 paragraph=段落号定位，old / new 里不要抄这个前缀。"
+)
+_PARAGRAPH_MARKERS_NOTE_EN = (
+    "Each paragraph of a [Full] body starts with a [Pxx · N] marker (paragraph number and length; one non-empty "
+    "line is one paragraph). It is not part of the text: edit_file can target paragraph=N; never copy the marker "
+    "into old / new."
+)
 
 
 def _sha256_text(text: str) -> str:
@@ -135,6 +145,10 @@ class LoopTurnContext:
     items: list[dict[str, Any]] = field(default_factory=list)
     # 本轮上下文轻量指纹（写入 wire_prefix_cache 供下一温缓存轮次去重，0 KV 前缀破坏）。
     context_fingerprints: dict[str, Any] = field(default_factory=dict)
+    # 本轮 <turn_context> 实际以带 [Pxx · N字] 段落号的 [全文] 发出的项目文件 id：本请求内没改过时，
+    # 不带范围、不带段落统计的 read_files 只返回简短说明（RepeatReadGuard）。温缓存去重成「与前文一致」
+    # 指针的文件不算（前文那份可能是没有段落号的 read_files 结果），角色卡等不标注的文件也不算。
+    marked_full_text_file_ids: set[str] = field(default_factory=set)
 
 
 def build_loop_turn_context(
@@ -203,10 +217,14 @@ def build_loop_turn_context(
     )
 
     items = assembler.deduplicate_items(items)
+    # 段落号标注（#584）计入本轮上下文预算：说明文字先预留，各条目的标注开销在 _bound_turn_context_items 里计。
+    marker_note_tokens = (
+        estimate_provider_text_tokens(_PARAGRAPH_MARKERS_NOTE_EN if force_en else _PARAGRAPH_MARKERS_NOTE)
+        if any(_is_markable_item(item, assembler.item_file_id(item)) for item in items)
+        else 0
+    )
     items = _bound_turn_context_items(
-        items,
-        assembler,
-        reserved_provider_tokens=selected_skill_tokens,
+        items, assembler, reserved_provider_tokens=selected_skill_tokens + marker_note_tokens
     )
 
     project_status = assembler.get_project_status(session, project_id)
@@ -229,7 +247,14 @@ def build_loop_turn_context(
     deduped_any = False
     pointer_text = _UNCHANGED_FILE_POINTER_EN if force_en else _UNCHANGED_FILE_POINTER_ZH
 
-    for item in items:
+    # [全文] 正文按 [Pxx · N字] 标注段落号（#584）；指纹、read_snapshots 与陈旧检查仍用原文。
+    marked_items = [
+        _with_paragraph_markers(item) if _is_markable_item(item, assembler.item_file_id(item)) else item
+        for item in items
+    ]
+
+    rendered_has_markers = False
+    for item, marked in zip(items, marked_items, strict=True):
         file_id = assembler.item_file_id(item)
         if file_id and not item.is_truncated and isinstance(item.content, str):
             loaded_word_counts[file_id] = count_words(item.content)
@@ -244,7 +269,11 @@ def build_loop_turn_context(
                     else:
                         render_items.append(item)
                     continue
-        render_items.append(item)
+        render_items.append(marked)
+        if marked is not item:
+            rendered_has_markers = True
+            result.marked_full_text_file_ids.add(str(file_id))
+    full_has_markers = any(m is not i for i, m in zip(items, marked_items, strict=True))
 
     def _format_ctx(target_items: list[Any]) -> str:
         if force_en:
@@ -313,8 +342,12 @@ def build_loop_turn_context(
         else []
     )
 
-    def _assemble_turn_text(rendered_ctx: str, pf_block: str, ae_block: str) -> str:
-        assembled: list[str] = [TURN_CONTEXT_OPEN, _PREAMBLE_EN if force_en else _PREAMBLE, "", rendered_ctx.strip()]
+    def _assemble_turn_text(rendered_ctx: str, pf_block: str, ae_block: str, *, with_markers: bool) -> str:
+        preamble = _PREAMBLE_EN if force_en else _PREAMBLE
+        if with_markers:
+            note = _PARAGRAPH_MARKERS_NOTE_EN if force_en else _PARAGRAPH_MARKERS_NOTE
+            preamble = f"{preamble} {note}" if force_en else f"{preamble}{note}"
+        assembled: list[str] = [TURN_CONTEXT_OPEN, preamble, "", rendered_ctx.strip()]
         if pf_block:
             assembled.extend(["", pf_block])
         if ae_block:
@@ -325,10 +358,14 @@ def build_loop_turn_context(
         assembled.append(TURN_CONTEXT_CLOSE)
         return "\n".join(assembled)
 
-    result.text = _assemble_turn_text(rendered, emitted_project_files, emitted_author_edits)
+    result.text = _assemble_turn_text(
+        rendered, emitted_project_files, emitted_author_edits, with_markers=rendered_has_markers
+    )
     if deduped_any:
-        full_rendered = _format_ctx(items) if render_items != items else rendered
-        result.full_text = _assemble_turn_text(full_rendered, project_files, author_edits)
+        full_rendered = _format_ctx(marked_items)
+        result.full_text = _assemble_turn_text(
+            full_rendered, project_files, author_edits, with_markers=full_has_markers
+        )
 
     # Carry forward recent full-file hashes (bounded) + overwrite with this turn's hashes.
     merged_file_hashes: dict[str, str] = {}
@@ -369,6 +406,28 @@ def build_loop_turn_context(
                 result.session_carried_snapshot_ids.add(file_id)
     result.items = [item.to_dict() for item in items]
     return result
+
+
+def _is_full_file_item(item: Any, file_id: str | None) -> bool:
+    """标注 [全文] 的项目文件条目（不含截断、检索片段与引用）。"""
+    if not file_id or getattr(item, "is_truncated", False) or not isinstance(getattr(item, "content", None), str):
+        return False
+    metadata = getattr(item, "metadata", None) or {}
+    return not metadata.get("retrieved") and getattr(item, "type", None) != "quote" and bool(item.content.strip())
+
+
+def _is_markable_item(item: Any, file_id: str | None) -> bool:
+    """[全文] 条目标段落号；角色卡正文混有由元数据拼出的行，编号与存储原文对不上，不标注。"""
+    metadata = getattr(item, "metadata", None) or {}
+    return _is_full_file_item(item, file_id) and metadata.get("file_type") != "character"
+
+
+def _with_paragraph_markers(item: Any) -> Any:
+    from agent.tools.file_ops.content_range import format_paragraph_stats
+
+    if not hasattr(item, "model_copy"):
+        return item
+    return item.model_copy(update={"content": format_paragraph_stats(item.content)[0]})
 
 
 # 本会话 AI 写过、会一起核对作者手改的正文类文件。
@@ -522,9 +581,28 @@ def _bound_turn_context_items(
     effective_limit = max(0, limit - max(0, int(reserved_provider_tokens or 0)))
     if effective_limit <= 0:
         return []
-    budget = TokenBudget(
+    base_overhead = assembler.item_render_overhead_tokens
+    marker_cache: dict[int, tuple[Any, int]] = {}
+
+    def _marker_tokens(item: Any) -> int:
+        """[全文] 条目标注段落号后多出的 token（#584）；截断的条目不标注，为 0。"""
+        if not _is_markable_item(item, assembler.item_file_id(item)):
+            return 0
+        cached = marker_cache.get(id(item))
+        if cached is None or cached[0] is not item:
+            extra = estimate_provider_text_tokens(_with_paragraph_markers(item).content)
+            cached = (item, max(0, extra - estimate_provider_text_tokens(item.content)))
+            marker_cache[id(item)] = cached
+        return cached[1]
+
+    class _MarkerAwareBudget(TokenBudget):
+        def truncate_item(self, item: Any, max_tokens: int) -> Any:
+            # 截断稿不标注：截断额度不扣标注开销。
+            return super().truncate_item(item, max_tokens + _marker_tokens(item))
+
+    budget = _MarkerAwareBudget(
         max_tokens=effective_limit,
-        item_overhead=assembler.item_render_overhead_tokens,
+        item_overhead=lambda item: int(base_overhead(item) or 0) + _marker_tokens(item),
         token_estimator=estimate_provider_text_tokens,
     )
     if sum(budget.estimate_item_tokens(item) for item in items) <= effective_limit:

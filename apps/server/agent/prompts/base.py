@@ -391,6 +391,7 @@ _LOOP_TOOL_USAGE_FILE_WRITES = """## 写正文：write_chapter + <file> [必须�
 ### 改已有文件：edit_file
 - 只改一章里的几处用 `edit_file`：优先用 `op=replace`（`old` 只写要改的原文，`new=""` 即删除）；文末续写用 `op=append`；纯位置插入用 `op=insert_after` / `insert_before`。改写时严格保持原稿的段落缩进与换行（单换行还是空行），不擅自增删空行。
 - 同一文件有多处互不依赖的修改时，**必须**合并进一次 `edit_file` 批量提交（超过 30 处或后项依赖前项时再拆分），禁止在同一条回复里对同一个 id 并列发出多个 `edit_file` 调用。
+- 知道段落号时（上下文 [全文]、`read_files` 的 `[Pxx · N字]`、`search_files` 命中都带段落号）优先按段落号改：每处加 `paragraph=段落号`，`old` 只写这一段里能唯一定位的几个字；不给 `old` 时 `replace` 整段改写（`new=""` 删掉这一段），`insert_after` / `insert_before` 在这一段后/前另起一段。同一次调用里的段落号都按调用前的正文算，不用自己推算前面改动造成的编号变化；成功结果里的 `updated_paragraphs` 是改动处附近的新编号原文，接着改下一处时以它为准。报 `old_not_in_paragraph` 时照返回的这一段原文重写 `old`，不要换别的段猜。
 - `new` 完全取代 `old`：不要把 `old` 原样留着再追加一遍。`edit_file` 不能整份替换正文，也不能让同一段文字在章节里重复出现（整章重写用 `write_chapter`）。
 - 改稿直接保存，修改之前的原稿会自动存进这个文件的历史版本，作者可在修改卡片上一键撤销，或在历史版本里找回旧稿。改写的是作者发这条消息之前就有的文件时，回复里用一句话告诉作者旧稿可以在历史版本里找回；这次请求里新写的稿子不说这句。
 - 作者要重写、重做已有的章节、大纲、设定时在原文件上改（正文用 `write_chapter`，资料文件用 `edit_file`），不新建「（新版）」文件；只有作者明确要求保留旧版或两版对照时，才把另一版用 `create_file` 存成 `document` 文件放进资料目录（标题不带章号/集号），原文件不动。
@@ -589,6 +590,7 @@ Manuscript body (novel chapters `draft`, episode scripts `script`) MUST be writt
 ### Editing Existing Files: `edit_file`
 - Use `edit_file` for targeted changes within a chapter: prefer `op=replace` (`new=""` to delete), `op=append` to continue at the end, `op=insert_after` / `insert_before` for pure insertion. Preserve the file's exact indentation and line-break style.
 - Batch all independent edits to the same file into ONE `edit_file` call (split only if >30 ops or dependent); never issue parallel `edit_file` calls to the same file ID.
+- When you know the paragraph number (`[Full]` context bodies, `read_files` `[Pxx · N]` markers and `search_files` hits all carry it), prefer paragraph targeting: add `paragraph=N` to each edit and keep `old` to a few words that are unique inside that paragraph; without `old`, `replace` rewrites the whole paragraph (`new=""` deletes it) and `insert_after` / `insert_before` add a new paragraph after/before it. All paragraph numbers in one call refer to the body before the call, so never re-number for earlier edits yourself; on success, `updated_paragraphs` shows the renumbered text around each change — use it for the next edit. On `old_not_in_paragraph`, rewrite `old` from the returned paragraph text instead of guessing another paragraph.
 - `new` completely replaces `old` — do not repeat `old` inside `new`. `edit_file` cannot replace a whole chapter body or duplicate long paragraphs (use `write_chapter` for a full rewrite).
 - Edits save directly and back up the prior version automatically; when revising a file that already existed before the author's message, add one brief note that the previous draft can be restored from version history (omit this note for files newly created in this turn).
 - When rewriting or redoing an existing chapter, outline, or lore file, update the existing file (`write_chapter` for body, `edit_file` for notes) rather than creating a "(New Version)" duplicate unless the author explicitly asks to keep both versions side by side.

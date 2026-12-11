@@ -315,6 +315,8 @@
     "failed": "{{label}} thất bại",
     "failureHint": {
       "notFound": "Không tìm thấy đoạn văn mục tiêu trong bản thảo; tệp không thay đổi.",
+      "notInParagraph": "Không tìm thấy đoạn văn mục tiêu trong đoạn đã chỉ định; tệp không thay đổi.",
+      "paragraphOutOfRange": "Số đoạn đã chỉ định vượt quá bản thảo; tệp không thay đổi.",
       "ambiguous": "Đoạn văn đó xuất hiện nhiều hơn một lần trong bản thảo; tệp không thay đổi.",
       "fileMissing": "Tệp này không còn tồn tại; không có gì thay đổi.",
       "repeatRead": "\"{{title}}\" đã được đọc trước đó; đang tiếp tục xử lý với nội dung này.",

@@ -187,6 +187,8 @@ export const readUserFacingText = (value: unknown): string | undefined =>
 
 export type ToolFailureKind =
   | 'notFound'
+  | 'notInParagraph'
+  | 'paragraphOutOfRange'
   | 'ambiguous'
   | 'fileMissing'
   | 'repeatRead'
@@ -258,6 +260,10 @@ export const classifyToolFailure = (errorType: string | undefined): ToolFailureK
   if (normalized === 'invalid_edit') return 'invalidEdit';
   if (normalized === 'invalid_parent_id') return 'invalidParentId';
   if (normalized === 'invalid_read_range') return 'invalidReadRange';
+  // edit_file paragraph targeting: the quoted text is not inside the named paragraph, or the
+  // paragraph number is beyond the file. Both reject the whole call before any write.
+  if (normalized === 'old_not_in_paragraph') return 'notInParagraph';
+  if (normalized === 'paragraph_out_of_range') return 'paragraphOutOfRange';
   if (normalized === 'skill_not_found') return 'skillNotFound';
   if (normalized === 'skill_resource_not_found') return 'skillResourceNotFound';
   if (normalized === 'skill_limit_exceeded') return 'skillLimitExceeded';

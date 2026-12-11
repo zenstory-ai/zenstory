@@ -54,6 +54,19 @@ describe('recoveredEditCallIds', () => {
     expect([...recoveredEditCallIds([notFound('a', 'f1'), success('b', 'f1')])]).toEqual(['a']);
   });
 
+  it.each(['old_not_in_paragraph', 'paragraph_out_of_range'])(
+    'marks a %s paragraph-targeting failure repaired by a later successful edit on the same file',
+    (errorType) => {
+      const failed: ToolCall = {
+        ...notFound('a', 'f1'),
+        arguments: { id: 'f1', edits: [{ op: 'replace', paragraph: 12, old: '雨', new: '风' }] },
+        result: { status: 'error', error_type: errorType, mutation_applied: false, data: { id: 'f1' } },
+      };
+      expect([...recoveredEditCallIds([failed, success('b', 'f1')])]).toEqual(['a']);
+      expect([...recoveredEditCallIds([failed, success('b', 'f2')])]).toEqual([]);
+    },
+  );
+
   it('marks a partial edit repaired by a later successful edit on the same file', () => {
     expect([...recoveredEditCallIds([partial('a', 'f1'), success('b', 'f1')])]).toEqual(['a']);
   });

@@ -462,15 +462,18 @@ export const EditFileCard: React.FC<{
                           {detail.matched_original || detail.old_preview}
                         </div>
                       </div>
-                      <div className="bg-[hsl(var(--diff-add-bg))] p-2 rounded-lg border-l-2 border-[hsl(var(--diff-add-text))]">
-                        <div className="flex items-center gap-1 mb-1">
-                          <Plus className="w-3 h-3 text-[hsl(var(--diff-add-text))]" />
-                          <span className="text-xs text-[hsl(var(--diff-add-text))]">{t('chat:edit.label_add')}</span>
+                      {/* A replace with empty new text (e.g. deleting a whole paragraph) has nothing to add. */}
+                      {detail.new_preview ? (
+                        <div className="bg-[hsl(var(--diff-add-bg))] p-2 rounded-lg border-l-2 border-[hsl(var(--diff-add-text))]">
+                          <div className="flex items-center gap-1 mb-1">
+                            <Plus className="w-3 h-3 text-[hsl(var(--diff-add-text))]" />
+                            <span className="text-xs text-[hsl(var(--diff-add-text))]">{t('chat:edit.label_add')}</span>
+                          </div>
+                          <div className="text-xs leading-5 text-[hsl(var(--text-primary))] whitespace-pre-wrap break-words font-normal max-h-56 overflow-auto">
+                            {detail.new_preview}
+                          </div>
                         </div>
-                        <div className="text-xs leading-5 text-[hsl(var(--text-primary))] whitespace-pre-wrap break-words font-normal max-h-56 overflow-auto">
-                          {detail.new_preview}
-                        </div>
-                      </div>
+                      ) : null}
                     </div>
                   )}
 

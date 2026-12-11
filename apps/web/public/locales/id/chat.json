@@ -315,6 +315,8 @@
     "failed": "{{label}} gagal",
     "failureHint": {
       "notFound": "Bagian teks target tidak ditemukan di dalam file; file tidak diubah.",
+      "notInParagraph": "Bagian teks target tidak ada di paragraf yang ditentukan; file tidak diubah.",
+      "paragraphOutOfRange": "Nomor paragraf yang ditentukan melebihi isi teks; file tidak diubah.",
       "ambiguous": "Bagian teks tersebut muncul lebih dari sekali; file tidak diubah.",
       "fileMissing": "File ini sudah tidak ada; tidak ada yang diubah.",
       "repeatRead": "\"{{title}}\" sudah dibaca sebelumnya; melanjutkan dengan data tersebut.",

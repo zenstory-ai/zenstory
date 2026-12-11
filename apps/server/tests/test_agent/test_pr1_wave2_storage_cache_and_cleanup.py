@@ -600,7 +600,10 @@ def test_p11_turn_context_fingerprint_deduplicates_unchanged_manifest_and_focus_
         chat_session_id=chat.id,
         prior_context_fingerprints=turn2.context_fingerprints,
     )
-    assert updated_body in turn3.text
+    # [全文] 正文带 [Pxx · N字] 段落号（#584）；快照仍是原文。
+    from agent.tools.file_ops.content_range import format_paragraph_stats
+
+    assert format_paragraph_stats(updated_body)[0] in turn3.text
     assert turn3.read_snapshots[focus.id] == updated_body
 
 

@@ -317,6 +317,8 @@
     "failed": "Falha em {{label}}",
     "failureHint": {
       "notFound": "Não foi possível encontrar o trecho-alvo no texto; o arquivo não foi alterado.",
+      "notInParagraph": "O trecho-alvo não estava no parágrafo indicado; o arquivo não foi alterado.",
+      "paragraphOutOfRange": "O número do parágrafo indicado ultrapassa o texto; o arquivo não foi alterado.",
       "ambiguous": "Esse trecho aparece mais de uma vez no texto; o arquivo não foi alterado.",
       "fileMissing": "Este arquivo não existe mais; nada foi alterado.",
       "repeatRead": "\"{{title}}\" já havia sido lido; continuando com ele.",
