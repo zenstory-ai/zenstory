@@ -45,7 +45,7 @@ STALE_TOOL_NAMES = ("query_files", "request_clarification", "update_file", "get_
 # sha256(json.dumps(get_exposed_tools(), sort_keys=True, ensure_ascii=False)): the tool list actually sent
 # and prefix-cached each request. A deliberate change detector: prompt-only batches must not move it;
 # a tool batch updates it on purpose.
-EXPOSED_TOOLS_SHA256 = "91c3f5ac5f875c6405a7d1efa2665a58b95d28603f19a154eb09096d99c58898"
+EXPOSED_TOOLS_SHA256 = "d66efe72ed654f6f21cbc223cede91ded7acde97ab9fcd216c4d3204fc69e7c8"
 
 
 @pytest.mark.parametrize("name", list(PROMPT_BUDGETS))

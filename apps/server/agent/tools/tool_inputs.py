@@ -1142,13 +1142,13 @@ class ReadFilesInput(_ToolInputModel):
     )
     paragraphs: Annotated[Any, WithJsonSchema({"type": "string"})] = Field(
         default=None,
-        description='仅单文件按段落号读局部，如 "12-18"（同 [Pxx] 编号，结果带段落号）',
+        description='仅单文件按段落号读局部，如 "12-18"，多段用逗号如 "35,39"、"3-5,12"（同 [Pxx] 编号，结果带段落号）',
     )
 
     @field_validator("paragraphs", mode="before")
     @classmethod
     def _blank_paragraphs_to_none(cls, value: Any) -> Any:
-        # 取值由 content_range.parse_paragraph_range 校验（错误为 invalid_read_range）。
+        # 取值由 content_range.parse_paragraph_segments 校验（错误为 invalid_read_range）。
         return (value.strip() or None) if isinstance(value, str) else value
 
     @model_validator(mode="before")

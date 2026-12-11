@@ -16,6 +16,7 @@
    - CRLF 文件里段内修改 `new` 的换行与不带 `paragraph` 时一样改写成 CRLF。
    - `body_guards` 与改动明细（卡片、SSE、版本摘要）都按模型原本的每条修改，而不是合成的整段替换。成功结果附 `updated_paragraphs`：改动处前后各一段的新编号原文。
 2. **`read_files(paragraphs="a-b")`**：单文件按段落号读局部，带 `[Pxx · N字]`，记范围快照（覆盖全部段落时按全文记）；`RepeatReadGuard` 单独计键。
+   - 也接受逗号分隔的多段（`"35,39"`、`"3-5,12"`，`，` / `、` 同样分隔）：排序并合并重叠或相邻段，合并后最多 10 段；段与段之间写明 `……（P36–P38 未读取）……`，`MAX_RANGE_CHARS` 按各段合计并在截断说明里给出剩余段的 `paragraphs` 写法；越界段丢弃并说明，全部越界仍报 `paragraph_out_of_range`。已读区间按每段各自记，不记两段之间的整块，未读的中间段仍受「没看过这一段」守卫；重复读取键用合并后的段列表；非法写法的报错列出可用格式。
 3. **`<turn_context>` 的 `[全文]` 正文带段落号**（默认开启）：快照、`context_fingerprints` 与陈旧检查仍用原文；标注开销计入 `AGENT_LOOP_TURN_CONTEXT_MAX_TOKENS`，截断稿与角色卡（正文混有元数据拼出的行）不标注。
 4. **未改动全文不重复返回**：本轮上下文实际发出了带段落号的全文、本请求没写过、读到的正文与上下文逐字相同时，不带范围的普通 `read_files` 由 `RepeatReadGuard` 换成精简行和一句说明。温缓存指针（前文那份可能是没有段落号的 `read_files` 结果）、角色卡与 `show_paragraph_stats=true` 的读取照常返回，模型要段落号时总能拿到。
 5. **上线指标**：`anchor_not_found` 占 `edit_file` 调用的比例、每轮工具调用次数，以及新错误类型的比例与 `paragraph` 使用率。

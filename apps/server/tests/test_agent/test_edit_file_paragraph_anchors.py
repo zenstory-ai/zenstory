@@ -1032,3 +1032,191 @@ def test_continue_on_error_reports_every_merged_paragraph_edit_that_was_skipped(
     assert 1 not in applied_indices and 3 not in applied_indices
     # 已执行 + 失败 + 原样跳过 = 本次调用的全部修改
     assert result["edits_applied"] + len(failed) + len(result["unchanged_edits"]) == 4
+
+
+# ---------------------------------------------------------------------------
+# read_files(paragraphs="35,39" / "3-5,12")：逗号分隔的多段
+# ---------------------------------------------------------------------------
+
+LONG_BODY = "\n\n".join(f"　　第{n}段，雨还在下。" for n in range(1, 41))
+
+
+def _gap(first: int, last: int) -> str:
+    label = f"P{first:02d}" if first == last else f"P{first:02d}–P{last:02d}"
+    return f"……（{label} 未读取）……"
+
+
+@pytest.mark.asyncio
+async def test_read_files_paragraph_list_reads_each_segment_with_gap_marker(db_session):
+    user, project = _make_user_project(db_session, "list")
+    chapter = _add_file(db_session, project.id, title="第1章", content=LONG_BODY)
+    req_ctx = _req_ctx(db_session, user, project)
+    spans = paragraph_line_spans(LONG_BODY)
+
+    res = _parse_mcp(await mcp_tools.read_files({"id": chapter.id, "paragraphs": "35,39"}, request_context=req_ctx))
+    assert res["status"] == "success", res
+    [row] = res["data"]
+    assert row["paragraph_ranges"] == [{"from": 35, "to": 35}, {"from": 39, "to": 39}]
+    assert "paragraph_range" not in row and "content_range" not in row
+    assert row["paragraph_count"] == 40 and row["content_partial"] is True
+    p35, _ = format_paragraph_stats(LONG_BODY[slice(*spans[34])], start_paragraph=35)
+    p39, _ = format_paragraph_stats(LONG_BODY[slice(*spans[38])], start_paragraph=39)
+    assert row["content"] == f"{p35}\n\n{_gap(36, 38)}\n\n{p39}"
+    assert "第36段" not in row["content"]
+    req_ctx.promote_pending_reads()
+    assert req_ctx.has_seen_file(chapter.id) is False
+    # 各段的字符区间分开记，绝不记两段之间的整块区间。
+    assert req_ctx.seen_file_spans(chapter.id) == [spans[34], spans[38]]
+
+    mixed = _parse_mcp(await mcp_tools.read_files({"id": chapter.id, "paragraphs": "3-5,12"}, request_context=req_ctx))
+    [row] = mixed["data"]
+    assert row["paragraph_ranges"] == [{"from": 3, "to": 5}, {"from": 12, "to": 12}]
+    assert f"\n\n{_gap(6, 11)}\n\n" in row["content"]
+    assert row["content"].startswith("[P03 · ") and "[P05 · " in row["content"] and "[P12 · " in row["content"]
+
+
+@pytest.mark.asyncio
+async def test_read_files_paragraph_list_normalizes_order_overlap_and_chinese_comma(db_session):
+    user, project = _make_user_project(db_session, "list-norm")
+    chapter = _add_file(db_session, project.id, title="第1章", content=LONG_BODY)
+    req_ctx = _req_ctx(db_session, user, project)
+
+    res = _parse_mcp(
+        await mcp_tools.read_files({"id": chapter.id, "paragraphs": "12， 3-5,P4-6 , 7,10"}, request_context=req_ctx)
+    )
+    [row] = res["data"]
+    assert row["paragraph_ranges"] == [{"from": 3, "to": 7}, {"from": 10, "to": 10}, {"from": 12, "to": 12}]
+    assert _gap(8, 9) in row["content"] and _gap(11, 11) in row["content"]
+
+    # 合并后只剩一段：结果与 "a-b" 相同。
+    single = _parse_mcp(await mcp_tools.read_files({"id": chapter.id, "paragraphs": "4-6,2-3"}, request_context=req_ctx))
+    [row] = single["data"]
+    assert row["paragraph_range"] == {"from": 2, "to": 6} and "paragraph_ranges" not in row
+
+
+@pytest.mark.asyncio
+async def test_read_files_paragraph_list_covering_every_paragraph_is_a_full_read(db_session):
+    user, project = _make_user_project(db_session, "list-full")
+    chapter = _add_file(db_session, project.id, title="第1章", content=BODY)
+    req_ctx = _req_ctx(db_session, user, project)
+
+    res = _parse_mcp(await mcp_tools.read_files({"id": chapter.id, "paragraphs": "3-4,1-2"}, request_context=req_ctx))
+    [row] = res["data"]
+    assert row["content_partial"] is False and row["paragraph_range"] == {"from": 1, "to": 4}
+    req_ctx.promote_pending_reads()
+    assert req_ctx.has_seen_file(chapter.id) is True
+
+
+@pytest.mark.asyncio
+async def test_read_files_paragraph_list_errors_state_the_accepted_formats(db_session):
+    user, project = _make_user_project(db_session, "list-err")
+    chapter = _add_file(db_session, project.id, title="第1章", content=LONG_BODY)
+    req_ctx = _req_ctx(db_session, user, project)
+
+    for value in ("三到五", "3-,5", "5-3,8", "3,²"):
+        bad = _parse_mcp(await mcp_tools.read_files({"id": chapter.id, "paragraphs": value}, request_context=req_ctx))
+        assert bad["error_type"] == "invalid_read_range", value
+        for example in ('"12"', '"12-18"', '"35,39"', '"3-5,12"'):
+            assert example in bad["error"], (value, bad["error"])
+
+    many = ",".join(str(n) for n in range(1, 23, 2))  # 11 段，互不相邻
+    too_many = _parse_mcp(await mcp_tools.read_files({"id": chapter.id, "paragraphs": many}, request_context=req_ctx))
+    assert too_many["error_type"] == "invalid_read_range"
+    assert "10" in too_many["error"]
+    # 合并后不超过上限的写法照常读取。
+    ok = _parse_mcp(
+        await mcp_tools.read_files({"id": chapter.id, "paragraphs": ",".join(map(str, range(1, 13)))}, request_context=req_ctx)
+    )
+    assert ok["data"][0]["paragraph_range"] == {"from": 1, "to": 12}
+
+
+@pytest.mark.asyncio
+async def test_read_files_paragraph_list_out_of_range_segments(db_session):
+    user, project = _make_user_project(db_session, "list-oor")
+    chapter = _add_file(db_session, project.id, title="第1章", content=LONG_BODY)
+    req_ctx = _req_ctx(db_session, user, project)
+
+    partly = _parse_mcp(
+        await mcp_tools.read_files({"id": chapter.id, "paragraphs": "38,39-42,45-50"}, request_context=req_ctx)
+    )
+    [row] = partly["data"]
+    assert row["paragraph_range"] == {"from": 38, "to": 40}
+    assert "40 段" in row["note"] and "P40" in row["note"]
+
+    dropped = _parse_mcp(await mcp_tools.read_files({"id": chapter.id, "paragraphs": "2,45-50"}, request_context=req_ctx))
+    [row] = dropped["data"]
+    assert row["paragraph_range"] == {"from": 2, "to": 2}
+    assert "40 段" in row["note"]
+
+    none_left = _parse_mcp(await mcp_tools.read_files({"id": chapter.id, "paragraphs": "45,50"}, request_context=req_ctx))
+    assert none_left["status"] == "error" and none_left["error_type"] == "paragraph_out_of_range"
+    assert none_left["paragraph_count"] == 40
+
+
+@pytest.mark.asyncio
+async def test_read_files_paragraph_list_char_cap_applies_across_segments(db_session, monkeypatch):
+    from agent.tools.file_ops import content_range
+
+    user, project = _make_user_project(db_session, "list-cap")
+    chapter = _add_file(db_session, project.id, title="第1章", content=LONG_BODY)
+    req_ctx = _req_ctx(db_session, user, project)
+    spans = paragraph_line_spans(LONG_BODY)
+    para_len = spans[0][1] - spans[0][0]
+    # 上限够读 3 段多一点：第一组 2 段读完，第二组只读到第 1 段，第三组整组没读。
+    monkeypatch.setattr(content_range, "MAX_RANGE_CHARS", para_len * 3 + 5)
+
+    res = _parse_mcp(
+        await mcp_tools.read_files({"id": chapter.id, "paragraphs": "1-2,5-7,20"}, request_context=req_ctx)
+    )
+    [row] = res["data"]
+    assert row["paragraph_ranges"] == [{"from": 1, "to": 2}, {"from": 5, "to": 5}]
+    assert 'paragraphs="6-7,20-20"' in row["note"]
+    assert "[P06 · " not in row["content"] and "第20段" not in row["content"]
+    req_ctx.promote_pending_reads()
+    assert req_ctx.seen_file_spans(chapter.id) == [(spans[0][0], spans[1][1]), spans[4]]
+
+
+@pytest.mark.asyncio
+async def test_paragraph_list_read_unlocks_only_the_paragraphs_it_returned(db_session):
+    user, project = _make_user_project(db_session, "list-edit")
+    body = "　　甲。\n\n　　乙。\n\n　　丙。\n\n　　丁。\n\n　　戊。"
+    chapter = _add_file(db_session, project.id, title="第1章", content=body)
+    req_ctx = _req_ctx(db_session, user, project)
+
+    read = _parse_mcp(await mcp_tools.read_files({"ids": [chapter.id], "paragraphs": "2,4"}, request_context=req_ctx))
+    assert read["status"] == "success"
+    req_ctx.promote_pending_reads()
+
+    # 第 3 段夹在两段之间但没读过：仍然拒绝不抄原文的整段改写。
+    middle = _parse_mcp(
+        await mcp_tools.edit_file(
+            {"id": chapter.id, "edits": [{"op": "replace", "paragraph": 3, "new": "新丙。"}]},
+            request_context=req_ctx,
+        )
+    )
+    assert middle["status"] == "error" and middle["error_type"] == "invalid_edit"
+    assert _saved(db_session, chapter.id) == body
+
+    read_one = _parse_mcp(
+        await mcp_tools.edit_file(
+            {"id": chapter.id, "edits": [{"op": "replace", "paragraph": 4, "new": "新丁。"}]},
+            request_context=req_ctx,
+        )
+    )
+    assert read_one["status"] == "success", read_one
+    assert _saved(db_session, chapter.id) == "　　甲。\n\n　　乙。\n\n　　丙。\n\n　　新丁。\n\n　　戊。"
+
+
+def test_repeat_read_key_uses_the_normalized_segment_list(db_session):
+    user, project = _make_user_project(db_session, "list-key")
+    chapter = _add_file(db_session, project.id, title="第1章", content=LONG_BODY)
+    guard = RepeatReadGuard(request_context=_req_ctx(db_session, user, project))
+
+    def key(value: str) -> tuple[str, str, str]:
+        return guard.plan("read_files", json.dumps({"ids": [chapter.id], "paragraphs": value})).read_key
+
+    assert key("35,39") == ("query_files", chapter.id, "full:paragraphs:35-35,39-39")
+    assert key("39， 35") == key("35,39") == key("P35,35-35,39")
+    assert key("35-39") == ("query_files", chapter.id, "full:paragraphs:35-39")
+    assert key("35-37,38-39") == key("35-39")
+    assert key("2-3") == ("query_files", chapter.id, "full:paragraphs:2-3")

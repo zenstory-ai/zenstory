@@ -703,6 +703,12 @@ def find_literal_matches(
 
 PARAGRAPH_OUT_OF_RANGE_ERROR_TYPE = "paragraph_out_of_range"
 _PARAGRAPH_RANGE_SPLIT_RE = re.compile(r"[-–—~～]")
+_PARAGRAPH_LIST_SPLIT_RE = re.compile(r"[,，、]")
+MAX_PARAGRAPH_SEGMENTS = 10
+_PARAGRAPHS_FORMAT_HINT = (
+    'paragraphs 必须是段落号、段落号范围或用逗号分隔的多段，例如 "12"、"12-18"、"35,39"、"3-5,12"'
+    f"（单文件；一次最多 {MAX_PARAGRAPH_SEGMENTS} 段）。"
+)
 
 
 def paragraph_line_spans(content: str) -> list[tuple[int, int]]:
@@ -716,60 +722,118 @@ def paragraph_line_spans(content: str) -> list[tuple[int, int]]:
     return spans
 
 
-def parse_paragraph_range(value: Any) -> tuple[int, int]:
-    """Parse ``paragraphs`` (``"12-18"``, ``"P12"``, ``12``) into a 1-based inclusive range."""
+def parse_paragraph_segments(value: Any) -> list[tuple[int, int]]:
+    """Parse ``paragraphs`` into sorted, merged 1-based inclusive segments.
+
+    Accepts one number or range (``"12"``, ``"12-18"``, ``"P12"``, ``12``) or a comma-separated
+    list of them (``"35,39"``, ``"3-5,12"``; ``，`` / ``、`` also separate). Overlapping or adjacent
+    segments are merged; at most ``MAX_PARAGRAPH_SEGMENTS`` remain after merging.
+    """
     text = str(value).strip() if isinstance(value, int | str) and not isinstance(value, bool) else ""
-    parts = [part.strip().lstrip("Pp").strip() for part in _PARAGRAPH_RANGE_SPLIT_RE.split(text)]
-    if len(parts) not in (1, 2) or not all(part.isdigit() for part in parts):
-        raise ContentRangeError('paragraphs 必须是段落号范围，例如 "12-18" 或 "12"')
-    first, last = int(parts[0]), int(parts[-1])
-    if first < 1 or last < first:
-        raise ContentRangeError(f"paragraphs 范围无效（{value}）：段落号从 1 开始，且结束段不能小于起始段")
-    return first, last
+    raw: list[tuple[int, int]] = []
+    for item in _PARAGRAPH_LIST_SPLIT_RE.split(text):
+        if not item.strip():
+            continue
+        parts = [part.strip().lstrip("Pp").strip() for part in _PARAGRAPH_RANGE_SPLIT_RE.split(item)]
+        if len(parts) not in (1, 2) or not all(part.isdecimal() for part in parts):
+            raise ContentRangeError(_PARAGRAPHS_FORMAT_HINT)
+        first, last = int(parts[0]), int(parts[-1])
+        if first < 1 or last < first:
+            raise ContentRangeError(
+                f"paragraphs 范围无效（{value}）：段落号从 1 开始，且结束段不能小于起始段。{_PARAGRAPHS_FORMAT_HINT}"
+            )
+        raw.append((first, last))
+    if not raw:
+        raise ContentRangeError(_PARAGRAPHS_FORMAT_HINT)
+    merged: list[tuple[int, int]] = []
+    for first, last in sorted(raw):
+        if merged and first <= merged[-1][1] + 1:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], last))
+        else:
+            merged.append((first, last))
+    if len(merged) > MAX_PARAGRAPH_SEGMENTS:
+        raise ContentRangeError(
+            f"paragraphs 一次最多 {MAX_PARAGRAPH_SEGMENTS} 段（合并相邻段后共 {len(merged)} 段）；"
+            "请分几次读，或改用一个连续范围。"
+        )
+    return merged
 
 
-def apply_paragraph_range(row: dict[str, Any], first: int, last: int) -> dict[str, Any] | None:
-    """Cut ``row["content"]`` to paragraphs ``first..last`` with ``[Pxx · N字]`` markers.
+def format_paragraph_segments(segments: Sequence[tuple[int, int]]) -> str:
+    """``[(3, 5), (12, 12)]`` -> ``"3-5,12-12"``: the value to pass back as ``paragraphs``."""
+    return ",".join(f"{first}-{last}" for first, last in segments)
 
-    Returns None when ``first`` is past the last paragraph.
+
+def _paragraph_gap_line(first: int, last: int) -> str:
+    label = f"P{first:02d}" if first == last else f"P{first:02d}–P{last:02d}"
+    return f"……（{label} 未读取）……"
+
+
+def apply_paragraph_segments(
+    row: dict[str, Any], segments: Sequence[tuple[int, int]]
+) -> tuple[dict[str, Any], list[tuple[int, int]]] | None:
+    """Cut ``row["content"]`` to paragraph ``segments`` with ``[Pxx · N字]`` markers.
+
+    Returns ``(row, char_spans)`` where ``char_spans`` holds each returned segment's own
+    ``content[start:end]`` (never the hull between segments), or None when every segment
+    starts past the last paragraph. Skipped paragraphs between segments are marked
+    explicitly; ``MAX_RANGE_CHARS`` applies across all segments.
     """
     content: str = row["content"]
     spans = paragraph_line_spans(content)
     total = len(spans)
-    if first > total:
+    wanted = [(first, min(last, total)) for first, last in segments if first <= total]
+    if not wanted:
         return None
     notes: list[str] = []
-    if last > total:
-        notes.append(f"这个文件只有 {total} 段，已读到最后一段 P{total:02d}。")
-        last = total
-    start = spans[first - 1][0]
-    capped = last
-    while capped > first and spans[capped - 1][1] - start > MAX_RANGE_CHARS:
-        capped -= 1
-    if capped < last:
-        notes.append(
-            f"范围超过单次读取上限（{MAX_RANGE_CHARS} 字符），只读到 P{capped:02d}；"
-            f'后面的段落请接着用 paragraphs="{capped + 1}-{last}" 读取。'
-        )
-        last = capped
-    end = spans[last - 1][1]
-    whole = first == 1 and last == total
+    if wanted[-1][1] < segments[-1][1]:
+        notes.append(f"这个文件只有 {total} 段（到 P{total:02d}），超出的段落号已忽略。")
+    kept: list[tuple[int, int]] = []
+    used = 0
+    for index, (first, last) in enumerate(wanted):
+        start = spans[first - 1][0]
+        capped = last
+        while capped >= first and spans[capped - 1][1] - start > MAX_RANGE_CHARS - used:
+            if capped == first and not kept:
+                break  # 第一段即使超过上限也照常返回（与单段范围一致）。
+            capped -= 1
+        if capped >= first:
+            kept.append((first, capped))
+            used += spans[capped - 1][1] - start
+        if capped < last:
+            rest = ([(capped + 1, last)] if capped >= first else [(first, last)]) + list(wanted[index + 1 :])
+            notes.append(
+                f"超过单次读取上限（{MAX_RANGE_CHARS} 字符），只读到 P{kept[-1][1]:02d}；"
+                f'剩下的段落请接着用 paragraphs="{format_paragraph_segments(rest)}" 读取。'
+            )
+            break
+    char_spans = [(spans[first - 1][0], spans[last - 1][1]) for first, last in kept]
+    pieces = [content[start:end] for start, end in char_spans]
+    language = "zh" if has_cjk_or_kana("".join(pieces)) else "en"
+    blocks: list[str] = []
+    for index, ((first, _last), piece) in enumerate(zip(kept, pieces, strict=True)):
+        if index:
+            blocks.append(_paragraph_gap_line(kept[index - 1][1] + 1, first - 1))
+        blocks.append(format_paragraph_stats(piece, start_paragraph=first, language=language)[0])
+    whole = kept == [(1, total)]
     out = dict(row)
-    out["content"], _count = format_paragraph_stats(content[start:end], start_paragraph=first)
-    out.update(
-        paragraph_stats_annotated=True,
-        paragraph_count=total,
-        paragraph_range={"from": first, "to": last},
-        content_partial=not whole,
-    )
+    out["content"] = "\n\n".join(blocks)
+    out.update(paragraph_stats_annotated=True, paragraph_count=total, content_partial=not whole)
+    if len(kept) == 1:
+        out["paragraph_range"] = {"from": kept[0][0], "to": kept[0][1]}
+    else:
+        out["paragraph_ranges"] = [{"from": first, "to": last} for first, last in kept]
     if not whole:
-        out.update(content_range={"start": start, "end": end}, content_length=len(content))
-        out["range_word_count"] = count_words(content[start:end])
+        if len(char_spans) == 1:
+            out["content_range"] = {"start": char_spans[0][0], "end": char_spans[0][1]}
+        out["content_length"] = len(content)
+        out["range_word_count"] = sum(count_words(piece) for piece in pieces)
+        listed = "、".join(f"第 {first}–{last} 段" if first != last else f"第 {first} 段" for first, last in kept)
         notes.insert(
             0,
-            f"只包含第 {first}–{last} 段（全文共 {total} 段）；范围外的内容没有读到，不要当成全文。"
+            f"只包含{listed}（全文共 {total} 段）；其余段落没有读到，不要当成不存在或全文。"
             "每段前的 [Pxx · N字] 不是原文，edit_file 可直接用 paragraph=段落号定位。",
         )
     if notes:
         out["note"] = "".join(notes)
-    return out
+    return out, char_spans
