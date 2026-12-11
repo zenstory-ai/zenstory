@@ -47,7 +47,8 @@ from agent.tools.file_ops.content_range import (
     DEFAULT_RANGE_CHARS,
     ContentRangeError,
     count_paragraphs,
-    parse_paragraph_range,
+    format_paragraph_segments,
+    parse_paragraph_segments,
     wants_range,
 )
 from agent.tools.file_ops.serialization import (
@@ -101,7 +102,7 @@ _SKILL_RESOURCE_HINT_TEXT = "该技能的这一参考内容本次运行中已读
 _TURN_CONTEXT_UNCHANGED_HINT_TEXT = (
     "全文已在本轮上下文中给出（[全文]，每段带 [Pxx · N字] 段落号），"
     "本请求内没有改动，这次没有重复返回全文，请直接使用上下文里的全文。"
-    '需要核对某几段时用 read_files(ids=[...], paragraphs="a-b")，查找词句用 search_files(query=...)；'
+    '需要核对某几段时用 read_files(ids=[...], paragraphs="a-b" 或 "35,39")，查找词句用 search_files(query=...)；'
     "edit_file 可用 paragraph=段落号定位。"
 )
 # 精简行里不保留的正文类字段。
@@ -133,10 +134,10 @@ def _range_mode(params: dict[str, Any]) -> str | None:
     paragraphs = params.get("paragraphs")
     if paragraphs not in (None, ""):
         try:
-            first, last = parse_paragraph_range(paragraphs)
+            segments = parse_paragraph_segments(paragraphs)
         except ContentRangeError:
             return f"paragraphs:{str(paragraphs).strip()}"
-        return f"paragraphs:{first}-{last}"
+        return f"paragraphs:{format_paragraph_segments(segments)}"
     if not wants_range(params):
         return None
     section = params.get("section")

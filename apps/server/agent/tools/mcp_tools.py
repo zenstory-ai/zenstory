@@ -23,12 +23,12 @@ from agent.tools.file_ops.content_range import (
     PARAGRAPH_OUT_OF_RANGE_ERROR_TYPE,
     ContentRangeError,
     apply_content_range,
-    apply_paragraph_range,
+    apply_paragraph_segments,
     count_paragraphs,
     find_literal_matches,
     format_paragraph_stats,
     paragraph_index_at_offset,
-    parse_paragraph_range,
+    parse_paragraph_segments,
     wants_range,
 )
 from agent.tools.file_ops.edit import (
@@ -2271,14 +2271,14 @@ def _read_files_sync(
                     tool_name=tool_name,
                 )
 
-            # paragraphs="a-b"（#584）：单文件按段落号读局部，带 [Pxx · N字]。
-            paragraph_range: tuple[int, int] | None = None
+            # paragraphs="a-b" / "35,39" / "3-5,12"（#584）：单文件按段落号读局部，带 [Pxx · N字]。
+            paragraph_segments: list[tuple[int, int]] | None = None
             if parsed.paragraphs is not None:
                 if len(requested_ids) != 1 or wants_range(range_args) or parsed.max_chars not in (None, ""):
                     raise ContentRangeError(
                         "paragraphs 只支持单个文件，且不能与 section、tail_chars、start_char、max_chars 同时使用。"
                     )
-                paragraph_range = parse_paragraph_range(parsed.paragraphs)
+                paragraph_segments = parse_paragraph_segments(parsed.paragraphs)
 
             range_read = wants_range(range_args)
             read_ticket = req_ctx.read_ticket()
@@ -2314,9 +2314,9 @@ def _read_files_sync(
                     continue
                 fid = str(row.get("id") or "")
                 raw_body = row["content"]
-                if paragraph_range is not None:
-                    row = apply_paragraph_range(row, *paragraph_range)
-                    if row is None:
+                if paragraph_segments is not None:
+                    applied = apply_paragraph_segments(row, paragraph_segments)
+                    if applied is None:
                         total = count_paragraphs(raw_body)
                         return _make_structured_error(
                             f'paragraphs="{parsed.paragraphs}" 超出范围：这个文件共 {total} 段（一个非空行算一段）。',
@@ -2326,9 +2326,10 @@ def _read_files_sync(
                             id=fid,
                             paragraph_count=total,
                         )
+                    row, char_spans = applied
                     if row["content_partial"]:
-                        span = (row["content_range"]["start"], row["content_range"]["end"])
-                        partial_snapshots.append((fid, raw_body, span))
+                        # 每段各记各的区间：两段之间没读的段落不能算看过。
+                        partial_snapshots.extend((fid, raw_body, span) for span in char_spans)
                     else:
                         raw_contents[fid] = raw_body
                         full_rows.append(row)
