@@ -676,6 +676,45 @@
         "reliability": "Pending-body retry counts rounds with at least one file_body_pending guard refusal. User stop is separated from client disconnect (e.g. mobile backgrounding).",
         "draftSurvival": "24h AI draft survival: share of AI-created draft/script chapters at least 24 hours old in the window that remain undeleted and unreverted; co-edit rate is the share refined by a subsequent author edit."
       }
+    },
+    "upstreamQuotas": {
+      "title": "Upstream provider quotas",
+      "updatedAt": "Updated {{time}} (Beijing)",
+      "loadError": "Failed to load upstream quotas",
+      "empty": "No upstream credentials configured",
+      "weightShare": "Weight {{percent}}%",
+      "usedRemaining": "Used {{used}}% · {{remaining}}% left",
+      "resetsAt": "Resets {{time}} (BJ)",
+      "resetsWithRemains": "Resets in {{remains}} · {{time}} (BJ)",
+      "remainsDaysHours": "{{days}}d {{hours}}h",
+      "remainsHoursMinutes": "{{hours}}h {{minutes}}m",
+      "remainsMinutes": "{{minutes}}m",
+      "projectedWeekly": "Projected 7d ~{{value}}%",
+      "balance": "Balance",
+      "toppedUp": "Topped up {{amount}} {{currency}}",
+      "granted": "Granted {{amount}} {{currency}}",
+      "noBalanceInfo": "No balance details",
+      "balanceUnavailable": "Account unavailable (insufficient balance or restricted)",
+      "sharedNote": "Shares credential and M Plan quota with {{provider}} ({{slot}})",
+      "unsupportedNote": "Custom gateway does not support balance inspection",
+      "fetchError": "Failed to fetch upstream quota",
+      "windows": {
+        "weekly": "Weekly quota (7d)",
+        "5h": "5-hour window"
+      },
+      "roles": {
+        "primary": "Primary",
+        "backup": "Backup",
+        "standby": "Standby"
+      },
+      "status": {
+        "active": "Active",
+        "drained": "Drained",
+        "coolingDown": "Cooling down",
+        "shared": "Shared",
+        "unsupported": "Unsupported",
+        "error": "Error"
+      }
     }
   },
   "userDetail": {

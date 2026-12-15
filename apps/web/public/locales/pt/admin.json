@@ -676,6 +676,45 @@
         "reliability": "Repetição de corpo pendente conta rodadas com ao menos uma recusa da proteção file_body_pending. A parada do usuário é separada da desconexão do cliente (por ex., app em segundo plano no celular).",
         "draftSurvival": "Sobrevivência de rascunhos da IA em 24h: proporção de capítulos de manuscrito/roteiro criados pela IA com pelo menos 24 horas no período que permanecem sem exclusão e sem reversão; a taxa de coedição é a parcela refinada por edição posterior do autor."
       }
+    },
+    "upstreamQuotas": {
+      "title": "Cotas em tempo real dos provedores",
+      "updatedAt": "Atualizado {{time}} (Pequim)",
+      "loadError": "Falha ao carregar cotas dos provedores",
+      "empty": "Nenhuma credencial configurada",
+      "weightShare": "Peso {{percent}}%",
+      "usedRemaining": "Usado {{used}}% · {{remaining}}% restante",
+      "resetsAt": "Reinicia {{time}} (BJ)",
+      "resetsWithRemains": "Reinicia em {{remains}} · {{time}} (BJ)",
+      "remainsDaysHours": "{{days}}d {{hours}}h",
+      "remainsHoursMinutes": "{{hours}}h {{minutes}}m",
+      "remainsMinutes": "{{minutes}}m",
+      "projectedWeekly": "Projeção 7d ~{{value}}%",
+      "balance": "Saldo",
+      "toppedUp": "Recarregado {{amount}} {{currency}}",
+      "granted": "Concedido {{amount}} {{currency}}",
+      "noBalanceInfo": "Sem detalhes de saldo",
+      "balanceUnavailable": "Conta indisponível (saldo insuficiente ou restrita)",
+      "sharedNote": "Compartilha credencial e cota M Plan com {{provider}} ({{slot}})",
+      "unsupportedNote": "Gateway personalizado não suporta consulta de saldo",
+      "fetchError": "Falha ao consultar cota",
+      "windows": {
+        "weekly": "Cota semanal (7d)",
+        "5h": "Janela de 5 h"
+      },
+      "roles": {
+        "primary": "Principal",
+        "backup": "Backup",
+        "standby": "Reserva"
+      },
+      "status": {
+        "active": "Ativo",
+        "drained": "Drenado",
+        "coolingDown": "Em resfriamento",
+        "shared": "Compartilhado",
+        "unsupported": "Não suportado",
+        "error": "Erro"
+      }
     }
   },
   "userDetail": {

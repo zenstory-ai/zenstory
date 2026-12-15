@@ -5,6 +5,7 @@ import { useSearchParams } from "react-router-dom";
 import { RefreshCw } from "lucide-react";
 import { AdminDataTable, AdminPageState, AdminPagination, AdminSelect } from "../../components/admin";
 import { AdminSegmented } from "../../components/admin/AdminSegmented";
+import { UpstreamQuotasSection } from "../../components/admin/UpstreamQuotasSection";
 import { Button } from "../../components/ui/Button";
 import { Modal } from "../../components/ui/Modal";
 import {
@@ -577,6 +578,8 @@ export default function UsageCostPage() {
   const queryClient = useQueryClient();
   const modelsFetching = useIsFetching({ queryKey: ["admin", "usage", "models"] }) > 0;
   const stageLatencyFetching = useIsFetching({ queryKey: ["admin", "usage", "stage-latency"] }) > 0;
+  const upstreamQuotasFetching = useIsFetching({ queryKey: ["admin", "usage", "upstream-quotas"] }) > 0;
+  const [upstreamRefreshSignal, setUpstreamRefreshSignal] = useState(0);
   const [searchParams, setSearchParams] = useSearchParams();
   const [usageWindow, setUsageWindow] = useState<UsageWindow>("today");
   const [sort, setSort] = useState<UsageUserSort>("cost");
@@ -659,9 +662,10 @@ export default function UsageCostPage() {
             variant="secondary"
             size="touch"
             leftIcon={<RefreshCw className="h-4 w-4" />}
-            disabled={summary.isFetching || users.isFetching || modelsFetching || stageLatencyFetching}
+            disabled={summary.isFetching || users.isFetching || modelsFetching || stageLatencyFetching || upstreamQuotasFetching}
             onClick={() => {
               forceRefreshSummaryRef.current = true;
+              setUpstreamRefreshSignal((value) => value + 1);
               void summary.refetch();
               void users.refetch();
               void queryClient.invalidateQueries({ queryKey: ["admin", "usage", "models"] });
@@ -672,6 +676,8 @@ export default function UsageCostPage() {
           </Button>
         </div>
       </div>
+
+      <UpstreamQuotasSection refreshSignal={upstreamRefreshSignal} />
 
       <AdminPageState
         isLoading={summary.isLoading}

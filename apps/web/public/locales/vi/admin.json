@@ -676,6 +676,45 @@
         "reliability": "Thử lại chờ nội dung đếm số lượt có ít nhất một lần bị chặn bởi cơ chế bảo vệ file_body_pending. Người dùng chủ động dừng được tách riêng khỏi mất kết nối máy khách (VD: ẩn trình duyệt di động).",
         "draftSurvival": "Tỷ lệ giữ bản thảo AI sau 24 giờ: tỷ lệ các chương bản thảo/kịch bản do AI tạo đã qua ít nhất 24 giờ trong khung thời gian mà vẫn chưa bị xóa hay hoàn tác; tỷ lệ đồng chỉnh sửa là tỷ lệ được tác giả chỉnh sửa tiếp sau đó."
       }
+    },
+    "upstreamQuotas": {
+      "title": "Hạn mức nhà cung cấp trực tiếp",
+      "updatedAt": "Cập nhật {{time}} (Bắc Kinh)",
+      "loadError": "Không tải được hạn mức nhà cung cấp",
+      "empty": "Chưa cấu hình khóa nhà cung cấp",
+      "weightShare": "Trọng số {{percent}}%",
+      "usedRemaining": "Đã dùng {{used}}% · còn {{remaining}}%",
+      "resetsAt": "Đặt lại {{time}} (BJ)",
+      "resetsWithRemains": "Đặt lại sau {{remains}} · {{time}} (BJ)",
+      "remainsDaysHours": "{{days}}n {{hours}}g",
+      "remainsHoursMinutes": "{{hours}}g {{minutes}}p",
+      "remainsMinutes": "{{minutes}}p",
+      "projectedWeekly": "Dự kiến 7n ~{{value}}%",
+      "balance": "Số dư",
+      "toppedUp": "Đã nạp {{amount}} {{currency}}",
+      "granted": "Được tặng {{amount}} {{currency}}",
+      "noBalanceInfo": "Không có thông tin số dư",
+      "balanceUnavailable": "Tài khoản không khả dụng (hết số dư hoặc bị giới hạn)",
+      "sharedNote": "Dùng chung khóa và hạn mức M Plan với {{provider}} ({{slot}})",
+      "unsupportedNote": "Cổng tùy chỉnh không hỗ trợ kiểm tra số dư",
+      "fetchError": "Lỗi khi lấy hạn mức",
+      "windows": {
+        "weekly": "Hạn mức tuần (7 ngày)",
+        "5h": "Cửa sổ 5 giờ"
+      },
+      "roles": {
+        "primary": "Chính",
+        "backup": "Dự phòng",
+        "standby": "Chờ"
+      },
+      "status": {
+        "active": "Hoạt động",
+        "drained": "Đã rút lưu lượng",
+        "coolingDown": "Đang hạ nhiệt",
+        "shared": "Dùng chung",
+        "unsupported": "Không hỗ trợ",
+        "error": "Lỗi"
+      }
     }
   },
   "userDetail": {

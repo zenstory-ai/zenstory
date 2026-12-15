@@ -676,6 +676,45 @@
         "reliability": "本文待ちリトライは file_body_pending ガード拒否が1回以上発生したラウンド数を集計します。ユーザー停止とクライアント切断（モバイルのバックグラウンド移行など）は分けて集計します。",
         "draftSurvival": "24時間AI下書き残存率：集計期間内でAIが作成し24時間以上経過した下書き／脚本の章のうち、削除も取り消しもされずに残っている割合です。共著編集率はその後ユーザーが手直しした割合を示します。"
       }
+    },
+    "upstreamQuotas": {
+      "title": "上流プロバイダー残枠",
+      "updatedAt": "更新 {{time}}（北京時間）",
+      "loadError": "上流残枠の読み込みに失敗しました",
+      "empty": "上流認証情報が設定されていません",
+      "weightShare": "重み {{percent}}%",
+      "usedRemaining": "使用 {{used}}% · 残り {{remaining}}%",
+      "resetsAt": "リセット {{time}}（北京）",
+      "resetsWithRemains": "{{remains}}後にリセット · {{time}}（北京）",
+      "remainsDaysHours": "{{days}}日{{hours}}時間",
+      "remainsHoursMinutes": "{{hours}}時間{{minutes}}分",
+      "remainsMinutes": "{{minutes}}分",
+      "projectedWeekly": "週間予測 ~{{value}}%",
+      "balance": "残高",
+      "toppedUp": "チャージ {{amount}} {{currency}}",
+      "granted": "付与 {{amount}} {{currency}}",
+      "noBalanceInfo": "残高情報なし",
+      "balanceUnavailable": "アカウント利用不可（残高不足または制限）",
+      "sharedNote": "{{provider}}（{{slot}}）と認証情報・M Plan 枠を共有",
+      "unsupportedNote": "カスタムゲートウェイは残高照会に未対応です",
+      "fetchError": "上流残枠の取得に失敗しました",
+      "windows": {
+        "weekly": "週間枠（7 日）",
+        "5h": "5 時間枠"
+      },
+      "roles": {
+        "primary": "メイン",
+        "backup": "バックアップ",
+        "standby": "待機"
+      },
+      "status": {
+        "active": "稼働中",
+        "drained": "ドレイン済",
+        "coolingDown": "クールダウン中",
+        "shared": "共有",
+        "unsupported": "未対応",
+        "error": "エラー"
+      }
     }
   },
   "userDetail": {

@@ -5,12 +5,15 @@ ZenStory 写作 agent 的服务端：由**单循环 agent**（`loop/`）跑完�
 `core/llm_failover.py`：MiniMax 默认走 OpenAI `/v1/responses` + `store=False` + 会话确定性 `prompt_cache_key`，可由 `MINIMAX_API_SURFACE=chat_completions` 环境变量即时回滚；DeepSeek 严格走 `/v1/chat/completions`；[minimax-responses-api][n-minimax-responses]）→ SSE。决策见 [single-loop-agent][n-loop]。原来的多角色工作流（路由 → planner / hook_designer / writer /
 quality_reviewer）已删除（[remove-graph-agent][n-remove-graph]）：它写下的旧会话行只读回放（`loop/history.py` 的 `_legacy_row_items` 退回纯文本 `row.content`），前端照常展示；回滚 = 从 git 检出删除前的提交重新部署。
 
-MiniMax 可配置双凭证：`MINIMAX_API_KEY` 是主凭证，
-`MINIMAX_SECONDARY_API_KEY` 是次凭证，
-`MINIMAX_SECONDARY_KEY_WEIGHT_PERCENT` 控制次凭证承担的任务比例（默认 20）；活跃会话通过 Redis 空闲滑动 TTL 键 `llm:key_route:{session_id}`（`LLM_KEY_ROUTING_WINDOW_S`，默认 1800 秒，每次新 run 命中续期、空闲超时后重抽、`SET NX` 防并发竞态；Redis 不可用时 fail-open 退回确定性 `session_id` HMAC，权重为 0 时零延迟直切主 Key）固定留在一把 Key、避免跨整点切 Key 击穿热缓存，同一 `agent_run_id` 内记在内存零额外 Redis IO；一把 Key 限流或账号出错只冷却自己 `LLM_KEY_COOLDOWN_S`（不覆盖粘性路由键），两把都冷却才算供应商失败。
-同一服务端 `agent_run_id` 的全部 MiniMax 调用固定到同一凭证；没有 run 上下文的素材调用按每次真实模型调用轮转分配。
-双凭证仍属于同一个 provider 槽位，不互相 failover；client cache 按真实凭证隔离，日志只记录
-`key_slot=primary|secondary`，不得记录 Key 或分桶值。该比例是任务数比例，不保证 token 或费用精确同比分摊。
+MiniMax 支持 N 凭证池：`MINIMAX_API_KEY` 是主凭证（`primary`，必配），
+`MINIMAX_SECONDARY_API_KEY`（别名 `MINIMAX_API_KEY_2`）是次凭证（`secondary`），
+可继续按编号扩展 `MINIMAX_API_KEY_3`、`MINIMAX_API_KEY_4`…（槽位 `key_3`、`key_4`…）。
+双凭证且未设 `MINIMAX_KEY_WEIGHT_*` 时兼容旧参数 `MINIMAX_SECONDARY_KEY_WEIGHT_PERCENT`（默认 20）；
+3+ 凭证或显式设置 `MINIMAX_KEY_WEIGHT_<n>` 时按各槽权重分流（默认 100 均分，设 `0` 即时摘流）。
+活跃会话通过 Redis 空闲滑动 TTL 键 `llm:key_route:{session_id}`（`LLM_KEY_ROUTING_WINDOW_S`，默认 1800 秒，每次新 run 命中续期、空闲超时或已绑定槽位被摘流/移除后重抽、`SET NX` 防并发竞态；Redis 不可用时 fail-open 退回确定性 `session_id` HMAC，仅剩单个活跃槽时零延迟直切该槽）固定留在同一活跃槽、避免跨整点切 Key 击穿热缓存，同一 `agent_run_id` 内记在内存零额外 Redis IO；单槽限流或账号出错只冷却自己 `LLM_KEY_COOLDOWN_S`（不覆盖粘性路由键）并顺次交由其余健康活跃槽接管，全部活跃槽都冷却才算供应商失败。
+同一服务端 `agent_run_id` 的全部 MiniMax 调用固定到同一凭证；没有 run 上下文的素材调用按平滑加权轮询分配。
+多凭证仍属于同一个 provider 槽位，不互相 failover；client cache 按真实凭证隔离，日志只记录
+`key_slot=primary|secondary|key_3|...`，不得记录 Key 或分桶值。该比例是任务数比例，不保证 token 或费用精确同比分摊。
 
 路径约定：不带前缀的路径相对 `apps/server/agent/`；模块外的文件写全路径（例如 `apps/server/utils/logger.py`，
 不要和 `agent/utils/` 混淆）。行为细节与取舍以 `.agents/notes/` 里链接的决策记录为准，改行为前先读对应记录。

@@ -597,3 +597,99 @@ def test_key_cooldown_overrides_sticky_slot_without_overwriting_redis_route(
     sticky_redis.now += llm_failover.LLM_KEY_COOLDOWN_S + 1.0
     after_cooldown = llm_failover.ordered_providers(session)[0]
     assert after_cooldown.key_slot == "secondary"
+
+
+# --- N-key pool routing, weights, draining and cascading cooldowns ------------------
+
+
+@pytest.mark.unit
+def test_three_key_pool_defaults_to_equal_weights_and_rotates_evenly(monkeypatch):
+    monkeypatch.setenv("MINIMAX_API_KEY_3", "fake-third-key")
+    # Even with legacy MINIMAX_SECONDARY_KEY_WEIGHT_PERCENT=20 present, 3+ keys default to equal share.
+    pool = llm_providers.minimax_key_pool()
+    assert [(e.slot, e.weight, e.env_name) for e in pool] == [
+        ("primary", 100, "MINIMAX_API_KEY"),
+        ("secondary", 100, "MINIMAX_SECONDARY_API_KEY"),
+        ("key_3", 100, "MINIMAX_API_KEY_3"),
+    ]
+
+    hashed = [_provider(f"three-{i}").key_slot for i in range(6_000)]
+    for slot in ("primary", "secondary", "key_3"):
+        share = hashed.count(slot) / len(hashed)
+        assert 0.30 <= share <= 0.36
+
+    rotated = [_provider(rotate_if_unkeyed=True).key_slot for _ in range(30)]
+    assert rotated.count("primary") == 10
+    assert rotated.count("secondary") == 10
+    assert rotated.count("key_3") == 10
+
+
+@pytest.mark.unit
+def test_n_key_pool_supports_alias_key2_custom_weights_and_slot_draining(monkeypatch):
+    monkeypatch.delenv("MINIMAX_SECONDARY_API_KEY")
+    monkeypatch.setenv("MINIMAX_API_KEY_2", "fake-alias-2")
+    monkeypatch.setenv("MINIMAX_API_KEY_3", "fake-third-key")
+    monkeypatch.setenv("MINIMAX_API_KEY_4", "fake-fourth-key")
+    monkeypatch.setenv("MINIMAX_KEY_WEIGHT_1", "50")
+    monkeypatch.setenv("MINIMAX_KEY_WEIGHT_2", "0")  # drained
+    monkeypatch.setenv("MINIMAX_KEY_WEIGHT_3", "30")
+    monkeypatch.setenv("MINIMAX_KEY_WEIGHT_4", "20")
+
+    pool = llm_providers.minimax_key_pool()
+    assert [(e.slot, e.weight, e.env_name) for e in pool] == [
+        ("primary", 50, "MINIMAX_API_KEY"),
+        ("secondary", 0, "MINIMAX_API_KEY_2"),
+        ("key_3", 30, "MINIMAX_API_KEY_3"),
+        ("key_4", 20, "MINIMAX_API_KEY_4"),
+    ]
+
+    rotated = [_provider(rotate_if_unkeyed=True).key_slot for _ in range(100)]
+    assert rotated.count("primary") == 50
+    assert rotated.count("secondary") == 0
+    assert rotated.count("key_3") == 30
+    assert rotated.count("key_4") == 20
+
+
+@pytest.mark.unit
+def test_three_key_cascading_cooldown_uses_all_healthy_slots_before_backup(with_backup, monkeypatch):
+    monkeypatch.setenv("MINIMAX_API_KEY_3", "fake-third-key")
+    session = next(
+        f"s3-{i}" for i in range(1_000) if llm_failover.ordered_providers(f"s3-{i}")[0].key_slot == "primary"
+    )
+
+    first = llm_failover.ordered_providers(session)[0]
+    assert first.key_slot == "primary"
+    assert llm_failover.record_failure(first, session, _rate_limited(429)) is True
+
+    second = llm_failover.ordered_providers(session)[0]
+    assert second.name == "minimax"
+    assert second.key_slot == "secondary"
+    assert llm_failover.record_failure(second, session, _rate_limited(429)) is True
+
+    third = llm_failover.ordered_providers(session)[0]
+    assert third.name == "minimax"
+    assert third.key_slot == "key_3"
+    assert third.api_key == "fake-third-key"
+    assert llm_failover.cooling_key_slots("minimax", ["primary", "secondary", "key_3"]) == {
+        "primary",
+        "secondary",
+    }
+
+    # Only when the 3rd and final active slot cools does it count as a provider failure.
+    assert llm_failover.record_failure(third, session, _rate_limited(429)) is False
+    ordered = llm_failover.ordered_providers(session)
+    assert ordered[0].name == "deepseek"
+
+
+@pytest.mark.unit
+def test_sticky_redis_redraws_when_pinned_slot_is_drained(sticky_redis, monkeypatch):
+    monkeypatch.setenv("MINIMAX_API_KEY_3", "fake-third-key")
+    # Pre-seed Redis with a sticky pin to key_3.
+    sticky_redis.set("llm:key_route:sess-drain", "key_3", ex=1800)
+    assert _provider("sess-drain").key_slot == "key_3"
+
+    # Drain key_3 to weight 0: next call must ignore stale key_3 pin and redraw among primary/secondary.
+    monkeypatch.setenv("MINIMAX_KEY_WEIGHT_3", "0")
+    redrawn = _provider("sess-drain").key_slot
+    assert redrawn in ("primary", "secondary")
+    assert sticky_redis.get("llm:key_route:sess-drain") == redrawn

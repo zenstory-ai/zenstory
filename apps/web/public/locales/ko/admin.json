@@ -676,6 +676,45 @@
         "reliability": "본문 대기 재시도는 file_body_pending 가드 거부가 1회 이상 발생한 라운드를 집계해요. 사용자 중단은 클라이언트 연결 끊김(예: 모바일 백그라운드 전환)과 구분해 집계해요.",
         "draftSurvival": "24시간 AI 초고 유지율: 집계 기간 중 AI가 생성해 24시간 이상 경과한 초고/대본 회차 가운데 삭제되거나 되돌려지지 않고 유지된 비율이며, 공동 편집률은 이후 작가가 추가로 수정한 비율이에요."
       }
+    },
+    "upstreamQuotas": {
+      "title": "상위 공급자 실시간 할당량",
+      "updatedAt": "업데이트 {{time}} (베이징)",
+      "loadError": "상위 할당량을 불러오지 못했습니다",
+      "empty": "설정된 상위 자격 증명이 없습니다",
+      "weightShare": "가중치 {{percent}}%",
+      "usedRemaining": "사용 {{used}}% · 잔여 {{remaining}}%",
+      "resetsAt": "초기화 {{time}} (BJ)",
+      "resetsWithRemains": "{{remains}} 후 초기화 · {{time}} (BJ)",
+      "remainsDaysHours": "{{days}}일 {{hours}}시간",
+      "remainsHoursMinutes": "{{hours}}시간 {{minutes}}분",
+      "remainsMinutes": "{{minutes}}분",
+      "projectedWeekly": "주간 예상 ~{{value}}%",
+      "balance": "잔액",
+      "toppedUp": "충전 {{amount}} {{currency}}",
+      "granted": "지급 {{amount}} {{currency}}",
+      "noBalanceInfo": "잔액 정보 없음",
+      "balanceUnavailable": "계정 사용 불가 (잔액 부족 또는 제한)",
+      "sharedNote": "{{provider}}({{slot}})와 자격 증명 및 M Plan 할당량을 공유합니다",
+      "unsupportedNote": "사용자 지정 게이트웨이는 잔액 조회를 지원하지 않습니다",
+      "fetchError": "상위 할당량 조회 실패",
+      "windows": {
+        "weekly": "주간 할당량 (7일)",
+        "5h": "5시간 창"
+      },
+      "roles": {
+        "primary": "기본",
+        "backup": "백업",
+        "standby": "대기"
+      },
+      "status": {
+        "active": "활성",
+        "drained": "비활성화",
+        "coolingDown": "쿨다운",
+        "shared": "공유됨",
+        "unsupported": "미지원",
+        "error": "오류"
+      }
     }
   },
   "userDetail": {

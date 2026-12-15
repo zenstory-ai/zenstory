@@ -676,6 +676,45 @@
         "reliability": "Ulang isi-tertunda menghitung putaran dengan minimal satu penolakan penjaga file_body_pending. Penghentian oleh pengguna dipisahkan dari putus koneksi klien (mis. seluler pindah ke latar belakang).",
         "draftSurvival": "Bertahan draf AI 24 jam: porsi bab naskah/skrip buatan AI berusia minimal 24 jam dalam rentang waktu yang belum dihapus dan belum dikembalikan; rasio edit bersama adalah porsi yang disempurnakan oleh editan penulis berikutnya."
       }
+    },
+    "upstreamQuotas": {
+      "title": "Kuota penyedia langsung",
+      "updatedAt": "Diperbarui {{time}} (Beijing)",
+      "loadError": "Gagal memuat kuota penyedia",
+      "empty": "Belum ada kredensial penyedia",
+      "weightShare": "Bobot {{percent}}%",
+      "usedRemaining": "Terpakai {{used}}% · tersisa {{remaining}}%",
+      "resetsAt": "Reset {{time}} (BJ)",
+      "resetsWithRemains": "Reset dalam {{remains}} · {{time}} (BJ)",
+      "remainsDaysHours": "{{days}}h {{hours}}j",
+      "remainsHoursMinutes": "{{hours}}j {{minutes}}m",
+      "remainsMinutes": "{{minutes}}m",
+      "projectedWeekly": "Proyeksi 7h ~{{value}}%",
+      "balance": "Saldo",
+      "toppedUp": "Isi ulang {{amount}} {{currency}}",
+      "granted": "Bonus {{amount}} {{currency}}",
+      "noBalanceInfo": "Tidak ada detail saldo",
+      "balanceUnavailable": "Akun tidak tersedia (saldo kurang atau dibatasi)",
+      "sharedNote": "Berbagi kredensial dan kuota M Plan dengan {{provider}} ({{slot}})",
+      "unsupportedNote": "Gateway kustom tidak mendukung cek saldo",
+      "fetchError": "Gagal mengambil kuota",
+      "windows": {
+        "weekly": "Kuota mingguan (7h)",
+        "5h": "Jendela 5 jam"
+      },
+      "roles": {
+        "primary": "Utama",
+        "backup": "Cadangan",
+        "standby": "Siaga"
+      },
+      "status": {
+        "active": "Aktif",
+        "drained": "Dinonaktifkan",
+        "coolingDown": "Pendinginan",
+        "shared": "Berbagi",
+        "unsupported": "Tidak didukung",
+        "error": "Galat"
+      }
     }
   },
   "userDetail": {
