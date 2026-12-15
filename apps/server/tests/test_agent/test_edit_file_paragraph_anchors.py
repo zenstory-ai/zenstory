@@ -1366,8 +1366,9 @@ async def test_paragraph_partial_success_does_not_trip_tool_failure_breaker(db_s
 
     user, project = _make_user_project(db_session, "para-breaker")
     chapter = _add_file(db_session, project.id, title="第1章", content=BODY)
-    req_ctx = _req_ctx(db_session, user, project, snapshots={chapter.id: BODY})
-    req_ctx.mark_file_seen(chapter.id)
+    req_ctx = _req_ctx(db_session, user, project)
+    await mcp_tools.read_files({"ids": [chapter.id]}, request_context=req_ctx)
+    req_ctx.promote_pending_reads()
     breaker = ToolFailureBreaker(max_failures_per_request=2, max_lifetime_failures=2)
 
     raw_args = json.dumps(
