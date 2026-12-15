@@ -207,3 +207,18 @@ def test_error_sanitization_strips_api_keys_and_low_elapsed_omits_projection(mon
     assert "[redacted]" in (secondary["error"] or "")
     assert ds["kind"] == "unsupported"
     assert ds["status"] == "unsupported"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("host_url", ["https://evilminimaxi.com/v1", "https://evildeepseek.com/v1"])
+def test_lookalike_hosts_are_rejected_as_unsupported(monkeypatch, host_url):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-ds-lookalike-key")
+    monkeypatch.setenv("DEEPSEEK_BASE_URL", host_url)
+
+    def fail_if_called(*_args, **_kwargs):
+        raise AssertionError("must not call lookalike host")
+
+    monkeypatch.setattr(svc, "_fetch_json", fail_if_called)
+    result = svc.get_upstream_quotas()
+    assert len(result["accounts"]) == 1
+    assert result["accounts"][0]["status"] == "unsupported"

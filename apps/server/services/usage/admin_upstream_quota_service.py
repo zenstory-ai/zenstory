@@ -31,6 +31,10 @@ UPSTREAM_QUOTA_CACHE_TTL_SECONDS = 60
 UPSTREAM_QUOTA_TIMEOUT_S = 8.0
 _MIN_ELAPSED_FRACTION_FOR_PROJECTION = 0.05
 _SECRET_TOKEN_RE = re.compile(r"(?:sk-[A-Za-z0-9_\-]{8,}|eyJ[A-Za-z0-9_\-.]{16,}|Bearer\s+\S+)")
+_MINIMAX_CN_HOSTS = frozenset({"api.minimaxi.com", "www.minimaxi.com", "minimaxi.com"})
+_MINIMAX_INTL_HOSTS = frozenset({"api.minimax.io", "www.minimax.io", "minimax.io"})
+_MINIMAX_ALLOWED_HOSTS = _MINIMAX_CN_HOSTS | _MINIMAX_INTL_HOSTS
+_DEEPSEEK_ALLOWED_HOSTS = frozenset({"api.deepseek.com", "deepseek.com"})
 
 
 def utcnow() -> datetime:
@@ -47,21 +51,14 @@ def _sanitize_error(message: str, secrets: list[str]) -> str:
 
 
 def _minimax_remains_url(base_url: str | None) -> str:
-    raw = (base_url or llm_providers.MINIMAX.default_base_url).strip()
-    parsed = urlparse(raw if "://" in raw else f"https://{raw}")
-    scheme = parsed.scheme or "https"
-    host = (parsed.netloc or "api.minimaxi.com").strip()
-    if host.lower() in {"api.minimax.io", "minimax.io"}:
-        host = "www.minimax.io"
-    return f"{scheme}://{host}/v1/token_plan/remains"
+    host = _host_of(base_url, llm_providers.MINIMAX.default_base_url)
+    if host in _MINIMAX_INTL_HOSTS:
+        return "https://www.minimax.io/v1/token_plan/remains"
+    return "https://api.minimaxi.com/v1/token_plan/remains"
 
 
-def _deepseek_balance_url(base_url: str | None) -> str:
-    raw = (base_url or llm_providers.DEEPSEEK.default_base_url).strip()
-    parsed = urlparse(raw if "://" in raw else f"https://{raw}")
-    scheme = parsed.scheme or "https"
-    host = (parsed.netloc or "api.deepseek.com").strip()
-    return f"{scheme}://{host}/user/balance"
+def _deepseek_balance_url() -> str:
+    return "https://api.deepseek.com/user/balance"
 
 
 def _host_of(base_url: str | None, default_url: str) -> str:
@@ -398,7 +395,7 @@ def get_upstream_quotas() -> dict[str, Any]:
         ds_host = _host_of(ds_base_url, llm_providers.DEEPSEEK.default_base_url)
         idx = order
         order += 1
-        if ds_host.endswith("minimaxi.com") or ds_host.endswith("minimax.io"):
+        if ds_host in _MINIMAX_ALLOWED_HOSTS:
             shared_entry = next(
                 (e for e in mm_pool if hmac.compare_digest(e.api_key, ds_key)),
                 None,
@@ -442,8 +439,8 @@ def get_upstream_quotas() -> dict[str, Any]:
                         ),
                     )
                 )
-        elif ds_host.endswith("deepseek.com"):
-            ds_balance_url = _deepseek_balance_url(ds_base_url)
+        elif ds_host in _DEEPSEEK_ALLOWED_HOSTS:
+            ds_balance_url = _deepseek_balance_url()
             tasks.append(
                 (
                     idx,
