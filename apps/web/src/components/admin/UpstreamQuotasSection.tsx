@@ -54,9 +54,15 @@ function formatRemains(
 
 function barFillClass(usedPercent: number | null): string {
   if (usedPercent === null) return "bg-[hsl(var(--accent-primary))]";
-  if (usedPercent >= 90) return "bg-[hsl(var(--error))]";
-  if (usedPercent >= 75) return "bg-[hsl(var(--warning))]";
+  if (usedPercent >= 90) return "bg-[hsl(var(--danger-solid))]";
+  if (usedPercent >= 70) return "bg-[hsl(var(--warning))]";
   return "bg-[hsl(var(--accent-primary))]";
+}
+
+function projectedToneClass(projected: number): string {
+  if (projected >= 100) return "font-medium text-[hsl(var(--error-text))]";
+  if (projected >= 85) return "font-medium text-[hsl(var(--warning-text))]";
+  return "";
 }
 
 function WindowMeter({ windowSnap }: { windowSnap: QuotaWindowSnapshot }) {
@@ -103,7 +109,7 @@ function WindowMeter({ windowSnap }: { windowSnap: QuotaWindowSnapshot }) {
             : t("usage.upstreamQuotas.resetsAt", { time: resetsAtText })}
         </span>
         {windowSnap.projected_used_percent !== null && (
-          <span>
+          <span className={projectedToneClass(windowSnap.projected_used_percent)}>
             {t("usage.upstreamQuotas.projectedWeekly", {
               value: getNumberFormat(locale, { maximumFractionDigits: 1 }).format(windowSnap.projected_used_percent),
             })}
@@ -142,7 +148,7 @@ function BalanceList({ balances, isAvailable }: { balances: BalanceSnapshot[]; i
         </div>
       ))}
       {isAvailable === false && (
-        <p className="text-xs text-[hsl(var(--error-text))]">{t("usage.upstreamQuotas.balanceUnavailable")}</p>
+        <p role="alert" className="text-xs text-[hsl(var(--error-text))]">{t("usage.upstreamQuotas.balanceUnavailable")}</p>
       )}
     </div>
   );
@@ -177,29 +183,25 @@ function UpstreamQuotaCard({ account }: { account: UpstreamQuotaAccount }) {
   const badge = statusBadgeProps(account, t);
 
   return (
-    <div className="admin-surface flex min-w-0 flex-col gap-3 px-4 py-3.5">
+    <article className="admin-surface flex min-w-0 flex-col gap-3 p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-sm font-semibold text-[hsl(var(--text-primary))]">
-              {providerLabel} · {account.key_slot}
-            </span>
-            <Badge variant="neutral" size="sm">
-              {t(`usage.upstreamQuotas.roles.${account.role}`)}
-            </Badge>
-          </div>
+        <div className="min-w-0 flex-1">
+          <h3 className="text-sm font-semibold text-[hsl(var(--text-primary))]">
+            {providerLabel} · {account.key_slot}
+          </h3>
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[hsl(var(--text-secondary))]">
-            <code className="font-mono text-[11px]">{account.env_name}</code>
+            <span>{t(`usage.upstreamQuotas.roles.${account.role}`)}</span>
             {account.weight_percent !== null && (
               <span className="tabular-nums">
-                {t("usage.upstreamQuotas.weightShare", {
+                · {t("usage.upstreamQuotas.weightShare", {
                   percent: getNumberFormat(locale, { maximumFractionDigits: 1 }).format(account.weight_percent),
                 })}
               </span>
             )}
+            <code className="break-all font-mono text-xs">{account.env_name}</code>
           </div>
         </div>
-        <Badge variant={badge.variant} size="sm">
+        <Badge variant={badge.variant} size="sm" className="shrink-0">
           {badge.label}
         </Badge>
       </div>
@@ -233,11 +235,11 @@ function UpstreamQuotaCard({ account }: { account: UpstreamQuotaAccount }) {
       )}
 
       {account.status === "error" && (
-        <p className="break-words text-xs text-[hsl(var(--error-text))]">
+        <p role="alert" className="break-words text-xs text-[hsl(var(--error-text))]">
           {account.error || t("usage.upstreamQuotas.fetchError")}
         </p>
       )}
-    </div>
+    </article>
   );
 }
 
@@ -288,6 +290,7 @@ export function UpstreamQuotasSection({ refreshSignal = 0 }: { refreshSignal?: n
         isEmpty={accounts.length === 0}
         errorText={t("usage.upstreamQuotas.loadError")}
         emptyText={t("usage.upstreamQuotas.empty")}
+        stateClassName="admin-surface flex items-center justify-center px-4 py-8"
         onRetry={() => {
           forceRefreshRef.current = true;
           void quotas.refetch();
