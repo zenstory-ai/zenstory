@@ -1554,6 +1554,7 @@ describe('ToolResultCard', () => {
       ['anchor_not_found', 'chat:tool.failureHint.notFound'],
       ['old_not_in_paragraph', 'chat:tool.failureHint.notInParagraph'],
       ['paragraph_out_of_range', 'chat:tool.failureHint.paragraphOutOfRange'],
+      ['paragraph_not_read', 'chat:tool.failureHint.paragraphNotRead'],
       ['ambiguous_match', 'chat:tool.failureHint.ambiguous'],
       ['file_not_found', 'chat:tool.failureHint.fileMissing'],
       ['files_not_found', 'chat:tool.failureHint.fileMissing'],

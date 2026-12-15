@@ -11,8 +11,11 @@
 段落与 `[Pxx · N字]` 一致：一个非空行算一段，从 1 开始（`content_range.paragraph_line_spans`）。现有写入保护全部保留（`_commit_ai_content`、陈旧检查、`body_guards`、原稿备份、撤销与版本历史）。
 
 1. **`edit_file` 每处修改可带 `paragraph`**（`file_ops/paragraph_targets.py`）：`old` 只在该段内找（段内多处用 `occurrence`）；不给 `old` 时 `replace` 整段改写（保留段首缩进）、`new=""` 删段（连同分隔空行，删到文末时删前面的分隔）；`insert_after` / `insert_before` 另起一段，分隔与缩进跟随原文。服务端按调用前的正文把同一段上的修改合成一条精确 `replace`，按数组顺序交给现有提交路径；执行前按已执行修改平移位置、重算 `occurrence`，前面的修改碰到这一段（包括在段首段尾同一行紧接着写字）就报 `invalid_edit`，不猜位置；`continue_on_error=true` 时合进这一段的每条原始修改都列入 `failed_edits`，不只报第一条。合成修改的执行信息按下标另行传递，不放在修改字段里，模型传来的修改不能冒充。
-   - `old` 不在该段报 `old_not_in_paragraph`（附该段原文），越界报 `paragraph_out_of_range`（附总段数），都在提交前整批拒绝。误带的 `[Pxx · N字]` 前缀先去掉再匹配（文件本身含这种标记时不去）。
-   - 本请求没看过这一段（读过全文，或范围读取 / `updated_paragraphs` 展示过）时：不抄原文的整段改写、删段、插段直接拒绝；带 `old` / `anchor` 的修改要求它们在全文唯一（`anchor_ambiguous`），与不带 `paragraph` 时的唯一性守卫一致，避免凭更早轮次记下的段落号改到错位的段。
+   - **段内匹配与部分成功**（2026-12-15 线上巡检修复）：上线后 3 天数据（877 次带 `paragraph` 调用、5,802 条修改）显示带 `paragraph` 的失败率达 20.9%（不带时 5.3%），原因有二：(a) `plan_paragraph_edits` 此前忽略 `continue_on_error=true` 一律整批回滚，把多条里错 1 条的情况放大为整批失败并累计打爆熔断器；(b) 已读段落内只做逐字匹配，丢掉了旧路径原有的标点模糊与小幅近似匹配兜底。现调整为：
+     - `continue_on_error=false` 时仍整批拒绝；`continue_on_error=true` 时仅跳过解析/定位/冲突失败的对应段落（同一段上的其他修改一并记入 `failed_edits`，绝不半改同一段），其余合法段落与普通修改照常提交并返回 `partial_success`；全部失败时仍不提交并返回 `all_failed`。
+     - 该段本请求已看过（`is_seen` 通过或 `exact_only=false`）且调用未显式指定 `match_mode="exact"`、且 `old`/`anchor` 不含换行时，段内逐字/引号等价未命中后，仅在**该单段内**依次尝试 `find_fuzzy_spans`（忽略标点空白）与收紧阈值的 `find_approximate_match`（改写 ≤18%、≥8 字；删除 ≤12%、≥15 字且校验句边界），并沿用 `extend_span_over_edge_punct` 避免双标点，仍绝不跨段猜测。
+   - `old` 不在该段报 `old_not_in_paragraph`（附该段原文；`old` 含换行时明示跨段修改请去掉 `paragraph`），越界报 `paragraph_out_of_range`（附总段数）。误带的 `[Pxx · N字]` 前缀先去掉再匹配（文件本身含这种标记时不去）。
+   - 本请求没看过这一段（读过全文，或范围读取 / `updated_paragraphs` 展示过）时：不抄原文的整段改写、删段、插段以独立错误类型 `paragraph_not_read` 拒绝（避免混入 `invalid_edit` 误导为「参数不完整」）；带 `old` / `anchor` 的修改要求它们在全文唯一（`anchor_ambiguous`），与不带 `paragraph` 时的唯一性守卫一致，避免凭更早轮次记下的段落号改到错位的段。
    - CRLF 文件里段内修改 `new` 的换行与不带 `paragraph` 时一样改写成 CRLF。
    - `body_guards` 与改动明细（卡片、SSE、版本摘要）都按模型原本的每条修改，而不是合成的整段替换。成功结果附 `updated_paragraphs`：改动处前后各一段的新编号原文。
 2. **`read_files(paragraphs="a-b")`**：单文件按段落号读局部，带 `[Pxx · N字]`，记范围快照（覆盖全部段落时按全文记）；`RepeatReadGuard` 单独计键。

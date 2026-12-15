@@ -219,11 +219,12 @@ def test_duplicate_paragraph_text_is_resolved_by_position(db_session):
     assert _saved(db_session, chapter.id).startswith("　　他轻轻点了点头。\n　　门开了。")
 
 
-def test_out_of_range_and_old_not_in_paragraph_reject_the_whole_batch(db_session):
+def test_out_of_range_and_old_not_in_paragraph_respect_continue_on_error(db_session):
     user, project = _make_user_project(db_session, "errors")
     chapter = _add_file(db_session, project.id, title="第1章", content=BODY)
     editor = FileEditor(db_session, user.id)
 
+    # continue_on_error=False：任一段落定位失败时整批拒绝，原稿不动。
     with pytest.raises(EditBatchError) as exc_info:
         editor.edit_file(
             id=chapter.id,
@@ -231,7 +232,7 @@ def test_out_of_range_and_old_not_in_paragraph_reject_the_whole_batch(db_session
                 {"op": "replace", "old": "第一段", "new": "首段"},
                 {"op": "replace", "paragraph": 9, "new": "不存在"},
             ],
-            continue_on_error=True,
+            continue_on_error=False,
         )
     err = exc_info.value
     assert err.error_type == "paragraph_out_of_range"
@@ -240,21 +241,43 @@ def test_out_of_range_and_old_not_in_paragraph_reject_the_whole_batch(db_session
     assert "共 4 段" in str(err)
     assert _saved(db_session, chapter.id) == BODY
 
-    with pytest.raises(EditBatchError) as exc_info:
-        editor.edit_file(
-            id=chapter.id,
+    # continue_on_error=True：部分失败只跳过出错段落，其余合法修改正常提交并返回 partial_success。
+    partial = editor.edit_file(
+        id=chapter.id,
+        edits=[
+            {"op": "replace", "paragraph": 1, "old": "第一段", "new": "首段"},
+            {"op": "replace", "paragraph": 9, "new": "不存在"},
             # 「老周」在第二段，不在第三段：不跨段猜测。
-            edits=[{"op": "replace", "paragraph": 3, "old": "老周", "new": "老陈"}],
-            continue_on_error=True,
-        )
-    err = exc_info.value
-    assert err.error_type == "old_not_in_paragraph"
-    [failure] = err.failed_edits
+            {"op": "replace", "paragraph": 3, "old": "老周", "new": "老陈"},
+        ],
+        continue_on_error=True,
+    )
+    assert partial["mutation_applied"] is True
+    assert partial["edits_applied"] == 1
+    assert partial["partial_success"] is True
+    assert partial["all_failed"] is False
+    assert [f["index"] for f in partial["failed_edits"]] == [1, 2]
+    assert partial["failed_edits"][0]["error_type"] == "paragraph_out_of_range"
+    assert partial["failed_edits"][1]["error_type"] == "old_not_in_paragraph"
+    assert partial["failed_edits"][1]["paragraph"] == 3
+    assert partial["failed_edits"][1]["paragraph_text"] == "　　第三段，他把信放在桌上，一句话也没说。"
+    assert "首段" in _saved(db_session, chapter.id)
+
+    # continue_on_error=True 但整批全失败：不提交，返回 all_failed=True 且文件不变。
+    before_all_fail = _saved(db_session, chapter.id)
+    all_fail = editor.edit_file(
+        id=chapter.id,
+        edits=[{"op": "replace", "paragraph": 3, "old": "老周", "new": "老陈"}],
+        continue_on_error=True,
+    )
+    assert all_fail["mutation_applied"] is False
+    assert all_fail["edits_applied"] == 0
+    assert all_fail["all_failed"] is True
+    [failure] = all_fail["failed_edits"]
+    assert failure["error_type"] == "old_not_in_paragraph"
     assert failure["paragraph"] == 3
     assert failure["paragraph_text"] == "　　第三段，他把信放在桌上，一句话也没说。"
-    assert "第三段，他把信放在桌上" in str(err)
-    assert err.payload_fields()["mutation_applied"] is False
-    assert _saved(db_session, chapter.id) == BODY
+    assert _saved(db_session, chapter.id) == before_all_fail
 
 
 def test_ambiguous_old_inside_paragraph_needs_occurrence(db_session):
@@ -362,7 +385,7 @@ async def test_stale_content_and_unseen_file_rules_through_the_tool(db_session):
             request_context=fresh,
         )
     )
-    assert res["status"] == "error" and res["error_type"] == "invalid_edit"
+    assert res["status"] == "error" and res["error_type"] == "paragraph_not_read"
     assert "paragraphs=" in res["error"]
     res = _parse_mcp(
         await mcp_tools.edit_file(
@@ -403,7 +426,7 @@ async def test_paragraph_range_read_unlocks_whole_paragraph_edit(db_session):
         )
     )
     assert res["status"] == "error"
-    assert res["error_type"] == "invalid_edit"
+    assert res["error_type"] == "paragraph_not_read"
     assert 'paragraphs="6-6"' in res["error"]
     assert "第六段，没有人再说话。" in _saved(db_session, chapter.id)
 
@@ -443,7 +466,7 @@ async def test_paragraphs_shown_in_updated_paragraphs_count_as_seen(db_session):
             request_context=req_ctx,
         )
     )
-    assert res["status"] == "error" and res["error_type"] == "invalid_edit"
+    assert res["status"] == "error" and res["error_type"] == "paragraph_not_read"
     assert _saved(db_session, chapter.id).endswith("　　戊。")
 
     # 范围读取后把一段改成两段：结果展示到新的第 4 段，它同样可以直接整段改写。
@@ -1194,7 +1217,7 @@ async def test_paragraph_list_read_unlocks_only_the_paragraphs_it_returned(db_se
             request_context=req_ctx,
         )
     )
-    assert middle["status"] == "error" and middle["error_type"] == "invalid_edit"
+    assert middle["status"] == "error" and middle["error_type"] == "paragraph_not_read"
     assert _saved(db_session, chapter.id) == body
 
     read_one = _parse_mcp(
@@ -1220,3 +1243,148 @@ def test_repeat_read_key_uses_the_normalized_segment_list(db_session):
     assert key("35-39") == ("query_files", chapter.id, "full:paragraphs:35-39")
     assert key("35-37,38-39") == key("35-39")
     assert key("2-3") == ("query_files", chapter.id, "full:paragraphs:2-3")
+
+
+def test_paragraph_intra_fuzzy_and_approximate_match_on_seen_paragraph(db_session):
+    """已读单段内允许标点模糊与小幅近似匹配（线上 12-11~14 高频 1~2 字抄错回归），绝不跨段或误伤未读段。"""
+    user, project = _make_user_project(db_session, "para-fuzzy")
+    body = (
+        "　　她很清楚这种死信的规矩。大宗门为了防止机密泄露，往往会用极其恶毒的禁制封存密报，一旦落入敌手，玉石俱焚。\n\n"
+        "　　几滴暗红的血珠子顺着他刚硬的腮帮子滑下来，挂在粗糙的胡茬上，凝成粘稠半固体。\n\n"
+        "　　前面那艘轻舟但在密集的陨石带里撞得跌跌撞撞，左舷尾翼已经折断。"
+    )
+    chapter = _add_file(db_session, project.id, title="第216章", content=body)
+    editor = FileEditor(db_session, user.id)
+
+    # 1) 小幅字词差异（多 1 字「使」、换 1 字「着」+ 多 1 字「的」、漏 1 字「在」）在已读单段内精准命中且不产生双标点。
+    result = editor.edit_file(
+        id=chapter.id,
+        edits=[
+            {
+                "op": "replace",
+                "paragraph": 1,
+                "old": "往往会使用极其恶毒的禁制封存密报",
+                "new": "常以阴毒禁制封存密报",
+            },
+            {
+                "op": "replace",
+                "paragraph": 2,
+                "old": "挂着粗糙的胡茬上，凝成粘稠的半固体。",
+                "new": "挂在胡茬上，凝成暗红血块。",
+            },
+            {
+                "op": "replace",
+                "paragraph": 3,
+                "old": "但密集的陨石带里撞得跌跌撞撞",
+                "new": "在陨石带里跌跌撞撞",
+            },
+        ],
+        continue_on_error=True,
+    )
+    assert result["mutation_applied"] is True
+    assert result["edits_applied"] == 3
+    assert result["failed_edits"] == []
+    saved = _saved(db_session, chapter.id)
+    assert "常以阴毒禁制封存密报" in saved
+    assert "挂在胡茬上，凝成暗红血块。" in saved
+    assert "。。" not in saved
+    assert "在陨石带里跌跌撞撞" in saved
+    assert all(d["match_mode"] == "approximate" for d in result["details"])
+
+    # 2) 未读段落（exact_only=True 且不在 seen_spans）严禁模糊/近似匹配，避免旧段号错位改坏正文。
+    unread = _add_file(db_session, project.id, title="第217章", content=body)
+    res_unread = editor.edit_file(
+        id=unread.id,
+        edits=[
+            {
+                "op": "replace",
+                "paragraph": 1,
+                "old": "往往会使用极其恶毒的禁制封存密报",
+                "new": "常以阴毒禁制封存密报",
+            }
+        ],
+        exact_only=True,
+        continue_on_error=True,
+    )
+    assert res_unread["all_failed"] is True
+    assert res_unread["failed_edits"][0]["error_type"] == "old_not_in_paragraph"
+    assert _saved(db_session, unread.id) == body
+
+    # 3) 显式 match_mode="exact" 禁用段内近似兜底。
+    res_exact = editor.edit_file(
+        id=unread.id,
+        edits=[
+            {
+                "op": "replace",
+                "paragraph": 1,
+                "old": "往往会使用极其恶毒的禁制封存密报",
+                "new": "常以阴毒禁制封存密报",
+                "match_mode": "exact",
+            }
+        ],
+        continue_on_error=True,
+    )
+    assert res_exact["all_failed"] is True
+    assert res_exact["failed_edits"][0]["error_type"] == "old_not_in_paragraph"
+
+
+def test_paragraph_continue_on_error_skips_same_paragraph_siblings_and_hints_multiline_old(db_session):
+    """同段有失败修改时跳过该段全部修改但不波及其他合法段；跨段含换行 old 明确提示去掉 paragraph。"""
+    user, project = _make_user_project(db_session, "para-sibling-multiline")
+    chapter = _add_file(db_session, project.id, title="第1章", content=BODY)
+    editor = FileEditor(db_session, user.id)
+
+    result = editor.edit_file(
+        id=chapter.id,
+        edits=[
+            {"op": "replace", "paragraph": 2, "old": "老周", "new": "老陈"},
+            {"op": "replace", "paragraph": 2, "old": "完全不存在的词", "new": "x"},
+            {"op": "replace", "paragraph": 1, "old": "第一段，雨下了一夜，青石板路积满了水。\n\n　　第二段", "new": "首段"},
+            {"op": "replace", "paragraph": 4, "old": "三声", "new": "四声"},
+        ],
+        continue_on_error=True,
+    )
+
+    assert result["mutation_applied"] is True
+    assert result["partial_success"] is True
+    assert result["edits_applied"] == 1
+    saved = _saved(db_session, chapter.id)
+    assert "老周" in saved and "老陈" not in saved, "第 2 段的兄弟修改应随失败项一并跳过"
+    assert "响了四声。" in saved, "第 4 段独立合法修改应照常提交"
+    failed_by_idx = {item["index"]: item for item in result["failed_edits"]}
+    assert sorted(failed_by_idx) == [0, 1, 2]
+    assert "同一段（第 2 段）" in failed_by_idx[0]["error"]
+    assert failed_by_idx[1]["error_type"] == "old_not_in_paragraph"
+    assert failed_by_idx[2]["error_type"] == "old_not_in_paragraph"
+    assert "去掉 paragraph" in failed_by_idx[2]["error"]
+
+
+@pytest.mark.asyncio
+async def test_paragraph_partial_success_does_not_trip_tool_failure_breaker(db_session):
+    """多条 paragraph 编辑中 1 条未命中走 partial_success，不计入熔断器，避免长批改轮次被误杀。"""
+    from agent.runtime.guards.tool_failure_breaker import ToolFailureBreaker
+
+    user, project = _make_user_project(db_session, "para-breaker")
+    chapter = _add_file(db_session, project.id, title="第1章", content=BODY)
+    req_ctx = _req_ctx(db_session, user, project, snapshots={chapter.id: BODY})
+    req_ctx.mark_file_seen(chapter.id)
+    breaker = ToolFailureBreaker(max_failures_per_request=2, max_lifetime_failures=2)
+
+    raw_args = json.dumps(
+        {
+            "id": chapter.id,
+            "edits": [
+                {"op": "replace", "paragraph": 1, "old": "雨下了一夜", "new": "雪落了一夜"},
+                {"op": "replace", "paragraph": 3, "old": "老周", "new": "老陈"},
+            ],
+        },
+        ensure_ascii=False,
+    )
+    mcp_res = await mcp_tools.edit_file(json.loads(raw_args), request_context=req_ctx)
+    payload_text = mcp_res["content"][0]["text"]
+    payload = json.loads(payload_text)
+    assert payload["status"] == "partial_success"
+    assert payload["mutation_applied"] is True
+    breaker.observe("edit_file", raw_args, payload_text, parsed_output=payload)
+    assert breaker.total_failures == 0
+    assert breaker.is_open is False

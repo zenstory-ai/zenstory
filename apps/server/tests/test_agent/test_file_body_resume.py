@@ -467,6 +467,31 @@ async def test_empty_or_blank_body_keeps_the_file_pending_until_the_round_stops_
     assert delivery.get("unwritten_files") is None, "已撤销的空文件不再列为「未确认保存」"
 
 
+async def test_empty_file_rollback_emits_summary_when_earlier_file_was_saved_in_same_round(workspace):
+    """同一轮先写完一份文件（停在 </file> 无额外正文）、后建的另一份文件经两次纠偏仍为空并回滚时，先向作者汇报此前已保存的文件，避免聊天正文完全空白。"""
+    second_title = "第二份大纲"
+    write_only = Reply(text=f"<file>\n{BODY}\n</file>")
+    create_second = Reply(tools=(("create_file", {"title": second_title, "file_type": "outline"}),))
+    # Run 1：建第一份文件并写完 <file>…</file>（停在 </file> 上触发续跑）
+    # Run 2：续跑建第二份文件但不写 <file> 正文
+    # Run 3 & 4：两次纠偏仍不写正文，触发 empty_file_correction 回滚第二份文件
+    model = ScriptedModel(
+        runs=[
+            [CREATE, write_only],
+            [create_second, Reply(text="")],
+            [Reply(text="")],
+            [Reply(text="")],
+        ]
+    )
+
+    outcome = await _run(workspace, model)
+
+    [card] = [f.data for f in outcome.of("iteration_exhausted") if f.data.get("layer") == "empty_file_correction"]
+    assert [item["title"] for item in card["rolled_back_files"]] == [second_title]
+    assert CHAPTER in outcome.chat_text, f"应汇报本轮此前已保存的《{CHAPTER}》，实际回复: {outcome.chat_text!r}"
+    assert second_title not in outcome.chat_text, "已撤销的空文件不应出现在已保存摘要里"
+
+
 def _author_renames(workspace, model: ScriptedModel) -> Callable[[], None]:
     def rename() -> None:
         from api import files as files_api

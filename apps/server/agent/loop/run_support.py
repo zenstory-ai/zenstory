@@ -143,6 +143,31 @@ _COLLAB_CAP_EMPTY_NO_LEFT: dict[str, str] = {
 }
 
 
+_EMPTY_FILE_ROLLBACK_SAVED_BY_LANG: dict[str, str] = {
+    "zh": "\n\n本轮此前已保存{named}。",
+    "zh-TW": "\n\n本輪此前已儲存{named}。",
+    "en": "\n\nSaved earlier in this round: {named}.",
+    "id": "\n\nSudah tersimpan sebelumnya di putaran ini: {named}.",
+    "pt": "\n\nSalvo anteriormente nesta rodada: {named}.",
+    "es": "\n\nGuardado anteriormente en esta ronda: {named}.",
+    "ja": "\n\nこのターンで先に{named}を保存しました。",
+    "ko": "\n\n이번 턴에서 앞서 {named} 내용을 저장했어요.",
+    "vi": "\n\nĐã lưu trước đó trong lượt này: {named}.",
+}
+
+
+def empty_file_rollback_saved_summary(
+    language_or_english: str | bool | None, titles: list[str]
+) -> str | None:
+    """空文件纠偏回滚收尾前，若本轮此前已有确认落库的文件且尚未向作者汇报正文，补一句简短的已保存摘要。"""
+    lang = resolve_copy_language(language_or_english)
+    named = format_localized_titles(lang, titles, max_items=10)
+    if not named:
+        return None
+    template = _EMPTY_FILE_ROLLBACK_SAVED_BY_LANG.get(lang, _EMPTY_FILE_ROLLBACK_SAVED_BY_LANG["en"])
+    return template.format(named=named)
+
+
 def wrap_up_self_check_skipped_text(language_or_english: str | bool | None, titles: list[str]) -> str:
     """正文已落库、停在 </file> 上且待办仅剩常规自查时撞上收尾说明。"""
     lang = resolve_copy_language(language_or_english)

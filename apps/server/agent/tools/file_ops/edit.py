@@ -66,6 +66,7 @@ from .paragraph_layout import (
 )
 from .paragraph_targets import (
     OLD_NOT_IN_PARAGRAPH_ERROR_TYPE,
+    PARAGRAPH_NOT_READ_ERROR_TYPE,
     hit_positions,
     plan_paragraph_edits,
     updated_paragraph_windows,
@@ -326,6 +327,7 @@ EDIT_ERROR_SKILL_LIMIT_EXCEEDED = "skill_limit_exceeded"
 EDIT_ERROR_PROJECT_FIELD_TOO_LONG = "project_field_too_long"
 EDIT_ERROR_OLD_NOT_IN_PARAGRAPH = OLD_NOT_IN_PARAGRAPH_ERROR_TYPE
 EDIT_ERROR_PARAGRAPH_OUT_OF_RANGE = PARAGRAPH_OUT_OF_RANGE_ERROR_TYPE
+EDIT_ERROR_PARAGRAPH_NOT_READ = PARAGRAPH_NOT_READ_ERROR_TYPE
 
 EDIT_ERROR_USER_MESSAGES: dict[str, str] = {
     EDIT_ERROR_ANCHOR_NOT_FOUND: "未在原文中找到对应段落，文件未改动。",
@@ -349,6 +351,7 @@ EDIT_ERROR_USER_MESSAGES: dict[str, str] = {
     EDIT_ERROR_PROJECT_FIELD_TOO_LONG: "项目信息超出字数上限，未保存。",
     EDIT_ERROR_OLD_NOT_IN_PARAGRAPH: "要改的文字不在指定的段落里，文件未改动。",
     EDIT_ERROR_PARAGRAPH_OUT_OF_RANGE: "指定的段落号超出了正文段落数，文件未改动。",
+    EDIT_ERROR_PARAGRAPH_NOT_READ: "该段落本轮尚未读取，文件未改动。",
 }
 EDIT_ERROR_GENERIC_USER_MESSAGE = "此次修改未能生效，文件未改动。"
 
@@ -1559,7 +1562,8 @@ class FileEditor:
             )
 
         # 按段落号定位（#584）：按调用前的正文把同一段上的修改合成一条精确 replace，仍按数组顺序执行；
-        # 解析失败（越界、old 不在段里、参数冲突）整批不执行。
+        # continue_on_error=False 时任一解析/定位失败整批不执行；continue_on_error=True 时仅跳过失败段落
+        # 及其同段兄弟修改，其余合法修改继续执行并返回 partial_success。
         work_items: list[tuple[int, Any]] = list(enumerate(edits)) if isinstance(edits, list) else []
         paragraph_written_spans: list[tuple[int, int]] = []  # 段落修改写下的区间（随后续修改平移），用于 updated_paragraphs
         # 尚未执行的段落合成修改（按执行项下标；span / core 随已执行修改平移）。只认 plan_paragraph_edits
@@ -1577,17 +1581,24 @@ class FileEditor:
                     old, strip_stats=not original_has_paragraph_stats_marker
                 ),
                 is_seen=(lambda s, e: _span_within_seen(s, e, active_spans or [])) if exact_only else None,
+                continue_on_error=continue_on_error,
             )
             if paragraph_failures:
                 for item in paragraph_failures:
                     item.setdefault("user_message", edit_error_user_message(item.get("error_type")))
-                raise EditBatchError(
-                    paragraph_failures,
-                    edits_total=len(edits),
-                    file_id=file.id,
-                    title=file.title,
-                    file_type=file.file_type,
-                )
+                if not continue_on_error:
+                    raise EditBatchError(
+                        paragraph_failures,
+                        edits_total=len(edits),
+                        file_id=file.id,
+                        title=file.title,
+                        file_type=file.file_type,
+                    )
+                for item in paragraph_failures:
+                    failed_edits.append(item)
+                    warnings.append(
+                        f"Edit {item.get('index')}: failed and skipped ({item.get('error_type') or 'invalid_edit'})"
+                    )
 
         for i, edit in work_items:
             paragraph_target = paragraph_pending.pop(i, None)
@@ -1868,6 +1879,8 @@ class FileEditor:
                 title=file.title,
                 file_type=file.file_type,
             )
+        if failed_edits:
+            failed_edits.sort(key=lambda item: int(item.get("index", 0)))
 
         if content != old_content and body_guards and file.file_type in BODY_GUARD_FILE_TYPES:
             try:

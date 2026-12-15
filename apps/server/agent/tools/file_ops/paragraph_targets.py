@@ -21,12 +21,25 @@ from .content_range import (
     format_paragraph_stats,
     paragraph_line_spans,
 )
-from .paragraph_layout import INLINE_SPACE, _heading_indent, _is_heading_line
-from .text_matching import fold_double_quotes, locate_exact_or_quote_equivalent
+from .paragraph_layout import INLINE_SPACE, _heading_indent, _is_heading_line, is_sentence_boundary
+from .text_matching import (
+    _edge_punct_class,
+    edge_punct_run,
+    extend_span_over_edge_punct,
+    find_approximate_match,
+    find_fuzzy_spans,
+    fold_double_quotes,
+    locate_exact_or_quote_equivalent,
+)
 
 OLD_NOT_IN_PARAGRAPH_ERROR_TYPE = "old_not_in_paragraph"
+PARAGRAPH_NOT_READ_ERROR_TYPE = "paragraph_not_read"
 _ERROR_TEXT_MAX_CHARS = 2000
 _BARE_LF_RE = re.compile(r"(?<!\r)\n")
+_PARAGRAPH_APPROX_MAX_ERROR_RATE = 0.18
+_PARAGRAPH_APPROX_DELETE_MAX_ERROR_RATE = 0.12
+_PARAGRAPH_APPROX_MIN_LEN = 8
+_PARAGRAPH_APPROX_DELETE_MIN_LEN = 15
 
 _OLD_KEYS = ("old", "old_text", "oldText", "from")
 _INSERT_TEXT_KEYS = ("text", "content", "new", "new_text", "newText", "replacement")
@@ -65,6 +78,8 @@ class _ParaOp:
     anchor: str | None = None
     sub_start: int = 0  # sub：段内命中区间
     sub_end: int = 0
+    match_mode: str = "exact"
+    explicit_exact: bool = False
 
 
 @dataclass
@@ -132,17 +147,32 @@ def _parse_op(raw: dict[str, Any], index: int, clean_write_text: Callable[[str],
             raise _fail(index, op, f"{name} 仅包含段落统计前缀 [Pxx · N字]，没有可写入的正文内容。")
         return cleaned
 
+    match_mode_raw = edit.get("match_mode")
+    explicit_exact = isinstance(match_mode_raw, str) and match_mode_raw.strip().lower() in (
+        "exact",
+        "exact_normalized",
+    )
+
     if op in ("insert_after", "insert_before"):
         text = _first_str(edit, _INSERT_TEXT_KEYS, non_blank=True)
         if text is None:
             raise _fail(index, op, f"{op} 的 text 为空，没有可写入的内容。要另起的新段落写在 text 字段里。")
         anchor = _first_str(edit, ("anchor", *_OLD_KEYS), non_blank=True)
-        return _ParaOp(index, op, number, op, new=_clean(text, "text"), anchor=anchor, occurrence=occurrence)
+        return _ParaOp(
+            index,
+            op,
+            number,
+            op,
+            new=_clean(text, "text"),
+            anchor=anchor,
+            occurrence=occurrence,
+            explicit_exact=explicit_exact,
+        )
 
     old = _first_str(edit, _OLD_KEYS, non_blank=True)
     if op == "delete":
         kind = "sub" if old is not None else "delete"
-        return _ParaOp(index, kind, number, op, old=old, occurrence=occurrence)
+        return _ParaOp(index, kind, number, op, old=old, occurrence=occurrence, explicit_exact=explicit_exact)
     new = _first_str(edit, _REPLACE_NEW_KEYS)
     if new is None:
         raise _fail(
@@ -150,7 +180,9 @@ def _parse_op(raw: dict[str, Any], index: int, clean_write_text: Callable[[str],
         )
     new = _clean(new, "new")
     if old is not None:
-        return _ParaOp(index, "sub", number, op, old=old, new=new, occurrence=occurrence)
+        return _ParaOp(
+            index, "sub", number, op, old=old, new=new, occurrence=occurrence, explicit_exact=explicit_exact
+        )
     if new == "":
         return _ParaOp(index, "delete", number, op)
     if not new.strip():
@@ -168,16 +200,118 @@ def hit_positions(haystack: str, needle: str) -> list[int]:
     return positions
 
 
+def _extend_paragraph_fuzzy_span(
+    paragraph_text: str,
+    start: int,
+    end: int,
+    pattern: str,
+    *,
+    replacement: str | None = None,
+) -> tuple[int, int]:
+    """模糊/近似命中后并入边缘同类标点，与 FileEditor._extend_fuzzy_span 同口径。"""
+    lead_ref = edge_punct_run(pattern, leading=True)
+    trail_ref = edge_punct_run(pattern, leading=False)
+    if replacement:
+        if not lead_ref:
+            lead_ref = edge_punct_run(replacement, leading=True)
+        if not trail_ref:
+            trail_ref = edge_punct_run(replacement, leading=False)
+    return extend_span_over_edge_punct(
+        paragraph_text, start, end, leading_ref=lead_ref, trailing_ref=trail_ref
+    )
+
+
+def _approximate_edges_safe(
+    paragraph_text: str,
+    start: int,
+    end: int,
+    pattern: str,
+    *,
+    require_sentence_boundaries: bool,
+) -> bool:
+    """近似命中起止不能停在半句话中间（与 FileEditor._check_approximate_edges 同边界）。"""
+    stripped = pattern.strip()
+    if not stripped or start >= end:
+        return True
+    if (
+        _edge_punct_class(stripped[-1]) is not None
+        and _edge_punct_class(paragraph_text[end - 1]) is None
+        and end < len(paragraph_text)
+        and paragraph_text[end] not in "\r\n"
+    ) or (require_sentence_boundaries and not is_sentence_boundary(paragraph_text, end)):
+        return False
+    return not (
+        (
+            _edge_punct_class(stripped[0]) is not None
+            and _edge_punct_class(paragraph_text[start]) is None
+            and start > 0
+            and paragraph_text[start - 1] not in "\r\n"
+        )
+        or (require_sentence_boundaries and not is_sentence_boundary(paragraph_text, start))
+    )
+
+
 def _locate_in_paragraph(
-    paragraph_text: str, needle: str, candidates: Callable[[str], list[str]]
-) -> tuple[list[int], int, str]:
-    """段内命中起点、命中长度与命中的写法；找不到时为 ([], 0, "")。"""
-    for candidate in candidates(needle):
+    paragraph_text: str,
+    needle: str,
+    candidates: Callable[[str], list[str]],
+    *,
+    allow_fuzzy: bool = False,
+    is_deletion: bool = False,
+    replacement: str | None = None,
+) -> tuple[list[tuple[int, int]], str, str]:
+    """段内命中区间列表、命中的写法与匹配模式（exact / fuzzy / approximate）；找不到时为 ([], "", "exact")。"""
+    candidate_list = candidates(needle)
+    for candidate in candidate_list:
         located = locate_exact_or_quote_equivalent(paragraph_text, candidate)
         if located is not None:
             _mode, hay, pattern = located
-            return hit_positions(hay, pattern), len(pattern), candidate
-    return [], 0, ""
+            spans = [(pos, pos + len(pattern)) for pos in hit_positions(hay, pattern)]
+            if spans:
+                return spans, candidate, "exact"
+
+    if not allow_fuzzy:
+        return [], "", "exact"
+
+    # 仅在已读单段内做标点模糊与小幅近似兜底（绝不跨段；含换行的跨段 old 不走段内兜底）。
+    for candidate in candidate_list:
+        if "\n" in candidate or "\r" in candidate:
+            continue
+        fuzzy_spans = find_fuzzy_spans(
+            paragraph_text,
+            candidate,
+            ignore_punct_whitespace=True,
+            max_matches=20,
+            keep_line_breaks=True,
+        )
+        if fuzzy_spans:
+            extended = [
+                _extend_paragraph_fuzzy_span(paragraph_text, s, e, candidate, replacement=replacement)
+                for s, e in fuzzy_spans
+            ]
+            return extended, candidate, "fuzzy"
+
+    max_err = _PARAGRAPH_APPROX_DELETE_MAX_ERROR_RATE if is_deletion else _PARAGRAPH_APPROX_MAX_ERROR_RATE
+    min_len = _PARAGRAPH_APPROX_DELETE_MIN_LEN if is_deletion else _PARAGRAPH_APPROX_MIN_LEN
+    for candidate in candidate_list:
+        if "\n" in candidate or "\r" in candidate:
+            continue
+        approx = find_approximate_match(
+            paragraph_text,
+            candidate,
+            max_error_rate=max_err,
+            min_pattern_len=min_len,
+            keep_line_breaks=True,
+        )
+        if approx is not None:
+            s, e, _sim, _matched = approx
+            s, e = _extend_paragraph_fuzzy_span(paragraph_text, s, e, candidate, replacement=replacement)
+            if _approximate_edges_safe(
+                paragraph_text, s, e, candidate, require_sentence_boundaries=is_deletion
+            ):
+                return [(s, e)], candidate, "approximate"
+
+    return [], "", "exact"
 
 
 def _adapt_new_line_breaks(text: str, content: str) -> str:
@@ -188,6 +322,20 @@ def _adapt_new_line_breaks(text: str, content: str) -> str:
     return text
 
 
+def _sibling_failure_item(
+    sib: _ParaOp, number: int, cause: dict[str, Any]
+) -> dict[str, Any]:
+    cause_index = cause.get("index")
+    cause_reason = str(cause.get("error") or "").removeprefix(f"Edit {cause_index}: ")
+    return {
+        "index": sib.index,
+        "op": sib.op,
+        "error_type": cause.get("error_type") or "invalid_edit",
+        "error": f"Edit {sib.index}: 与 edit {cause_index} 改的是同一段（第 {number} 段），一并未执行：{cause_reason}",
+        "paragraph": number,
+    }
+
+
 def plan_paragraph_edits(
     content: str,
     edits: list[Any],
@@ -196,6 +344,7 @@ def plan_paragraph_edits(
     clean_write_text: Callable[[str], tuple[str, bool]] | None,
     old_candidates: Callable[[str], list[str]],
     is_seen: Callable[[int, int], bool] | None,
+    continue_on_error: bool = False,
 ) -> tuple[list[tuple[int, Any]], list[dict[str, Any]], dict[int, dict[str, Any]]]:
     """按调用前的 ``content`` 解析带 ``paragraph`` 的修改。
 
@@ -205,21 +354,25 @@ def plan_paragraph_edits(
 
     ``clean_write_text`` 去掉写入文字里误带的 ``[Pxx · N字]``（文件本身含这种标记时为 None）；
     ``old_candidates`` 给出 old / anchor 依次尝试的写法；``is_seen(start, end)`` 为 None 表示不限制，
-    否则这一段本请求没看过时：不抄原文的整段改写、删段、插段直接拒绝，带 old / anchor 的修改要求它们
-    在全文唯一（与不带 paragraph 时同一条唯一性守卫；段落号可能来自更早的轮次）。
+    否则这一段本请求没看过时：不抄原文的整段改写、删段、插段以 ``paragraph_not_read`` 拒绝，带 old / anchor
+    的修改只允许逐字/引号等价且要求它们在全文唯一（与不带 paragraph 时同一条唯一性守卫；段落号可能来自更早的轮次）。
+    ``continue_on_error=True`` 时仅跳过失败段落（及其同段兄弟修改），其余合法段落与普通修改照常返回执行。
     """
     spans = paragraph_line_spans(content)
     total = len(spans)
     remaining: list[tuple[int, Any]] = []
     failures: list[dict[str, Any]] = []
+    failed_numbers: dict[int, dict[str, Any]] = {}
     ops_by_number: dict[int, list[_ParaOp]] = {}
 
     for index, raw in enumerate(edits):
         if not (isinstance(raw, dict) and raw.get("paragraph") not in (None, "")):
             remaining.append((index, raw))
             continue
+        parsed_number: int | None = None
         try:
             p = _parse_op(raw, index, clean_write_text)
+            parsed_number = p.number
             if p.number < 1 or p.number > total:
                 raise _fail(
                     index,
@@ -232,17 +385,31 @@ def plan_paragraph_edits(
                 )
             start, end = spans[p.number - 1]
             paragraph_text = content[start:end]
+            paragraph_seen = is_seen is None or is_seen(start, end)
             needle = p.old if p.kind == "sub" else p.anchor
             if needle is not None:
-                hits, hit_len, matched = _locate_in_paragraph(paragraph_text, needle, old_candidates)
+                is_sub_deletion = p.kind == "sub" and (p.op == "delete" or p.new == "")
+                hit_spans, matched, match_mode = _locate_in_paragraph(
+                    paragraph_text,
+                    needle,
+                    old_candidates,
+                    allow_fuzzy=paragraph_seen and not p.explicit_exact,
+                    is_deletion=is_sub_deletion,
+                    replacement=p.new if p.kind == "sub" else None,
+                )
                 label = "old" if p.kind == "sub" else "anchor"
-                if not hits:
+                if not hit_spans:
                     shown = paragraph_text[:_ERROR_TEXT_MAX_CHARS]
                     cut = len(paragraph_text) > _ERROR_TEXT_MAX_CHARS
+                    multiline_hint = (
+                        f"{label} 包含换行（跨越多段），而 paragraph 只在单一段内匹配；跨段修改请去掉 paragraph，或拆成逐段修改。"
+                        if ("\n" in needle or "\r" in needle)
+                        else f"{label} 不在第 {p.number} 段里（只在这一段内查找，不跨段猜测）。"
+                    )
                     raise _fail(
                         index,
                         p.op,
-                        f"{label} 不在第 {p.number} 段里（只在这一段内查找，不跨段猜测）。"
+                        f"{multiline_hint}"
                         f"第 {p.number} 段当前原文：「{shown}」{'（已截断）' if cut else ''}。"
                         f"请从这段原文里复制要改的几个字作为 {label}，或去掉 {label} 整段改写。",
                         error_type=OLD_NOT_IN_PARAGRAPH_ERROR_TYPE,
@@ -250,7 +417,7 @@ def plan_paragraph_edits(
                         paragraph_text=shown,
                         paragraph_text_truncated=True if cut else None,
                     )
-                if is_seen is not None and not is_seen(start, end):
+                if not paragraph_seen:
                     file_hits = len(hit_positions(fold_double_quotes(content), fold_double_quotes(matched)))
                     if file_hits > 1:
                         raise _fail(
@@ -264,39 +431,46 @@ def plan_paragraph_edits(
                             paragraph=p.number,
                         )
                 if p.kind == "sub":
-                    if p.occurrence is None and len(hits) > 1:
+                    if p.occurrence is None and len(hit_spans) > 1:
                         raise _fail(
                             index,
                             p.op,
-                            f"old 在第 {p.number} 段里出现 {len(hits)} 处，为避免改错位置已中止。"
+                            f"old 在第 {p.number} 段里出现 {len(hit_spans)} 处，为避免改错位置已中止。"
                             "加上 occurrence=N 指定是这一段里的第几处（1-based），或写更长、在这一段里唯一的 old。",
                             error_type="anchor_ambiguous",
                             paragraph=p.number,
                         )
-                    if (p.occurrence or 1) > len(hits):
+                    if (p.occurrence or 1) > len(hit_spans):
                         raise _fail(
                             index,
                             p.op,
-                            f"occurrence out of range：old 在第 {p.number} 段里只有 {len(hits)} 处（1..{len(hits)}）。",
+                            f"occurrence out of range：old 在第 {p.number} 段里只有 {len(hit_spans)} 处（1..{len(hit_spans)}）。",
                             paragraph=p.number,
                         )
-                    p.sub_start = hits[(p.occurrence or 1) - 1]
-                    p.sub_end = p.sub_start + hit_len
-            elif is_seen is not None and not is_seen(start, end):
+                    p.sub_start, p.sub_end = hit_spans[(p.occurrence or 1) - 1]
+                    p.match_mode = match_mode
+            elif not paragraph_seen:
                 raise _fail(
                     index,
                     p.op,
                     f"本请求还没看过第 {p.number} 段的原文，不能只凭段落号整段改写、删除或在旁边插入。"
                     f'先用 read_files(ids=[...], paragraphs="{p.number}-{p.number}") 读这一段，'
                     "或同时给出这一段里的 old / anchor 原文核对。",
+                    error_type=PARAGRAPH_NOT_READ_ERROR_TYPE,
                     paragraph=p.number,
                 )
         except _Failure as failure:
             failures.append(failure.item)
+            if parsed_number is not None and 1 <= parsed_number <= total:
+                failed_numbers.setdefault(parsed_number, failure.item)
             continue
         ops_by_number.setdefault(p.number, []).append(p)
-    if failures:
+    if failures and not continue_on_error:
         return [], failures, {}
+    if failed_numbers:
+        for number, cause in failed_numbers.items():
+            for sib in ops_by_number.pop(number, ()):
+                failures.append(_sibling_failure_item(sib, number, cause))
 
     delete_only = {
         n
@@ -309,7 +483,11 @@ def plan_paragraph_edits(
             regions.append(_compose_region(content, spans, number, ops_by_number[number], delete_only, quote_style))
         except _Failure as failure:
             failures.append(failure.item)
-    if failures:
+            if continue_on_error:
+                for sib in ops_by_number[number]:
+                    if sib.index != failure.item.get("index"):
+                        failures.append(_sibling_failure_item(sib, number, failure.item))
+    if failures and not continue_on_error:
         return [], failures, {}
 
     # 只有删到文末的连续几段的删除区间会重叠（都从最后保留段的段尾删起）：合并成一处。
@@ -346,7 +524,8 @@ def plan_paragraph_edits(
             "core": (spans[numbers[0] - 1][0], spans[numbers[-1] - 1][1]),
         }
         work_items.append((position, synthesized))
-    return sorted(work_items, key=lambda pair: pair[0]), [], targets
+    failures.sort(key=lambda item: int(item.get("index", 0)))
+    return sorted(work_items, key=lambda pair: pair[0]), failures, targets
 
 
 def _indent_of(line: str) -> str:
@@ -355,7 +534,7 @@ def _indent_of(line: str) -> str:
 
 def _detail(op: _ParaOp, number: int, kind: str, **texts: str) -> dict[str, Any]:
     """改动明细按模型原本的每条修改展开（段内几个字、整段、删段、插段），不是合成的整段替换。"""
-    detail: dict[str, Any] = {"op": kind, "match_mode": "exact"}
+    detail: dict[str, Any] = {"op": kind, "match_mode": op.match_mode}
     if kind.startswith("insert"):
         text = texts["text"]
         detail.update(
@@ -582,6 +761,7 @@ def updated_paragraph_windows(
 
 __all__ = [
     "OLD_NOT_IN_PARAGRAPH_ERROR_TYPE",
+    "PARAGRAPH_NOT_READ_ERROR_TYPE",
     "hit_positions",
     "plan_paragraph_edits",
     "updated_paragraph_windows",
