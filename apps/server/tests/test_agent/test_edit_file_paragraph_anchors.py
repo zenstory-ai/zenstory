@@ -1384,7 +1384,7 @@ async def test_paragraph_partial_success_does_not_trip_tool_failure_breaker(db_s
     mcp_res = await mcp_tools.edit_file(json.loads(raw_args), request_context=req_ctx)
     payload_text = mcp_res["content"][0]["text"]
     payload = json.loads(payload_text)
-    assert payload["status"] == "partial_success"
+    assert payload["status"] == "partial"
     assert payload["mutation_applied"] is True
     breaker.observe("edit_file", raw_args, payload_text, parsed_output=payload)
     assert breaker.total_failures == 0
