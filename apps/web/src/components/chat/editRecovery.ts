@@ -23,6 +23,7 @@ const RECOVERABLE_FAILURE_KINDS: ReadonlySet<ToolFailureKind> = new Set([
   'notFound',
   'notInParagraph',
   'paragraphOutOfRange',
+  'paragraphNotRead',
   'ambiguous',
   'invalidEdit',
 ]);

@@ -18,6 +18,7 @@ SSE 外壳、计费 / 退还、停止 / 插话、残稿补存、文件版本并�
 from __future__ import annotations
 
 import asyncio
+import re
 from collections.abc import AsyncIterator, Sequence
 from typing import Any
 
@@ -548,6 +549,47 @@ def _can_soft_land_after_saved_body(
     )
 
 
+_FILE_BLOCK_STRIP_RE = re.compile(r"<file>[\s\S]*?(?:</file>|$)")
+
+
+def _has_author_prose_outside_files(text: str) -> bool:
+    """结构化协议剥离：判断本轮发出的 TEXT 中在 <file>…</file> 之外是否已有作者可见正文。"""
+    if not text:
+        return False
+    return bool(_FILE_BLOCK_STRIP_RE.sub("", text).strip())
+
+
+def _saved_titles_before_empty_file_rollback(
+    req_ctx: AgentRequestContext,
+    read_guard: RepeatReadGuard,
+    settle_events: Sequence[StreamEvent],
+) -> list[str]:
+    rolled_back_ids = {
+        str(item.get("file_id") or "")
+        for ev in settle_events
+        for item in (ev.data.get("rolled_back_files") or [])
+        if isinstance(item, dict)
+    }
+    unfinished_ids = {
+        str(item.get("file_id") or "")
+        for ev in settle_events
+        for item in (ev.data.get("unfinished_files") or [])
+        if isinstance(item, dict)
+    }
+    excluded_ids = req_ctx.unsaved_chapter_replacement_ids() | rolled_back_ids | unfinished_ids
+    saved_bodies = req_ctx.saved_bodies_this_request()
+    saved_map: dict[str, str] = {}
+    for fid, title in read_guard.files_written.items():
+        if fid not in excluded_ids and title:
+            saved_map[fid] = title
+    for fid, title in saved_bodies.items():
+        if fid not in excluded_ids:
+            resolved = saved_map.get(fid) or title
+            if resolved:
+                saved_map[fid] = resolved
+    return list(saved_map.values())
+
+
 def _saved_content_titles(
     req_ctx: AgentRequestContext,
     read_guard: RepeatReadGuard,
@@ -935,6 +977,19 @@ async def run_loop_agent_streaming(
                         for e in req_ctx.get_pending_empty_files()
                     ]
                     settle_events = [await _empty_file_card(pending, resume, req_ctx, english=english)] if pending else []
+                if settle_events and not _has_author_prose_outside_files(accumulated_text):
+                    prior_saved_titles = _saved_titles_before_empty_file_rollback(
+                        req_ctx, read_guard, settle_events
+                    )
+                    saved_summary = run_support.empty_file_rollback_saved_summary(
+                        language, prior_saved_titles
+                    )
+                    if saved_summary:
+                        accumulated_text += saved_summary
+                        yield StreamEvent(
+                            type=StreamEventType.TEXT,
+                            data={"text": saved_summary},
+                        )
                 for settle_event in settle_events:
                     yield settle_event
                 if settle_events:

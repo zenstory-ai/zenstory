@@ -54,7 +54,7 @@ describe('recoveredEditCallIds', () => {
     expect([...recoveredEditCallIds([notFound('a', 'f1'), success('b', 'f1')])]).toEqual(['a']);
   });
 
-  it.each(['old_not_in_paragraph', 'paragraph_out_of_range'])(
+  it.each(['old_not_in_paragraph', 'paragraph_out_of_range', 'paragraph_not_read'])(
     'marks a %s paragraph-targeting failure repaired by a later successful edit on the same file',
     (errorType) => {
       const failed: ToolCall = {
