@@ -384,18 +384,36 @@ def _failures_key(slot: str) -> str:
     return f"llm:circuit_failures:{slot}"
 
 
+def _cooldown_key_for(provider_name: str, key_slot: str) -> str:
+    return f"llm:key_cooldown:{provider_name}:{key_slot}"
+
+
 def _cooldown_key(provider: ModelProvider) -> str:
-    return f"llm:key_cooldown:{provider.name}:{provider.key_slot}"
+    return _cooldown_key_for(provider.name, provider.key_slot)
+
+
+def cooling_key_slots(provider_name: str, key_slots: list[str]) -> set[str]:
+    """Return the subset of ``key_slots`` currently cooling down for ``provider_name``."""
+    if not key_slots:
+        return set()
+    keys = [_cooldown_key_for(provider_name, slot) for slot in key_slots]
+    states = _with_store(lambda store: store.get_many(keys))
+    return {slot for slot, cooling in zip(key_slots, states, strict=False) if cooling}
 
 
 def _cooled_with_alternative(provider: ModelProvider) -> ModelProvider | None:
-    """The provider on its other key when this key is cooling and the other one is not."""
-    alternative = llm_providers.other_key(provider)
-    if alternative is None:
+    """First non-cooling alternative key when ``provider``'s key is cooling."""
+    alternatives = llm_providers.other_keys(provider)
+    if not alternatives:
         return None
-    keys = [_cooldown_key(provider), _cooldown_key(alternative)]
-    cooling, other_cooling = _with_store(lambda store: store.get_many(keys))
-    return alternative if cooling and not other_cooling else None
+    keys = [_cooldown_key(provider), *(_cooldown_key(alt) for alt in alternatives)]
+    states = _with_store(lambda store: store.get_many(keys))
+    if not states[0]:
+        return None
+    for alt, alt_cooling in zip(alternatives, states[1:], strict=False):
+        if not alt_cooling:
+            return alt
+    return None
 
 
 def _apply_key_cooldowns(providers: list[ModelProvider]) -> list[ModelProvider]:
@@ -403,16 +421,18 @@ def _apply_key_cooldowns(providers: list[ModelProvider]) -> list[ModelProvider]:
 
 
 def _cool_key(provider: ModelProvider, exc: BaseException) -> bool:
-    """Cool ``provider``'s key for a key-scoped failure; False when the other key can't take over."""
+    """Cool ``provider``'s key for a key-scoped failure; False when no other active key can take over."""
     if _status_code_of(exc) not in _KEY_SCOPED_FAILURE_STATUSES:
         return False
-    alternative = llm_providers.other_key(provider)
-    if alternative is None:
+    alternatives = llm_providers.other_keys(provider)
+    if not alternatives:
         return False
+
+    alt_keys = [_cooldown_key(alt) for alt in alternatives]
 
     def write(store: Any) -> bool:
         store.set(_cooldown_key(provider), "1", LLM_KEY_COOLDOWN_S)
-        return not store.get_many([_cooldown_key(alternative)])[0]
+        return any(not cooling for cooling in store.get_many(alt_keys))
 
     taken_over = _with_store(write)
     log_with_context(

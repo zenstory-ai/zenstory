@@ -275,6 +275,52 @@ export interface StageLatencyResponse {
   daily: StageLatencyDailyRow[];
 }
 
+export interface QuotaWindowSnapshot {
+  window: "5h" | "weekly";
+  status: number | null;
+  used_percent: number | null;
+  remaining_percent: number | null;
+  starts_at: string | null;
+  resets_at: string | null;
+  remains_seconds: number | null;
+  elapsed_percent: number | null;
+  projected_used_percent: number | null;
+}
+
+export interface BalanceSnapshot {
+  currency: string;
+  total_balance: string;
+  granted_balance: string | null;
+  topped_up_balance: string | null;
+}
+
+export interface UpstreamQuotaAccount {
+  provider: "minimax" | "deepseek";
+  role: "primary" | "backup" | "standby";
+  key_slot: string;
+  env_name: string;
+  weight: number | null;
+  weight_percent: number | null;
+  active: boolean;
+  cooling_down: boolean;
+  kind: "windowed_plan" | "prepaid_balance" | "shared_account" | "unsupported";
+  status: "ok" | "error" | "shared" | "unsupported";
+  shared_with_provider: string | null;
+  shared_with_slot: string | null;
+  windows: QuotaWindowSnapshot[];
+  balances: BalanceSnapshot[];
+  is_available: boolean | null;
+  error: string | null;
+}
+
+export interface UpstreamQuotasResponse {
+  fetched_at: string;
+  timezone: string;
+  primary_provider: string;
+  backup_provider: string | null;
+  accounts: UpstreamQuotaAccount[];
+}
+
 // ==================== 审计日志响应类型 ====================
 
 /** Paginated response for audit log listings. */

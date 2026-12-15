@@ -40,6 +40,13 @@ describe("admin usage API", () => {
     await adminApi.getUserDailyUsage("u2");
     expect(api.get).toHaveBeenLastCalledWith("/api/admin/usage/users/u2/daily?days=7");
   });
+
+  it("requests live upstream provider quotas with optional refresh", async () => {
+    await adminApi.getUpstreamQuotas();
+    expect(api.get).toHaveBeenCalledWith("/api/admin/usage/upstream-quotas");
+    await adminApi.getUpstreamQuotas({ refresh: true });
+    expect(api.get).toHaveBeenLastCalledWith("/api/admin/usage/upstream-quotas?refresh=true");
+  });
 });
 
 describe("formatCny", () => {

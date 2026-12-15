@@ -21,6 +21,10 @@ from services.usage.admin_stage_latency_service import (
     STAGE_LATENCY_DAYS,
     get_stage_latency_metrics,
 )
+from services.usage.admin_upstream_quota_service import (
+    UPSTREAM_QUOTA_CACHE_TTL_SECONDS,
+    get_upstream_quotas,
+)
 from services.usage.admin_usage_service import (
     get_model_metrics,
     get_usage_summary,
@@ -218,6 +222,65 @@ class StageLatencyResponse(BaseModel):
     desktop_vs_mobile: DeviceStageLatencySplit
     ai_draft_survival: AiDraftSurvivalMetrics
     daily: list[StageLatencyDailyRow]
+
+
+class QuotaWindowSnapshot(BaseModel):
+    window: Literal["5h", "weekly"]
+    status: int | None = None
+    used_percent: int | None = None
+    remaining_percent: int | None = None
+    starts_at: datetime | None = None
+    resets_at: datetime | None = None
+    remains_seconds: int | None = None
+    elapsed_percent: float | None = None
+    projected_used_percent: float | None = None
+
+
+class BalanceSnapshot(BaseModel):
+    currency: str
+    total_balance: str
+    granted_balance: str | None = None
+    topped_up_balance: str | None = None
+
+
+class UpstreamQuotaAccount(BaseModel):
+    provider: Literal["minimax", "deepseek"]
+    role: Literal["primary", "backup", "standby"]
+    key_slot: str
+    env_name: str
+    weight: int | None = None
+    weight_percent: float | None = None
+    active: bool
+    cooling_down: bool = False
+    kind: Literal["windowed_plan", "prepaid_balance", "shared_account", "unsupported"]
+    status: Literal["ok", "error", "shared", "unsupported"]
+    shared_with_provider: str | None = None
+    shared_with_slot: str | None = None
+    windows: list[QuotaWindowSnapshot] = []
+    balances: list[BalanceSnapshot] = []
+    is_available: bool | None = None
+    error: str | None = None
+
+
+class UpstreamQuotasResponse(BaseModel):
+    fetched_at: datetime
+    timezone: str
+    primary_provider: str
+    backup_provider: str | None
+    accounts: list[UpstreamQuotaAccount]
+
+
+@router.get("/upstream-quotas", response_model=UpstreamQuotasResponse)
+def usage_upstream_quotas(
+    refresh: bool = Query(default=False),
+    _current_user: User = Depends(get_current_superuser),
+):
+    return cached_admin_analytics(
+        "usage:upstream_quotas",
+        get_upstream_quotas,
+        ttl_seconds=UPSTREAM_QUOTA_CACHE_TTL_SECONDS,
+        refresh=refresh,
+    )
 
 
 @router.get("/summary", response_model=UsageSummaryResponse)

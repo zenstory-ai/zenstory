@@ -676,6 +676,45 @@
         "reliability": "待正文重试指本轮出现 file_body_pending 前置守卫拒绝的轮次占比；主动停止与断线分开统计，便于区分作者不满意与移动端切后台断连。",
         "draftSurvival": "24h AI 初稿留存率：统计窗口内由 AI 创建且满 24 小时观察期的 draft / script 章节中，未被删除且未被回滚清空的比例；共创率为保留稿中后续有作者手动编辑版本的比例。"
       }
+    },
+    "upstreamQuotas": {
+      "title": "上游凭证实时额度",
+      "updatedAt": "更新于 {{time}}（北京时间）",
+      "loadError": "上游额度加载失败",
+      "empty": "未配置上游凭证",
+      "weightShare": "权重 {{percent}}%",
+      "usedRemaining": "已用 {{used}}% · 剩余 {{remaining}}%",
+      "resetsAt": "重置时间 {{time}}（北京）",
+      "resetsWithRemains": "{{remains}}后重置 · {{time}}（北京）",
+      "remainsDaysHours": "{{days}}天{{hours}}小时",
+      "remainsHoursMinutes": "{{hours}}小时{{minutes}}分",
+      "remainsMinutes": "{{minutes}}分钟",
+      "projectedWeekly": "预计满周 ~{{value}}%",
+      "balance": "账户余额",
+      "toppedUp": "充值 {{amount}} {{currency}}",
+      "granted": "赠送 {{amount}} {{currency}}",
+      "noBalanceInfo": "暂无余额信息",
+      "balanceUnavailable": "账户当前不可用（余额不足或受限）",
+      "sharedNote": "与 {{provider}}（{{slot}}）共用凭证及 M Plan 套餐额度",
+      "unsupportedNote": "当前自定义网关不支持自动查询余额",
+      "fetchError": "上游额度查询失败",
+      "windows": {
+        "weekly": "周额度（7 天）",
+        "5h": "5 小时窗口"
+      },
+      "roles": {
+        "primary": "主通道",
+        "backup": "备用通道",
+        "standby": "未启用"
+      },
+      "status": {
+        "active": "运行中",
+        "drained": "已摘流",
+        "coolingDown": "冷却中",
+        "shared": "共用凭证",
+        "unsupported": "不支持查询",
+        "error": "查询失败"
+      }
     }
   },
   "userDetail": {

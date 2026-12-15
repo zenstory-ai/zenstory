@@ -25,7 +25,11 @@ vi.mock("react-i18next", () => ({
         if ("finished" in options) return `${String(options.success)} / ${String(options.finished)}`;
         if ("rate" in options && "slow" in options) return `${key}:${String(options.rate)}(${String(options.slow)}/${String(options.samples)})`;
         if ("survived" in options && "eligible" in options) return `${key}:${String(options.survived)}/${String(options.eligible)}|${String(options.coEditRate)}`;
-        if ("value" in options) return `${String(options.value)} tok/s`;
+        if ("used" in options && "remaining" in options) return `${key}:${String(options.used)}/${String(options.remaining)}`;
+        if ("percent" in options) return `${key}:${String(options.percent)}`;
+        if ("provider" in options && "slot" in options) return `${key}:${String(options.provider)}/${String(options.slot)}`;
+        if ("amount" in options && "currency" in options) return `${key}:${String(options.amount)} ${String(options.currency)}`;
+        if ("value" in options) return key === "usage.models.tokensPerSecond" ? `${String(options.value)} tok/s` : `${key}:${String(options.value)}`;
       }
       return key;
     },
@@ -40,6 +44,7 @@ vi.mock("../../../lib/adminApi", () => ({
     getUserDailyUsage: vi.fn(),
     getUsageByModel: vi.fn(),
     getUsageStageLatency: vi.fn(),
+    getUpstreamQuotas: vi.fn(),
   },
 }));
 vi.mock("../../../components/ui/Modal", () => ({
@@ -216,6 +221,111 @@ const stageLatencyFor = (days: number) => ({
   ],
 });
 
+const upstreamQuotasFixture = {
+  fetched_at: "2026-12-15T06:30:00+00:00",
+  timezone: "Asia/Shanghai",
+  primary_provider: "minimax",
+  backup_provider: "deepseek",
+  accounts: [
+    {
+      provider: "minimax" as const,
+      role: "primary" as const,
+      key_slot: "primary",
+      env_name: "MINIMAX_API_KEY",
+      weight: 50,
+      weight_percent: 50,
+      active: true,
+      cooling_down: false,
+      kind: "windowed_plan" as const,
+      status: "ok" as const,
+      shared_with_provider: null,
+      shared_with_slot: null,
+      windows: [
+        {
+          window: "weekly" as const,
+          status: 1,
+          used_percent: 30,
+          remaining_percent: 70,
+          starts_at: "2026-12-11T04:52:00+00:00",
+          resets_at: "2026-12-18T04:52:00+00:00",
+          remains_seconds: 253370,
+          elapsed_percent: 58.1,
+          projected_used_percent: 51.6,
+        },
+        {
+          window: "5h" as const,
+          status: 1,
+          used_percent: 9,
+          remaining_percent: 91,
+          starts_at: "2026-12-15T05:30:00+00:00",
+          resets_at: "2026-12-15T10:30:00+00:00",
+          remains_seconds: 14424,
+          elapsed_percent: 19.9,
+          projected_used_percent: null,
+        },
+      ],
+      balances: [],
+      is_available: null,
+      error: null,
+    },
+    {
+      provider: "minimax" as const,
+      role: "primary" as const,
+      key_slot: "key_3",
+      env_name: "MINIMAX_API_KEY_3",
+      weight: 50,
+      weight_percent: 50,
+      active: true,
+      cooling_down: true,
+      kind: "windowed_plan" as const,
+      status: "ok" as const,
+      shared_with_provider: null,
+      shared_with_slot: null,
+      windows: [
+        {
+          window: "weekly" as const,
+          status: 1,
+          used_percent: 82,
+          remaining_percent: 18,
+          starts_at: "2026-12-11T04:47:00+00:00",
+          resets_at: "2026-12-18T04:47:00+00:00",
+          remains_seconds: 253091,
+          elapsed_percent: 58.2,
+          projected_used_percent: 140.9,
+        },
+      ],
+      balances: [],
+      is_available: null,
+      error: null,
+    },
+    {
+      provider: "deepseek" as const,
+      role: "backup" as const,
+      key_slot: "primary",
+      env_name: "DEEPSEEK_API_KEY",
+      weight: null,
+      weight_percent: null,
+      active: true,
+      cooling_down: false,
+      kind: "prepaid_balance" as const,
+      status: "ok" as const,
+      shared_with_provider: null,
+      shared_with_slot: null,
+      windows: [],
+      balances: [
+        {
+          currency: "CNY",
+          total_balance: "128.50",
+          granted_balance: "0.00",
+          topped_up_balance: "128.50",
+        },
+      ],
+      is_available: true,
+      error: null,
+    },
+  ],
+};
+
 function LocationProbe() {
   const location = useLocation();
   return <div data-testid="location">{location.search}</div>;
@@ -245,6 +355,7 @@ describe("UsageCostPage", () => {
       }
       if (name === "models") return { data: modelsFor(rest[1]), isLoading: false, isFetching: false, isError: false, refetch };
       if (name === "stage-latency") return { data: stageLatencyFor(Number(rest[0])), isLoading: false, isFetching: false, isError: false, refetch };
+      if (name === "upstream-quotas") return { data: upstreamQuotasFixture, isLoading: false, isFetching: false, isError: false, refetch };
       return { data: detail(Number(rest[1])), isLoading: false, isError: false, refetch };
     });
   });
@@ -368,6 +479,7 @@ describe("UsageCostPage", () => {
     queryMock.mockImplementation((options: QueryOptions) => {
       const name = options.queryKey[2];
       if (name === "summary") return { data: undefined, isLoading: false, isFetching: false, isError: true, refetch };
+      if (name === "upstream-quotas") return { data: { ...upstreamQuotasFixture, accounts: [] }, isLoading: false, isFetching: false, isError: false, refetch };
       if (name === "models") return { data: { ...modelsFor(""), items: [], totals: modelMetrics({ attempts: 0, success_rate: null }) }, isLoading: false, isFetching: false, isError: false, refetch };
       if (name === "stage-latency") {
         return {
@@ -418,14 +530,28 @@ describe("UsageCostPage", () => {
   it("wires query functions to the admin API", async () => {
     renderPage("/admin/usage?user=user-1");
     const calls = queryMock.mock.calls.map(([options]) => options as QueryOptions);
-    for (const options of calls.slice(-5)) {
+    for (const options of calls.slice(-6)) {
       await options.queryFn();
     }
+    expect(adminApi.getUpstreamQuotas).toHaveBeenCalledWith();
     expect(adminApi.getUsageByModel).toHaveBeenCalledWith("today", undefined);
     expect(adminApi.getUsageStageLatency).toHaveBeenCalledWith(7);
     expect(adminApi.getUsageSummary).toHaveBeenCalledWith("today");
     expect(adminApi.getUsageByUser).toHaveBeenCalledWith({ window: "today", sort: "cost", search: undefined, page: 1, page_size: 20 });
     expect(adminApi.getUserDailyUsage).toHaveBeenCalledWith("user-1", 7);
+  });
+
+  it("renders live upstream provider quota cards for MiniMax N-key pool and DeepSeek balance", () => {
+    renderPage();
+    expect(screen.getByText("usage.upstreamQuotas.title")).toBeInTheDocument();
+    expect(screen.getByText("MiniMax · primary")).toBeInTheDocument();
+    expect(screen.getByText("MiniMax · key_3")).toBeInTheDocument();
+    expect(screen.getByText("DeepSeek · primary")).toBeInTheDocument();
+    expect(screen.getByText("usage.upstreamQuotas.usedRemaining:30/70")).toBeInTheDocument();
+    expect(screen.getByText("usage.upstreamQuotas.usedRemaining:9/91")).toBeInTheDocument();
+    expect(screen.getByText("usage.upstreamQuotas.projectedWeekly:51.6")).toBeInTheDocument();
+    expect(screen.getByText("usage.upstreamQuotas.status.coolingDown")).toBeInTheDocument();
+    expect(screen.getByText("128.50 CNY")).toBeInTheDocument();
   });
 
   it("exposes keyboard-focusable scroll regions on usage tables", () => {

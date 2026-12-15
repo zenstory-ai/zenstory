@@ -676,6 +676,45 @@
         "reliability": "El reintento de cuerpo pendiente cuenta rondas con al menos un rechazo de la guarda file_body_pending. La detención del usuario se separa de la desconexión del cliente (p. ej., pasar a segundo plano en móvil).",
         "draftSurvival": "Supervivencia de borradores IA en 24h: proporción de capítulos de manuscrito/guion creados por la IA con al menos 24 horas en la ventana que siguen sin eliminarse ni revertirse; la tasa de coedición es la proporción refinada por una edición posterior del autor."
       }
+    },
+    "upstreamQuotas": {
+      "title": "Cuotas de proveedores en vivo",
+      "updatedAt": "Actualizado {{time}} (Pekín)",
+      "loadError": "Error al cargar cuotas de proveedores",
+      "empty": "No hay credenciales configuradas",
+      "weightShare": "Peso {{percent}}%",
+      "usedRemaining": "Usado {{used}}% · {{remaining}}% restante",
+      "resetsAt": "Reinicia {{time}} (BJ)",
+      "resetsWithRemains": "Reinicia en {{remains}} · {{time}} (BJ)",
+      "remainsDaysHours": "{{days}}d {{hours}}h",
+      "remainsHoursMinutes": "{{hours}}h {{minutes}}m",
+      "remainsMinutes": "{{minutes}}m",
+      "projectedWeekly": "Proyección 7d ~{{value}}%",
+      "balance": "Saldo",
+      "toppedUp": "Recargado {{amount}} {{currency}}",
+      "granted": "Otorgado {{amount}} {{currency}}",
+      "noBalanceInfo": "Sin datos de saldo",
+      "balanceUnavailable": "Cuenta no disponible (saldo insuficiente o restringida)",
+      "sharedNote": "Comparte credencial y cuota M Plan con {{provider}} ({{slot}})",
+      "unsupportedNote": "La pasarela personalizada no admite consulta de saldo",
+      "fetchError": "Error al consultar cuota",
+      "windows": {
+        "weekly": "Cuota semanal (7d)",
+        "5h": "Ventana de 5 h"
+      },
+      "roles": {
+        "primary": "Principal",
+        "backup": "Respaldo",
+        "standby": "En espera"
+      },
+      "status": {
+        "active": "Activo",
+        "drained": "Drenado",
+        "coolingDown": "En enfriamiento",
+        "shared": "Compartido",
+        "unsupported": "No compatible",
+        "error": "Error"
+      }
     }
   },
   "userDetail": {

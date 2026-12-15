@@ -9,12 +9,18 @@ configuration:
 - ``LLM_PRIMARY_PROVIDER`` (default ``deepseek``) / ``LLM_PRIMARY_MODEL``
 - ``LLM_BACKUP_PROVIDER`` (unset: no backup) / ``LLM_BACKUP_MODEL``
 - credentials per provider: ``DEEPSEEK_API_KEY`` / ``DEEPSEEK_BASE_URL``,
-  ``MINIMAX_API_KEY`` / ``MINIMAX_BASE_URL``. MiniMax may additionally set
-  ``MINIMAX_SECONDARY_API_KEY`` and
-  ``MINIMAX_SECONDARY_KEY_WEIGHT_PERCENT`` (default 20). An active session stays pinned
-  to one key via a Redis idle sliding TTL (``LLM_KEY_ROUTING_WINDOW_S``, default 1800 s),
-  re-drawing after going idle past the window; a run locks its chosen slot in memory for
-  its whole length, and ``weight=0`` switches back to primary immediately.
+  ``MINIMAX_API_KEY`` / ``MINIMAX_BASE_URL``. MiniMax supports an N-key pool:
+  ``MINIMAX_API_KEY`` (slot ``primary``, always required), optional
+  ``MINIMAX_SECONDARY_API_KEY`` (alias ``MINIMAX_API_KEY_2``, slot ``secondary``),
+  and any additional numbered ``MINIMAX_API_KEY_3``, ``MINIMAX_API_KEY_4``, ...
+  (slots ``key_3``, ``key_4``, ...). In legacy 2-key mode (no ``MINIMAX_API_KEY_3+``
+  and no ``MINIMAX_KEY_WEIGHT_*``), ``MINIMAX_SECONDARY_KEY_WEIGHT_PERCENT`` (default 20)
+  controls the split; in N-key or explicit-weight mode, ``MINIMAX_KEY_WEIGHT_<n>``
+  controls each slot's weight (default 100 for equal sharing; ``0`` drains that slot).
+  An active session stays pinned to one active slot via a Redis idle sliding TTL
+  (``LLM_KEY_ROUTING_WINDOW_S``, default 1800 s), re-drawing after going idle past the
+  window or if its pinned slot is drained/removed; a run locks its chosen slot in memory
+  for its whole length.
 - ``MINIMAX_REASONING_EFFORT`` (default ``high``): MiniMax defaults to ``max``
   when the request names no effort.
 - stream / read timeouts:
@@ -38,6 +44,7 @@ import hashlib
 import hmac
 import math
 import os
+import re
 import threading
 import time
 import uuid
@@ -63,8 +70,8 @@ _VALID_API_SURFACES = frozenset({API_SURFACE_CHAT_COMPLETIONS, API_SURFACE_RESPO
 _PROMPT_CACHE_KEY_PREFIX = "zs:"
 _PROMPT_CACHE_KEY_MAX_LEN = 64
 _MINIMAX_SECONDARY_DEFAULT_WEIGHT_PERCENT = 20
-# Coprime with 100: a full context-free cycle visits each percentage bucket once.
-_MINIMAX_ROTATION_STEP = 37
+_MINIMAX_EXTRA_KEY_ENV_RE = re.compile(r"^MINIMAX_API_KEY_([3-9]|[1-9][0-9]+)$")
+_MINIMAX_DEFAULT_SLOT_WEIGHT = 100
 # How many running agent runs remember their credential route (one process serves a whole run).
 _KEY_ROUTE_MEMORY_RUNS = 4096
 
@@ -272,8 +279,20 @@ def _kind(name: str, env_name: str) -> ProviderKind:
     return kind
 
 
+@dataclass(frozen=True)
+class KeyPoolEntry:
+    """One credential slot in a multi-key provider pool."""
+
+    slot: str
+    api_key: str
+    weight: int
+    env_name: str
+    index: int
+
+
 _minimax_rotation_lock = threading.Lock()
-_minimax_rotation_index = 0
+_minimax_rotation_signature: tuple[tuple[str, int], ...] = ()
+_minimax_rotation_currents: dict[str, int] = {}
 
 
 def _minimax_secondary_weight_percent() -> int:
@@ -287,32 +306,146 @@ def _minimax_secondary_weight_percent() -> int:
     return value if 0 <= value <= 100 else _MINIMAX_SECONDARY_DEFAULT_WEIGHT_PERCENT
 
 
-def _next_minimax_bucket() -> int:
-    global _minimax_rotation_index
+def _parse_nonneg_int_env(env_name: str) -> int | None:
+    raw = os.getenv(env_name)
+    if raw is None or not raw.strip():
+        return None
+    try:
+        value = int(raw.strip())
+    except ValueError:
+        return None
+    return value if value >= 0 else None
+
+
+def minimax_key_pool() -> list[KeyPoolEntry]:
+    """Return configured MiniMax credential slots in deterministic index order.
+
+    Backwards-compatible with the 2-key contract:
+    - Slot 1 (``primary``): ``MINIMAX_API_KEY`` (required for any pool entry).
+    - Slot 2 (``secondary``): ``MINIMAX_SECONDARY_API_KEY`` (fallback alias ``MINIMAX_API_KEY_2``).
+    - Slots 3..N (``key_3``, ``key_4``, ...): ``MINIMAX_API_KEY_3``, ``MINIMAX_API_KEY_4``, ...
+
+    Weight rules:
+    - Legacy 2-slot mode (no slot >= 3 and no ``MINIMAX_KEY_WEIGHT_*`` set):
+      ``MINIMAX_SECONDARY_KEY_WEIGHT_PERCENT`` (default 20, 0..100) splits 100 across primary/secondary.
+    - N-slot or explicit-weight mode: ``MINIMAX_KEY_WEIGHT_<n>`` (``>= 0``) configures slot ``n``
+      (default 100 for equal sharing across active slots; ``0`` drains that slot). In N-slot mode,
+      if ``MINIMAX_KEY_WEIGHT_2`` is unset and legacy ``MINIMAX_SECONDARY_KEY_WEIGHT_PERCENT=0``,
+      slot 2 stays drained (weight 0).
+    """
+    primary_key = (os.getenv(MINIMAX.api_key_env) or "").strip()
+    if not primary_key:
+        return []
+
+    discovered: list[tuple[int, str, str, str]] = [(1, KEY_SLOT_PRIMARY, primary_key, MINIMAX.api_key_env)]
+
+    secondary_key = (os.getenv("MINIMAX_SECONDARY_API_KEY") or "").strip()
+    secondary_env = "MINIMAX_SECONDARY_API_KEY"
+    if not secondary_key:
+        alias_key = (os.getenv("MINIMAX_API_KEY_2") or "").strip()
+        if alias_key:
+            secondary_key = alias_key
+            secondary_env = "MINIMAX_API_KEY_2"
+    if secondary_key:
+        discovered.append((2, KEY_SLOT_SECONDARY, secondary_key, secondary_env))
+
+    extras: list[tuple[int, str, str]] = []
+    for env_name, raw_val in os.environ.items():
+        match = _MINIMAX_EXTRA_KEY_ENV_RE.match(env_name)
+        if not match:
+            continue
+        val = (raw_val or "").strip()
+        if not val:
+            continue
+        idx = int(match.group(1))
+        extras.append((idx, val, env_name))
+    extras.sort(key=lambda item: item[0])
+    for idx, val, env_name in extras:
+        discovered.append((idx, f"key_{idx}", val, env_name))
+
+    has_extra_slots = bool(extras)
+    explicit_weights = {
+        idx: _parse_nonneg_int_env(f"MINIMAX_KEY_WEIGHT_{idx}")
+        for idx, _, _, _ in discovered
+    }
+    has_explicit_weights = any(w is not None for w in explicit_weights.values())
+
+    if not has_extra_slots and not has_explicit_weights:
+        if len(discovered) == 1:
+            idx, slot, key, env_name = discovered[0]
+            return [KeyPoolEntry(slot=slot, api_key=key, weight=100, env_name=env_name, index=idx)]
+        secondary_weight = _minimax_secondary_weight_percent()
+        primary_weight = 100 - secondary_weight
+        p_idx, p_slot, p_key, p_env = discovered[0]
+        s_idx, s_slot, s_key, s_env = discovered[1]
+        return [
+            KeyPoolEntry(slot=p_slot, api_key=p_key, weight=primary_weight, env_name=p_env, index=p_idx),
+            KeyPoolEntry(slot=s_slot, api_key=s_key, weight=secondary_weight, env_name=s_env, index=s_idx),
+        ]
+
+    legacy_sec_zero = (os.getenv("MINIMAX_SECONDARY_KEY_WEIGHT_PERCENT") or "").strip() == "0"
+    pool: list[KeyPoolEntry] = []
+    for idx, slot, key, env_name in discovered:
+        weight = explicit_weights[idx]
+        if weight is None:
+            weight = 0 if idx == 2 and legacy_sec_zero else _MINIMAX_DEFAULT_SLOT_WEIGHT
+        pool.append(KeyPoolEntry(slot=slot, api_key=key, weight=weight, env_name=env_name, index=idx))
+    return pool
+
+
+def _active_minimax_entries(pool: list[KeyPoolEntry]) -> list[KeyPoolEntry]:
+    return [entry for entry in pool if entry.weight > 0]
+
+
+def _next_minimax_rotated_slot(active: list[KeyPoolEntry]) -> str:
+    """Smooth weighted round-robin (Nginx algorithm) across active MiniMax slots."""
+    global _minimax_rotation_signature
+    weights = [entry.weight for entry in active]
+    divisor = math.gcd(*weights)
+    normalized = tuple((entry.slot, entry.weight // divisor) for entry in active)
+    total = sum(w for _, w in normalized)
     with _minimax_rotation_lock:
-        bucket = (_minimax_rotation_index * _MINIMAX_ROTATION_STEP) % 100
-        _minimax_rotation_index = (_minimax_rotation_index + 1) % 100
-    return bucket
+        if _minimax_rotation_signature != normalized:
+            _minimax_rotation_signature = normalized
+            _minimax_rotation_currents.clear()
+            for slot, _ in normalized:
+                _minimax_rotation_currents[slot] = 0
+        best_slot = normalized[0][0]
+        best_current = None
+        for slot, weight in normalized:
+            cur = _minimax_rotation_currents[slot] + weight
+            _minimax_rotation_currents[slot] = cur
+            if best_current is None or cur > best_current:
+                best_current = cur
+                best_slot = slot
+        _minimax_rotation_currents[best_slot] -= total
+    return best_slot
 
 
-def _hmac_slot(primary_key: str, seed: str, weight: int) -> str:
+def _hmac_slot(primary_key: str, seed: str, active: list[KeyPoolEntry]) -> str:
     # Keyed with primary_key: a session id may come from the client, which must not choose its bucket.
+    total_weight = sum(entry.weight for entry in active)
     digest = hmac.new(primary_key.encode("utf-8"), seed.encode("utf-8"), hashlib.sha256).digest()
-    bucket = int.from_bytes(digest[:8], "big") % 100
-    return KEY_SLOT_SECONDARY if bucket < weight else KEY_SLOT_PRIMARY
+    bucket = int.from_bytes(digest[:8], "big") % total_weight
+    cursor = 0
+    for entry in active:
+        cursor += entry.weight
+        if bucket < cursor:
+            return entry.slot
+    return active[-1].slot
 
 
 def _key_route_redis_key(session_key: str) -> str:
     return f"{_KEY_ROUTE_REDIS_PREFIX}{session_key}"
 
 
-def _decode_slot(raw: Any) -> str | None:
+def _decode_slot(raw: Any, valid_slots: set[str]) -> str | None:
     if isinstance(raw, bytes):
         try:
             raw = raw.decode("utf-8")
         except UnicodeDecodeError:
             return None
-    return raw if raw in (KEY_SLOT_PRIMARY, KEY_SLOT_SECONDARY) else None
+    return raw if isinstance(raw, str) and raw in valid_slots else None
 
 
 _key_route_redis_down_until = 0.0
@@ -322,20 +455,21 @@ def _sticky_session_slot(
     session_key: str,
     *,
     primary_key: str,
-    weight: int,
+    active: list[KeyPoolEntry],
     run_id: str | None,
 ) -> str:
     """Resolve a session's sticky key slot using Redis idle sliding TTL, failing open to HMAC.
 
-    - Hit in Redis -> refresh sliding TTL (``EXPIRE``) and return the stored slot.
-    - Miss (new session or idle past ``LLM_KEY_ROUTING_WINDOW_S``) -> draw via HMAC on
-      ``f"{session_key}:{run_id or nonce}"`` vs ``weight`` and write atomically with
-      ``SET key slot NX EX ttl``. If a concurrent caller wins the NX race, ``GET`` and
-      return the winner's slot.
+    - Hit in Redis for an active slot -> refresh sliding TTL (``EXPIRE``) and return the stored slot.
+    - Miss (new session, idle past ``LLM_KEY_ROUTING_WINDOW_S``, or pinned slot drained/removed) ->
+      draw via weighted HMAC on ``f"{session_key}:{run_id or nonce}"`` and write atomically with
+      ``SET key slot NX EX ttl`` (or overwrite directly when replacing a drained slot). If a
+      concurrent caller wins the NX race with an active slot, return the winner's slot.
     - Redis unconfigured or unavailable -> fail open (with 30s error cooldown) to
       deterministic HMAC on ``session_key``.
     """
     global _key_route_redis_down_until
+    valid_slots = {entry.slot for entry in active}
     if os.getenv("REDIS_URL") and time.monotonic() >= _key_route_redis_down_until:
         from services.infra.redis_client import get_redis_client
 
@@ -343,15 +477,20 @@ def _sticky_session_slot(
         ttl = max(_KEY_ROUTE_REDIS_MIN_TTL_S, int(LLM_KEY_ROUTING_WINDOW_S))
         try:
             client = get_redis_client()
-            existing = _decode_slot(client.get(key))
+            raw_existing = client.get(key)
+            existing = _decode_slot(raw_existing, valid_slots)
             if existing is not None:
                 client.expire(key, ttl)
                 return existing
             draw_seed = f"{session_key}:{run_id or uuid.uuid4().hex}"
-            candidate = _hmac_slot(primary_key, draw_seed, weight)
+            candidate = _hmac_slot(primary_key, draw_seed, active)
+            if raw_existing is not None:
+                # Previous pinned slot is no longer active (e.g. drained to weight=0); replace it.
+                client.set(key, candidate, ex=ttl)
+                return candidate
             if client.set(key, candidate, nx=True, ex=ttl):
                 return candidate
-            winner = _decode_slot(client.get(key))
+            winner = _decode_slot(client.get(key), valid_slots)
             return winner if winner is not None else candidate
         except Exception as exc:  # noqa: BLE001 - fail open to deterministic session hash
             _key_route_redis_down_until = time.monotonic() + _KEY_ROUTE_REDIS_RETRY_AFTER_S
@@ -361,7 +500,7 @@ def _sticky_session_slot(
                 "LLM key routing state: Redis unavailable, falling back to deterministic session hash",
                 error_type=type(exc).__name__,
             )
-    return _hmac_slot(primary_key, session_key, weight)
+    return _hmac_slot(primary_key, session_key, active)
 
 
 def _minimax_key(
@@ -370,63 +509,79 @@ def _minimax_key(
     rotate_if_unkeyed: bool,
     run_id: str | None = None,
 ) -> tuple[str, str]:
-    primary_key = os.getenv(MINIMAX.api_key_env) or ""
-    secondary_key = os.getenv("MINIMAX_SECONDARY_API_KEY") or ""
-    weight = _minimax_secondary_weight_percent()
-    # Guard #1: instant switchback when primary/secondary key is absent or weight == 0,
+    pool = minimax_key_pool()
+    if not pool:
+        return "", KEY_SLOT_PRIMARY
+    primary_entry = pool[0]
+    active = _active_minimax_entries(pool)
+    # Guard #1: instant switchback when only one slot is active (or all weights are 0),
     # before consulting in-memory run routes or Redis sticky keys.
-    if not primary_key or not secondary_key or weight == 0:
-        return primary_key, KEY_SLOT_PRIMARY
+    if not active:
+        return primary_entry.api_key, primary_entry.slot
+    if len(active) == 1:
+        return active[0].api_key, active[0].slot
+
+    active_by_slot = {entry.slot: entry for entry in active}
 
     # Guard #2: intra-run lock in memory (0 extra Redis IO for subsequent calls in the same run).
     if run_id:
         with _key_route_lock:
             cached_slot = _key_routes.get(run_id)
-        if cached_slot in (KEY_SLOT_PRIMARY, KEY_SLOT_SECONDARY):
-            return (
-                (secondary_key, KEY_SLOT_SECONDARY)
-                if cached_slot == KEY_SLOT_SECONDARY
-                else (primary_key, KEY_SLOT_PRIMARY)
-            )
+        if cached_slot in active_by_slot:
+            entry = active_by_slot[cached_slot]
+            return entry.api_key, entry.slot
 
     if routing_key:
         slot = _sticky_session_slot(
             routing_key,
-            primary_key=primary_key,
-            weight=weight,
+            primary_key=primary_entry.api_key,
+            active=active,
             run_id=run_id,
         )
     elif run_id:
-        slot = _hmac_slot(primary_key, run_id, weight)
+        slot = _hmac_slot(primary_key=primary_entry.api_key, seed=run_id, active=active)
     elif rotate_if_unkeyed:
-        slot = KEY_SLOT_SECONDARY if _next_minimax_bucket() < weight else KEY_SLOT_PRIMARY
+        slot = _next_minimax_rotated_slot(active)
     else:
-        return primary_key, KEY_SLOT_PRIMARY
+        return active[0].api_key, active[0].slot
 
     if run_id:
         with _key_route_lock:
-            slot = _key_routes.setdefault(run_id, slot)
-            while len(_key_routes) > _KEY_ROUTE_MEMORY_RUNS:
-                _key_routes.popitem(last=False)
+            existing_run_slot = _key_routes.get(run_id)
+            if existing_run_slot in active_by_slot:
+                slot = existing_run_slot
+            else:
+                _key_routes[run_id] = slot
+                while len(_key_routes) > _KEY_ROUTE_MEMORY_RUNS:
+                    _key_routes.popitem(last=False)
 
-    if slot == KEY_SLOT_SECONDARY:
-        return secondary_key, KEY_SLOT_SECONDARY
-    return primary_key, KEY_SLOT_PRIMARY
+    chosen = active_by_slot.get(slot, active[0])
+    return chosen.api_key, chosen.slot
+
+
+def other_keys(provider: ModelProvider) -> list[ModelProvider]:
+    """Other active credentials of the same provider in cyclic order after ``provider.key_slot``.
+
+    Slots with weight 0 were switched off on purpose and are excluded.
+    """
+    if provider.kind is not MINIMAX:
+        return []
+    active = _active_minimax_entries(minimax_key_pool())
+    if len(active) <= 1:
+        return []
+    slots = [entry.slot for entry in active]
+    if provider.key_slot in slots:
+        start = slots.index(provider.key_slot)
+        ordered = active[start + 1 :] + active[:start]
+    else:
+        ordered = active
+    return [replace(provider, api_key=entry.api_key, key_slot=entry.slot) for entry in ordered]
 
 
 def other_key(provider: ModelProvider) -> ModelProvider | None:
-    """The same provider on its other credential, when dual-key routing is active.
-
-    Weight 0 means the secondary key was switched off on purpose: it is no alternative.
-    """
-    if provider.kind is not MINIMAX:
-        return None
-    secondary_key = os.getenv("MINIMAX_SECONDARY_API_KEY") or ""
-    if not secondary_key or _minimax_secondary_weight_percent() == 0:
-        return None
-    if provider.key_slot == KEY_SLOT_SECONDARY:
-        return replace(provider, api_key=os.getenv(MINIMAX.api_key_env) or "", key_slot=KEY_SLOT_PRIMARY)
-    return replace(provider, api_key=secondary_key, key_slot=KEY_SLOT_SECONDARY)
+    """First alternative active credential for the same provider, if any."""
+    alternatives = other_keys(provider)
+    return alternatives[0] if alternatives else None
 
 
 _key_route_lock = threading.Lock()
@@ -434,10 +589,13 @@ _key_routes: OrderedDict[str, str] = OrderedDict()
 
 
 def reset_key_routing_state() -> None:
-    """Clear remembered run routes and Redis circuit cooldown; intended for tests."""
-    global _key_route_redis_down_until
+    """Clear remembered run routes, rotation state and Redis circuit cooldown; intended for tests."""
+    global _key_route_redis_down_until, _minimax_rotation_signature
     with _key_route_lock:
         _key_routes.clear()
+    with _minimax_rotation_lock:
+        _minimax_rotation_signature = ()
+        _minimax_rotation_currents.clear()
     _key_route_redis_down_until = 0.0
 
 

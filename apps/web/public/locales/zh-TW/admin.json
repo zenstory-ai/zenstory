@@ -676,6 +676,45 @@
         "reliability": "待正文重試指本輪出現 file_body_pending 前置守衛拒絕的輪次佔比；主動停止與斷線分開統計，便於區分作者不滿意與行動裝置切換背景造成的斷線。",
         "draftSurvival": "24h AI 初稿留存率：統計區間內由 AI 建立且滿 24 小時觀察期的 draft / script 章節中，未被刪除且未被回滾清空的比例；共創率為保留稿中後續有作者手動編輯版本的比例。"
       }
+    },
+    "upstreamQuotas": {
+      "title": "上游憑證即時額度",
+      "updatedAt": "更新於 {{time}}（北京時間）",
+      "loadError": "上游額度載入失敗",
+      "empty": "尚未設定上游憑證",
+      "weightShare": "權重 {{percent}}%",
+      "usedRemaining": "已用 {{used}}% · 剩餘 {{remaining}}%",
+      "resetsAt": "重設時間 {{time}}（北京）",
+      "resetsWithRemains": "{{remains}}後重設 · {{time}}（北京）",
+      "remainsDaysHours": "{{days}}天{{hours}}小時",
+      "remainsHoursMinutes": "{{hours}}小時{{minutes}}分",
+      "remainsMinutes": "{{minutes}}分鐘",
+      "projectedWeekly": "預計滿週 ~{{value}}%",
+      "balance": "帳戶餘額",
+      "toppedUp": "儲值 {{amount}} {{currency}}",
+      "granted": "贈送 {{amount}} {{currency}}",
+      "noBalanceInfo": "尚無餘額資訊",
+      "balanceUnavailable": "帳戶目前不可用（餘額不足或受限）",
+      "sharedNote": "與 {{provider}}（{{slot}}）共用憑證及 M Plan 方案額度",
+      "unsupportedNote": "目前自訂閘道不支援自動查詢餘額",
+      "fetchError": "上游額度查詢失敗",
+      "windows": {
+        "weekly": "每週額度（7 天）",
+        "5h": "5 小時視窗"
+      },
+      "roles": {
+        "primary": "主通道",
+        "backup": "備援通道",
+        "standby": "未啟用"
+      },
+      "status": {
+        "active": "運作中",
+        "drained": "已摘流",
+        "coolingDown": "冷卻中",
+        "shared": "共用憑證",
+        "unsupported": "不支援查詢",
+        "error": "查詢失敗"
+      }
     }
   },
   "userDetail": {

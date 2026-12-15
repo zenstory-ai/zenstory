@@ -83,6 +83,7 @@ async def test_usage_endpoints_require_superuser(client: AsyncClient, db_session
     for path in (
         "/api/admin/usage/summary",
         "/api/admin/usage/users",
+        "/api/admin/usage/upstream-quotas",
         f"/api/admin/usage/users/{seeded['alice'].id}/daily",
     ):
         assert (await client.get(path)).status_code == 401
@@ -90,6 +91,7 @@ async def test_usage_endpoints_require_superuser(client: AsyncClient, db_session
     for path in (
         "/api/admin/usage/summary",
         "/api/admin/usage/users",
+        "/api/admin/usage/upstream-quotas",
         f"/api/admin/usage/users/{seeded['alice'].id}/daily",
     ):
         assert (await client.get(path, headers=headers)).status_code == 403
@@ -394,3 +396,59 @@ def test_legacy_holiday_peak_is_corrected_without_mutating_ledger(db_session: Se
     stored = db_session.exec(select(LLMUsageEvent).where(LLMUsageEvent.user_id == legacy.id)).one()
     assert stored.price_band == "peak"
     assert stored.pricing_version == "deepseek-flash-2026-10"
+
+
+@pytest.mark.integration
+async def test_upstream_quotas_returns_snapshot_for_superuser(
+    client: AsyncClient, db_session: Session, seeded, monkeypatch
+):
+    from api.admin import usage as admin_usage_api
+
+    sample = {
+        "fetched_at": NOW.isoformat(),
+        "timezone": "Asia/Shanghai",
+        "primary_provider": "minimax",
+        "backup_provider": "deepseek",
+        "accounts": [
+            {
+                "provider": "minimax",
+                "role": "primary",
+                "key_slot": "primary",
+                "env_name": "MINIMAX_API_KEY",
+                "weight": 50,
+                "weight_percent": 50.0,
+                "active": True,
+                "cooling_down": False,
+                "kind": "windowed_plan",
+                "status": "ok",
+                "shared_with_provider": None,
+                "shared_with_slot": None,
+                "windows": [
+                    {
+                        "window": "weekly",
+                        "status": 1,
+                        "used_percent": 30,
+                        "remaining_percent": 70,
+                        "starts_at": "2026-12-11T04:52:00+00:00",
+                        "resets_at": "2026-12-18T04:52:00+00:00",
+                        "remains_seconds": 253370,
+                        "elapsed_percent": 58.1,
+                        "projected_used_percent": 51.6,
+                    }
+                ],
+                "balances": [],
+                "is_available": None,
+                "error": None,
+            }
+        ],
+    }
+    monkeypatch.setattr(admin_usage_api, "get_upstream_quotas", lambda: sample)
+
+    headers = await _headers(client, "usage_admin")
+    resp = await client.get("/api/admin/usage/upstream-quotas?refresh=true", headers=headers)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["primary_provider"] == "minimax"
+    assert len(body["accounts"]) == 1
+    assert body["accounts"][0]["key_slot"] == "primary"
+    assert body["accounts"][0]["windows"][0]["used_percent"] == 30

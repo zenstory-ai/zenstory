@@ -12,6 +12,7 @@ import { ADMIN_BASE, clampWindowDays } from "./shared";
 import type {
   ModelMetricsResponse,
   StageLatencyResponse,
+  UpstreamQuotasResponse,
   UsageDetailDays,
   UsageSource,
   UsageSummaryResponse,
@@ -63,6 +64,13 @@ async function getUsageStageLatency(
 ): Promise<StageLatencyResponse> {
   const suffix = options?.refresh ? "&refresh=true" : "";
   return api.get<StageLatencyResponse>(`${ADMIN_BASE}/usage/stage-latency?days=${days}${suffix}`);
+}
+
+async function getUpstreamQuotas(
+  options?: { refresh?: boolean }
+): Promise<UpstreamQuotasResponse> {
+  const suffix = options?.refresh ? "?refresh=true" : "";
+  return api.get<UpstreamQuotasResponse>(`${ADMIN_BASE}/usage/upstream-quotas${suffix}`);
 }
 
 async function getUserDailyUsage(
@@ -148,6 +156,7 @@ export const metricsAdminApi = {
   getUsageByUser,
   getUsageByModel,
   getUsageStageLatency,
+  getUpstreamQuotas,
   getUserDailyUsage,
   getDashboardStats,
   getGrowthDashboard,
