@@ -31,6 +31,15 @@ const previews = `${hosts([PREVIEW_APP])}|.*\\.vercel\\.app`
 const prefixPattern = (prefixes) => `/:path((?:${prefixes.map(escapeRegex).join('|')})(?:/.*)?)`
 const sitePaths = prefixPattern(contract.sitePrefixes)
 const sharedPaths = prefixPattern(contract.sharedPrefixes)
+// Everything on app.zenstory.ai except the 2 public indexable pages (/, /pricing), 308 redirect
+// routes (sitePrefixes and /index.html, which transfer signal cleanly to canonical URLs without
+// carrying noindex on the redirect response), API proxy, internal rewrite targets, and
+// static/crawler assets receives `X-Robots-Tag: noindex, nofollow`.
+// This prevents embedded SPA routes (/docs, /privacy-policy, /terms-of-service) and unknown SPA
+// fallback paths from creating duplicate or Soft-404 entries in Search Console without changing
+// any app runtime behavior.
+const sitePrefixLookahead = contract.sitePrefixes.map((p) => `${escapeRegex(p)}(?:/|$)`).join('|')
+const appNoindexPaths = `/:path((?!pricing(?:/$|$)|index\\.html$|${sitePrefixLookahead}|api(?:/|$)|assets(?:/|$)|fonts(?:/|$)|brand(?:/|$)|locales(?:/|$)|_app(?:/|$)|robots\\.txt$|sitemap\\.xml$|favicon\\.(?:ico|svg)$|version\\.json$|1e4acbc11fe3407a8a641d69a13af696\\.txt$).+)`
 const redirect = (source, destination, has) => ({
   source,
   destination,
@@ -75,7 +84,7 @@ export const vercelConfig = {
   headers: [
     { source: '/:path(.*)', has: host(previews), headers: [{ key: 'X-Robots-Tag', value: 'noindex' }] },
     {
-      source: prefixPattern(contract.appPrefixes.filter((p) => p !== 'pricing')),
+      source: appNoindexPaths,
       headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }],
     },
     {
