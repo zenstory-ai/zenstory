@@ -75,7 +75,7 @@
       ]
     },
     {
-      "source": "/:path((?:zh|projects|oh-story|drama-skills|novel-to-game|video-recap|dsh|workbench|guides|compare|glossary|llms\\.txt)(?:/.*)?)/index.html",
+      "source": "/:path((?:zh|en|research|projects|oh-story|drama-skills|novel-to-game|video-recap|dsh|workbench|guides|compare|glossary|llms\\.txt)(?:/.*)?)/index.html",
       "destination": "https://zenstory.ai/:path",
       "permanent": true,
       "has": [
@@ -86,7 +86,7 @@
       ]
     },
     {
-      "source": "/:path((?:zh|projects|oh-story|drama-skills|novel-to-game|video-recap|dsh|workbench|guides|compare|glossary|llms\\.txt)(?:/.*)?)/index.html",
+      "source": "/:path((?:zh|en|research|projects|oh-story|drama-skills|novel-to-game|video-recap|dsh|workbench|guides|compare|glossary|llms\\.txt)(?:/.*)?)/index.html",
       "destination": "https://geo-preview.zenstory.ai/:path",
       "permanent": true,
       "has": [
@@ -97,7 +97,7 @@
       ]
     },
     {
-      "source": "/:path((?:zh|projects|oh-story|drama-skills|novel-to-game|video-recap|dsh|workbench|guides|compare|glossary|llms\\.txt)(?:/.*)?)",
+      "source": "/:path((?:zh|en|research|projects|oh-story|drama-skills|novel-to-game|video-recap|dsh|workbench|guides|compare|glossary|llms\\.txt)(?:/.*)?)",
       "destination": "https://zenstory.ai/:path",
       "permanent": true,
       "has": [
@@ -108,7 +108,7 @@
       ]
     },
     {
-      "source": "/:path((?:zh|projects|oh-story|drama-skills|novel-to-game|video-recap|dsh|workbench|guides|compare|glossary|llms\\.txt)(?:/.*)?)",
+      "source": "/:path((?:zh|en|research|projects|oh-story|drama-skills|novel-to-game|video-recap|dsh|workbench|guides|compare|glossary|llms\\.txt)(?:/.*)?)",
       "destination": "https://geo-preview.zenstory.ai/:path",
       "permanent": true,
       "has": [
@@ -136,7 +136,7 @@
       ]
     },
     {
-      "source": "/:path((?:login|register|forgot-password|verify-email|auth|onboarding|dashboard|project|materials|admin)(?:/.*)?)",
+      "source": "/:path((?!pricing(?:/$|$)|index\\.html$|zh(?:/|$)|en(?:/|$)|research(?:/|$)|projects(?:/|$)|oh-story(?:/|$)|drama-skills(?:/|$)|novel-to-game(?:/|$)|video-recap(?:/|$)|dsh(?:/|$)|workbench(?:/|$)|guides(?:/|$)|compare(?:/|$)|glossary(?:/|$)|llms\\.txt(?:/|$)|api(?:/|$)|assets(?:/|$)|fonts(?:/|$)|brand(?:/|$)|locales(?:/|$)|_app(?:/|$)|robots\\.txt$|sitemap\\.xml$|favicon\\.(?:ico|svg)$|version\\.json$|1e4acbc11fe3407a8a641d69a13af696\\.txt$).+)",
       "headers": [
         {
           "key": "X-Robots-Tag",

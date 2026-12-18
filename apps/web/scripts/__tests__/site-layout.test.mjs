@@ -194,23 +194,89 @@ test('post-build output cannot shadow host rewrites; app sitemap stays focused o
 
 test('all protected/public route roots are classified and site prefixes redirect to zenstory.ai', () => {
   const contract = JSON.parse(readFileSync(new URL('../../content/site-routing.json', import.meta.url)))
-  assert.ok(contract.sitePrefixes.includes('zh'), 'the Chinese site lives under /zh on the organization host')
+  for (const prefix of ['zh', 'en', 'research']) {
+    assert.ok(contract.sitePrefixes.includes(prefix), `${prefix} belongs on the organization host`)
+  }
   for (const prefix of ['docs', 'privacy-policy', 'terms-of-service']) {
     assert.ok(contract.sharedPrefixes.includes(prefix))
     assert.equal(contract.sitePrefixes.includes(prefix), false)
   }
-  assert.ok(
-    vercelConfig.redirects.some(
-      (r) => r.source.includes('(?:zh|') && r.destination === 'https://zenstory.ai/:path' && r.has,
-    ),
-    'app host must send /zh/* and org routes to zenstory.ai',
+  const siteRedirect = vercelConfig.redirects.find(
+    (r) => r.source.includes('(?:zh|') && !r.source.endsWith('/index.html') && r.destination === 'https://zenstory.ai/:path' && r.has,
   )
+  assert.ok(siteRedirect, 'app host must send /zh/*, /en/*, /research/* and org routes to zenstory.ai')
+  const redirectRe = new RegExp(`^/${siteRedirect.source.slice('/:path('.length, -1)}$`)
+  for (const path of ['/research', '/research/deslop-empirical-benchmark', '/en/docs', '/en/docs/advanced/ai-memory', '/zh', '/zh/guides']) {
+    assert.equal(redirectRe.test(path), true, `expected redirect to zenstory.ai: ${path}`)
+  }
+  for (const path of ['/', '/pricing', '/docs', '/docs/getting-started/quick-start', '/privacy-policy', '/terms-of-service', '/login']) {
+    assert.equal(redirectRe.test(path), false, `must stay on app.zenstory.ai: ${path}`)
+  }
   const src = readFileSync(new URL('../../src/App.tsx', import.meta.url), 'utf8')
   for (const [, path] of src.matchAll(/path="(\/[^"*]+)"/g)) {
     assert.ok([...contract.sitePrefixes, ...contract.appPrefixes, ...contract.sharedPrefixes].includes(path.split('/')[1]), path)
   }
   for (const path of ['/_app/index.html', '/_app/home.html', '/_app/robots.txt', '/_app/sitemap.xml']) {
     assert.ok(vercelConfig.redirects.some((r) => r.source === path), `missing canonical alias ${path}`)
+  }
+})
+
+test('X-Robots-Tag noindex prevents Soft-404 and duplicate SPA indexing while keeping /, /pricing, API and assets untouched', () => {
+  const noindexRule = vercelConfig.headers.find(
+    (r) => !r.has && r.headers.some((h) => h.key === 'X-Robots-Tag' && h.value === 'noindex, nofollow'),
+  )
+  assert.ok(noindexRule, 'missing app-host X-Robots-Tag noindex, nofollow header rule')
+  const matchesNoindex = new RegExp(`^/${noindexRule.source.slice('/:path('.length, -1)}$`)
+
+  // Must receive X-Robots-Tag: noindex, nofollow (embedded shared SPA routes, auth/app routes, and unknown 404 paths)
+  for (const path of [
+    '/login',
+    '/register',
+    '/dashboard',
+    '/project/abc',
+    '/materials/123',
+    '/admin',
+    '/docs',
+    '/docs/getting-started/quick-start',
+    '/privacy-policy',
+    '/terms-of-service',
+    '/pricing/nonexistent-404',
+    '/assets-archive',
+    '/nonexistent-404',
+  ]) {
+    assert.equal(matchesNoindex.test(path), true, `expected X-Robots-Tag noindex on ${path}`)
+  }
+
+  // Must NOT receive X-Robots-Tag: noindex (public indexable pages, 308 redirect routes, API proxy, static assets, crawler files, internal _app targets)
+  for (const path of [
+    '/',
+    '/pricing',
+    '/pricing/',
+    '/index.html',
+    '/research',
+    '/research/deslop-empirical-benchmark',
+    '/en/docs',
+    '/en/docs/advanced/ai-memory',
+    '/zh/guides',
+    '/drama-skills',
+    '/oh-story/revise-ai-prose',
+    '/api',
+    '/api/v1/health',
+    '/api/v1/agent/stream',
+    '/assets/index.js',
+    '/fonts/plus-jakarta-sans-latin.woff2',
+    '/brand/zenstory-ai-mark.svg',
+    '/locales/zh/common.json',
+    '/robots.txt',
+    '/sitemap.xml',
+    '/favicon.ico',
+    '/favicon.svg',
+    '/version.json',
+    '/1e4acbc11fe3407a8a641d69a13af696.txt',
+    '/_app/home.html',
+    '/_app/pricing.html',
+  ]) {
+    assert.equal(matchesNoindex.test(path), false, `must NOT emit X-Robots-Tag noindex on ${path}`)
   }
 })
 
