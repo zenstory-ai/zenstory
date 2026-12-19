@@ -86,6 +86,38 @@ def _task_run_character_entity_build(novel_id: int) -> dict[str, Any]:
     return character_entity_build_flow(novel_id=novel_id)
 
 
+def _classify_novel_format(novel_id: int) -> dict[str, Any]:
+    """执行 LLM 体裁识别（web_short / web_long），可被测试单独替换。"""
+    from prefect.context import FlowRunContext
+
+    from flows.atomic_tasks.parsing.novel_classification_tasks import (
+        classify_novel_format_task,
+    )
+
+    if FlowRunContext.get() is None:
+        return classify_novel_format_task.fn(novel_id=novel_id)
+    return classify_novel_format_task(novel_id=novel_id)
+
+
+def _run_short_novel_direct_analysis(
+    novel_id: int,
+    chapter_ids: list[int],
+    job_id: int | None = None,
+    detected_genre: str | None = None,
+) -> dict[str, Any]:
+    """执行短篇全文无损直出子流程。"""
+    from flows.pipelines.subflows.short_novel_analysis_flow import (
+        short_novel_analysis_flow,
+    )
+
+    return short_novel_analysis_flow(
+        novel_id=novel_id,
+        chapter_ids=chapter_ids,
+        job_id=job_id,
+        detected_genre=detected_genre,
+    )
+
+
 class StageExecutor:
     """
     阶段执行器
@@ -133,6 +165,51 @@ class StageExecutor:
             "retry_available": False,
         }
         self._meta_failure_detail: dict[str, Any] | None = None
+        self._format_resolved: bool = False
+        self._detected_genre: str | None = None
+        self._use_short_direct: bool = False
+        self._short_stage2_bundle: dict[str, Any] | None = None
+
+    def _resolve_novel_format(self) -> None:
+        """通过 LLM 识别长短篇与题材（结果持久化在 source_meta，重试直接复用）。"""
+        if self._format_resolved:
+            return
+        from flows.atomic_tasks.parsing.novel_classification_tasks import (
+            should_use_short_direct_pipeline,
+        )
+
+        try:
+            info = _classify_novel_format(self.novel_id)
+        except Exception as exc:
+            if is_llm_fatal_stop(exc) or isinstance(exc, MaterialPipelineError):
+                raise
+            self.logger.warning(
+                "[体裁识别] 调用失败，本次降级为 web_long（不写缓存）: novel_id=%s error=%s",
+                self.novel_id,
+                exc,
+            )
+            info = {"novel_type": "web_long", "genre": None, "included_chars": 0}
+
+        self._format_resolved = True
+        novel_type = info.get("novel_type")
+        resolved_type = novel_type if novel_type in {"web_short", "web_long"} else "web_long"
+        self._detected_genre = info.get("genre")
+        included_chars = int(info.get("included_chars") or 0)
+        self._use_short_direct = should_use_short_direct_pipeline(resolved_type, included_chars)
+
+    def _persist_enabled_stages_snapshot(self, snapshot: dict[str, bool]) -> None:
+        try:
+            from services.material.ingestion_jobs_service import IngestionJobsService
+
+            with get_prefect_db_session() as session:
+                svc = IngestionJobsService()
+                job = self._resolve_job(session, svc)
+                if job:
+                    svc.set_enabled_stages(session, job.id, snapshot)
+        except ValueError:
+            raise
+        except Exception as e:
+            self.logger.warning(f"[阶段开关] 写入阶段快照失败: {e}")
 
     def record_enabled_stages(self) -> dict[str, bool]:
         """记录本次运行的阶段：INFO 日志 + 写入 IngestionJob.stage_progress["enabled_stages"]。
@@ -148,18 +225,7 @@ class StageExecutor:
         snapshot = self.stages.as_snapshot()
         self.logger.info("[阶段开关] novel_id=%s %s", self.novel_id, self.stages.describe())
         warn_explicitly_dropped_stages(self.stages, self.logger, f"novel_id={self.novel_id}")
-        try:
-            from services.material.ingestion_jobs_service import IngestionJobsService
-
-            with get_prefect_db_session() as session:
-                svc = IngestionJobsService()
-                job = self._resolve_job(session, svc)
-                if job:
-                    svc.set_enabled_stages(session, job.id, snapshot)
-        except ValueError:
-            raise
-        except Exception as e:
-            self.logger.warning(f"[阶段开关] 写入阶段快照失败: {e}")
+        self._persist_enabled_stages_snapshot(snapshot)
         return snapshot
 
     def execute_stage1(self) -> dict[str, Any]:
@@ -188,6 +254,54 @@ class StageExecutor:
         )
 
         stage1_start = time.perf_counter()
+        self._resolve_novel_format()
+
+        if self._use_short_direct:
+            from flows.pipelines.subflows.short_novel_analysis_flow import (
+                SHORT_DIRECT_ENABLED_STAGES,
+            )
+
+            self.logger.info(
+                "[阶段1] 命中短篇无损全文直出管线: novel_id=%s genre=%s",
+                self.novel_id,
+                self._detected_genre,
+            )
+            self._persist_enabled_stages_snapshot(dict(SHORT_DIRECT_ENABLED_STAGES))
+            bundle = _run_short_novel_direct_analysis(
+                novel_id=self.novel_id,
+                chapter_ids=self.chapter_ids,
+                job_id=self.job_id,
+                detected_genre=self._detected_genre,
+            )
+            self._short_stage2_bundle = bundle
+            stage1_result = bundle["stage1_result"]
+            self._meta_extraction = stage1_result.get("meta_extraction", self._meta_extraction).copy()
+            stage1_elapsed = int((time.perf_counter() - stage1_start) * 1000)
+            self.publisher.publish(
+                "stage1_completed",
+                status="processing",
+                novel_id=self.novel_id,
+                elapsed_ms=stage1_elapsed,
+                summaries_count=stage1_result.get("summaries_count", 0),
+                plots_count=stage1_result.get("plots_count", 0),
+                failed_count=0,
+                progress=50,
+                message=f"阶段1完成: 已完成短篇全文核心拆解（{stage1_result.get('plots_count', 0)} 个情节点）",
+            )
+            self._sync_job_stage(
+                "stage1",
+                "completed",
+                payload={
+                    "summaries_count": stage1_result.get("summaries_count", 0),
+                    "plots_count": stage1_result.get("plots_count", 0),
+                    "failed_count": 0,
+                    "short_direct": True,
+                    "elapsed_ms": stage1_elapsed,
+                },
+                processed_chapters=len(self.chapter_ids),
+                status="processing",
+            )
+            return stage1_result
 
         # 并行触发元信息提取（统一逻辑）
         meta_future = self._handle_meta_extraction()
@@ -327,17 +441,39 @@ class StageExecutor:
         )
 
         stage2_start = time.perf_counter()
-
-        # 获取阶段2各个子阶段的完成状态
-        stage2a_done, stage2b_done, stage2c_done = self._check_stage2_completion()
-
-        # 并行执行阶段2A（剧情）和阶段2C（角色实体）
-        story_result, character_entity_result = self._execute_parallel_stages(
-            stage2a_done, stage2c_done
+        is_short_direct = bool(
+            self._short_stage2_bundle is not None or (stage1_result or {}).get("short_direct")
         )
+        self._use_short_direct = is_short_direct
 
-        # 执行阶段2B（人物关系），依赖阶段2C完成
-        relationship_result = self._execute_relationship_stage(stage2b_done)
+        if self._short_stage2_bundle is not None:
+            story_result = self._short_stage2_bundle["story_result"]
+            character_entity_result = self._short_stage2_bundle["character_entity_result"]
+            relationship_result = self._short_stage2_bundle["relationship_result"]
+        else:
+            # 获取阶段2各个子阶段的完成状态
+            stage2a_done, stage2b_done, stage2c_done = self._check_stage2_completion()
+            if is_short_direct:
+                stage2b_done = True
+
+            # 并行执行阶段2A（剧情）和阶段2C（角色实体）
+            story_result, character_entity_result = self._execute_parallel_stages(
+                stage2a_done, stage2c_done
+            )
+
+            # 执行阶段2B（人物关系），短篇直出跳过人物关系阶段
+            relationship_result = (
+                {
+                    "novel_id": self.novel_id,
+                    "relationships_count": 0,
+                    "status": "skipped",
+                    "elapsed_ms": 0,
+                    "executed_capabilities": [],
+                    "_executed": False,
+                }
+                if is_short_direct
+                else self._execute_relationship_stage(stage2b_done)
+            )
 
         stage2_elapsed = int((time.perf_counter() - stage2_start) * 1000)
 
@@ -818,7 +954,8 @@ class StageExecutor:
             )
         )
         relationship_complete = (
-            not self.stages.relationships
+            self._use_short_direct
+            or not self.stages.relationships
             or relationship_payload["status"] == "completed"
         )
         character_complete = (

@@ -46,6 +46,9 @@ class MaterialListItem(BaseModel):
     # Free-trial books: the chapter cap, and how many chapters the uploaded file had.
     trial_chapter_limit: int | None = None
     source_chapter_count: int | None = None
+    # LLM-classified format ("web_short" | "web_long") and detected genre.
+    novel_type: str | None = None
+    detected_genre: str | None = None
 
 
 class MaterialDetailResponse(BaseModel):
@@ -73,6 +76,9 @@ class MaterialDetailResponse(BaseModel):
     # Older snapshots lack "storylines" (then "stories" covered both).
     # None for jobs created before the snapshot existed (UI keeps legacy behavior).
     enabled_stages: dict[str, bool] | None = None
+    # LLM-classified format ("web_short" | "web_long") and detected genre.
+    novel_type: str | None = None
+    detected_genre: str | None = None
 
 
 class LibrarySummaryItem(BaseModel):

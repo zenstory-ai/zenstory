@@ -160,6 +160,20 @@ describe("MaterialDetailPage", () => {
       if (excludes) expect(container).not.toHaveTextContent(excludes);
     });
 
+    it("displays allowlisted novel format and detected genre in overview", async () => {
+      mockGet.mockResolvedValue({
+        ...referenceMaterial,
+        novel_type: "web_short",
+        detected_genre: "都市情感/追妻",
+      });
+      renderPage();
+      const overview = await screen.findByRole("article", { name: "materials:detail.overview" });
+      expect(overview).toHaveTextContent("materials:detail.novelFormat");
+      expect(overview).toHaveTextContent("materials:novelType.web_short");
+      expect(overview).toHaveTextContent("materials:detail.detectedGenre");
+      expect(overview).toHaveTextContent("都市情感/追妻");
+    });
+
     it("keeps processing and null-status sparse details readable without claiming completion", async () => {
       mockGet.mockResolvedValueOnce(baseMaterial({ title: "Processing source", status: "processing", synopsis: "范围内素材梗概", source_meta: { char_count: 8000, chapter_count: 3 } }));
       const { unmount } = renderPage();
@@ -317,6 +331,25 @@ describe("MaterialDetailPage", () => {
       await waitFor(() => { for (const f of fields) expect(article).toHaveTextContent(f); });
       expect(mockGetChapter).not.toHaveBeenCalled();
       expect(mockRetry).not.toHaveBeenCalled();
+    });
+
+    it("renders pre-formatted short-story chapter_range labels verbatim without double wrapping", async () => {
+      mockGet.mockResolvedValue({ ...referenceMaterial, novel_type: "web_short" });
+      mockGetStories.mockResolvedValue([
+        { ...referenceStory, id: "s-sec", title: "离婚导火索", chapter_range: "第1节 - 第3节" },
+        { ...referenceStory, id: "s-full", title: "全篇核心反转", chapter_range: "全文" },
+      ]);
+      renderPage();
+      fireEvent.click(await screen.findByRole("button", { name: folderRe("stories") }));
+      fireEvent.click(await screen.findByRole("button", { name: /^离婚导火索$/ }));
+      const secArticle = await screen.findByRole("article", { name: "离婚导火索" });
+      expect(secArticle).toHaveTextContent("第1节 - 第3节");
+      expect(secArticle).not.toHaveTextContent("materials:detail.chapterRange 第1节 - 第3节");
+
+      fireEvent.click(await screen.findByRole("button", { name: /^全篇核心反转$/ }));
+      const fullArticle = await screen.findByRole("article", { name: "全篇核心反转" });
+      expect(fullArticle).toHaveTextContent("全文");
+      expect(fullArticle).not.toHaveTextContent("materials:detail.chapterRange 全文");
     });
 
     it("keeps zero-valued reference facts, omits absent sections, and preserves free-form character role", async () => {

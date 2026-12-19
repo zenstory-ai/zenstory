@@ -164,7 +164,9 @@ export function MaterialContentDetail({ item }: MaterialContentDetailProps) {
           {story.chapter_range && (
             <dl className="material-analysis-facts">
               <DetailMetadata label={t("materials:detail.relatedChapters")}>
-                {t("materials:detail.chapterRange", { range: story.chapter_range })}
+                {/^\d+(?:\s*[-–—~]\s*\d+)?$/.test(story.chapter_range.trim())
+                  ? t("materials:detail.chapterRange", { range: story.chapter_range.trim() })
+                  : story.chapter_range}
               </DetailMetadata>
             </dl>
           )}

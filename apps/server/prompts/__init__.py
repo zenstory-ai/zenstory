@@ -25,6 +25,9 @@ from .prompt_loader import (
     create_meta_extraction_prompt as create_meta_extraction_prompt,
 )
 from .prompt_loader import (
+    create_novel_classification_prompt as create_novel_classification_prompt,
+)
+from .prompt_loader import (
     create_novel_synopsis_prompt as create_novel_synopsis_prompt,
 )
 from .prompt_loader import (
@@ -38,6 +41,12 @@ from .prompt_loader import (
 )
 from .prompt_loader import (
     create_relationship_extraction_prompt as create_relationship_extraction_prompt,
+)
+from .prompt_loader import (
+    create_short_novel_core_prompt as create_short_novel_core_prompt,
+)
+from .prompt_loader import (
+    create_short_novel_structure_prompt as create_short_novel_structure_prompt,
 )
 from .prompt_loader import (
     create_story_framework_identification_prompt as create_story_framework_identification_prompt,

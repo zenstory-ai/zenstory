@@ -88,6 +88,19 @@ export function MaterialCard({
   })}: ${material.title}`;
 
   const statusPresentation = getMaterialStatusPresentation(material.status, t);
+  const novelType = material.novel_type ?? material.source_meta?.novel_type ?? null;
+  const detectedGenre = material.detected_genre ?? material.source_meta?.detected_genre ?? null;
+  const novelTypeLabel =
+    novelType === "web_short"
+      ? t("materials:novelType.web_short", { defaultValue: "短篇" })
+      : novelType === "web_long"
+        ? t("materials:novelType.web_long", { defaultValue: "长篇" })
+        : null;
+  const formatBadgeText = novelTypeLabel
+    ? detectedGenre
+      ? `${novelTypeLabel} · ${detectedGenre}`
+      : novelTypeLabel
+    : null;
 
   return (
     <article
@@ -105,15 +118,28 @@ export function MaterialCard({
         className="absolute inset-0 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--accent-primary)/0.5)]"
       />
       <div className="relative pointer-events-none flex flex-1 flex-col">
-        <div className="flex items-center justify-between gap-2">
-          <Badge
-            variant={statusPresentation.variant}
-            size="md"
-            icon={statusPresentation.icon}
-            className="font-medium"
-          >
-            {statusPresentation.text}
-          </Badge>
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+            <Badge
+              variant={statusPresentation.variant}
+              size="md"
+              icon={statusPresentation.icon}
+              className="font-medium"
+            >
+              {statusPresentation.text}
+            </Badge>
+            {formatBadgeText && (
+              <Badge
+                variant="neutral"
+                size="sm"
+                className="max-w-full min-w-0"
+              >
+                <span className="block truncate min-w-0" title={formatBadgeText}>
+                  {formatBadgeText}
+                </span>
+              </Badge>
+            )}
+          </div>
           <IconButton
             label={t("materials:deleteConfirm.title", { defaultValue: "删除素材" })}
             tone="danger"

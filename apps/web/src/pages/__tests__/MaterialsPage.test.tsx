@@ -961,4 +961,24 @@ describe("MaterialsPage", () => {
     expect(submitBtn).toBeDisabled();
     expect(submitBtn).toHaveAttribute("title", "请先选择一个 .txt 文件");
   });
+
+  it("displays neutral format and genre badge when novel_type is classified", async () => {
+    mockList.mockResolvedValueOnce([
+      {
+        id: "301",
+        title: "离婚后前夫追悔莫及",
+        original_filename: "short.txt",
+        status: "completed",
+        chapters_count: 1,
+        novel_type: "web_short",
+        detected_genre: "追妻火葬场",
+        created_at: "2026-12-18T00:00:00Z",
+        updated_at: "2026-12-18T00:00:00Z",
+      },
+    ]);
+
+    render(<MaterialsPage />, { wrapper: createWrapper() });
+    expect(await screen.findByText("离婚后前夫追悔莫及")).toBeInTheDocument();
+    expect(screen.getByText("短篇 · 追妻火葬场")).toBeInTheDocument();
+  });
 });

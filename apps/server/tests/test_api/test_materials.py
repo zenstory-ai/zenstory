@@ -679,6 +679,8 @@ async def test_upload_material_returns_503_when_flow_dispatch_fails(
             "enabled_stages": None,
             "trial_chapter_limit": None,
             "source_chapter_count": None,
+            "novel_type": None,
+            "detected_genre": None,
         }
     ]
 
@@ -912,7 +914,8 @@ def test_material_upload_size_limit_is_20mb():
 @pytest.mark.parametrize(
     "content",
     [
-        "这是一篇没有任何章节标题的短文。" * 30,
+        "这是一篇超长却没有任何章节标题的文本。" * 1_800,
+        "太短的无标题文本",
         "第一章\n太短",
     ],
 )
@@ -936,6 +939,57 @@ async def test_upload_without_chapters_is_rejected_without_charging(
     assert response.json()["error_code"] == ErrorCode.MATERIAL_NO_CHAPTERS
     assert _quota_used(db_session, user.id) == 0
     assert db_session.exec(select(Novel).where(Novel.user_id == user.id)).first() is None
+
+
+@pytest.mark.integration
+async def test_upload_accepts_headingless_short_story_and_exposes_format_fields(
+    client: AsyncClient, db_session, monkeypatch, tmp_path
+):
+    """无章节标题短篇（<= 3万字）应被接收为单篇全文，且列表和详情返回体裁与题材字段。"""
+    from config.material_settings import material_settings
+
+    user, token = await create_test_user(client, db_session, "upload_short_piece")
+    monkeypatch.setattr(material_settings, "UPLOAD_FOLDER", str(tmp_path))
+
+    async def fake_dispatch(*_args, **_kwargs):
+        return "fake-flow-run-short"
+
+    monkeypatch.setattr(materials_upload_api, "_start_flow_deployment", fake_dispatch)
+
+    short_content = "结婚第七年，我终于决定签下离婚协议。客厅里的灯亮了一夜。" * 20
+    response = await client.post(
+        "/api/v1/materials/upload",
+        files={"file": ("short_story.txt", io.BytesIO(short_content.encode("utf-8")), "text/plain")},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 200, response.text
+    novel_id = response.json()["novel_id"]
+    novel = db_session.get(Novel, novel_id)
+    assert novel is not None
+    meta = json.loads(novel.source_meta or "{}")
+    assert meta["chapter_count"] == 1
+    meta["novel_type"] = "web_short"
+    meta["detected_genre"] = "都市情感/追妻"
+    novel.source_meta = json.dumps(meta, ensure_ascii=False)
+    db_session.add(novel)
+    db_session.commit()
+
+    list_resp = await client.get(
+        "/api/v1/materials/list",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert list_resp.status_code == 200
+    assert list_resp.json()[0]["novel_type"] == "web_short"
+    assert list_resp.json()[0]["detected_genre"] == "都市情感/追妻"
+
+    detail_resp = await client.get(
+        f"/api/v1/materials/{novel_id}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert detail_resp.status_code == 200
+    assert detail_resp.json()["novel_type"] == "web_short"
+    assert detail_resp.json()["detected_genre"] == "都市情感/追妻"
 
 
 @pytest.mark.integration

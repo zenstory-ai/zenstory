@@ -43,8 +43,8 @@
     "title": "소설 업로드",
     "selectFile": "파일 선택",
     "clickToSelect": "클릭해서 파일 선택",
-    "supportedFormats": ".txt 파일만 지원, 최대 20MB 및 300,000자, 회차 제목 필수 (예: \"1화\", \"제1장\", \"Chapter 1\")",
-    "trialSupportedFormats": ".txt 파일만 지원, 최대 20MB, 회차 제목 필수 (예: \"1화\", \"제1장\", \"Chapter 1\"); 처음 {{chapters}}화의 총 글자 수는 {{characters}}자 이하여야 해요",
+    "supportedFormats": ".txt 파일만 지원, 최대 20MB 및 500,000자(장편은 회차 제목 포함, 30,000자 이하 단편은 회차 제목 없이도 업로드 가능)",
+    "trialSupportedFormats": ".txt 파일만 지원, 최대 20MB(회차별 장편 또는 단편 전문); 처음 {{chapters}}화 합계 {{characters}}자 이내",
     "titleLabel": "소설 제목",
     "titlePlaceholder": "비워 두면 파일 이름을 사용해요",
     "uploading": "업로드 중…",
@@ -54,8 +54,8 @@
       "invalidType": ".txt 파일만 업로드할 수 있어요",
       "tooLarge": "파일 크기가 20MB를 초과했어요. 나누어서 다시 업로드해 주세요.",
       "trialTooLarge": "파일 크기가 20MB를 초과했어요. 무료 체험은 처음 {{chapters}}화만 분석하므로 해당 부분만 남겨 다시 업로드해 주세요.",
-      "tooManyCharacters": "글자 수가 300,000자를 초과했어요. 나누어서 다시 업로드해 주세요.",
-      "tooManyCharactersCounted": "이 작품은 약 {{chars}}자로, 300,000자 제한을 초과했어요. 나누어서 다시 업로드해 주세요.",
+      "tooManyCharacters": "글자 수가 500,000자를 초과했어요. 나누어서 다시 업로드해 주세요.",
+      "tooManyCharactersCounted": "이 작품은 약 {{chars}}자로, 500,000자 제한을 초과했어요. 나누어서 다시 업로드해 주세요.",
       "trialTooManyCharacters": "처음 {{chapters}}화의 분량이 약 {{chars}}자로 무료 체험 한도({{limit}}자)를 초과했어요. 분량을 줄여 다시 업로드하거나 Pro로 업그레이드해 주세요."
     }
   },
@@ -140,7 +140,9 @@
     "storylineOverview": "스토리라인 개요",
     "relationshipDescription": "관계 설명",
     "abilityDescription": "능력 설명",
-    "characterArchetype": "인물 역할"
+    "characterArchetype": "인물 역할",
+    "novelFormat": "작품 형식",
+    "detectedGenre": "장르"
   },
   "quota": {
     "uploadTitle": "자료실은 Pro 전용 기능이에요",
@@ -237,13 +239,17 @@
   },
   "trialStart": "처음 {{chapters}}화 무료 체험하기",
   "trialUploadNote": "무료 체험은 계정당 1회만 제공돼요. 제출이 완료되면 바로 사용 처리되며, 이후 실패하거나 삭제해도 복구되지 않아요. 전체 파일을 올려도 처음 {{chapters}}화만 최대 {{characters}}자까지 분석돼요.",
-  "trialUsedBanner": "무료 체험을 이미 사용했어요(계정당 1회, 처음 {{chapters}}화 한정). Pro로 업그레이드하면 매달 더 많은 레퍼런스 소설을 권당 최대 300,000자까지 분석할 수 있어요.",
+  "trialUsedBanner": "무료 체험을 이미 사용했어요(계정당 1회, 처음 {{chapters}}화 한정). Pro로 업그레이드하면 매달 더 많은 레퍼런스 소설을 권당 최대 500,000자까지 분석할 수 있어요.",
   "trialSelectionCut": "이 작품은 총 {{total}}화예요. 무료 체험에서는 처음 {{chapters}}화만 분석하며 나머지 {{rest}}화는 건너뛰어요.",
   "trialSelectionAll": "이 작품은 총 {{total}}화이며 전체 회차가 분석돼요.",
   "trialBookNote": "무료 체험: 전체 {{total}}화 중 처음 {{chapters}}화",
   "trialUsedEmptyTitle": "무료 체험을 이미 사용했어요",
-  "trialUsedEmptyBody": "Pro 요금제에서는 매달 레퍼런스 소설을 권당 최대 300,000자까지 분석하고, 추출된 등장인물·설정·화별 요약을 집필 중 바로 인용할 수 있어요.",
+  "trialUsedEmptyBody": "Pro 요금제에서는 매달 레퍼런스 소설을 권당 최대 500,000자까지 분석하고, 추출된 등장인물·설정·화별 요약을 집필 중 바로 인용할 수 있어요.",
   "teaserExampleSource": "분석 예시 · 구천참신결 · 샤오즈랴오 · 초반 3화",
   "trialLimits": "계정당 1회 한정: 처음 {{chapters}}화, 총 {{characters}}자 이내. 제출이 완료되면 체험 횟수가 사용 처리돼요.",
-  "trialIncomplete": "이번 체험 분석이 끝까지 완료되지 않았어요. 이미 분석된 내용은 그대로 열람할 수 있으며, 체험 횟수는 복구되지 않아요. 이어서 이용하려면 Pro로 업그레이드해 주세요."
+  "trialIncomplete": "이번 체험 분석이 끝까지 완료되지 않았어요. 이미 분석된 내용은 그대로 열람할 수 있으며, 체험 횟수는 복구되지 않아요. 이어서 이용하려면 Pro로 업그레이드해 주세요.",
+  "novelType": {
+    "web_short": "단편",
+    "web_long": "장편"
+  }
 }

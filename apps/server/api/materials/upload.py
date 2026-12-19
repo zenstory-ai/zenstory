@@ -383,7 +383,7 @@ async def upload_material(
     Constraints:
     - Paid materials-library entitlement (or an unused free trial) and per-user
       rate limit are checked before the request body is read
-    - Only .txt files allowed, maximum 20MB, maximum 300,000 characters
+    - Only .txt files allowed, maximum 20MB, maximum 500,000 characters
     - The text must split into 1..MATERIAL_MAX_CHAPTERS_PER_NOVEL chapters
     - A free trial keeps only its first complete chapters: its own character
       limit applies to those, and only those are stored and dispatched. Once the

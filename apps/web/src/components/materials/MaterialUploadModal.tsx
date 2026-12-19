@@ -142,7 +142,7 @@ export function MaterialUploadModal({
                   <p className="text-xs text-[hsl(var(--text-tertiary))]">
                     {trialAvailable
                       ? t("materials:uploadModal.trialSupportedFormats", {
-                          defaultValue: "仅支持 .txt，不超过 20MB，需要有章节标题（如“第一章”“第一回”）；前 {{chapters}} 章合计不超过 {{characters}} 字",
+                          defaultValue: "仅支持 .txt，不超过 20MB，支持长篇分章或短篇全文直接上传；前 {{chapters}} 章合计不超过 {{characters}} 字",
                           chapters: trialMaxChapters,
                           characters: trialCharacterLimit,
                         })

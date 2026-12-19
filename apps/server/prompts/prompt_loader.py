@@ -80,6 +80,9 @@ create_orphan_assignment_prompt = _create_compat_function("orphan_plots_assignme
 create_story_framework_identification_prompt = _create_compat_function("story_framework_identification")
 create_plot_aggregation_prompt = _create_compat_function("plot_aggregation")
 create_storyline_extraction_prompt = _create_compat_function("storyline_extraction")
+create_novel_classification_prompt = _create_compat_function("novel_classification")
+create_short_novel_core_prompt = _create_compat_function("short_novel_core")
+create_short_novel_structure_prompt = _create_compat_function("short_novel_structure")
 
 
 def create_character_consolidation_prompt(
@@ -168,6 +171,9 @@ __all__ = [
     "create_story_framework_identification_prompt",
     "create_plot_aggregation_prompt",
     "create_storyline_extraction_prompt",
+    "create_novel_classification_prompt",
+    "create_short_novel_core_prompt",
+    "create_short_novel_structure_prompt",
     "format_character_consolidation_user_message",
     "format_cross_chunk_merge_user_message",
 ]

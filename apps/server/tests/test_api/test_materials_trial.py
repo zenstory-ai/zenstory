@@ -277,10 +277,10 @@ def _grant_pro(db_session, user: User) -> None:
 async def test_trial_accepts_a_whole_book_and_keeps_only_the_first_chapters(
     client: AsyncClient, db_session, monkeypatch, capturing_storage
 ):
-    """150 章、约 42 万字的整本：试拆只检查、只存、只派发前 3 章。"""
+    """200 章、约 56 万字的整本（超过 50 万付费上限）：试拆只检查、只存、只派发前 3 章。"""
     monkeypatch.setattr(material_settings, "TRIAL_ENABLED", True)
     _user, headers = await _free_author(client, db_session)
-    whole_book = _long_novel(150, 2_800)
+    whole_book = _long_novel(200, 2_800)
     assert len(whole_book) > MAX_TEXT_CHARACTERS
 
     response = await _upload_text(client, headers, whole_book)
@@ -292,11 +292,11 @@ async def test_trial_accepts_a_whole_book_and_keeps_only_the_first_chapters(
     assert stored_chapters == split_novel_text(whole_book)[:3]
     meta = json.loads(db_session.get(Novel, response.json()["novel_id"]).source_meta)
     assert meta["chapter_count"] == 3
-    assert meta["source_chapter_count"] == 150
+    assert meta["source_chapter_count"] == 200
     assert meta["char_count"] == len(stored_text)
     library = (await client.get("/api/v1/materials/list", headers=headers)).json()
     assert library[0]["trial_chapter_limit"] == 3
-    assert library[0]["source_chapter_count"] == 150
+    assert library[0]["source_chapter_count"] == 200
 
 
 @pytest.mark.integration

@@ -13,6 +13,8 @@
 
 // Chapters shorter than this are merged into a neighbour.
 const MIN_CHAPTER_LENGTH = 100;
+// Headingless short stories up to this length are accepted as a single piece.
+export const SINGLE_PIECE_MAX_CHARACTERS = 30_000;
 // A heading is a short line; allow a slightly wider raw budget for decorative wrappers.
 const MAX_HEADING_LENGTH = 40;
 const MAX_RAW_HEADING_LENGTH = 60;
@@ -96,6 +98,12 @@ const ENGLISH_CHAPTER_RE = new RegExp(
   "iu",
 );
 const NUMBERED_RE = new RegExp(`^(\\p{Nd}{1,4})[.、．]${WS}*([^\\p{Nd}.．]${ANY}*)?$`, "u");
+const CN_NUMBERED_RE = new RegExp(
+  `^((?:[一二三四五六七八九]百(?:零[一二三四五六七八九]|[一二三四五六七八九]十[一二三四五六七八九]?)?|[一二三四五六七八九]?十[一二三四五六七八九]?|[一二三四五六七八九]))[、.．]${WS}*(${ANY}*)$`,
+  "u",
+);
+const BARE_NUMERIC_RE = /^(\d{1,3})$/;
+const POV_HEADER_RE = /^【[^】]{1,20}视角(?:[（(][^）)】]{1,16}[）)])?】$/u;
 const SPECIAL_WORDS = [
   "楔子", "序章", "序言", "序幕", "引子", "引言", "前言", "序",
   "尾声", "尾聲", "后记", "後記", "终章", "終章", "番外",
@@ -184,49 +192,40 @@ function matchesChineseChapter(candidate: string): boolean {
   return Boolean(open && close && BRACKET_PAIRS[open] === close);
 }
 
-function isHeading(candidate: string): boolean {
+function isHeading(line: string, candidate: string | null): boolean {
+  if (POV_HEADER_RE.test(line)) return true;
+  if (candidate === null) return false;
   return (
     matchesChineseChapter(candidate) ||
     KOREAN_CHAPTER_RE.test(candidate) ||
     ENGLISH_CHAPTER_RE.test(candidate) ||
     NUMBERED_RE.test(candidate) ||
+    CN_NUMBERED_RE.test(candidate) ||
     SPECIAL_RE.test(candidate)
   );
 }
 
-interface RawChapter {
-  titleLine: string;
-  lines: string[];
-  startLine: number;
+function isSequentialNumeric(numbers: number[]): boolean {
+  if (numbers.length < 2) return false;
+  if (numbers.length === 2) {
+    return numbers[0] <= 2 && numbers[1] === numbers[0] + 1;
+  }
+  if (numbers[0] > 2) return false;
+  let prev = numbers[0];
+  let hits = 0;
+  for (let i = 1; i < numbers.length; i += 1) {
+    const num = numbers[i];
+    if (num === prev + 1) {
+      hits += 1;
+      prev = num;
+    } else if (num > prev && num <= prev + 2) {
+      prev = num;
+    }
+  }
+  return hits >= Math.max(2, Math.floor((numbers.length - 1) * 0.6));
 }
 
-/** Start line (index into the normalized lines) of every chapter. */
-function chapterStartLines(lines: string[]): number[] {
-  const preamble: string[] = [];
-  const rawChapters: RawChapter[] = [];
-  let current: RawChapter | null = null;
-
-  lines.forEach((rawLine, index) => {
-    const line = pyStrip(rawLine);
-    if (!line) {
-      const target = current ? current.lines : preamble;
-      if (target.length > 0) target.push("");
-      return;
-    }
-    const candidate = headingCandidate(line);
-    if (candidate !== null && VOLUME_ONLY_RE.test(candidate)) {
-      return;
-    }
-    if (candidate === null || !isHeading(candidate)) {
-      (current ? current.lines : preamble).push(line);
-      return;
-    }
-    current = { titleLine: line, lines: [], startLine: index };
-    rawChapters.push(current);
-  });
-
-  if (rawChapters.length === 0) return [];
-
+function finalizeStartLines(rawChapters: RawChapter[], preamble: string[]): number[] {
   const preambleText = pyStrip(preamble.join("\n"));
   if (preambleText) {
     rawChapters.unshift({ titleLine: "", lines: [preambleText], startLine: 0 });
@@ -254,6 +253,89 @@ function chapterStartLines(lines: string[]): number[] {
     starts.push(startLine);
   }
   return starts;
+}
+
+function bareNumericStartLines(lines: string[]): number[] {
+  const candidates: Array<{ index: number; num: number; rawTitle: string }> = [];
+  lines.forEach((rawLine, index) => {
+    const line = pyStrip(rawLine);
+    if (!line) return;
+    const candidate = headingCandidate(line);
+    if (candidate === null) return;
+    const match = BARE_NUMERIC_RE.exec(candidate);
+    if (match) {
+      candidates.push({ index, num: Number(match[1]), rawTitle: line });
+    }
+  });
+  if (!isSequentialNumeric(candidates.map((c) => c.num))) return [];
+
+  const headingByLine = new Map(candidates.map((c) => [c.index, c.rawTitle]));
+  const preamble: string[] = [];
+  const rawChapters: RawChapter[] = [];
+  let current: RawChapter | null = null;
+
+  lines.forEach((rawLine, index) => {
+    const line = pyStrip(rawLine);
+    if (!line) {
+      const target = current ? current.lines : preamble;
+      if (target.length > 0) target.push("");
+      return;
+    }
+    const rawTitle = headingByLine.get(index);
+    if (rawTitle !== undefined) {
+      current = { titleLine: rawTitle, lines: [], startLine: index };
+      rawChapters.push(current);
+      return;
+    }
+    (current ? current.lines : preamble).push(line);
+  });
+
+  return finalizeStartLines(rawChapters, preamble);
+}
+
+interface RawChapter {
+  titleLine: string;
+  lines: string[];
+  startLine: number;
+}
+
+/** Start line (index into the normalized lines) of every chapter. */
+function chapterStartLines(lines: string[]): number[] {
+  const preamble: string[] = [];
+  const rawChapters: RawChapter[] = [];
+  let current: RawChapter | null = null;
+
+  lines.forEach((rawLine, index) => {
+    const line = pyStrip(rawLine);
+    if (!line) {
+      const target = current ? current.lines : preamble;
+      if (target.length > 0) target.push("");
+      return;
+    }
+    const candidate = headingCandidate(line);
+    if (candidate !== null && VOLUME_ONLY_RE.test(candidate)) {
+      return;
+    }
+    if (!isHeading(line, candidate)) {
+      (current ? current.lines : preamble).push(line);
+      return;
+    }
+    current = { titleLine: line, lines: [], startLine: index };
+    rawChapters.push(current);
+  });
+
+  if (rawChapters.length === 0) {
+    const bareStarts = bareNumericStartLines(lines);
+    if (bareStarts.length > 0) return bareStarts;
+    const wholeText = pyStrip(preamble.join("\n"));
+    const wholeLen = countCharacters(wholeText);
+    if (wholeLen >= MIN_CHAPTER_LENGTH && wholeLen <= SINGLE_PIECE_MAX_CHARACTERS) {
+      return [0];
+    }
+    return [];
+  }
+
+  return finalizeStartLines(rawChapters, preamble);
 }
 
 function normalizedLines(text: string): string[] {

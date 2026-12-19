@@ -6,6 +6,8 @@ import pytest
 from flows.utils.helpers.novel_parser import parse_novel_chapters, read_novel_text
 from services.material.novel_text import (
     MAX_CHAPTER_CHARACTERS,
+    SINGLE_PIECE_MAX_CHARACTERS,
+    SINGLE_PIECE_TITLE,
     TARGET_SUBCHAPTER_CHARACTERS,
     NovelDecodeError,
     analyze_novel_bytes,
@@ -118,9 +120,41 @@ def test_short_first_chapter_merges_forward():
 
 
 @pytest.mark.unit
-def test_text_without_headings_has_no_chapters():
-    assert split_novel_text(BODY * 10) == []
-    assert analyze_novel_bytes((BODY * 10).encode("utf-8")).chapter_count == 0
+def test_short_text_without_headings_becomes_single_piece():
+    text = BODY * 10
+    chapters = split_novel_text(text)
+    assert len(chapters) == 1
+    assert chapters[0]["chapter_number"] == 1
+    assert chapters[0]["title"] == SINGLE_PIECE_TITLE
+    assert chapters[0]["content"] == text
+    assert analyze_novel_bytes(text.encode("utf-8")).chapter_count == 1
+    assert split_novel_text("太短了") == []
+
+
+@pytest.mark.unit
+def test_short_story_chinese_numeral_bare_numeric_and_pov_headings():
+    cn_text = f"一、开局\n{BODY}\n二、反转\n{BODY}\n【男主视角】\n{BODY}"
+    cn_chapters = split_novel_text(cn_text)
+    assert [(c["chapter_number"], c["title"]) for c in cn_chapters] == [
+        (1, "开局"),
+        (2, "反转"),
+        (3, "男主视角"),
+    ]
+
+    bare_text = "导语先抛冲突，后面一节一节推进。" * 8 + f"\n1\n{BODY}\n2\n{BODY}\n3\n{BODY}"
+    bare_chapters = split_novel_text(bare_text)
+    assert [(c["chapter_number"], c["title"]) for c in bare_chapters] == [
+        (0, "序章"),
+        (1, "第1节"),
+        (2, "第2节"),
+        (3, "第3节"),
+    ]
+
+    # Stray non-sequential numbers inside body text must not trigger bare numeric splitting.
+    stray = f"{BODY}\n2026\n{BODY}\n500\n{BODY}"
+    stray_chapters = split_novel_text(stray)
+    assert len(stray_chapters) == 1
+    assert stray_chapters[0]["title"] == SINGLE_PIECE_TITLE
 
 
 @pytest.mark.unit
@@ -189,7 +223,8 @@ def test_truncation_leaves_short_books_untouched():
     assert not kept.truncated
     assert kept.text == text
     assert (kept.total_chapters, kept.kept_chapters) == (2, 2)
-    assert truncate_novel_text(BODY, 20).total_chapters == 0
+    assert truncate_novel_text(BODY, 20).total_chapters == 1
+    assert truncate_novel_text("太短了", 20).total_chapters == 0
 
 
 # Whitespace where Python and JavaScript differ (str.strip vs trim, re "." vs
@@ -379,7 +414,18 @@ def test_chapter_at_exact_max_characters_boundary_is_not_split():
 
 @pytest.mark.unit
 def test_oversized_text_without_headings_still_yields_no_chapters():
-    assert split_novel_text("正文内容。" * 6_000) == []
+    oversized = "正文内容。" * ((SINGLE_PIECE_MAX_CHARACTERS // 5) + 10)
+    assert len(oversized) > SINGLE_PIECE_MAX_CHARACTERS
+    assert split_novel_text(oversized) == []
+    assert truncate_novel_text(oversized, 3).total_chapters == 0
+
+    # Invalid Chinese numerals ("一一、...") and fullwidth bare digits ("１") must not be treated as headings
+    invalid_cn = f"一一、不是有效章节\n{BODY}\n百十、也不是\n{BODY}"
+    assert len(split_novel_text(invalid_cn)) == 1
+    assert split_novel_text(invalid_cn)[0]["title"] == SINGLE_PIECE_TITLE
+    fullwidth_bare = f"１\n{BODY}\n２\n{BODY}"
+    assert len(split_novel_text(fullwidth_bare)) == 1
+    assert split_novel_text(fullwidth_bare)[0]["title"] == SINGLE_PIECE_TITLE
 
 
 @pytest.mark.unit

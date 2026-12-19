@@ -93,6 +93,9 @@ export interface MaterialNovel {
   /** Free-trial books (list endpoint): the chapter cap, and the uploaded file's chapter count. */
   trial_chapter_limit?: number | null;
   source_chapter_count?: number | null;
+  /** LLM-classified format ("web_short" | "web_long") and detected genre. */
+  novel_type?: "web_short" | "web_long" | null;
+  detected_genre?: string | null;
   /** UTC timestamp of creation */
   created_at: string;
   /** UTC timestamp of last update */
@@ -107,6 +110,8 @@ export interface MaterialSourceMeta {
   source_char_count?: number | null;
   source_chapter_count?: number | null;
   trial_chapter_limit?: number | null;
+  novel_type?: "web_short" | "web_long" | null;
+  detected_genre?: string | null;
 }
 
 /**

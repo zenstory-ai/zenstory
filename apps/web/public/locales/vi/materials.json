@@ -43,8 +43,8 @@
     "title": "Tải tiểu thuyết lên",
     "selectFile": "Chọn tệp",
     "clickToSelect": "Nhấn để chọn tệp",
-    "supportedFormats": "Chỉ hỗ trợ .txt, tối đa 20MB và 300.000 ký tự, có tiêu đề chương (VD: \"Chương 1\" hoặc \"Tập 1\")",
-    "trialSupportedFormats": "Chỉ hỗ trợ .txt, tối đa 20MB, có tiêu đề chương (VD: \"Chương 1\" hoặc \"Tập 1\"); {{chapters}} chương đầu không vượt quá {{characters}} ký tự",
+    "supportedFormats": "Chỉ hỗ trợ .txt, tối đa 20MB và 500.000 ký tự (có tiêu đề chương với truyện dài, hoặc truyện ngắn tối đa 30.000 ký tự không cần tiêu đề)",
+    "trialSupportedFormats": "Chỉ hỗ trợ .txt, tối đa 20MB (truyện chia chương hoặc truyện ngắn trọn vẹn); {{chapters}} chương đầu không quá {{characters}} ký tự",
     "titleLabel": "Tên tiểu thuyết",
     "titlePlaceholder": "Để trống nếu muốn dùng tên tệp",
     "uploading": "Đang tải lên…",
@@ -54,8 +54,8 @@
       "invalidType": "Chỉ hỗ trợ tệp định dạng .txt",
       "tooLarge": "Tệp vượt quá 20MB. Hãy chia nhỏ rồi tải lên lại.",
       "trialTooLarge": "Tệp vượt quá 20MB. Bản dùng thử miễn phí chỉ phân tích {{chapters}} chương đầu, bạn có thể cắt giữ lại phần đó rồi tải lên.",
-      "tooManyCharacters": "Văn bản vượt quá 300.000 ký tự. Hãy chia nhỏ rồi tải lên lại.",
-      "tooManyCharactersCounted": "Cuốn này có khoảng {{chars}} ký tự, vượt quá giới hạn 300.000 ký tự. Hãy chia nhỏ rồi tải lên lại.",
+      "tooManyCharacters": "Văn bản vượt quá 500.000 ký tự. Hãy chia nhỏ rồi tải lên lại.",
+      "tooManyCharactersCounted": "Cuốn này có khoảng {{chars}} ký tự, vượt quá giới hạn 500.000 ký tự. Hãy chia nhỏ rồi tải lên lại.",
       "trialTooManyCharacters": "{{chapters}} chương đầu có khoảng {{chars}} ký tự, vượt quá giới hạn {{limit}} của bản dùng thử miễn phí. Hãy rút gọn rồi tải lên lại, hoặc nâng cấp Pro."
     }
   },
@@ -140,7 +140,9 @@
     "storylineOverview": "Tổng quan tuyến truyện",
     "relationshipDescription": "Chi tiết mối quan hệ",
     "abilityDescription": "Chi tiết năng lực",
-    "characterArchetype": "Vai trò nhân vật"
+    "characterArchetype": "Vai trò nhân vật",
+    "novelFormat": "Định dạng",
+    "detectedGenre": "Thể loại"
   },
   "quota": {
     "uploadTitle": "Kho tư liệu là tính năng của gói Pro",
@@ -237,13 +239,17 @@
   },
   "trialStart": "Dùng thử miễn phí {{chapters}} chương đầu",
   "trialUploadNote": "Bản dùng thử miễn phí chỉ áp dụng một lần cho mỗi tài khoản. Gửi thành công sẽ tính là đã dùng, và lỗi phát sinh sau đó hay việc xóa sách sẽ không hoàn lại lượt. Bạn có thể tải cả cuốn lên; hệ thống chỉ phân tích {{chapters}} chương đầu, tổng không quá {{characters}} ký tự.",
-  "trialUsedBanner": "Bạn đã dùng lượt thử miễn phí (mỗi tài khoản một lần, chỉ {{chapters}} chương đầu). Với Pro, bạn có thể phân tích thêm nhiều tiểu thuyết tham khảo mỗi tháng, tối đa 300.000 ký tự mỗi cuốn.",
+  "trialUsedBanner": "Bạn đã dùng lượt thử miễn phí (mỗi tài khoản một lần, chỉ {{chapters}} chương đầu). Với Pro, bạn có thể phân tích thêm nhiều tiểu thuyết tham khảo mỗi tháng, tối đa 500.000 ký tự mỗi cuốn.",
   "trialSelectionCut": "Cuốn sách này có {{total}} chương. Bản dùng thử miễn phí chỉ phân tích {{chapters}} chương đầu; {{rest}} chương cuối sẽ được bỏ qua.",
   "trialSelectionAll": "Cuốn sách này có {{total}} chương; toàn bộ sẽ được phân tích.",
   "trialBookNote": "Dùng thử miễn phí: {{chapters}} chương đầu trên tổng {{total}} chương",
   "trialUsedEmptyTitle": "Bạn đã dùng hết lượt thử miễn phí",
-  "trialUsedEmptyBody": "Với Pro, bạn có thể phân tích tiểu thuyết tham khảo hằng tháng, tối đa 300.000 ký tự mỗi cuốn, và trích dẫn nhân vật, thiết lập cùng tóm tắt chương ngay trong lúc viết.",
+  "trialUsedEmptyBody": "Với Pro, bạn có thể phân tích tiểu thuyết tham khảo hằng tháng, tối đa 500.000 ký tự mỗi cuốn, và trích dẫn nhân vật, thiết lập cùng tóm tắt chương ngay trong lúc viết.",
   "teaserExampleSource": "Ví dụ phân tích · Cửu Thiên Trảm Thần Quyết · Tiểu Tri Liễu · 3 chương đầu",
   "trialLimits": "Một lần cho mỗi tài khoản: {{chapters}} chương đầu, tổng tối đa {{characters}} ký tự. Gửi thành công sẽ tính là đã dùng lượt thử.",
-  "trialIncomplete": "Lần dùng thử này chưa hoàn tất trọn vẹn. Phần đã phân tích vẫn xem được bình thường; lượt dùng thử sẽ không được hoàn lại. Nâng cấp Pro để tiếp tục."
+  "trialIncomplete": "Lần dùng thử này chưa hoàn tất trọn vẹn. Phần đã phân tích vẫn xem được bình thường; lượt dùng thử sẽ không được hoàn lại. Nâng cấp Pro để tiếp tục.",
+  "novelType": {
+    "web_short": "Truyện ngắn",
+    "web_long": "Truyện dài"
+  }
 }

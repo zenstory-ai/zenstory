@@ -5,9 +5,9 @@ import { countCharacters, truncateNovelText } from "./novelChapterSplit";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
-// Keep in sync with apps/server/api/materials/constants.py (MAX_FILE_SIZE).
+// Keep in sync with apps/server/api/materials/constants.py (MAX_FILE_SIZE / MAX_TEXT_CHARACTERS).
 export const MATERIALS_UPLOAD_MAX_BYTES = 20 * 1024 * 1024;
-export const MATERIALS_UPLOAD_MAX_CHARACTERS = 300_000;
+export const MATERIALS_UPLOAD_MAX_CHARACTERS = 500_000;
 
 const UTF8_BOM = [0xef, 0xbb, 0xbf];
 const UTF16_LE_BOM = [0xff, 0xfe];
@@ -123,7 +123,7 @@ export async function prepareMaterialUpload(
     if (trial) {
       const kept = truncateNovelText(text, trialMaxChapters);
       const keptCharacters = countCharacters(kept.text);
-      if (keptCharacters > trialMaxCharacters) {
+      if (kept.totalChapters > 0 && keptCharacters > trialMaxCharacters) {
         return {
           error: tooManyCharactersMessage(t, keptCharacters, {
             chapters: kept.keptChapters,

@@ -63,7 +63,7 @@ export function MaterialTrialUsedEmptyState({ onUpgrade, label, size }: Material
         icon={BookOpen}
         title={t("materials:trialUsedEmptyTitle", { defaultValue: "免费试拆已经用过了" })}
         description={t("materials:trialUsedEmptyBody", {
-          defaultValue: "开通 Pro 后，每月可以拆解参考小说，每本最多 30 万字；拆出的角色、设定和章节梗概写作时随时引用。",
+          defaultValue: "开通 Pro 后，每月可以拆解参考小说，每本最多 50 万字；拆出的角色、设定和章节梗概写作时随时引用。",
         })}
         action={
           <Button size={size} onClick={onUpgrade}>

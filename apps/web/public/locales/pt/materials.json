@@ -43,8 +43,8 @@
     "title": "Enviar livro",
     "selectFile": "Selecionar arquivo",
     "clickToSelect": "Clique para selecionar um arquivo",
-    "supportedFormats": "Apenas .txt, até 20MB e 300.000 caracteres, com títulos de capítulo (ex.: \"Capítulo 1\" ou \"Episódio 1\")",
-    "trialSupportedFormats": "Apenas .txt, até 20MB, com títulos de capítulo (ex.: \"Capítulo 1\" ou \"Episódio 1\"); os primeiros {{chapters}} capítulos devem somar no máximo {{characters}} caracteres",
+    "supportedFormats": "Apenas .txt, até 20MB e 500.000 caracteres (com títulos de capítulo para obras longas, ou histórias curtas de até 30.000 caracteres sem títulos)",
+    "trialSupportedFormats": "Apenas .txt, até 20MB (obras com capítulos ou histórias curtas); os primeiros {{chapters}} capítulos devem somar no máximo {{characters}} caracteres",
     "titleLabel": "Título do livro",
     "titlePlaceholder": "Deixe em branco para usar o nome do arquivo",
     "uploading": "Enviando…",
@@ -54,8 +54,8 @@
       "invalidType": "Apenas arquivos .txt são compatíveis",
       "tooLarge": "O arquivo passa de 20MB. Divida-o e envie novamente.",
       "trialTooLarge": "O arquivo passa de 20MB. O teste gratuito analisa apenas os primeiros {{chapters}} capítulos, então você pode manter só esses e enviar novamente.",
-      "tooManyCharacters": "O texto passa de 300.000 caracteres. Divida-o e envie novamente.",
-      "tooManyCharactersCounted": "Este livro tem cerca de {{chars}} caracteres, acima do limite de 300.000 caracteres. Divida-o e envie novamente.",
+      "tooManyCharacters": "O texto passa de 500.000 caracteres. Divida-o e envie novamente.",
+      "tooManyCharactersCounted": "Este livro tem cerca de {{chars}} caracteres, acima do limite de 500.000 caracteres. Divida-o e envie novamente.",
       "trialTooManyCharacters": "Os primeiros {{chapters}} capítulos têm cerca de {{chars}} caracteres, acima do limite de {{limit}} do teste gratuito. Encurte-os e envie novamente, ou ative o Pro."
     }
   },
@@ -140,7 +140,9 @@
     "storylineOverview": "Visão geral do arco narrativo",
     "relationshipDescription": "Detalhes do relacionamento",
     "abilityDescription": "Detalhes da habilidade",
-    "characterArchetype": "Papel do personagem"
+    "characterArchetype": "Papel do personagem",
+    "novelFormat": "Formato",
+    "detectedGenre": "Gênero"
   },
   "quota": {
     "uploadTitle": "A Biblioteca de Materiais é um recurso Pro",
@@ -237,13 +239,17 @@
   },
   "trialStart": "Teste grátis os primeiros {{chapters}} capítulos",
   "trialUploadNote": "O teste gratuito vale uma única vez por conta. Um envio concluído consome o teste, e uma falha posterior ou exclusão do livro não o restaura. Envie o livro inteiro; apenas os primeiros {{chapters}} capítulos serão analisados, até {{characters}} caracteres no total.",
-  "trialUsedBanner": "Você já usou seu teste gratuito (uma vez por conta, apenas os primeiros {{chapters}} capítulos). Com o Pro você pode analisar mais livros de referência todo mês, com até 300.000 caracteres cada.",
+  "trialUsedBanner": "Você já usou seu teste gratuito (uma vez por conta, apenas os primeiros {{chapters}} capítulos). Com o Pro você pode analisar mais livros de referência todo mês, com até 500.000 caracteres cada.",
   "trialSelectionCut": "Este livro tem {{total}} capítulos. O teste gratuito analisa apenas os primeiros {{chapters}}; os últimos {{rest}} são ignorados.",
   "trialSelectionAll": "Este livro tem {{total}} capítulos; todos serão analisados.",
   "trialBookNote": "Teste gratuito: primeiros {{chapters}} de {{total}} capítulos",
   "trialUsedEmptyTitle": "Você já usou o teste gratuito",
-  "trialUsedEmptyBody": "Com o Pro você pode analisar livros de referência todo mês, com até 300.000 caracteres cada, e citar seus personagens, ambientações e resumos de capítulos enquanto escreve.",
+  "trialUsedEmptyBody": "Com o Pro você pode analisar livros de referência todo mês, com até 500.000 caracteres cada, e citar seus personagens, ambientações e resumos de capítulos enquanto escreve.",
   "teaserExampleSource": "Exemplo de análise · Jiutian Zhanshen Jue · Xiao Zhiliao · 3 primeiros capítulos",
   "trialLimits": "Uma vez por conta: os primeiros {{chapters}} capítulos, até {{characters}} caracteres no total. Um envio concluído consome o seu teste.",
-  "trialIncomplete": "Este teste não foi concluído totalmente. O que foi analisado continua disponível; o teste não é restaurado. Ative o Pro para continuar."
+  "trialIncomplete": "Este teste não foi concluído totalmente. O que foi analisado continua disponível; o teste não é restaurado. Ative o Pro para continuar.",
+  "novelType": {
+    "web_short": "Conto / Curta",
+    "web_long": "Romance longo"
+  }
 }
