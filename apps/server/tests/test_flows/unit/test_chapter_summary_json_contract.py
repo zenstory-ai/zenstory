@@ -374,3 +374,97 @@ def test_json_format_survives_real_sdk_serialization_and_budget_guard(monkeypatc
     reserve.assert_called_once()
     assert reserve.call_args.args[0]["response_format"] == {"type": "json_object"}
     settle.assert_called_once_with(None, response.usage)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "raw_content",
+    [
+        "演出事故发生后，原定歌手无法登台，导演陈亭亭将备用伴唱苏阳推上台救场。苏阳提出改歌清唱并凭借实力赢得全场掌声，同时借此契机开启逆袭。",
+        "```\n演出事故发生后，原定歌手无法登台，导演陈亭亭将备用伴唱苏阳推上台救场。苏阳提出改歌清唱并凭借实力赢得全场掌声，同时借此契机开启逆袭。\n```",
+    ],
+)
+def test_chapter_summary_accepts_validated_plain_text_on_stop_without_leaking_content(
+    monkeypatch,
+    raw_content,
+):
+    logger = MagicMock()
+    response = llm_mod.LLMResponse(
+        content=raw_content,
+        usage={},
+        model="MiniMax-M3.1-Flash",
+        finish_reason="stop",
+    )
+    monkeypatch.setattr(prefect_decorators, "get_run_logger", lambda: logger)
+    monkeypatch.setattr(chapter_mod, "get_run_logger", lambda: logger)
+    monkeypatch.setattr(chapter_mod, "get_db_session", _fake_session)
+    monkeypatch.setattr(chapter_mod, "create_chapter_summary_prompt", lambda: "return JSON")
+    monkeypatch.setattr(
+        chapter_mod.ChaptersService,
+        "get_chapter_core_fields",
+        lambda *_args: {"content": "synthetic chapter", "title": "title", "number": 1},
+    )
+    monkeypatch.setattr(chapter_mod, "call_material_llm", lambda **_kwargs: response)
+    monkeypatch.setattr(
+        chapter_mod,
+        "get_material_llm_client",
+        lambda: llm_mod.MaterialLLMClient.__new__(llm_mod.MaterialLLMClient),
+    )
+
+    result = chapter_mod.generate_chapter_summary_task.fn(41)
+
+    assert result["chapter_id"] == 41
+    assert "苏阳" in result["summary"]
+    assert "```" not in result["summary"]
+    logged = " ".join(str(call) for call in logger.warning.call_args_list)
+    assert "苏阳" not in logged
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("raw_content", "finish_reason"),
+    [
+        (
+            "演出事故发生后，原定歌手无法登台，导演陈亭亭将备用伴唱苏阳推上台救场。苏阳提出改歌清唱并凭借实力赢得全场掌声，同时借此契机开启逆袭。",
+            "length",
+        ),
+        ('{"summary": "malformed json without closing', "length"),
+        ("太短的纯文本", "stop"),
+        (
+            "这是一段超过五十个字的异常输出文本，末尾夹杂了孤立的闭合花括号 }，不能被当成合法的纯文本章节摘要直接接收，以免把半残结构写进数据库。",
+            "stop",
+        ),
+    ],
+)
+def test_chapter_summary_rejects_truncated_malformed_or_short_plain_text(
+    monkeypatch,
+    raw_content,
+    finish_reason,
+):
+    from flows.utils.helpers.exceptions import LLMOutputError
+
+    logger = MagicMock()
+    response = llm_mod.LLMResponse(
+        content=raw_content,
+        usage={},
+        model="MiniMax-M3.1-Flash",
+        finish_reason=finish_reason,
+    )
+    monkeypatch.setattr(prefect_decorators, "get_run_logger", lambda: logger)
+    monkeypatch.setattr(chapter_mod, "get_run_logger", lambda: logger)
+    monkeypatch.setattr(chapter_mod, "get_db_session", _fake_session)
+    monkeypatch.setattr(chapter_mod, "create_chapter_summary_prompt", lambda: "return JSON")
+    monkeypatch.setattr(
+        chapter_mod.ChaptersService,
+        "get_chapter_core_fields",
+        lambda *_args: {"content": "synthetic chapter", "title": "title", "number": 1},
+    )
+    monkeypatch.setattr(chapter_mod, "call_material_llm", lambda **_kwargs: response)
+    monkeypatch.setattr(
+        chapter_mod,
+        "get_material_llm_client",
+        lambda: llm_mod.MaterialLLMClient.__new__(llm_mod.MaterialLLMClient),
+    )
+
+    with pytest.raises(LLMOutputError):
+        chapter_mod.generate_chapter_summary_task.fn(42)

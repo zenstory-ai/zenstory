@@ -245,6 +245,7 @@ class MaterialLLMClient:
                 session_id=session_id,
                 timeout=settings.LLM_REQUEST_TIMEOUT_SECONDS,
                 max_retries=0 if trial_limit is not None else settings.LLM_SDK_MAX_RETRIES,
+                fail_over_on_content_filter=True,
                 messages=full_messages,
                 max_tokens=trial_limit or max_tokens or self.max_tokens,
                 temperature=temperature or self.temperature,
@@ -325,6 +326,19 @@ class MaterialLLMClient:
                         f"(finish_reason={_safe_finish_reason(response.finish_reason)})"
                     )
                     return repaired
+        elif start != -1 and response.finish_reason != "length":
+            candidate = content[start:]
+            fence_end = candidate.find("```")
+            if fence_end != -1:
+                candidate = candidate[:fence_end].strip()
+            repaired = _repair_json_object(candidate)
+            if repaired is not None:
+                logger = get_logger(__name__)
+                logger.warning(
+                    "LLM 响应缺少闭合括号，已用 json_repair 修复 "
+                    f"(finish_reason={_safe_finish_reason(response.finish_reason)})"
+                )
+                return repaired
 
         raise LLMOutputError(
             "无法从响应中提取有效的 JSON "

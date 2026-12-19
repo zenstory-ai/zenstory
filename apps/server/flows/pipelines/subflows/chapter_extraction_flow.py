@@ -70,12 +70,16 @@ def _raise_if_all_failed(
     attempted: int,
     errors: list[Exception],
     chapter_failures: list[dict[str, Any]] | None = None,
+    *,
+    previously_completed: int = 0,
 ) -> None:
     """
     某能力本轮提交的章节全部失败时判定整次拆解失败，不再标成「部分完成」。
 
     若包含致命停止错误码则保留原始 LLMNonRetryableError；
     全部是调用失败（重试耗尽的超时/连接/5xx/429）视为 AI 服务不可用（可退额度）；
+    若为断点续跑（previously_completed > 0）且仅为内容级/解析级失败，则保留
+    completed_with_errors，避免把已有完整进度的素材退化为 failed 不可检索状态；
     否则为章节内容拆解失败。
     """
     if attempted == 0 or len(errors) < attempted:
@@ -83,9 +87,12 @@ def _raise_if_all_failed(
     for error in errors:
         if is_llm_fatal_stop(error) or isinstance(error, MaterialPipelineError):
             raise error
+    all_service_failures = all(is_llm_service_failure(error) for error in errors)
+    if previously_completed > 0 and not all_service_failures:
+        return
     code = (
         ErrorCode.MATERIAL_LLM_UNAVAILABLE
-        if all(is_llm_service_failure(error) for error in errors)
+        if all_service_failures
         else ErrorCode.MATERIAL_EXTRACTION_FAILED
     )
     failure_entries = chapter_failures or []
@@ -309,11 +316,13 @@ def chapter_extraction_flow(
                                 status="processing",
                             )
 
+            old_completed = set(checkpoint.get_completed_chapters("stage1", "summaries"))
             _raise_if_all_failed(
                 "summaries",
                 len(summary_ids),
                 summary_errors,
                 chapter_failures=summary_failure_details,
+                previously_completed=len(old_completed),
             )
 
             # 回写摘要
@@ -329,7 +338,6 @@ def chapter_extraction_flow(
             [f.result() for f in update_futures]
 
             # 更新 checkpoint：记录已完成/失败章节
-            old_completed = set(checkpoint.get_completed_chapters("stage1", "summaries"))
             old_failed = set(checkpoint.get_failed_chapters("stage1", "summaries"))
             merged_completed = old_completed | set(completed_chapter_ids)
             merged_failed = (old_failed | set(failed_chapters)) - merged_completed
@@ -399,11 +407,13 @@ def chapter_extraction_flow(
                             # 记录失败章节，但不阻塞流程
                             # 后续可以通过检查点重试这些章节
 
+            old_completed = set(checkpoint.get_completed_chapters("stage1", "plots"))
             _raise_if_all_failed(
                 "plots",
                 len(plot_ids),
                 plot_errors,
                 chapter_failures=plot_failure_details,
+                previously_completed=len(old_completed),
             )
 
             # 保存情节点（extract_chapter_plots_task 已完成 validate_plots_response 校验）
@@ -422,7 +432,6 @@ def chapter_extraction_flow(
             save_results = [f.result() for f in save_futures]
             plots_count = sum(r["saved_count"] for r in save_results)
 
-            old_completed = set(checkpoint.get_completed_chapters("stage1", "plots"))
             old_failed = set(checkpoint.get_failed_chapters("stage1", "plots"))
             merged_completed = old_completed | set(completed_plot_chapter_ids)
             merged_failed = (old_failed | set(failed_plot_chapters)) - merged_completed
@@ -491,14 +500,15 @@ def chapter_extraction_flow(
                             mention_failure_details.append(detail)
                             chapter_failures.append(detail)
 
+            old_completed = set(checkpoint.get_completed_chapters("stage1", "mentions"))
             _raise_if_all_failed(
                 "mentions",
                 len(mention_ids),
                 mention_errors,
                 chapter_failures=mention_failure_details,
+                previously_completed=len(old_completed),
             )
 
-            old_completed = set(checkpoint.get_completed_chapters("stage1", "mentions"))
             old_failed = set(checkpoint.get_failed_chapters("stage1", "mentions"))
             merged_completed = old_completed | set(completed_mention_chapter_ids)
             merged_failed = (old_failed | set(failed_mention_chapters)) - merged_completed
