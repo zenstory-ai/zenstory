@@ -119,12 +119,12 @@ export function MaterialCard({
       />
       <div className="relative pointer-events-none flex flex-1 flex-col">
         <div className="flex items-start justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0">
             <Badge
               variant={statusPresentation.variant}
               size="md"
               icon={statusPresentation.icon}
-              className="font-medium"
+              className="shrink-0 font-medium"
             >
               {statusPresentation.text}
             </Badge>
@@ -132,7 +132,7 @@ export function MaterialCard({
               <Badge
                 variant="neutral"
                 size="sm"
-                className="max-w-full min-w-0"
+                className="min-w-0 max-w-full"
               >
                 <span className="block truncate min-w-0" title={formatBadgeText}>
                   {formatBadgeText}

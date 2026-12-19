@@ -96,6 +96,14 @@
 .material-overview-section > h3 { margin-block-end: 0.75rem; font-family: var(--font-sans); font-size: 1rem; font-weight: 600; line-height: 1.5; color: hsl(var(--text-primary)); }
 .material-overview .material-reader-prose { font-size: 1rem; line-height: 1.85; }
 .material-overview .material-reader-prose p { white-space: pre-wrap; }
+.material-overview .material-reader-prose :where(h1, h2, h3, h4) {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.5;
+  margin-block: 1.25rem 0.45rem;
+  color: hsl(var(--text-primary));
+}
+.material-overview .material-reader-prose > div > :first-child { margin-block-start: 0.25rem; }
 .material-overview-index { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
 .material-overview-index button { display: flex; min-height: 2.75rem; align-items: center; justify-content: space-between; gap: 0.75rem; border: 1px solid hsl(var(--separator-color)); border-radius: 0.75rem; padding: 0.625rem 0.75rem; background: hsl(var(--bg-rail) / 0.55); color: hsl(var(--text-primary)); text-align: start; transition: border-color var(--duration-instant) var(--ease-standard), background-color var(--duration-instant) var(--ease-standard), transform var(--duration-instant) var(--ease-standard); }
 .material-overview-index button:hover { border-color: hsl(var(--accent-primary) / 0.35); background: hsl(var(--accent-primary) / 0.04); }
