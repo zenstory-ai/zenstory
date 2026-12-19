@@ -1191,6 +1191,13 @@ async def acreate_response(
     raise AssertionError("unreachable: configured_providers() is never empty")
 
 
+def _is_content_filter_rejection(exc: BaseException) -> bool:
+    """True when the provider rejected this specific request for content policy (e.g. MiniMax 422/1026/1027)."""
+    from services.material.job_errors import is_content_filter_exception
+
+    return is_content_filter_exception(exc)
+
+
 def create_chat_completion(
     *,
     call_site: str,
@@ -1199,6 +1206,7 @@ def create_chat_completion(
     reasoning_effort: str | None = None,
     timeout: float | None = None,
     max_retries: int | None = None,
+    fail_over_on_content_filter: bool = False,
     **kwargs: Any,
 ) -> tuple[Any, ModelProvider]:
     """Sync ``acreate_chat_completion`` for Prefect material tasks."""
@@ -1210,6 +1218,7 @@ def create_chat_completion(
                 "No configured provider supports the required JSON object response format"
             )
     key_cooled = False
+    request_scoped_failover = False
     for index, provider in enumerate(ordered):
         client = llm_providers.get_sync_client(provider, timeout=timeout, max_retries=max_retries)
         try:
@@ -1218,14 +1227,25 @@ def create_chat_completion(
             )
         except Exception as exc:
             log_provider_failure(provider, exc, call_site=call_site)
-            if not is_provider_unavailable(exc):
-                raise
-            key_cooled = record_failure(provider, session_id, exc) or key_cooled
-            if index + 1 >= len(ordered):
-                raise
-            log_failover(provider, ordered[index + 1], call_site=call_site)
-            continue
-        if not key_cooled:
+            if is_provider_unavailable(exc):
+                key_cooled = record_failure(provider, session_id, exc) or key_cooled
+                if index + 1 >= len(ordered):
+                    raise
+                log_failover(provider, ordered[index + 1], call_site=call_site)
+                continue
+            if fail_over_on_content_filter and _is_content_filter_rejection(exc):
+                if index + 1 >= len(ordered):
+                    raise
+                request_scoped_failover = True
+                log_failover(
+                    provider,
+                    ordered[index + 1],
+                    call_site=call_site,
+                    reason="content_filtered",
+                )
+                continue
+            raise
+        if not key_cooled and not request_scoped_failover:
             record_success(provider, session_id, ordered)
         return response, provider
     raise AssertionError("unreachable: configured_providers() is never empty")

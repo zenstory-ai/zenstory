@@ -17,8 +17,27 @@ from flows.utils import (
     database_task,
     get_material_llm_client,
 )
+from flows.utils.helpers.exceptions import LLMOutputError, ValidationError
 from prompts import create_chapter_summary_prompt
 from services.material.chapters_service import ChaptersService
+
+
+def _unwrap_plain_summary(content: str) -> str | None:
+    """Extract plain-text summary when the model omitted the JSON wrapper on a complete stop.
+
+    Refuses anything containing JSON braces or code-fence syntax after outer fence unwrap,
+    so malformed JSON or partial fenced payloads still fail fast.
+    """
+    text = content.strip()
+    if not text:
+        return None
+    if text.startswith("```") and text.endswith("```"):
+        lines = text.splitlines()
+        if len(lines) >= 3 and lines[0].strip() in {"```", "```text", "```txt", "```markdown", "```md"} and lines[-1].strip() == "```":
+            text = "\n".join(lines[1:-1]).strip()
+    if not text or "{" in text or "}" in text or "```" in text:
+        return None
+    return text
 
 
 @api_task(name="generate_chapter_summary", retries=3)
@@ -66,7 +85,7 @@ def generate_chapter_summary_task(
 章节内容:
 {chapter_content}
 
-请生成本章的摘要。
+请严格只输出 JSON 对象：{{"summary": "本章摘要"}}
 """
 
     logger.info(f"[章节摘要] 调用 LLM: chapter_id={chapter_id}")
@@ -78,13 +97,41 @@ def generate_chapter_summary_task(
         reasoning_effort="low",
     )
 
-    # 提取 JSON
+    # 提取 JSON，并对完整结束（finish_reason=stop）的纯文本摘要做零成本校验兜底
     client = get_material_llm_client()
+    from flows.utils.validators import validate_chapter_summary_data
+
     logger.debug(f"[章节摘要] 开始解析 LLM 响应: chapter_id={chapter_id}")
 
     try:
         data = client.extract_json_from_response(response)
         logger.debug(f"[章节摘要] JSON 解析成功: chapter_id={chapter_id}")
+    except LLMOutputError as error:
+        plain_summary = (
+            _unwrap_plain_summary(response.content)
+            if response.finish_reason == "stop"
+            else None
+        )
+        recovered: dict[str, Any] | None = None
+        if plain_summary is not None:
+            candidate = {"summary": plain_summary}
+            try:
+                validate_chapter_summary_data(candidate)
+            except ValidationError:
+                recovered = None
+            else:
+                recovered = candidate
+        if recovered is None:
+            logger.error(
+                f"[章节摘要] JSON 解析失败: chapter_id={chapter_id}, "
+                f"error_type={type(error).__name__}, response_length={len(response.content)}"
+            )
+            raise
+        logger.warning(
+            f"[章节摘要] LLM 返回纯文本摘要，已按校验规则接收: chapter_id={chapter_id}, "
+            f"response_length={len(response.content)}"
+        )
+        data = recovered
     except Exception as error:
         logger.error(
             f"[章节摘要] JSON 解析失败: chapter_id={chapter_id}, "
@@ -93,8 +140,6 @@ def generate_chapter_summary_task(
         raise
 
     # 验证数据
-    from flows.utils.validators import validate_chapter_summary_data
-
     try:
         validate_chapter_summary_data(data)
     except Exception as error:

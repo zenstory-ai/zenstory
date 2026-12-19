@@ -437,6 +437,104 @@ def test_failed_summary_is_not_replaced_by_original_text(monkeypatch):
     assert result["status"] == "completed_with_errors"
 
 
+@pytest.mark.unit
+def test_partial_resume_preserves_completed_with_errors_when_remaining_chapter_is_content_filtered(
+    monkeypatch,
+):
+    """Retrying a partially completed novel (e.g. 2/3 done) whose last remaining chapter hits
+    content_filtered must preserve completed_with_errors instead of degrading to failed."""
+
+    class _PartialCheckpoint:
+        def __init__(self) -> None:
+            self.completed = {"summaries": [10, 20]}
+            self.failed = {"summaries": [30]}
+
+        def get_pending_chapters(self, _stage, all_chapter_ids, capability="summaries"):
+            done = set(self.completed.get(capability, []))
+            return [cid for cid in all_chapter_ids if cid not in done]
+
+        def get_completed_chapters(self, _stage, capability="summaries"):
+            return list(self.completed.get(capability, []))
+
+        def get_failed_chapters(self, _stage, capability="summaries"):
+            return list(self.failed.get(capability, []))
+
+        def update_checkpoint(self, _stage, *, status=None, data=None):
+            if data and "completed_chapter_ids" in data:
+                self.completed["summaries"] = list(data["completed_chapter_ids"])
+            if data and "failed_chapter_ids" in data:
+                self.failed["summaries"] = list(data["failed_chapter_ids"])
+
+    checkpoint = _PartialCheckpoint()
+    monkeypatch.setattr(chapter_mod, "get_run_logger", lambda: MagicMock())
+    monkeypatch.setattr(chapter_mod, "create_performance_monitor", lambda _name: FakeMonitor())
+    monkeypatch.setattr(
+        chapter_mod, "create_checkpoint_manager", lambda _novel_id, job_id=None: checkpoint
+    )
+    monkeypatch.setattr(chapter_mod, "_sync_stage1_job_progress", lambda *a, **k: None)
+    monkeypatch.setattr(chapter_mod.settings, "ENABLE_CHAPTER_SUMMARIES", True)
+    monkeypatch.setattr(chapter_mod.settings, "ENABLE_PLOT_EXTRACTION", False)
+    monkeypatch.setattr(chapter_mod.settings, "ENABLE_CHARACTER_EXTRACTION", False)
+
+    content_filtered = LLMNonRetryableError(
+        "422 content filtered",
+        None,
+        failure_reason="content_filtered",
+        http_status=422,
+        provider_error_code=1027,
+    )
+    writes = FakeTask({})
+    monkeypatch.setattr(chapter_mod, "generate_chapter_summary_task", FakeTask(error=content_filtered))
+    monkeypatch.setattr(chapter_mod, "update_chapter_summary_task", writes)
+
+    result = chapter_mod.chapter_extraction_flow.fn(novel_id=1, chapter_ids=[10, 20, 30], job_id=1)
+
+    assert result["status"] == "completed_with_errors"
+    assert result["processed_chapters"] == 2
+    assert result["completed_chapter_ids"] == [10, 20]
+    assert result["failed_chapter_ids"] == [30]
+    assert result["failed_count"] == 1
+    assert result["chapter_failures"][0]["reason"] == "content_filtered"
+    assert writes.submit_calls == []
+
+
+@pytest.mark.unit
+def test_partial_resume_still_raises_llm_unavailable_on_service_outage_for_refund(monkeypatch):
+    """When all remaining chapters on a partial resume fail with upstream 503/timeout,
+    raise ERR_MATERIAL_LLM_UNAVAILABLE so the retry quota is refunded."""
+
+    class _PartialCheckpoint:
+        def get_pending_chapters(self, _stage, all_chapter_ids, capability="summaries"):
+            return [30]
+
+        def get_completed_chapters(self, _stage, capability="summaries"):
+            return [10, 20]
+
+        def get_failed_chapters(self, _stage, capability="summaries"):
+            return [30]
+
+        def update_checkpoint(self, *_args, **_kwargs):
+            return None
+
+    monkeypatch.setattr(chapter_mod, "get_run_logger", lambda: MagicMock())
+    monkeypatch.setattr(chapter_mod, "create_performance_monitor", lambda _name: FakeMonitor())
+    monkeypatch.setattr(
+        chapter_mod, "create_checkpoint_manager", lambda _novel_id, job_id=None: _PartialCheckpoint()
+    )
+    monkeypatch.setattr(chapter_mod, "_sync_stage1_job_progress", lambda *a, **k: None)
+    monkeypatch.setattr(chapter_mod.settings, "ENABLE_CHAPTER_SUMMARIES", True)
+    monkeypatch.setattr(chapter_mod.settings, "ENABLE_PLOT_EXTRACTION", False)
+    monkeypatch.setattr(chapter_mod.settings, "ENABLE_CHARACTER_EXTRACTION", False)
+    monkeypatch.setattr(
+        chapter_mod, "generate_chapter_summary_task", FakeTask(error=LLMAPIError("503 outage"))
+    )
+
+    with pytest.raises(MaterialPipelineError) as raised:
+        chapter_mod.chapter_extraction_flow.fn(novel_id=1, chapter_ids=[10, 20, 30], job_id=1)
+
+    assert raised.value.error_code == ErrorCode.MATERIAL_LLM_UNAVAILABLE
+
+
 # ---------------------------------------------------------------- stage 0 and job failure
 
 

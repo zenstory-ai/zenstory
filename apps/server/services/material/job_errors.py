@@ -189,6 +189,12 @@ def _safe_provider_code(value: Any) -> int | None:
     return None
 
 
+def is_content_filter_exception(exc: BaseException) -> bool:
+    """Return True when ``exc`` carries structured content-filter protocol signals."""
+    _status, _provider_code, content_filtered = _extract_provider_protocol_signals(exc)
+    return content_filtered
+
+
 def _extract_provider_protocol_signals(exc: BaseException) -> tuple[int | None, int | None, bool]:
     """Extract safe HTTP status, known provider error code, and content-filter signal.
 

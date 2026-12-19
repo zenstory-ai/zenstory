@@ -42,6 +42,13 @@ class TestLLMClientHelpers:
         assert '"禹韭"' in data["characters"][0]["chapter_description"]
         assert data["characters"][1]["first_appearance_line"] == 3
 
+    def test_extract_json_repairs_missing_closing_brace_on_stop(self):
+        client = self._new_client()
+        content = '```json\n{"summary": "林雷在乌山镇完成初步修炼，得知玉兰大陆各大势力格局后决定前往恩斯特学院。"\n```'
+        response = llm_mod.LLMResponse(content=content, usage={}, model="m", finish_reason="stop")
+        data = client.extract_json_from_response(response)
+        assert data["summary"].startswith("林雷在乌山镇完成初步修炼")
+
     def test_extract_json_does_not_repair_truncated_output(self):
         client = self._new_client()
         content = '{"characters": [{"name": "斐潜", "chapter_description": "以"禹韭"为名'

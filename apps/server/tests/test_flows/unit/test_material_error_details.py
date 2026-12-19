@@ -110,14 +110,15 @@ def _client_raising(error: Exception) -> llm_mod.MaterialLLMClient:
         ),
     ],
 )
-def test_minimax_422_content_filter_stays_non_retryable_no_failover_and_classifies_safely(
+def test_minimax_422_content_filter_fails_over_once_without_pin_or_circuit_and_classifies_safely(
     monkeypatch,
     body,
     message,
     expected_code,
 ):
-    """MiniMax 422 content-safety rejections must NOT fail over to DeepSeek, must stay
-    non-retryable, and must classify as sanitized ``content_filtered`` metadata."""
+    """MiniMax 422 content-safety rejections fail over to backup for that single request only
+    (no circuit count, no session pin), and stay non-retryable with sanitized ``content_filtered``
+    metadata when backup is unavailable or also rejects."""
     monkeypatch.delenv("REDIS_URL", raising=False)
     monkeypatch.setenv("LLM_PRIMARY_PROVIDER", "minimax")
     monkeypatch.setenv("MINIMAX_API_KEY", "synthetic-minimax")
@@ -127,27 +128,60 @@ def test_minimax_422_content_filter_stays_non_retryable_no_failover_and_classifi
 
     calls = {"minimax": 0, "deepseek": 0}
     err = _status_error(openai.UnprocessableEntityError, 422, message=message, body=body)
+    backup_ok = MagicMock(
+        choices=[MagicMock(message=MagicMock(content='{"summary": "ok"}'), finish_reason="stop")],
+        usage=MagicMock(model_dump=lambda: {"prompt_tokens": 5, "completion_tokens": 3}),
+        model="deepseek-flash",
+    )
+    minimax_ok = MagicMock(
+        choices=[MagicMock(message=MagicMock(content='{"summary": "m"}'), finish_reason="stop")],
+        usage=MagicMock(model_dump=lambda: {"prompt_tokens": 5, "completion_tokens": 3}),
+        model="MiniMax-M3.1-Flash",
+    )
+    minimax_outcomes: list[object] = [err, minimax_ok]
 
     def fake_sync_client(provider, **_kwargs):
         def create(**_req):
             calls[provider.name] += 1
             if provider.name == "minimax":
-                raise err
-            raise AssertionError("backup provider must NOT be called on content-policy 422")
+                outcome = minimax_outcomes.pop(0) if minimax_outcomes else err
+                if isinstance(outcome, BaseException):
+                    raise outcome
+                return outcome
+            return backup_ok
 
         return MagicMock(chat=MagicMock(completions=MagicMock(create=create)))
 
     monkeypatch.setattr(llm_providers, "get_sync_client", fake_sync_client)
+    monkeypatch.setattr(llm_mod, "_meter_material_call", MagicMock())
 
     client = llm_mod.MaterialLLMClient.__new__(llm_mod.MaterialLLMClient)
     client.max_tokens = 1024
     client.temperature = 0.2
 
+    # 1) Single content-filtered chapter fails over to DeepSeek and succeeds
+    resp1 = client.chat_completion(
+        messages=[{"role": "user", "content": "synthetic"}],
+        session_id="material:novel:42",
+    )
+    assert resp1.model == "deepseek-flash"
+    assert calls == {"minimax": 1, "deepseek": 1}
+
+    # 2) Next chapter on the same session still routes to MiniMax first (no session pin, no circuit open)
+    resp2 = client.chat_completion(
+        messages=[{"role": "user", "content": "synthetic next"}],
+        session_id="material:novel:42",
+    )
+    assert resp2.model == "MiniMax-M3.1-Flash"
+    assert calls == {"minimax": 2, "deepseek": 1}
+
+    # 3) Without backup (or if backup also rejects), stays non-retryable & safely classified
+    monkeypatch.delenv("LLM_BACKUP_PROVIDER", raising=False)
+    llm_failover.reset_failover_state()
     with pytest.raises(LLMNonRetryableError) as raised:
         client.chat_completion(messages=[{"role": "user", "content": "synthetic"}])
 
     exc = raised.value
-    assert calls == {"minimax": 1, "deepseek": 0}
     assert exc.error_code is None
     assert retry_only_transient_failures(None, None, Failed(data=exc)) is False
     assert exc.failure_reason == "content_filtered"
@@ -164,6 +198,46 @@ def test_minimax_422_content_filter_stays_non_retryable_no_failover_and_classifi
     serialized = json.dumps(classified, ensure_ascii=False)
     assert SECRET_SENTINEL not in serialized
     assert MANUSCRIPT_SENTINEL not in serialized
+
+
+@pytest.mark.unit
+def test_non_content_policy_422_still_does_not_fail_over_to_backup(monkeypatch):
+    """Parameter-validation 422 (e.g. code 2013) must NOT fail over even for material calls."""
+    monkeypatch.delenv("REDIS_URL", raising=False)
+    monkeypatch.setenv("LLM_PRIMARY_PROVIDER", "minimax")
+    monkeypatch.setenv("MINIMAX_API_KEY", "synthetic-minimax")
+    monkeypatch.setenv("LLM_BACKUP_PROVIDER", "deepseek")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "synthetic-deepseek")
+    llm_failover.reset_failover_state()
+
+    calls = {"minimax": 0, "deepseek": 0}
+    schema_422 = _status_error(
+        openai.UnprocessableEntityError,
+        422,
+        message="Error code: 422 - invalid params",
+        body={"base_resp": {"status_code": 2013, "status_msg": "invalid params"}},
+    )
+
+    def fake_sync_client(provider, **_kwargs):
+        def create(**_req):
+            calls[provider.name] += 1
+            if provider.name == "minimax":
+                raise schema_422
+            raise AssertionError("backup must NOT be called for non-content-policy 422")
+
+        return MagicMock(chat=MagicMock(completions=MagicMock(create=create)))
+
+    monkeypatch.setattr(llm_providers, "get_sync_client", fake_sync_client)
+    client = llm_mod.MaterialLLMClient.__new__(llm_mod.MaterialLLMClient)
+    client.max_tokens = 1024
+    client.temperature = 0.2
+
+    with pytest.raises(LLMNonRetryableError) as raised:
+        client.chat_completion(messages=[{"role": "user", "content": "synthetic"}])
+
+    assert calls == {"minimax": 1, "deepseek": 0}
+    assert raised.value.failure_reason == "request_rejected"
+    assert raised.value.provider_error_code == 2013
 
 
 @pytest.mark.unit
