@@ -175,7 +175,7 @@ export const Badge: React.FC<BadgeProps> = ({
         <span className="w-1.5 h-1.5 rounded-full bg-current flex-shrink-0" />
       )}
       {icon && <span className="flex-shrink-0">{icon}</span>}
-      <span>{children}</span>
+      <span className="min-w-0">{children}</span>
     </span>
   );
 };
