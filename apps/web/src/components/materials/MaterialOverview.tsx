@@ -37,7 +37,24 @@ export function MaterialOverview({ material, folders, onCategoryClick }: Materia
         ? t("materials:detail.trialCoverageMaximum", { limit: trialLimit, count: trialLimit })
         : null;
 
+  const novelType = material.novel_type ?? source?.novel_type ?? null;
+  const detectedGenre = material.detected_genre ?? source?.detected_genre ?? null;
+  const novelFormatLabel =
+    novelType === "web_short"
+      ? t("materials:novelType.web_short")
+      : novelType === "web_long"
+        ? t("materials:novelType.web_long")
+        : undefined;
+
   const sourceFacts = [
+    {
+      label: t("materials:detail.novelFormat"),
+      value: novelFormatLabel,
+    },
+    {
+      label: t("materials:detail.detectedGenre"),
+      value: detectedGenre || undefined,
+    },
     {
       label: t("materials:detail.originalFilename"),
       value: source?.original_filename ?? material.original_filename,

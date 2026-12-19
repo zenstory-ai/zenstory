@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countCharacters, truncateNovelText } from "../novelChapterSplit";
+import { countCharacters, SINGLE_PIECE_MAX_CHARACTERS, truncateNovelText } from "../novelChapterSplit";
 
 // Same fixtures as apps/server/tests/test_services/test_novel_text.py: the
 // browser must cut a book where the server's splitter would.
@@ -45,7 +45,16 @@ describe("truncateNovelText", () => {
       keptChapters: 2,
       truncated: false,
     });
-    expect(truncateNovelText(BODY, 20).totalChapters).toBe(0);
+    expect(truncateNovelText(BODY, 20).totalChapters).toBe(1);
+    expect(truncateNovelText("太短了", 20).totalChapters).toBe(0);
+    const oversizedPlain = "正文内容。".repeat(Math.floor(SINGLE_PIECE_MAX_CHARACTERS / 5) + 10);
+    expect(truncateNovelText(oversizedPlain, 3).totalChapters).toBe(0);
+  });
+
+  it("supports short-story chinese numeral, sequential bare numeric, and POV headings", () => {
+    expect(chapterCount(`一、开局\n${BODY}\n二、反转\n${BODY}\n【男主视角】\n${BODY}`)).toBe(3);
+    expect(chapterCount(`1\n${BODY}\n2\n${BODY}\n3\n${BODY}`)).toBe(3);
+    expect(chapterCount(`${BODY}\n2026\n${BODY}\n500\n${BODY}`)).toBe(1);
   });
 
   it.each([
@@ -151,6 +160,11 @@ describe("Python whitespace parity", () => {
     const text = `第一章 开始\n${BODY}\n第二章 继续\n${"字".repeat(99)}\x1c\n第三章 末\n${BODY}`;
 
     expect(chapterCount(text)).toBe(2);
+  });
+
+  it("matches server rejection of invalid Chinese numerals and fullwidth bare digits as headings", () => {
+    expect(chapterCount(`一一、不是有效章节\n${BODY}\n百十、也不是\n${BODY}`)).toBe(1);
+    expect(chapterCount(`１\n${BODY}\n２\n${BODY}`)).toBe(1);
   });
 });
 

@@ -44,6 +44,11 @@ MIN_CHAPTER_LENGTH = 100
 # sub-splits chapters (chapters over the trial limit are refused, never cut).
 MAX_CHAPTER_CHARACTERS = 20_000
 TARGET_SUBCHAPTER_CHARACTERS = 6_000
+# Headingless short-story texts up to this length are accepted as a single
+# piece ("全文") instead of failing with ERR_MATERIAL_NO_CHAPTERS. Longer
+# headingless files (broken long-novel dumps) are still rejected.
+SINGLE_PIECE_MAX_CHARACTERS = 30_000
+SINGLE_PIECE_TITLE = "全文"
 # A heading is a short line; longer lines are body text even if they start
 # with "1、" or "第三章". Allow room for decorative prefixes/wrappers before
 # normalization while still rejecting body paragraphs in O(1).
@@ -125,6 +130,18 @@ _KOREAN_CHAPTER_RE = re.compile(r"^제?\s*(\d{1,4})\s*[장화회]\s*[:：.\-—]
 # "12. 标题" / "12、标题". The title must not start with a digit so that
 # "3.5亿年前" or "2023.10.01 晴" stay body text.
 _NUMBERED_RE = re.compile(r"^(\d{1,4})[.、．]\s*([^\d.．].*)?$")
+# Chinese numeral section headings used in short stories ("一、", "二、真相", "十二、终局").
+_CN_NUMBERED_RE = re.compile(
+    r"^((?:[一二三四五六七八九]百(?:零[一二三四五六七八九]|[一二三四五六七八九]十[一二三四五六七八九]?)?"
+    r"|[一二三四五六七八九]?十[一二三四五六七八九]?|[一二三四五六七八九]))[、.．]\s*(.*)$"
+)
+# Bare numeric section lines ("1", "01", "2") — only activated when the text
+# has no standard headings and contains a sequential numeric run.
+_BARE_NUMERIC_RE = re.compile(r"^([0-9]{1,3})$")
+# Commercial short-story POV switch headers ("【男主视角】", "【陆沉视角（番外）】").
+_POV_HEADER_RE = re.compile(
+    r"^【[^】]{1,20}视角(?:[（(][^）)】]{1,16}[）)])?】$"
+)
 
 _PROLOGUE_WORDS = ("楔子", "序章", "序言", "序幕", "引子", "引言", "前言", "序")
 _EPILOGUE_WORDS = ("尾声", "尾聲", "后记", "後記", "终章", "終章", "番外")
@@ -302,6 +319,9 @@ def _heading_candidate(line: str) -> str | None:
 
 def _parse_heading(line: str) -> _Heading | None:
     """Return the heading on ``line`` (already stripped), or None for body text."""
+    if _POV_HEADER_RE.match(line):
+        return _Heading(None, line.strip("【】"))
+
     candidate = _heading_candidate(line)
     if candidate is None:
         return None
@@ -326,6 +346,12 @@ def _parse_heading(line: str) -> _Heading | None:
     if match:
         return _Heading(int(match.group(1)), (match.group(2) or "").strip())
 
+    match = _CN_NUMBERED_RE.match(candidate)
+    if match:
+        number = chinese_num_to_int(match.group(1))
+        if number is not None:
+            return _Heading(number, (match.group(2) or "").strip())
+
     match = _SPECIAL_RE.match(candidate)
     if match:
         keyword = match.group(1)
@@ -333,6 +359,124 @@ def _parse_heading(line: str) -> _Heading | None:
         return _Heading(None, title, prologue=keyword in _PROLOGUE_WORDS)
 
     return None
+
+
+def _is_sequential_numeric(numbers: list[int]) -> bool:
+    """True when bare numeric lines form a sequential section series (e.g. 1, 2, 3)."""
+    if len(numbers) < 2:
+        return False
+    if len(numbers) == 2:
+        return numbers[0] <= 2 and numbers[1] == numbers[0] + 1
+    if numbers[0] > 2:
+        return False
+    prev = numbers[0]
+    hits = 0
+    for num in numbers[1:]:
+        if num == prev + 1:
+            hits += 1
+            prev = num
+        elif prev < num <= prev + 2:
+            prev = num
+    return hits >= max(2, int((len(numbers) - 1) * 0.6))
+
+
+def _split_by_bare_numeric(
+    lines: list[str],
+    min_chapter_length: int,
+) -> list[dict[str, Any]]:
+    """Fallback splitter for short stories using bare numeric section lines (1 / 01 / 2)."""
+    candidates: list[tuple[int, int, str]] = []
+    for idx, raw_line in enumerate(lines):
+        stripped = raw_line.strip()
+        if not stripped:
+            continue
+        candidate = _heading_candidate(stripped)
+        if candidate is None:
+            continue
+        match = _BARE_NUMERIC_RE.match(candidate)
+        if match:
+            candidates.append((idx, int(match.group(1)), stripped))
+
+    if not _is_sequential_numeric([num for _, num, _ in candidates]):
+        return []
+
+    heading_by_line = {idx: (num, raw_title) for idx, num, raw_title in candidates}
+    preamble: list[str] = []
+    raw_chapters: list[dict[str, Any]] = []
+    current: dict[str, Any] | None = None
+
+    for index, raw_line in enumerate(lines):
+        line = raw_line.strip()
+        if not line:
+            target = current["lines"] if current else preamble
+            if target:
+                target.append("")
+            continue
+        if index in heading_by_line:
+            num, raw_title = heading_by_line[index]
+            current = {
+                "chapter_number": num,
+                "title": f"第{num}节",
+                "original_title_line": raw_title,
+                "lines": [],
+                "start_line": index,
+            }
+            raw_chapters.append(current)
+            continue
+        (current["lines"] if current else preamble).append(line)
+
+    return _finalize_raw_chapters(raw_chapters, preamble, min_chapter_length)
+
+
+def _finalize_raw_chapters(
+    raw_chapters: list[dict[str, Any]],
+    preamble: list[str],
+    min_chapter_length: int,
+) -> list[dict[str, Any]]:
+    preamble_text = "\n".join(preamble).strip()
+    if preamble_text:
+        raw_chapters.insert(
+            0,
+            {
+                "chapter_number": 0,
+                "title": "序章",
+                "original_title_line": "",
+                "lines": [preamble_text],
+                "start_line": 0,
+            },
+        )
+
+    chapters: list[dict[str, Any]] = []
+    carry = ""
+    carry_start: int | None = None
+    for raw in raw_chapters:
+        content = "\n".join(raw["lines"]).strip()
+        start_line = raw["start_line"] if carry_start is None else carry_start
+        if carry:
+            content = f"{carry}\n\n{content}".strip()
+            carry = ""
+            carry_start = None
+        if len(content) < min_chapter_length:
+            fragment = "\n".join(
+                part for part in (raw["original_title_line"], content) if part
+            )
+            if chapters:
+                chapters[-1]["content"] = f"{chapters[-1]['content']}\n\n{fragment}".strip()
+            else:
+                carry = fragment
+                carry_start = start_line
+            continue
+        chapters.append(
+            {
+                "chapter_number": raw["chapter_number"],
+                "title": raw["title"],
+                "original_title_line": raw["original_title_line"],
+                "content": content,
+                "start_line": start_line,
+            }
+        )
+
+    return chapters
 
 
 def extract_chapter_number(title_line: str) -> tuple[int, str]:
@@ -397,52 +541,23 @@ def _split_lines(
         raw_chapters.append(current)
 
     if not raw_chapters:
+        bare_chapters = _split_by_bare_numeric(lines, min_chapter_length)
+        if bare_chapters:
+            return bare_chapters
+        whole_text = "\n".join(preamble).strip()
+        if min_chapter_length <= len(whole_text) <= SINGLE_PIECE_MAX_CHARACTERS:
+            return [
+                {
+                    "chapter_number": 1,
+                    "title": SINGLE_PIECE_TITLE,
+                    "original_title_line": "",
+                    "content": whole_text,
+                    "start_line": 0,
+                }
+            ]
         return []
 
-    preamble_text = "\n".join(preamble).strip()
-    if preamble_text:
-        raw_chapters.insert(
-            0,
-            {
-                "chapter_number": 0,
-                "title": "序章",
-                "original_title_line": "",
-                "lines": [preamble_text],
-                "start_line": 0,
-            },
-        )
-
-    chapters: list[dict[str, Any]] = []
-    carry = ""
-    carry_start: int | None = None
-    for raw in raw_chapters:
-        content = "\n".join(raw["lines"]).strip()
-        start_line = raw["start_line"] if carry_start is None else carry_start
-        if carry:
-            content = f"{carry}\n\n{content}".strip()
-            carry = ""
-            carry_start = None
-        if len(content) < min_chapter_length:
-            fragment = "\n".join(
-                part for part in (raw["original_title_line"], content) if part
-            )
-            if chapters:
-                chapters[-1]["content"] = f"{chapters[-1]['content']}\n\n{fragment}".strip()
-            else:
-                carry = fragment
-                carry_start = start_line
-            continue
-        chapters.append(
-            {
-                "chapter_number": raw["chapter_number"],
-                "title": raw["title"],
-                "original_title_line": raw["original_title_line"],
-                "content": content,
-                "start_line": start_line,
-            }
-        )
-
-    return chapters
+    return _finalize_raw_chapters(raw_chapters, preamble, min_chapter_length)
 
 
 def _normalized_lines(text: str) -> list[str]:
@@ -651,7 +766,9 @@ def split_novel_text(
       楔子/序章/尾声/番外 style headings.
     - Volume-only lines are separators, not content.
     - Text before the first heading becomes a prologue chapter when it is long
-      enough; a text without any heading yields no chapters.
+      enough; a text without any heading becomes a single chapter (``全文``) when
+      its length is within ``[min_chapter_length, SINGLE_PIECE_MAX_CHARACTERS]``
+      and otherwise yields no chapters.
     - Chapters shorter than ``min_chapter_length`` are merged into the previous
       chapter (or the next one when they come first) instead of being dropped.
     - Chapters longer than ``max_chapter_characters`` are split into balanced
@@ -719,6 +836,8 @@ def analyze_novel_bytes(data: bytes) -> NovelTextAnalysis:
 __all__ = [
     "MAX_CHAPTER_CHARACTERS",
     "MIN_CHAPTER_LENGTH",
+    "SINGLE_PIECE_MAX_CHARACTERS",
+    "SINGLE_PIECE_TITLE",
     "TARGET_SUBCHAPTER_CHARACTERS",
     "NovelDecodeError",
     "NovelTextAnalysis",

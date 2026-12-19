@@ -39,7 +39,7 @@ function createRepeatedUtf16LeFile(charCount: number): File {
 describe("prepareMaterialUpload character and encoding checks", () => {
   const t = (key: string) => key;
 
-  it("accepts files at the 300k-character limit", async () => {
+  it("accepts files at the 500k-character limit", async () => {
     const file = new File(
       ["字".repeat(MATERIALS_UPLOAD_MAX_CHARACTERS)],
       "limit-ok.txt",
@@ -49,7 +49,7 @@ describe("prepareMaterialUpload character and encoding checks", () => {
     await expect(prepareMaterialUpload(file, t)).resolves.toEqual({ error: null, trial: null });
   });
 
-  it("rejects files over the 300k-character limit and says how long the book is", async () => {
+  it("rejects files over the 500k-character limit and says how long the book is", async () => {
     const file = new File(
       ["字".repeat(MATERIALS_UPLOAD_MAX_CHARACTERS + 1)],
       "limit-too-long.txt",
@@ -60,17 +60,17 @@ describe("prepareMaterialUpload character and encoding checks", () => {
     );
 
     await expect(prepareMaterialUpload(file, translate)).resolves.toEqual({
-      error: "materials:uploadModal.errors.tooManyCharactersCounted:30.0",
+      error: "materials:uploadModal.errors.tooManyCharactersCounted:50.0",
     });
   });
 
-  it("accepts gbk files at the 300k-character limit", async () => {
+  it("accepts gbk files at the 500k-character limit", async () => {
     const file = createRepeatedGbkFile(MATERIALS_UPLOAD_MAX_CHARACTERS);
 
     await expect(prepareMaterialUpload(file, t)).resolves.toEqual({ error: null, trial: null });
   });
 
-  it("accepts utf-16 files at the 300k-character limit", async () => {
+  it("accepts utf-16 files at the 500k-character limit", async () => {
     const file = createRepeatedUtf16LeFile(MATERIALS_UPLOAD_MAX_CHARACTERS);
 
     await expect(prepareMaterialUpload(file, t)).resolves.toEqual({ error: null, trial: null });
@@ -86,19 +86,19 @@ describe("prepareMaterialUpload for the free trial", () => {
     return Array.from({ length: chapters }, (_, index) => `第${index + 1}章 雾港\n${body}`).join("\n");
   }
 
-  it("accepts a whole book over 300k characters when its first chapters fit", async () => {
-    const text = wholeBook(150, 2_800);
+  it("accepts a whole book over 500k characters when its first chapters fit", async () => {
+    const text = wholeBook(200, 2_800);
     expect(text.length).toBeGreaterThan(MATERIALS_UPLOAD_MAX_CHARACTERS);
     const file = new File([text], "whole-book.txt", { type: "text/plain" });
 
     const prepared = await prepareMaterialUpload(file, t, { trialMaxChapters: 3, trialMaxCharacters: 15_000 });
 
-    // The whole file is uploaded; the server cuts it and records 150 chapters.
-    expect(prepared).toEqual({ error: null, trial: { totalChapters: 150, keptChapters: 3 } });
+    // The whole file is uploaded; the server cuts it and records 200 chapters.
+    expect(prepared).toEqual({ error: null, trial: { totalChapters: 200, keptChapters: 3 } });
   });
 
-  it("keeps the 300k-character limit for a paid upload of the same book", async () => {
-    const file = new File([wholeBook(150, 2_800)], "whole-book.txt", { type: "text/plain" });
+  it("keeps the 500k-character limit for a paid upload of the same book", async () => {
+    const file = new File([wholeBook(200, 2_800)], "whole-book.txt", { type: "text/plain" });
 
     const prepared = await prepareMaterialUpload(file, t);
 
@@ -144,6 +144,17 @@ describe("prepareMaterialUpload for the free trial", () => {
     const prepared = await prepareMaterialUpload(file, t, { trialMaxChapters: 3, trialMaxCharacters: 15_000 });
 
     expect(prepared.error).toBe("materials:uploadModal.errors.trialTooManyCharacters");
+  });
+
+  it("rejects an 18k headingless short story on trial and lets >30k headingless reach server no-chapters error", async () => {
+    const tooLongShort = new File(["无标题短篇正文。".repeat(2_300)], "short-18k.txt", { type: "text/plain" });
+    const prepared18k = await prepareMaterialUpload(tooLongShort, t, { trialMaxChapters: 3, trialMaxCharacters: 15_000 });
+    expect(prepared18k.error).toBe("materials:uploadModal.errors.trialTooManyCharacters");
+
+    const hugeHeadingless = new File(["无标题超长正文。".repeat(4_500)], "plain-36k.txt", { type: "text/plain" });
+    const prepared36k = await prepareMaterialUpload(hugeHeadingless, t, { trialMaxChapters: 3, trialMaxCharacters: 15_000 });
+    expect(prepared36k.error).toBeNull();
+    expect(prepared36k.trial).toBeNull();
   });
 
   it("points a trial author at the first chapters when the file is over 20MB", async () => {

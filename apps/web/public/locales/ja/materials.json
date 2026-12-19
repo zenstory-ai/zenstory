@@ -43,8 +43,8 @@
     "title": "小説をアップロード",
     "selectFile": "ファイルを選択",
     "clickToSelect": "クリックしてファイルを選択",
-    "supportedFormats": ".txt のみ対応・最大 20MB・30万文字以内・章見出し必須（例：「第1章」「第1話」「Chapter 1」）",
-    "trialSupportedFormats": ".txt のみ対応・最大 20MB・章見出し必須（例：「第1章」「第1話」「Chapter 1」）・最初の {{chapters}} 章の合計 {{characters}} 文字以内",
+    "supportedFormats": ".txt のみ対応・最大 20MB・50万文字以内（長編は章見出し付き、3万文字以内の短編は章見出しなしでもアップロード可）",
+    "trialSupportedFormats": ".txt のみ対応・最大 20MB（章見出し付き長編または短編全文）；最初の {{chapters}} 章合計 {{characters}} 文字以内",
     "titleLabel": "小説タイトル",
     "titlePlaceholder": "空欄の場合はファイル名が使われます",
     "uploading": "アップロード中…",
@@ -54,8 +54,8 @@
       "invalidType": ".txt ファイルのみ対応しています",
       "tooLarge": "ファイルサイズが 20MB を超えています。分割してから再度アップロードしてください。",
       "trialTooLarge": "ファイルサイズが 20MB を超えています。無料お試し分析では最初の {{chapters}} 章のみ分析するため、その部分だけ残して再度アップロードしてください。",
-      "tooManyCharacters": "文字数が30万文字を超えています。分割してから再度アップロードしてください。",
-      "tooManyCharactersCounted": "この作品は約 {{chars}} 文字あり、上限の30万文字を超えています。分割してから再度アップロードしてください。",
+      "tooManyCharacters": "文字数が50万文字を超えています。分割してから再度アップロードしてください。",
+      "tooManyCharactersCounted": "この作品は約 {{chars}} 文字あり、上限の50万文字を超えています。分割してから再度アップロードしてください。",
       "trialTooManyCharacters": "最初の {{chapters}} 章が約 {{chars}} 文字あり、無料お試しの {{limit}} 文字上限を超えています。短くして再アップロードするか、Proにアップグレードしてください。"
     }
   },
@@ -140,7 +140,9 @@
     "storylineOverview": "ストーリーライン概要",
     "relationshipDescription": "関係の詳細",
     "abilityDescription": "能力の詳細",
-    "characterArchetype": "キャラクターの役割"
+    "characterArchetype": "キャラクターの役割",
+    "novelFormat": "作品形式",
+    "detectedGenre": "ジャンル"
   },
   "quota": {
     "uploadTitle": "資料ライブラリはPro機能です",
@@ -237,13 +239,17 @@
   },
   "trialStart": "最初の {{chapters}} 章を無料で試す",
   "trialUploadNote": "無料お試し分析は1アカウントにつき1回限りです。送信が完了した時点で消費され、後の失敗や削除によっても戻りません。作品全体をアップロードしても、分析されるのは最初の {{chapters}} 章（合計 {{characters}} 文字以内）のみです。",
-  "trialUsedBanner": "無料お試し分析（1アカウント1回・最初の {{chapters}} 章のみ）は使用済みです。Proプランなら毎月より多くの参考小説を1冊最大30万文字まで分析できます。",
+  "trialUsedBanner": "無料お試し分析（1アカウント1回・最初の {{chapters}} 章のみ）は使用済みです。Proプランなら毎月より多くの参考小説を1冊最大50万文字まで分析できます。",
   "trialSelectionCut": "この作品は全 {{total}} 章です。無料お試しでは最初の {{chapters}} 章のみを分析し、残りの {{rest}} 章はスキップされます。",
   "trialSelectionAll": "この作品は全 {{total}} 章です。すべての章を分析します。",
   "trialBookNote": "無料お試し：全 {{total}} 章のうち最初の {{chapters}} 章",
   "trialUsedEmptyTitle": "無料お試し分析は使用済みです",
-  "trialUsedEmptyBody": "Proプランでは毎月、最大30万文字までの参考小説を分析し、キャラクター・世界観設定・章のあらすじを執筆中に引用できます。",
+  "trialUsedEmptyBody": "Proプランでは毎月、最大50万文字までの参考小説を分析し、キャラクター・世界観設定・章のあらすじを執筆中に引用できます。",
   "teaserExampleSource": "分析サンプル · 九天斬神訣 · 小知了 · 最初の3章",
   "trialLimits": "1アカウントにつき1回限り：最初の {{chapters}} 章・合計 {{characters}} 文字以内。送信が完了した時点で消費されます。",
-  "trialIncomplete": "今回のお試し分析は完全には完了しませんでした。分析済みの内容は引き続き利用できますが、お試し回数は戻りません。続きを行うにはProにアップグレードしてください。"
+  "trialIncomplete": "今回のお試し分析は完全には完了しませんでした。分析済みの内容は引き続き利用できますが、お試し回数は戻りません。続きを行うにはProにアップグレードしてください。",
+  "novelType": {
+    "web_short": "短編",
+    "web_long": "長編"
+  }
 }

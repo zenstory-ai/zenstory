@@ -64,6 +64,16 @@ def _reconcile_job_if_needed(session: Session, job: IngestionJob | None) -> Inge
 
 # ==================== List Endpoints ====================
 
+def _extract_novel_format(source_meta: object) -> tuple[str | None, str | None]:
+    if not isinstance(source_meta, dict):
+        return None, None
+    raw_type = source_meta.get("novel_type")
+    novel_type = raw_type if raw_type in ("web_short", "web_long") else None
+    raw_genre = source_meta.get("detected_genre")
+    detected_genre = raw_genre.strip() if isinstance(raw_genre, str) and raw_genre.strip() else None
+    return novel_type, detected_genre
+
+
 @router.get("/list", response_model=list[MaterialListItem])
 def get_materials(
     current_user: User = Depends(get_current_active_user),
@@ -107,6 +117,8 @@ def get_materials(
         original_filename = None
         trial_chapter_limit = None
         source_chapter_count = None
+        novel_type = None
+        detected_genre = None
 
         if novel.source_meta:
             with contextlib.suppress(Exception):
@@ -119,6 +131,7 @@ def get_materials(
                     source_chapter_count = _positive_int(
                         parsed_source_meta.get("source_chapter_count")
                     )
+                    novel_type, detected_genre = _extract_novel_format(parsed_source_meta)
 
         logger.info(f"Novel {novel.id} ({novel.title}): chapters_count={chapters_count}")
 
@@ -136,6 +149,8 @@ def get_materials(
             enabled_stages=IngestionJobsService.get_enabled_stages(job),
             trial_chapter_limit=trial_chapter_limit,
             source_chapter_count=source_chapter_count,
+            novel_type=novel_type,
+            detected_genre=detected_genre,
         ))
 
     return result
@@ -212,9 +227,12 @@ def get_material_detail(
 
     # Parse source_meta
     source_meta = None
+    novel_type = None
+    detected_genre = None
     if novel.source_meta:
         with contextlib.suppress(Exception):
             source_meta = json.loads(novel.source_meta)
+            novel_type, detected_genre = _extract_novel_format(source_meta)
 
     return MaterialDetailResponse(
         id=novel.id,
@@ -235,6 +253,8 @@ def get_material_detail(
         golden_fingers_count=int(detail_row.golden_fingers_count or 0),
         has_world_view=int(detail_row.worldview_count or 0) > 0,
         enabled_stages=IngestionJobsService.get_enabled_stages(latest_job),
+        novel_type=novel_type,
+        detected_genre=detected_genre,
     )
 
 
