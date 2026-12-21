@@ -1,4 +1,4 @@
-"""Regression contracts for Layer A anti-telegraph & oh-story-claudecode v0.13.2 craft upgrade.
+"""Regression contracts for Layer A anti-telegraph & oh-story v0.13.2 craft upgrade.
 
 Covers symmetric ZH and EN prompt tracks across:
 - agent/prompts/base.py (DIALOGUE_GUIDELINES[_EN], update_project preference hygiene)
