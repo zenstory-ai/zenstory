@@ -1,0 +1,64 @@
+name: Staging window
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/server/**'
+      - 'apps/web/**'
+      - 'scripts/ci/staging*'
+      - '.github/workflows/staging-window.yml'
+  deployment_status:
+  schedule:
+    - cron: '37 * * * *'
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Staging test window
+        type: choice
+        options: [open, status, close]
+        default: open
+        required: true
+      minutes:
+        description: Minimum open time in minutes
+        type: choice
+        options: ['90', '180', '360']
+        default: '90'
+        required: true
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  window:
+    if: >-
+      github.repository == 'zenstory-ai/zenstory' &&
+      (vars.STAGING_WINDOWS_ENABLED == 'true' ||
+       (github.event_name == 'workflow_dispatch' && (inputs.action == 'status' || inputs.action == 'open'))) &&
+      ((github.event_name != 'deployment_status' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'deployment_status' &&
+        github.event.deployment.environment == 'precious-sparkle / staging' &&
+        github.event.deployment.creator.login == 'railway-app[bot]' &&
+        github.event.deployment_status.creator.login == 'railway-app[bot]' &&
+        github.event.deployment_status.state == 'success'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: staging-window
+    concurrency:
+      group: zenstory-staging-window
+      queue: max
+    steps:
+      - name: Checkout trusted staging controls
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+      - name: Manage the isolated staging environment
+        env:
+          STAGING_RAILWAY_TOKEN: ${{ secrets.STAGING_RAILWAY_TOKEN }}
+          ACTION: ${{ github.event_name == 'push' && 'prepare' || github.event_name == 'schedule' && 'idle' || github.event_name == 'deployment_status' && 'verify' || inputs.action || 'open' }}
+          MINUTES: ${{ inputs.minutes || '90' }}
+          DEPLOYED_SHA: ${{ github.event.deployment.sha }}
+        run: python3 scripts/ci/staging_window.py "$ACTION" --minutes "$MINUTES"

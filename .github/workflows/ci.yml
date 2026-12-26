@@ -131,6 +131,9 @@ jobs:
       with:
         node-version: '20'
 
+    - name: Test staging lifecycle controls
+      run: python3 scripts/ci/test_staging_window.py
+
     - name: Test CI and deployment control regressions
       run: node --test scripts/ci/*.test.mjs
 

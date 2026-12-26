@@ -202,6 +202,13 @@ production authors.
 
 ## Staging ingestion test windows
 
+For the entire staging stack, follow the [staging window runbook](staging-window.md).
+When enabled, use its serialized open and close operations instead of running
+the manual Prefect-only procedure concurrently. Main push preflight starts
+dependencies before provider deployment. Hosted testing requires an open
+window. Production promotion and local CI/E2E remain independent.
+The following manual procedure applies when automation is disabled.
+
 Hosted staging Prefect Server/Worker may be stopped outside explicitly opened
 material-test windows; the API, databases and volumes remain running. Repository
 CI/E2E uses local Prefect and does not wake these hosted services. Before testing
