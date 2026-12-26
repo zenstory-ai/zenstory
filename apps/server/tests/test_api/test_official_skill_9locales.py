@@ -54,8 +54,8 @@ def _seed_official_skill(
 
 
 @pytest.mark.unit
-def test_all_20_official_skills_have_complete_9locale_parity_and_zero_collisions():
-    assert len(OFFICIAL_SKILL_EN) == 20
+def test_all_22_official_skills_have_complete_9locale_parity_and_zero_collisions():
+    assert len(OFFICIAL_SKILL_EN) == 22
     assert set(TRANSLATED_SKILL_LANGUAGES) == set(SUPPORTED_LANGUAGES) - {"zh"}
 
     expected_keys = set(OFFICIAL_SKILL_EN.keys())
@@ -98,6 +98,9 @@ def test_official_skill_native_polish_invariants():
         assert calque not in en_all
     assert OFFICIAL_SKILL_EN["去AI味"][0] == "Remove AI Tone"
     assert OFFICIAL_SKILL_EN["创建大纲"][0] == "Create an Outline"
+    assert OFFICIAL_SKILL_EN["短剧视觉与分镜"][0] == "Short-Drama Visuals & Storyboard"
+    assert OFFICIAL_SKILL_EN["短剧视频提示词"][0] == "Short-Drama Video Prompts"
+    assert "Seedance 2.6" in OFFICIAL_SKILL_EN["短剧视频提示词"][1]
     assert "chapter ends" in OFFICIAL_SKILL_EN["钩子设计"][1]
 
     # zh-TW: clean Taiwan terminology

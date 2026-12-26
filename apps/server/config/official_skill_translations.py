@@ -3,7 +3,7 @@
 Official skill rows live in the database in Simplified Chinese and are matched by stored name so
 ids, counters and user collections stay untouched. Only the name and description shown to readers
 change; the instructions the model loads are not translated. Every locale table follows the live
-catalog (20 published official skills) and must change in the same batch as any catalog change
+catalog (22 published official skills) and must change in the same batch as any catalog change
 (AGENTS.md); an official skill missing here falls back to its stored text.
 """
 
@@ -121,6 +121,20 @@ OFFICIAL_SKILL_EN: dict[str, tuple[str, str]] = {
         "immediate hook, shows through action instead of exposition, and estimates runtime from dialogue and beats. "
         "Use it to write an episode script, draft the next episode, or tighten dialogue and pacing.",
     ),
+    "短剧视觉与分镜": (
+        "Short-Drama Visuals & Storyboard",
+        "Break a short-drama script into shootable shots with shot types, camera angles, camera movement, "
+        "start and end frames, and keyframe or character-sheet prompts, while locking visual appearance, outfits, "
+        "props, and character image reference links across shots. Use it when you want a storyboard, shot list, "
+        "camera angles, character sheets, or keyframe prompts from a script.",
+    ),
+    "短剧视频提示词": (
+        "Short-Drama Video Prompts",
+        "Turn a short-drama storyboard or script into copy-ready video-generation prompts for Seedance "
+        "2.6/2.5/2.0, Kling 4.5/4.0, MiniMax H3, Wan 3.0, and general models—covering shot type, camera angle, "
+        "motion order, dialogue and audio timelines, multi-shot grouping, and character reference image mappings "
+        "(including image links from character sheets). Use it when you want video prompts from a script or storyboard.",
+    ),
     "场景描写": (
         "Scene Description",
         "Make setting, sensory details, and spatial layout serve the viewpoint character's goal, actions, and "
@@ -164,6 +178,8 @@ OFFICIAL_SKILL_ZH_TW: dict[str, tuple[str, str]] = {
     "短剧故事概要生成": ("短劇故事概要生成", "構思原創或改編短劇的核心衝突、人物張力與整體故事概要。"),
     "短剧分集集纲生成": ("短劇分集集綱生成", "將短劇故事概要拆成逐集集綱，寫清每集的起手狀態、轉折、看點與下集鉤子。"),
     "短剧剧本正文生成": ("短劇劇本正文生成", "將短劇分集集綱寫成可拍攝的劇本正文，或依意見精修台詞與節奏。"),
+    "短剧视觉与分镜": ("短劇視覺與分鏡", "從短劇劇本提煉人物外觀、造型、場景道具、角色參考圖連結與跨鏡連戲鎖，並拆成含景別、機位角度、運鏡、起止畫面與首尾幀提示詞的分鏡表，也可撰寫角色設定圖提示詞。"),
+    "短剧视频提示词": ("短劇影片提示詞", "將短劇分鏡或劇本寫成可直接複製的生影片提示詞，適配 Seedance 2.6/2.5/2.0、Kling 4.5/4.0、MiniMax H3、Wan 3.0 與通用模型，涵蓋景別機位、動作先後、運鏡、聲音時間軸、多鏡合生與角色參考圖對照表。"),
     "场景描写": ("場景描寫", "讓環境、感官與空間關係服務視角人物的目標、行動和情緒變化。"),
     "代入感强化": ("代入感強化", "用人物珍視的事物、具體處境和主動選擇建立情感參與，而非強迫讀者共鳴。"),
     "对话生成": ("對話生成", "用人物目的、關係和資訊落差生成有行動效果的對白，保持可辨認的聲線。"),
@@ -255,6 +271,18 @@ OFFICIAL_SKILL_ID: dict[str, tuple[str, str]] = {
         "Mengubah kerangka episode drama pendek menjadi naskah siap syuting, atau merevisi naskah dari catatan: "
         "tajuk adegan, aksi, dialog, narasi, sulih suara, efek suara, dan teks layar dengan hook cepat di pembuka "
         "serta estimasi durasi.",
+    ),
+    "短剧视觉与分镜": (
+        "Visual & Storyboard Drama Pendek",
+        "Ubah naskah drama pendek menjadi papan cerita siap produksi lengkap dengan tipe bidikan, sudut kamera, "
+        "gerak kamera, frame awal dan akhir, prompt gambar referensi karakter, serta kunci konsistensi visual "
+        "lintas adegan.",
+    ),
+    "短剧视频提示词": (
+        "Prompt Video Drama Pendek",
+        "Ubah storyboard atau naskah drama pendek menjadi prompt siap salin untuk Seedance 2.6/2.5/2.0, Kling "
+        "4.5/4.0, MiniMax H3, Wan 3.0, dan model umum—lengkap dengan tipe bidikan, sudut kamera, urutan aksi, "
+        "linimasa dialog/audio, serta pemetaan tautan gambar referensi karakter.",
     ),
     "场景描写": (
         "Deskripsi Adegan",
@@ -366,6 +394,17 @@ OFFICIAL_SKILL_PT: dict[str, tuple[str, str]] = {
         "Transforme o esboço de episódios em roteiro pronto para filmagem, ou revise um roteiro com base em notas: "
         "cabeçalhos de cena, ação, diálogos, narração, efeitos sonoros e letreiros, com gancho imediato e "
         "estimativa de duração.",
+    ),
+    "短剧视觉与分镜": (
+        "Visual e Storyboard de Drama Curto",
+        "Transforme um roteiro de drama curto em storyboard com tipos de plano, ângulos de câmera, movimentos, "
+        "quadros inicial e final, prompts de fichas de personagem e travas de continuidade visual entre planos.",
+    ),
+    "短剧视频提示词": (
+        "Prompts de Vídeo para Drama Curto",
+        "Converta storyboards ou roteiros de drama curto em prompts prontos para Seedance 2.6/2.5/2.0, Kling "
+        "4.5/4.0, MiniMax H3, Wan 3.0 e modelos gerais, com tipo de plano, ângulo de câmera, sequência de ações, "
+        "áudio e mapeamento de imagens de referência dos personagens.",
     ),
     "场景描写": (
         "Descrição de Cena",
@@ -480,6 +519,17 @@ OFFICIAL_SKILL_ES: dict[str, tuple[str, str]] = {
         "comentarios: encabezados de escena, acción, diálogos, narración, voz en off, efectos de sonido y textos "
         "en pantalla, con gancho inicial y duración estimada.",
     ),
+    "短剧视觉与分镜": (
+        "Visuales y storyboard de serie corta",
+        "Convierte un guion de serie corta en storyboard con tipos de plano, ángulos de cámara, movimientos, "
+        "cuadros inicial y final, prompts de fichas de personaje y continuidad visual entre planos.",
+    ),
+    "短剧视频提示词": (
+        "Prompts de video para serie corta",
+        "Convierte storyboards o guiones de serie corta en prompts listos para Seedance 2.6/2.5/2.0, Kling "
+        "4.5/4.0, MiniMax H3, Wan 3.0 y modelos generales, con tipo de plano, ángulo de cámara, secuencia de "
+        "acciones, audio y asignación de imágenes de referencia de personajes.",
+    ),
     "场景描写": (
         "Descripción de escenas",
         "Haz que el escenario, los detalles sensoriales y el espacio sirvan al objetivo, las acciones y el cambio "
@@ -583,6 +633,17 @@ OFFICIAL_SKILL_JA: dict[str, tuple[str, str]] = {
         "話別プロットから撮影可能な脚本を執筆・改稿します。柱、ト書き、セリフ、ナレーション、効果音、"
         "テロップを整え、冒頭のつかみや動作で見せる演出、尺の見積もりまで対応します。",
     ),
+    "短剧视觉与分镜": (
+        "ショートドラマ絵コンテ・視覚設定",
+        "ショートドラマの脚本から人物の外見・衣装・小道具・参考画像リンクと一貫性ロックを整理し、"
+        "ショットサイズ・カメラアングル・カメラワーク・開始/終了フレームのプロンプト付き絵コンテを作成します。",
+    ),
+    "短剧视频提示词": (
+        "ショートドラマ動画プロンプト",
+        "ショートドラマの絵コンテや脚本から Seedance 2.6/2.5/2.0・Kling 4.5/4.0・MiniMax H3・Wan 3.0 向けの"
+        "動画生成プロンプトを作成します。カメラアングル、動作順、セリフ・音声タイムライン、キャラクター参考画像の"
+        "対応表まで整理します。",
+    ),
     "场景描写": (
         "情景描写",
         "背景や五感の描写、空間配置を単なる飾りにせず、視点人物の目的や行動、感情の揺れに結びつけて描きます。",
@@ -681,6 +742,17 @@ OFFICIAL_SKILL_KO: dict[str, tuple[str, str]] = {
         "숏드라마 대본 쓰기",
         "회차별 개요를 바로 촬영할 수 있는 대본으로 쓰거나 피드백에 맞춰 고쳐요. 씬 헤더, 지문, 대사, 내레이션, "
         "효과음, 자막을 정리하고 첫 비트 훅과 예상 러닝타임까지 챙겨요.",
+    ),
+    "短剧视觉与分镜": (
+        "숏드라마 시각 설정·스토리보드",
+        "숏드라마 대본에서 인물 외모·의상·소품·참고 이미지 링크와 컷 간 일관성 기준을 정리하고, 샷 크기·카메라 "
+        "앵글·카메라 워크·시작/끝 프레임 프롬프트가 담긴 스토리보드를 만들어요.",
+    ),
+    "短剧视频提示词": (
+        "숏드라마 영상 프롬프트",
+        "숏드라마 스토리보드나 대본을 Seedance 2.6/2.5/2.0, Kling 4.5/4.0, MiniMax H3, Wan 3.0 등에 바로 붙여 "
+        "넣을 수 있는 영상 생성 프롬프트로 써요. 카메라 앵글, 동작 순서, 대사·오디오 타임라인, 캐릭터 참고 이미지 "
+        "매핑까지 챙겨요.",
     ),
     "场景描写": (
         "장면 묘사",
@@ -785,6 +857,17 @@ OFFICIAL_SKILL_VI: dict[str, tuple[str, str]] = {
         "Chuyển dàn ý từng tập thành kịch bản quay được, hoặc chỉnh sửa kịch bản theo góp ý: tiêu đề cảnh, hành "
         "động, lời thoại, lời dẫn, lồng tiếng, hiệu ứng âm thanh và chữ trên màn hình, mở màn có móc câu ngay và "
         "ước lượng thời lượng.",
+    ),
+    "短剧视觉与分镜": (
+        "Thiết kế hình ảnh & Storyboard phim ngắn",
+        "Tách kịch bản phim ngắn thành storyboard chi tiết gồm cỡ cảnh, góc máy, chuyển động máy quay, khung đầu "
+        "và cuối, prompt ảnh nhân vật cùng quy tắc giữ nhất quán ngoại hình xuyên suốt các cảnh.",
+    ),
+    "短剧视频提示词": (
+        "Prompt video phim ngắn",
+        "Chuyển storyboard hoặc kịch bản phim ngắn thành prompt tạo video dùng ngay cho Seedance 2.6/2.5/2.0, "
+        "Kling 4.5/4.0, MiniMax H3, Wan 3.0 và mô hình phổ thông—gồm cỡ cảnh, góc máy, trình tự hành động, "
+        "âm thanh/thoại và bảng ánh xạ ảnh tham chiếu nhân vật.",
     ),
     "场景描写": (
         "Miêu tả bối cảnh",
