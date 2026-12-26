@@ -10,7 +10,7 @@ from sqlmodel import Session, select
 
 from models import ACTIVATION_EVENT_SIGNUP_SUCCESS, ActivationEvent, User
 from services.usage.acquisition_service import classify_channel, normalize_acquisition
-from tests.test_api.test_admin_growth import _headers, _naive, _order, _usage, _user
+from tests.test_api.test_admin_growth import _headers, _order, _usage, _user
 
 NOW = datetime(2026, 10, 7, 8, 0, tzinfo=UTC)
 
@@ -19,7 +19,7 @@ NOW = datetime(2026, 10, 7, 8, 0, tzinfo=UTC)
     ("raw", "channel"),
     [
         ({"referrer_host": "www.google.com"}, "search"),
-        ({"referrer_host": "chatgpt.com"}, "ai"),
+        ({"referrer_host": "chatgpt.com"}, "chatgpt"),
         ({"referrer_host": "www.zhihu.com"}, "social"),
         ({"referrer_host": "zenstory.ai", "source": "org_header"}, "org_site"),
         ({"source": "org_closing"}, "org_site"),
@@ -92,10 +92,10 @@ async def test_acquisition_view_counts_the_signup_cohort_by_channel_and_source(
         "channel": "search", "signups": 2, "activated_users": 1, "activation_rate": 0.5,
         "paid_users": 1, "paid_rate": 0.5,
     }
-    assert channels["ai"]["signups"] == 1
+    assert channels["chatgpt"]["signups"] == 1
     assert channels["unknown"]["signups"] == 1
     sources = {(row["channel"], row["source"]): row["signups"] for row in payload["sources"]}
-    assert sources == {("search", "www.google.com"): 2, ("ai", "chatgpt.com"): 1, ("unknown", ""): 1}
+    assert sources == {("search", "www.google.com"): 2, ("chatgpt", "chatgpt.com"): 1, ("unknown", ""): 1}
 
     invalid = await client.get("/api/admin/dashboard/acquisition?days=8", headers=await _headers(client, admin))
     assert invalid.status_code == 422
@@ -143,6 +143,70 @@ async def test_google_sign_in_carries_acquisition_in_the_oauth_state(client: Asy
     state = parse_qs(urlparse(response.headers["location"]).query)["state"][0]
     payload = oauth._decode_oauth_state(state)
     assert oauth._parse_acquisition_param(payload[oauth.OAUTH_STATE_ACQUISITION_KEY]) == {
-        "referrer_host": "chatgpt.com", "landing_path": "/register", "channel": "ai",
+        "referrer_host": "chatgpt.com", "landing_path": "/register", "channel": "chatgpt",
     }
     assert oauth._parse_acquisition_param("{not json") is None
+
+
+@pytest.mark.integration
+async def test_reclassifies_historical_signals_without_losing_or_double_counting_signups(
+    client: AsyncClient, db_session: Session, monkeypatch
+):
+    monkeypatch.setattr("services.usage.acquisition_service.utcnow", lambda: NOW)
+    admin = _user(db_session, "mix_admin", NOW - timedelta(days=100), admin=True)
+    records = [
+        {"channel": "social", "referrer_host": "github.com", "utm_source": "gh-oh-story", "utm_medium": "readme"},
+        {"channel": "campaign", "utm_source": "gh-oh-story", "utm_medium": "readme"},
+        {"channel": "social", "referrer_host": "github.com"},
+        {"channel": "campaign", "utm_source": "chatgpt.com"},
+        {"channel": "chatgpt", "referrer_host": "chatgpt.com", "source": "org_header"},
+        {"channel": "org_site", "referrer_host": "zenstory.ai", "source": "org_header"},
+        {"channel": "direct", "source": "home_hero"},
+        {"channel": "direct", "landing_path": "/"},
+        {"channel": "paid", "utm_medium": "cpc", "utm_source": "chatgpt.com", "utm_campaign": "launch"},
+        None,
+    ]
+    for i, record in enumerate(records):
+        user = _user(db_session, f"mix_{i}", NOW - timedelta(days=2))
+        _signup(db_session, user, record)
+        if i == 1:
+            _usage(db_session, user, NOW - timedelta(days=1))
+            _order(db_session, user, "mix-order", NOW - timedelta(hours=5))
+    db_session.commit()
+    response = await client.get("/api/admin/dashboard/acquisition?days=30", headers=await _headers(client, admin))
+    assert response.status_code == 200
+    data = response.json()
+    assert data["total_signups"] == 10
+    assert data["attributed_signups"] == 6
+    assert {r["channel"]: r["signups"] for r in data["channels"]} == {
+        "github": 3, "chatgpt": 2, "direct": 2, "org_site": 1, "paid": 1, "unknown": 1,
+    }
+    for key in ["channels", "sources", "campaigns", "entries"]:
+        assert sum(r["signups"] for r in data[key]) == 10
+        assert sum(r["paid_users"] for r in data[key]) == sum(r["activated_users"] for r in data[key]) == 1
+    assert {r["source"]: r["signups"] for r in data["entries"]} == {"org_header": 2, "home_hero": 1, "": 7}
+    readme = next(r for r in data["campaigns"] if r["source"] == "gh-oh-story")
+    assert (readme["medium"], readme["signups"], readme["paid_rate"]) == ("readme", 2, 0.5)
+    assert all(r["source"] != "home_hero" for r in data["sources"])
+
+
+def test_breakdowns_preserve_unmarked_and_aggregate_the_tail(monkeypatch):
+    from services.usage import acquisition_service as service
+
+    monkeypatch.setattr(service, "MAX_SOURCE_ROWS", 2)
+    groups = {("a",): ["1", "2"], ("b",): ["3", "4"], ("c",): ["5"], ("",): ["6"]}
+    assert list(service._bounded_groups(groups)) == [
+        (("a",), ["1", "2"]), (("b",), ["3", "4"]), (None, ["5"]), (("",), ["6"]),
+    ]
+
+
+@pytest.mark.parametrize("host", ["192.0.2.1", "abc.internal", "a..com", "abc.local", "a.test/path", "foo@bar.com"])
+def test_acquisition_rejects_non_public_host_shapes(host):
+    assert "referrer_host" not in normalize_acquisition({"referrer_host": host})
+
+
+def test_handoff_hostname_label_and_total_length_limits():
+    valid = ".".join(["a" * 63, "b" * 63, "c" * 63, "d" * 61])
+    assert normalize_acquisition({"referrer_host": valid})["referrer_host"] == valid
+    for invalid in [valid + "a", "a" * 64 + ".com", "0." * 1000, "-a.org", "a-.org", "a.12"]:
+        assert "referrer_host" not in normalize_acquisition({"referrer_host": invalid})

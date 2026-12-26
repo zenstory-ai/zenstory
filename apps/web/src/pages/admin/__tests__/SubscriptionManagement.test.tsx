@@ -171,6 +171,87 @@ describe("SubscriptionManagement", () => {
     expect(screen.getByText("common:noData")).toBeInTheDocument();
   });
 
+  it("shows server summary and filters upcoming expirations on the first page", async () => {
+    mockQueries({
+      subscriptionsData: {
+        items: [subscriptionItem],
+        total: 21,
+        page: 1,
+        page_size: 20,
+        summary: { active: 11, expiring_soon: 7, expired: 9, cancelled: 1 },
+      },
+    });
+    render(<SubscriptionManagement />, { wrapper: MemoryRouter });
+
+    const summary = screen.getByRole("region", { name: "subscriptions.summaryLabel" });
+    for (const label of [
+      "subscriptions.statusActive", "subscriptions.statusExpiringSoon",
+      "subscriptions.statusPastDue", "subscriptions.statusCanceled",
+    ]) {
+      expect(within(summary).getByText(label)).toBeInTheDocument();
+    }
+    expect(within(summary).getByText("11")).toBeInTheDocument();
+    expect(within(summary).getByText("7")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "common:next" }));
+    const latestSubscriptionQuery = () => useQueryMock.mock.calls
+      .map(([options]) => options as { queryKey: unknown[]; queryFn: () => Promise<unknown> })
+      .filter((options) => options.queryKey[1] === "subscriptions")
+      .at(-1)!;
+
+    expect(latestSubscriptionQuery().queryKey).toEqual(["admin", "subscriptions", 2, "", ""]);
+    fireEvent.change(screen.getByRole("combobox", { name: "subscriptions.status" }), {
+      target: { value: "expiring_soon" },
+    });
+    expect(latestSubscriptionQuery().queryKey).toEqual(["admin", "subscriptions", 1, "expiring_soon", ""]);
+
+    const { adminApi } = await import("../../../lib/adminApi");
+    const getSubscriptions = vi.spyOn(adminApi, "getSubscriptions").mockResolvedValue({
+      items: [], total: 0, page: 1, page_size: 20,
+    });
+    await latestSubscriptionQuery().queryFn();
+    expect(getSubscriptions).toHaveBeenCalledWith({
+      page: 1, page_size: 20, status: "expiring_soon", search: undefined,
+    });
+    getSubscriptions.mockRestore();
+  });
+
+  it.each([
+    ["payment", "subscriptions.grantPayment"],
+    ["redemption", "subscriptions.grantRedemption"],
+    ["admin", "subscriptions.grantAdmin"],
+    ["unknown", "subscriptions.grantUnknown"],
+  ])("renders the %s entitlement source on desktop, mobile, and details", (grantSource, label) => {
+    mockQueries({
+      subscriptionsData: {
+        items: [{ ...subscriptionItem, grant_source: grantSource }],
+        total: 1,
+        page: 1,
+        page_size: 20,
+        summary: { active: 1, expiring_soon: 0, expired: 0, cancelled: 0 },
+      },
+    });
+    render(<SubscriptionManagement />, { wrapper: MemoryRouter });
+    const desktopRow = screen.getByRole("row", { name: /writer@example.com/ });
+    expect(within(desktopRow).getByRole("cell", { name: label })).toBeInTheDocument();
+    expect(screen.getAllByText(label)).toHaveLength(2);
+    fireEvent.click(within(desktopRow).getByTitle("subscriptions.viewDetails"));
+    expect(within(screen.getByRole("dialog")).getByText(label)).toBeInTheDocument();
+  });
+
+  it("lets operators return from a page emptied by a subscription change", () => {
+    mockQueries({ subscriptionsData: { items: [subscriptionItem], total: 21, page: 1, page_size: 20 } });
+    const { rerender } = render(<SubscriptionManagement />, { wrapper: MemoryRouter });
+    fireEvent.click(screen.getByRole("button", { name: "common:next" }));
+
+    mockQueries({ subscriptionsData: { items: [], total: 20, page: 2, page_size: 20 } });
+    rerender(<SubscriptionManagement />);
+    fireEvent.click(screen.getByRole("button", { name: "common:previous" }));
+    expect(useQueryMock.mock.calls.at(-2)?.[0]).toEqual(expect.objectContaining({
+      queryKey: ["admin", "subscriptions", 1, "", ""],
+    }));
+  });
+
   it("submits duration update from modify modal", () => {
     mockQueries({
       subscriptionsData: { items: [subscriptionItem], total: 1, page: 1, page_size: 20 },

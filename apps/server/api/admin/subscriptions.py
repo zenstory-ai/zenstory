@@ -4,21 +4,20 @@ Admin Subscription Management API endpoints.
 This module contains all subscription management endpoints for admin operations.
 """
 import logging
-from datetime import UTC, timedelta
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy import and_, or_
 from sqlmodel import Session, col, func, select
 
-from config.datetime_utils import utcnow
+from config.datetime_utils import normalize_datetime_to_utc, utcnow
 from core.error_codes import ErrorCode
 from core.error_handler import APIException
 from database import get_session
 from models import User
-from models.subscription import SubscriptionPlan, UserSubscription
+from models.subscription import SubscriptionHistory, SubscriptionPlan, UserSubscription
 from services.admin_audit_service import admin_audit_service
 from services.core.auth_service import get_current_superuser
-from services.subscription.defaults import DEFAULT_FREE_PLAN_DISPLAY_NAME, DEFAULT_FREE_PLAN_DISPLAY_NAME_EN
 from services.subscription.subscription_service import subscription_service
 from utils.logger import get_logger, log_with_context
 
@@ -34,7 +33,7 @@ STATUS_ALIASES = {
     "cancelled": "cancelled",
     "canceled": "cancelled",
 }
-FREE_SUBSCRIPTION_DAYS = 36500
+EXPIRING_SOON_DAYS = 7
 
 
 def _normalize_status(status_value: str) -> str:
@@ -53,20 +52,26 @@ def _is_test_account(user: User) -> bool:
     return user.email.lower().endswith("@example.com")
 
 
-def _resolve_effective_status(sub: UserSubscription | None) -> str:
+def _resolve_effective_status(sub: UserSubscription, now: datetime) -> str:
     """Resolve semantic status used by UI filtering/display."""
-    if not sub:
-        return "active"
-
     normalized = STATUS_ALIASES.get(sub.status.lower(), sub.status.lower())
     if normalized != "active":
         return normalized
+    return "expired" if normalize_datetime_to_utc(sub.current_period_end) <= now else "active"
 
-    period_end = sub.current_period_end
-    if period_end.tzinfo is None:
-        period_end = period_end.replace(tzinfo=UTC)
 
-    return "expired" if period_end <= utcnow() else "active"
+def _grant_source(metadata: object) -> str:
+    if not isinstance(metadata, dict):
+        return "unknown"
+    source = metadata.get("source")
+    if source == "redemption_code":
+        return "redemption"
+    if source == "admin_update":
+        return "admin"
+    order_id = metadata.get("payment_order_id")
+    if isinstance(order_id, str) and order_id:
+        return "payment"
+    return "unknown"
 
 
 # ==================== Subscription Management ====================
@@ -81,141 +86,92 @@ def list_subscriptions(
     current_user: User = Depends(get_current_superuser),
     session: Session = Depends(get_session),
 ):
-    """
-    List all subscriptions.
-
-    Requires superuser privileges.
-    """
-    free_plan = session.exec(
-        select(SubscriptionPlan).where(SubscriptionPlan.name == "free")
-    ).first()
-
-    normalized_status = _normalize_status(status_filter) if status_filter else None
-    now = utcnow()
-
-    query = (
-        select(User, UserSubscription, SubscriptionPlan)
-        .select_from(User)
-        .outerjoin(UserSubscription, UserSubscription.user_id == User.id)
-        .outerjoin(SubscriptionPlan, SubscriptionPlan.id == UserSubscription.plan_id)
+    """List recorded non-free subscriptions and summarize all search matches."""
+    normalized_status = (
+        status_filter.strip().lower() if status_filter else None
     )
+    if normalized_status is not None and normalized_status != "expiring_soon":
+        normalized_status = _normalize_status(normalized_status)
+    now = utcnow()
+    # Subscription period columns are stored as naive UTC.
+    cutoff = now.replace(tzinfo=None)
+    period_end = col(UserSubscription.current_period_end)
+    stored_status = func.lower(col(UserSubscription.status))
+    active = and_(stored_status == "active", period_end > cutoff)
+    status_conditions = {
+        "active": active,
+        "expiring_soon": and_(active, period_end <= cutoff + timedelta(days=EXPIRING_SOON_DAYS)),
+        "expired": or_(stored_status.in_(("expired", "past_due")), and_(stored_status == "active", period_end <= cutoff)),
+        "cancelled": stored_status.in_(("cancelled", "canceled")),
+    }
 
-    conditions = []
+    # Use the same membership and search scope for cards, total and page rows.
+    conditions = [SubscriptionPlan.name != "free"]
     if search and search.strip():
         pattern = f"%{search.strip()}%"
         conditions.append(or_(User.username.ilike(pattern), User.email.ilike(pattern)))
 
-    if normalized_status == "active":
-        conditions.append(
-            or_(
-                UserSubscription.id.is_(None),
-                and_(
-                    UserSubscription.status == "active",
-                    UserSubscription.current_period_end > now,
-                ),
-            )
-        )
-    elif normalized_status == "expired":
-        conditions.append(
-            and_(
-                UserSubscription.id.is_not(None),
-                or_(
-                    UserSubscription.status.in_(["expired", "past_due"]),
-                    and_(
-                        UserSubscription.status == "active",
-                        UserSubscription.current_period_end <= now,
-                    ),
-                ),
-            )
-        )
-    elif normalized_status == "cancelled":
-        conditions.append(
-            and_(
-                UserSubscription.id.is_not(None),
-                UserSubscription.status.in_(["cancelled", "canceled"]),
-            )
-        )
-
-    count_query = select(func.count(User.id)).select_from(User)
+    total_count = func.count()
     if normalized_status is not None:
-        count_query = count_query.outerjoin(UserSubscription, UserSubscription.user_id == User.id)
-    if conditions:
-        count_query = count_query.where(*conditions)
-        query = query.where(*conditions)
+        total_count = total_count.filter(status_conditions[normalized_status])
+    counts = session.exec(
+        select(
+            total_count.label("total"),
+            *[func.count().filter(condition).label(name) for name, condition in status_conditions.items()],
+        )
+        .select_from(UserSubscription)
+        .join(User, User.id == UserSubscription.user_id)
+        .join(SubscriptionPlan, SubscriptionPlan.id == UserSubscription.plan_id)
+        .where(*conditions)
+    ).one()
 
-    total = int(session.exec(count_query).one() or 0)
-
+    # The current period can contain multiple grants when renewed. Only expose the
+    # source of the most recent grant in that period, even if its source is unknown.
+    latest_grant = (
+        select(SubscriptionHistory.event_metadata)
+        .where(
+            SubscriptionHistory.user_id == UserSubscription.user_id,
+            SubscriptionHistory.plan_name == SubscriptionPlan.name,
+            SubscriptionHistory.start_date == UserSubscription.current_period_start,
+            col(SubscriptionHistory.action).in_(("created", "upgraded", "renewed")),
+        )
+        .correlate(UserSubscription, SubscriptionPlan)
+        .order_by(col(SubscriptionHistory.created_at).desc(), col(SubscriptionHistory.id).desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+    if normalized_status is not None:
+        conditions.append(status_conditions[normalized_status])
     rows = session.exec(
-        query.order_by(col(User.created_at).desc(), col(User.id).desc())
+        select(User, UserSubscription, SubscriptionPlan, latest_grant)
+        .select_from(UserSubscription)
+        .join(User, User.id == UserSubscription.user_id)
+        .join(SubscriptionPlan, SubscriptionPlan.id == UserSubscription.plan_id)
+        .where(*conditions)
+        .order_by(col(User.created_at).desc(), col(User.id).desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
     ).all()
 
-    # Enrich with user and plan info
-    result = []
-    for user, sub, plan in rows:
-        is_test_account = _is_test_account(user)
-        effective_status = _resolve_effective_status(sub)
-
-        if sub:
-            status_value = STATUS_ALIASES.get(sub.status.lower(), sub.status)
-            result.append({
-                **sub.model_dump(),
-                "status": status_value,
-                "username": user.username,
-                "email": user.email,
-                "plan_name": plan.name if plan else "free",
-                "plan_display_name": plan.display_name if plan else DEFAULT_FREE_PLAN_DISPLAY_NAME,
-                "plan_display_name_en": (
-                    plan.display_name_en
-                    if plan and plan.display_name_en
-                    else DEFAULT_FREE_PLAN_DISPLAY_NAME_EN
-                ),
-                "effective_status": effective_status,
-                "effective_plan_name": plan.name if plan else "free",
-                "effective_plan_display_name": plan.display_name if plan else DEFAULT_FREE_PLAN_DISPLAY_NAME,
-                "effective_plan_display_name_en": (
-                    plan.display_name_en
-                    if plan and plan.display_name_en
-                    else DEFAULT_FREE_PLAN_DISPLAY_NAME_EN
-                ),
-                "has_subscription_record": True,
-                "is_test_account": is_test_account,
-            })
-            continue
-
-        inferred_period_end = user.created_at + timedelta(days=FREE_SUBSCRIPTION_DAYS)
-        result.append({
-            "id": f"virtual-{user.id}",
-            "user_id": user.id,
-            "status": "active",
-            "current_period_start": user.created_at,
-            "current_period_end": inferred_period_end,
-            "cancel_at_period_end": False,
-            "stripe_subscription_id": None,
-            "stripe_customer_id": None,
-            "created_at": user.created_at,
-            "updated_at": user.updated_at,
+    result = [
+        {
+            **sub.model_dump(),
+            "status": STATUS_ALIASES.get(sub.status.lower(), sub.status),
             "username": user.username,
             "email": user.email,
-            "plan_name": free_plan.name if free_plan else "free",
-            "plan_display_name": free_plan.display_name if free_plan else DEFAULT_FREE_PLAN_DISPLAY_NAME,
-            "plan_display_name_en": (
-                free_plan.display_name_en
-                if free_plan and free_plan.display_name_en
-                else DEFAULT_FREE_PLAN_DISPLAY_NAME_EN
-            ),
-            "effective_status": effective_status,
-            "effective_plan_name": free_plan.name if free_plan else "free",
-            "effective_plan_display_name": free_plan.display_name if free_plan else DEFAULT_FREE_PLAN_DISPLAY_NAME,
-            "effective_plan_display_name_en": (
-                free_plan.display_name_en
-                if free_plan and free_plan.display_name_en
-                else DEFAULT_FREE_PLAN_DISPLAY_NAME_EN
-            ),
-            "has_subscription_record": False,
-            "is_test_account": is_test_account,
-        })
+            "plan_name": plan.name,
+            "plan_display_name": plan.display_name,
+            "plan_display_name_en": plan.display_name_en,
+            "effective_status": _resolve_effective_status(sub, now),
+            "effective_plan_name": plan.name,
+            "effective_plan_display_name": plan.display_name,
+            "effective_plan_display_name_en": plan.display_name_en,
+            "has_subscription_record": True,
+            "is_test_account": _is_test_account(user),
+            "grant_source": _grant_source(metadata),
+        }
+        for user, sub, plan, metadata in rows
+    ]
 
     log_with_context(
         logger,
@@ -228,9 +184,10 @@ def list_subscriptions(
 
     return SubscriptionListResponse(
         items=result,
-        total=total,
+        total=counts.total,
         page=page,
-        page_size=page_size
+        page_size=page_size,
+        summary={name: getattr(counts, name) for name in status_conditions},
     )
 
 

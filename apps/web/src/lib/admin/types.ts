@@ -33,6 +33,8 @@ export interface CodeBatchCreateResponse {
 
 // ==================== 订阅与订单类型 ====================
 
+export type SubscriptionGrantSource = "payment" | "redemption" | "admin" | "unknown";
+
 /** Represents a user subscription with plan and billing details. */
 export interface Subscription {
   id: string;
@@ -53,6 +55,7 @@ export interface Subscription {
   updated_at: string;
   has_subscription_record?: boolean;
   is_test_account?: boolean;
+  grant_source?: SubscriptionGrantSource;
 }
 
 export interface UserSubscriptionDetailResponse {
@@ -80,6 +83,12 @@ export interface SubscriptionsListResponse {
   total: number;
   page: number;
   page_size: number;
+  summary?: {
+    active: number;
+    expiring_soon: number;
+    expired: number;
+    cancelled: number;
+  };
 }
 
 export interface AdminPaymentOrder extends PaymentOrder {
