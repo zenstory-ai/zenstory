@@ -10,6 +10,7 @@ import time
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 PROJECT = "cbe4812b-c4fd-4d4d-ae13-b06395b2c7f0"
@@ -46,7 +47,7 @@ def wait_for(check, label, timeout=180, delay=6):
         time.sleep(delay)
 
 
-def graphql(query, **variables):
+def graphql(query, *, read_probe=False, **variables):
     token = os.environ.get("STAGING_RAILWAY_TOKEN")
     if token:
         req = Request(
@@ -58,8 +59,20 @@ def graphql(query, **variables):
                 "User-Agent": "ZenStory-Staging-CI/1.0",
             },
         )
-        with urlopen(req, timeout=40) as response:
-            result = json.load(response)
+        # A lost response is ambiguous for writes. Never reissue a stop, restart,
+        # pool change, receipt write or sandbox lifecycle mutation automatically.
+        attempts = 3 if read_probe or not query.lstrip().startswith("mutation") else 1
+        for attempt in range(attempts):
+            try:
+                with urlopen(req, timeout=40) as response:
+                    result = json.load(response)
+                break
+            except (URLError, TimeoutError, ConnectionError) as exc:
+                if attempt + 1 == attempts or (
+                    isinstance(exc, HTTPError) and exc.code not in (429, 502, 503, 504)
+                ):
+                    raise
+                time.sleep(2**attempt)
     else:
         require(not os.getenv("GITHUB_ACTIONS"), "Missing staging project token")
         proc = subprocess.run(
@@ -254,6 +267,7 @@ def private_probe():
               sandboxExec(id:$id,environmentId:$env,command:$cmd,timeoutSec:25)
               {exitCode stdout timedOut truncated}}""",
                 **args,
+                read_probe=action in ("snapshot", "offline", "db"),
                 cmd=cmd,
             )["sandboxExec"]
             require(

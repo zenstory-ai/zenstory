@@ -180,6 +180,24 @@ class WindowTests(unittest.TestCase):
 
 
 class ScopeTests(unittest.TestCase):
+    def test_disconnect_retries_reads_only(self):
+        with (
+            patch.dict(os.environ, {"STAGING_RAILWAY_TOKEN": "dummy"}),
+            patch.object(w, "urlopen", side_effect=w.URLError("EOF")) as send,
+            patch.object(w.time, "sleep"),
+        ):
+            for query, reading, attempts in [
+                ("query { environment }", False, 3),
+                ("mutation { sandboxExec }", True, 3),
+                ("mutation { deploymentStop }", False, 1),
+                ("mutation { deploymentRestart }", False, 1),
+                ("mutation { sandboxExec }", False, 1),
+            ]:
+                send.reset_mock()
+                with self.assertRaises(w.URLError):
+                    w.graphql(query, read_probe=reading)
+                self.assertEqual(send.call_count, attempts)
+
     def test_recovery_requires_a_single_serving_deployment(self):
         item = fixtures()[w.SERVER]
         item.update(serviceId=w.SERVICES[w.SERVER], environmentId=w.ENV)
