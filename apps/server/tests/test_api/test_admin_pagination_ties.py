@@ -11,7 +11,7 @@ from database import get_session
 from main import app
 from models import User
 from models.payment import PaymentOrder
-from models.subscription import RedemptionCode, SubscriptionPlan
+from models.subscription import RedemptionCode, SubscriptionPlan, UserSubscription
 from services.core.auth_service import create_access_token
 
 
@@ -33,7 +33,8 @@ async def test_admin_timestamp_ties_have_complete_repeatable_pages(tmp_path, mon
         SQLModel.metadata.create_all(engine)
         with Session(engine) as seed:
             seed.add(SubscriptionPlan(name="free", display_name="Free", features={}))
-            seed.add(SubscriptionPlan(name="pro", display_name="Pro", features={}))
+            pro = SubscriptionPlan(name="pro", display_name="Pro", features={})
+            seed.add(pro)
             seed.add(
                 User(
                     id=admin_id,
@@ -66,6 +67,17 @@ async def test_admin_timestamp_ties_have_complete_repeatable_pages(tmp_path, mon
                         for key in ids
                     ]
                 )
+            elif resource == "subscriptions":
+                seed.add_all([
+                    UserSubscription(
+                        user_id=key,
+                        plan_id=pro.id,
+                        current_period_start=timestamp,
+                        current_period_end=timestamp + timedelta(days=30),
+                        created_at=timestamp,
+                    )
+                    for key in ids
+                ])
             elif resource == "payment-orders":
                 seed.add_all(
                     [
@@ -97,8 +109,6 @@ async def test_admin_timestamp_ties_have_complete_repeatable_pages(tmp_path, mon
                 )
                 assert denied.status_code == 403
                 expected = sorted(ids, reverse=True)
-                if resource == "subscriptions":
-                    expected.append(admin_id)  # The virtual free row is part of the existing contract.
                 headers = {"Authorization": "Bearer " + create_access_token({"sub": admin_id})}
                 observed = []
                 for page in range(1, (len(expected) + 1) // 2 + 1):
@@ -112,7 +122,9 @@ async def test_admin_timestamp_ties_have_complete_repeatable_pages(tmp_path, mon
                     field = "user_id" if resource == "subscriptions" else "id"
                     observed.extend(item[field] for item in payload["items"])
                     if resource == "subscriptions":
-                        assert all(not item["has_subscription_record"] for item in payload["items"])
+                        assert all(item["has_subscription_record"] and item["plan_name"] == "pro"
+                                   for item in payload["items"])
+                        assert admin_id not in observed
                 assert observed == expected
                 assert len(set(observed)) == len(expected)
     finally:
