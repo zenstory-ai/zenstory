@@ -13,6 +13,7 @@ test("changed workflows and composite actions pin every external action to a ful
     ".github/workflows/cli-release.yml",
     ".github/workflows/promote-production.yml",
     ".github/workflows/renewal-reminders.yml",
+    ".github/workflows/staging-window.yml",
     ".github/workflows/zenstory-online-smoke.yml",
     ".github/actions/setup-backend/action.yml",
     ".github/actions/setup-frontend/action.yml",
@@ -23,6 +24,17 @@ test("changed workflows and composite actions pin every external action to a ful
       assert.match(match[1], /@[a-f0-9]{40}$/i, `${file}: ${match[1]} is not full-SHA pinned`);
     }
   }
+});
+
+test("staging reminders pass only the required window secret to the protected job", async () => {
+  const reminders = await readFile(".github/workflows/renewal-reminders.yml", "utf8");
+  const window = await readFile(".github/workflows/staging-window.yml", "utf8");
+  const caller = reminders.split("  open-staging:")[1].split("  send:")[0];
+  assert.match(caller, /github\.event_name == 'workflow_dispatch' && inputs\.target == 'staging'/);
+  assert.match(caller, /uses: \.\/\.github\/workflows\/staging-window\.yml/);
+  assert.match(caller, /secrets:\s+STAGING_RAILWAY_TOKEN: \$\{\{ secrets\.STAGING_RAILWAY_TOKEN \}\}\s*$/);
+  assert.match(window, /workflow_call:\s+secrets:\s+STAGING_RAILWAY_TOKEN:\s+required: true/);
+  assert.match(window, /environment: staging-window/);
 });
 
 test("production tags only advance the fixed release branch after exact main proofs", async () => {
