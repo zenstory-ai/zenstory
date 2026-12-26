@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import event
 from sqlmodel import Session, select
 
 from models import LLMUsageEvent, User
@@ -156,6 +157,40 @@ async def test_summary_yesterday_and_seven_days(client: AsyncClient, db_session:
     assert week["totals"]["calls"] == 4
     assert week["totals"]["cost_cny"] == "5.0240"
     assert [row["source"] for row in week["by_source"]] == ["material", "suggest", "agent", "router"]
+
+
+@pytest.mark.parametrize("with_usage", [True, False])
+def test_weekly_usage_summary_shares_daily_and_period_user_counts(db_session: Session, with_usage: bool):
+    if with_usage:
+        alice = _user(db_session, "weekly_alice")
+        bob = _user(db_session, "weekly_bob")
+        excluded = _user(db_session, "weekly_excluded")
+        _event(db_session, alice, datetime(2026, 10, 6, 15, 59, 59), hit=1_000_000)
+        _event(db_session, alice, datetime(2026, 10, 6, 16), out=1_000_000, source="router")
+        _event(db_session, bob, datetime(2026, 10, 7, 1), miss=1_000_000)
+        # The weekly window is half-open. This call falls on the next Beijing day.
+        _event(db_session, excluded, datetime(2026, 10, 7, 16), miss=1_000_000)
+        _event(db_session, excluded, datetime(2026, 10, 7, 1))
+
+    ledger_queries = []
+
+    def capture(_connection, _cursor, statement, _params, _context, _executemany):
+        if "FROM llm_usage_event" in statement:
+            ledger_queries.append(statement)
+
+    bind = db_session.get_bind()
+    event.listen(bind, "before_cursor_execute", capture)
+    try:
+        summary = admin_usage_service.get_usage_summary(db_session, "7d", now=NOW)
+    finally:
+        event.remove(bind, "before_cursor_execute", capture)
+
+    assert summary["totals"]["users"] == (2 if with_usage else 0)
+    assert summary["totals"]["calls"] == (3 if with_usage else 0)
+    assert summary["totals"]["cost_cny"] == ("5.0200" if with_usage else "0.0000")
+    assert [day["users"] for day in summary["daily"]] == ([0] * 5 + [1, 2] if with_usage else [0] * 7)
+    assert [row["source"] for row in summary["by_source"]] == (["router", "agent"] if with_usage else [])
+    assert len(ledger_queries) == 2
 
 
 @pytest.mark.integration

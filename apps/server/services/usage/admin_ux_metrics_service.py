@@ -28,6 +28,7 @@ Beijing calendar boundaries, matching ``admin_growth_service.py``.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Iterable
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -483,6 +484,29 @@ def _merge_missing_round_and_tool_metrics(
             tool_rows.close()
 
 
+def _unbackfilled_assistant_ids(
+    model: type[ChatMessage] | type[ChatMessageArchive],
+    window: Any,
+) -> Any:
+    # Keep this query narrow. A metadata predicate here can run before the
+    # anti-join, detoasting every message even when all summaries are present.
+    unbackfilled = (
+        select(col(model.id).label("id"), col(model.session_id).label("session_id"))
+        .where(
+            col(model.role) == "assistant",
+            window,
+            ~exists(select(literal(1)).where(col(ChatMessageUxSummary.message_id) == col(model.id))),
+        )
+        .cte()
+    )
+    return (
+        select(unbackfilled.c.id)
+        .join(ChatSession, col(ChatSession.id) == unbackfilled.c.session_id)
+        .join(User, col(User.id) == col(ChatSession.user_id))
+        .where(col(User.is_superuser).is_(False))
+    )
+
+
 def _query_round_and_tool_metrics(
     session: Session,
     current: UxPeriod,
@@ -670,31 +694,11 @@ def _query_round_and_tool_metrics(
             if feedback_vote == "down" and feedback_preset:
                 target["dislike_presets"][feedback_preset] += count_int
 
-    # Query 2c: Lightweight anti-join check for any un-backfilled legacy assistant rows.
-    # Filter ChatMessage + NOT EXISTS(chat_message_ux_summary) first in a CTE so when
-    # all rows are backfilled (0 rows), ChatSession/User are never joined and PG can
-    # satisfy the scan directly from ix_chat_message_role_created_cov (zero heap hits).
-    unbackfilled_msgs = (
-        select(ChatMessage.id.label("id"), ChatMessage.session_id.label("session_id"))
-        .where(
-            ChatMessage.role == "assistant",
-            _two_period_condition(
-                ChatMessage.created_at, curr_start, curr_end, prev_start, prev_end
-            ),
-            ~exists(
-                select(literal(1)).where(ChatMessageUxSummary.message_id == ChatMessage.id)
-            ),
-        )
-        .cte("unbackfilled_ux_messages")
+    missing_query = _unbackfilled_assistant_ids(
+        ChatMessage,
+        _two_period_condition(ChatMessage.created_at, curr_start, curr_end, prev_start, prev_end),
     )
-    missing_ids = list(
-        session.exec(
-            select(unbackfilled_msgs.c.id)
-            .join(ChatSession, ChatSession.id == unbackfilled_msgs.c.session_id)
-            .join(User, User.id == ChatSession.user_id)
-            .where(User.is_superuser.is_(False))
-        ).all()
-    )
+    missing_ids = list(session.exec(missing_query).all())
     if missing_ids:
         _merge_missing_round_and_tool_metrics(
             session, current, previous, missing_ids, stats, daily_buckets
@@ -1441,49 +1445,42 @@ def list_chat_feedback_votes(
             scanned = _scan_votes(portable_stmt, yield_per=_STREAM_CHAT_BATCH_SIZE)
         return scanned
 
-    def _window_feedback_filters(
-        model: type[ChatMessage] | type[ChatMessageArchive],
-    ) -> tuple[Any, ...]:
-        feedback_match = func.strpos(model.message_metadata, '"feedback"') > 0
-        return (
-            User.is_superuser.is_(False),
-            model.role == "assistant",
-            model.created_at >= start,
-            model.created_at < end,
-            model.message_metadata.is_not(None),
-            feedback_match,
-        )
-
     with admin_read_statement_timeout(session):
         # Fast path: drive counts and voted message_ids from narrow chat_message_ux_summary
         # (zero TOAST scans of unvoted assistant messages), then hydrate ONLY the voted IDs
         # matching the filter plus any un-backfilled legacy rows.
         has_summary_table = has_chat_message_ux_summary_table(session.connection())
-        summary_vote_rows = (
-            list(
-                session.exec(
-                    select(
-                        ChatMessageUxSummary.message_id,
-                        ChatMessageUxSummary.feedback_vote,
-                        ChatMessageUxSummary.feedback_preset,
-                    )
-                    .join(ChatSession, ChatSession.id == ChatMessageUxSummary.session_id)
-                    .join(User, User.id == ChatSession.user_id)
-                    .where(
-                        User.is_superuser.is_(False),
-                        ChatMessageUxSummary.created_at >= start,
-                        ChatMessageUxSummary.created_at < end,
-                        ChatMessageUxSummary.feedback_vote.is_not(None),
-                    )
-                ).all()
+        missing_by_table: dict[str, list[str]] = {m.__tablename__: [] for m in models_to_scan}
+        if has_summary_table:
+            # Use a single snapshot so a concurrent backfill cannot move a vote
+            # between the summary and legacy sets while we collect candidate IDs.
+            summaries = (
+                select(
+                    ChatMessageUxSummary.message_id,
+                    ChatMessageUxSummary.feedback_vote,
+                    ChatMessageUxSummary.feedback_preset,
+                    literal(None),
+                )
+                .join(ChatSession, col(ChatSession.id) == col(ChatMessageUxSummary.session_id))
+                .join(User, col(User.id) == col(ChatSession.user_id))
+                .where(
+                    col(User.is_superuser).is_(False),
+                    col(ChatMessageUxSummary.created_at) >= start,
+                    col(ChatMessageUxSummary.created_at) < end,
+                    col(ChatMessageUxSummary.feedback_vote).is_not(None),
+                )
             )
-            if has_summary_table
-            else []
-        )
-
-        if summary_vote_rows:
+            legacy = [
+                _unbackfilled_assistant_ids(
+                    model, and_(col(model.created_at) >= start, col(model.created_at) < end)
+                ).add_columns(literal(None), literal(None), literal(model.__tablename__))
+                for model in models_to_scan
+            ]
             filtered_summary_ids: list[str] = []
-            for msg_id, fb_vote, fb_preset in summary_vote_rows:
+            for msg_id, fb_vote, fb_preset, origin in session.execute(union_all(summaries, *legacy)):
+                if origin is not None:
+                    missing_by_table[origin].append(msg_id)
+                    continue
                 if fb_vote == "up":
                     up_count += 1
                 elif fb_vote == "down":
@@ -1509,32 +1506,30 @@ def list_chat_feedback_votes(
                     seen_message_ids.update(batch_seen)
                 remaining_ids = [mid for mid in remaining_ids if mid not in seen_message_ids]
 
-            # Record all summary IDs as seen so un-backfilled check below never double-counts.
-            for msg_id, _, _ in summary_vote_rows:
-                seen_message_ids.add(msg_id)
-
-            # Single-query anti-join + PG JSON projection for any un-backfilled legacy rows.
-            for model in models_to_scan:
-                unbackfilled_filters = (
-                    *_window_feedback_filters(model),
-                    ~exists(
-                        select(literal(1)).where(ChatMessageUxSummary.message_id == model.id)
-                    ),
+        # An empty vote list is normal. Check coverage independently, including
+        # cold rows, before reading any metadata for legacy feedback.
+        for model in models_to_scan:
+            window = and_(col(model.created_at) >= start, col(model.created_at) < end)
+            filters = (
+                col(User.is_superuser).is_(False),
+                col(model.role) == "assistant",
+                window,
+                col(model.message_metadata).is_not(None),
+                func.strpos(model.message_metadata, '"feedback"') > 0,
+            )
+            batches: Iterable[tuple[Any, ...]]
+            if has_summary_table:
+                missing_ids = missing_by_table[model.__tablename__]
+                batches = (
+                    (*filters, col(model.id).in_(missing_ids[i : i + _MISSING_ID_CHUNK_SIZE]))
+                    for i in range(0, len(missing_ids), _MISSING_ID_CHUNK_SIZE)
                 )
+            else:
+                # Pre-summary schemas still use the original streamed fallback.
+                batches = [filters]
+            for batch in batches:
                 up_part, down_part, presets_part, entries_part, batch_seen = _scan_model_votes(
-                    model, unbackfilled_filters
-                )
-                up_count += up_part
-                down_count += down_part
-                preset_counter.update(presets_part)
-                entries.extend(entries_part)
-                seen_message_ids.update(batch_seen)
-        else:
-            # Fallback when chat_message_ux_summary has no votes in this window
-            # (e.g. un-backfilled legacy rows or empty window).
-            for model in models_to_scan:
-                up_part, down_part, presets_part, entries_part, batch_seen = _scan_model_votes(
-                    model, _window_feedback_filters(model)
+                    model, batch
                 )
                 up_count += up_part
                 down_count += down_part

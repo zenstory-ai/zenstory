@@ -792,7 +792,7 @@ def test_ux_health_and_votes_stream_multi_mb_rows_with_yield_per(
     fallback_payload = get_ux_health_dashboard(db_session, days=7, now=NOW)
     fallback_votes = list_chat_feedback_votes(db_session, days=7, vote="all", now=NOW)
 
-    assert pg_attempts == 3  # un-backfilled metadata window + hot chat_votes + cold chat_votes
+    assert pg_attempts == 2  # Uncovered hot rows only. The empty archive needs no JSON query.
     assert fallback_payload["current"]["metrics"] == payload["current"]["metrics"]
     assert fallback_votes["summary"] == votes["summary"]
 
@@ -1249,3 +1249,61 @@ def test_ux_health_and_summary_count_batch_replace_files_undo_cards(db_session: 
     assert fallback["ai_edit_cards"] == 3
     assert fallback["ai_edit_undone"] == 1
     assert fallback["ai_edit_undo_rate"] == round(1 / 3, 4)
+
+@pytest.mark.integration
+def test_feedback_window_skips_large_fields_until_there_are_candidate_ids(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch
+):
+    from sqlalchemy import delete
+
+    from models import ChatMessageArchive, ChatMessageUxSummary
+    from services.usage import admin_ux_metrics_service as ux
+
+    writer = _user(db_session, "narrow_votes", NOW - timedelta(days=31))
+    _, chat = _project_and_session(db_session, writer, "narrow", NOW - timedelta(days=30))
+    _assistant_message(db_session, chat, NOW - timedelta(hours=1), metadata={"padding": "x" * 100_000})
+    _assistant_message(db_session, chat, NOW - timedelta(days=8), metadata={"feedback": {"vote": "up"}})
+
+    reads = []
+
+    def capture(_conn, _cursor, sql, *_args):
+        if "message_metadata" in sql:
+            reads.append(sql)
+
+    bind = db_session.get_bind()
+    event.listen(bind, "before_cursor_execute", capture)
+    try:
+        empty = list_chat_feedback_votes(db_session, days=7, now=NOW)
+    finally:
+        event.remove(bind, "before_cursor_execute", capture)
+    assert empty["total"] == 0
+    assert not reads, "covered windows without votes should not read any message metadata"
+
+    legacy = _assistant_message(
+        db_session, chat, NOW - timedelta(hours=2),
+        metadata={"feedback": {"vote": "up", "comment": "hot"}},
+    )
+    db_session.execute(delete(ChatMessageUxSummary).where(ChatMessageUxSummary.message_id == legacy.id))
+    db_session.add_all([
+        ChatMessageArchive(
+            id="legacy-cold", session_id=chat.id, role="assistant", content="",
+            created_at=_naive(NOW - timedelta(hours=3)),
+            message_metadata=json.dumps({"feedback": {"vote": "down", "preset": "too_slow"}}),
+        ),
+        ChatMessageArchive(
+            id="corrupt", session_id=chat.id, role="assistant", content="",
+            created_at=_naive(NOW - timedelta(hours=4)), message_metadata='{"feedback": ',
+        ),
+    ])
+    db_session.commit()
+    monkeypatch.setattr(ux, "_MISSING_ID_CHUNK_SIZE", 1)
+    both = list_chat_feedback_votes(db_session, days=7, now=NOW)
+    assert [row["message_id"] for row in both["items"]] == [legacy.id, "legacy-cold"]
+    assert both["summary"]["preset_counts"] == [{"preset": "too_slow", "count": 1}]
+    assert both["summary"]["total_votes"] == 2
+    # The wider window has one voted summary and the same two unbackfilled votes.
+    wider = list_chat_feedback_votes(db_session, days=14, vote="down", now=NOW)
+    assert wider["summary"]["total_votes"] == 3
+    assert [row["message_id"] for row in wider["items"]] == ["legacy-cold"]
+    monkeypatch.setattr(ux, "has_chat_message_ux_summary_table", lambda _: False)
+    assert list_chat_feedback_votes(db_session, days=7, now=NOW) == both

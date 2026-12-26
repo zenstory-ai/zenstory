@@ -1624,17 +1624,15 @@ def test_chat_feedback_service_locks_hot_then_falls_back_to_locked_cold(
 
 @pytest.mark.unit
 def test_migration_postgres_lock_timeout_and_partial_feedback_index() -> None:
-    """P1-1 & P1-2: PG migration sets lock_timeout=5s and creates/drops partial feedback index matching database.py."""
+    """P1-1 & P1-2: historical migration creates/drops the partial index. Startup must not recreate it."""
     import importlib.util
     import types
     from unittest.mock import MagicMock
 
     import database as db_module
 
-    # Partial index DDL in database.py must include the cold feedback partial index.
-    assert any(
-        "ix_chat_message_archive_assistant_feedback_created_at" in sql
-        and "strpos(message_metadata, '\"feedback\"') > 0" in sql
+    assert not any(
+        "assistant_feedback_created_at" in sql or "strpos(message_metadata" in sql
         for sql in db_module.POSTGRES_PERFORMANCE_INDEX_SQL
     )
 
@@ -2702,3 +2700,50 @@ def test_b4_archive_cli_requires_postgres_url_and_redacts_credentials(
     for secret in ("ops_admin", "S3cr3tPassw0rd!", "sslmode=require"):
         assert secret not in captured.out
         assert secret not in captured.err
+
+
+@pytest.mark.integration
+@pytest.mark.slow
+def test_feedback_index_retirement_preserves_hot_and_cold_rows():
+    from sqlalchemy.exc import DataError
+
+    from tests._pg_test_utils import isolated_pg_database_url, to_psycopg_sqlalchemy_url
+
+    tables = ("chat_message", "chat_message_archive")
+    with isolated_pg_database_url() as db_url:
+        engine = create_engine(to_psycopg_sqlalchemy_url(db_url))
+        try:
+            with engine.begin() as conn:
+                for table in tables:
+                    conn.execute(text(
+                        f"CREATE TABLE {table} (role text, message_metadata text, created_at timestamp, id text, session_id text)"
+                    ))
+                    conn.execute(text(
+                        f"INSERT INTO {table} VALUES ('assistant', :meta, now())"
+                    ), {"meta": '{"feedback": {"vote": "up"}}'})
+            _run_alembic(db_url, "stamp", "20261205_000000")
+            # create_all installations can lack both indexes.
+            _run_alembic(db_url, "upgrade", "20261226_000000")
+            # A concurrent build that fails partway leaves a same-name invalid stub.
+            name = "ix_chat_message_assistant_feedback_created_at"
+            with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+                with pytest.raises(DataError):
+                    conn.execute(text(
+                        f"CREATE INDEX CONCURRENTLY {name} ON chat_message ((1 / (length(role) - 9)))"
+                    ))
+                valid = text("SELECT indisvalid FROM pg_index WHERE indexrelid = to_regclass(:name)")
+                assert conn.scalar(valid, {"name": name}) is False
+            _run_alembic(db_url, "downgrade", "20261205_000000")
+            with engine.connect() as conn:
+                assert conn.scalar(valid, {"name": name}) is True
+            for table in tables:
+                indexes = inspect(engine).get_indexes(table)
+                assert [idx["name"] for idx in indexes] == [f"ix_{table}_assistant_feedback_created_at"]
+            _run_alembic(db_url, "upgrade", "20261226_000000")
+            with engine.connect() as conn:
+                for table in tables:
+                    names = {idx["name"] for idx in inspect(conn).get_indexes(table)}
+                    assert names == ({"ix_chat_message_archive_role_created_cov"} if table == "chat_message_archive" else set())
+                    assert conn.scalar(text(f"SELECT message_metadata FROM {table}")) == '{"feedback": {"vote": "up"}}'
+        finally:
+            engine.dispose()

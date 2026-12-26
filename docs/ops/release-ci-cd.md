@@ -229,7 +229,8 @@ until the column exists. The 2026-10-09 audit reproduced this with
 `usage_quota.material_trial_used_at`: quota reads and every AI message returned
 500 against an unmigrated database.
 
-Before promoting a release whose diff contains `apps/server/alembic/versions/`:
+For revision `20261226_000000`, follow [Feedback index retirement](#feedback-index-retirement)
+before choosing the target revision. For other migrations, use these pre-promotion steps.
 
 1. Compare the release's Alembic head with the production `alembic_version`
    and list the pending revisions.
@@ -254,7 +255,7 @@ Before promoting a release whose diff contains `apps/server/alembic/versions/`:
    new frontend minutes before Railway switches the API, so the database must
    already be ready for both the old and the new API.
 
-Staging was created by `create_all` and has no `alembic_version` table. Apply
+Staging began with `create_all`. Check its actual Alembic revision and schema separately. Apply
 the same additive DDL there by hand (`ADD COLUMN IF NOT EXISTS ...`) before the
 staging API runs the new code. Do not add a startup schema check that fails
 `/health/ready`: it would take staging and production down instead of
@@ -265,6 +266,33 @@ frontend.
 `chat_message` into `chat_message_archive` with no restore script): only run it
 after confirming the deployed release will not be rolled back to a revision
 that reads `chat_message` alone.
+
+### Feedback index retirement
+
+Revision `20261226_000000` runs **after** the new feedback reader is serving.
+For this rollout, first verify the preceding `20261205_000000` schema, the
+backup and all normal release gates. Leave both feedback indexes in place
+through the rollout. The old reader uses them for empty windows and old
+instances may rebuild them at startup.
+
+1. Verify the deployed API SHA, old replica removal, readiness, and feedback
+   responses including an empty window. Check for missing or inconsistent
+   summaries before removing the old indexes. Pause retirement if votes differ.
+2. On an authorized Alembic-managed target already at `20261205_000000`, run
+   `alembic upgrade 20261226_000000` and verify the revision. For staging with
+   a divergent migration history, verify the new
+   `ix_chat_message_archive_role_created_cov` index is valid first, then
+   apply just the two concurrent drops from the revision, each outside a
+   transaction. Do not stamp unrelated migrations.
+3. Verify both `ix_chat_message_assistant_feedback_created_at` and
+   `ix_chat_message_archive_assistant_feedback_created_at` are absent, the
+   hot and archive role/time covering indexes are valid and vote totals agree.
+   Concurrent DDL commits separately. After lock timeout, inspect catalog state
+   and retry the interrupted step during a quiet window.
+4. Before rolling back the reader, restore both old indexes with the revision's
+   downgrade (or just its two concurrent builds on manually managed staging).
+   Verify `pg_index.indisvalid` before switching code. Budget time and I/O for
+   reading the historical metadata.
 
 ## Upload storage acceptance
 

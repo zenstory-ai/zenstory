@@ -372,7 +372,8 @@ jobs:
           exit 1
         fi
         alembic stamp head
-        alembic downgrade -8
+        # Exercise both the original analytics indexes and their retirement.
+        alembic downgrade 20261122_000000
         alembic upgrade head
         alembic upgrade head
         python - <<'PY'
@@ -392,7 +393,11 @@ jobs:
             for col in ("provider", "currency", "paid_amount_cents", "refunded_amount_cents", "disputed_at"):
                 assert col in payment_cols, f"Missing payment_order.{col}"
             chat_indexes = {idx["name"] for idx in inspector.get_indexes("chat_message")}
-            assert "ix_chat_message_assistant_feedback_created_at" in chat_indexes
+            assert "ix_chat_message_assistant_tool_calls_created_at" in chat_indexes
+            assert "ix_chat_message_assistant_feedback_created_at" not in chat_indexes
+            archive_indexes = {idx["name"] for idx in inspector.get_indexes("chat_message_archive")}
+            assert "ix_chat_message_archive_role_created_cov" in archive_indexes
+            assert "ix_chat_message_archive_assistant_feedback_created_at" not in archive_indexes
             payment_uniques = {uc["name"] for uc in inspector.get_unique_constraints("payment_order")}
             assert "uq_payment_order_provider_trade_no" in payment_uniques
             quota_cols = {col["name"] for col in inspector.get_columns("usage_quota")}
