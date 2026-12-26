@@ -32,7 +32,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  open-staging:
+    if: github.event_name == 'workflow_dispatch' && inputs.target == 'staging' && vars.STAGING_WINDOWS_ENABLED == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/staging-window.yml
+
   send:
+    needs: open-staging
+    if: >-
+      always() && !cancelled() &&
+      (github.event_name == 'schedule' || inputs.target == 'production' ||
+       vars.STAGING_WINDOWS_ENABLED != 'true' ||
+       (github.ref == 'refs/heads/main' && needs.open-staging.result == 'success'))
     name: Send due renewal reminders
     runs-on: ubuntu-latest
     timeout-minutes: 5
