@@ -123,19 +123,7 @@ POSTGRES_PERFORMANCE_INDEX_SQL: tuple[str, ...] = (
         "CREATE INDEX IF NOT EXISTS ix_chat_message_session_created_at_desc "
         "ON chat_message (session_id, created_at DESC)"
     ),
-    # Admin UX metrics & chat votes partial indexes on assistant messages
-    (
-        "CREATE INDEX IF NOT EXISTS ix_chat_message_assistant_feedback_created_at "
-        "ON chat_message (created_at) "
-        "WHERE role = 'assistant' AND message_metadata IS NOT NULL "
-        "AND strpos(message_metadata, '\"feedback\"') > 0"
-    ),
-    (
-        "CREATE INDEX IF NOT EXISTS ix_chat_message_archive_assistant_feedback_created_at "
-        "ON chat_message_archive (created_at) "
-        "WHERE role = 'assistant' AND message_metadata IS NOT NULL "
-        "AND strpos(message_metadata, '\"feedback\"') > 0"
-    ),
+    # Keep the narrow tool-call predicate. Feedback uses the UX summary table.
     (
         "CREATE INDEX IF NOT EXISTS ix_chat_message_assistant_tool_calls_created_at "
         "ON chat_message (created_at) "
@@ -184,6 +172,11 @@ POSTGRES_PERFORMANCE_INDEX_SQL: tuple[str, ...] = (
     (
         "CREATE INDEX IF NOT EXISTS ix_chat_message_role_created_cov "
         "ON chat_message (role, created_at) "
+        "INCLUDE (id, session_id)"
+    ),
+    (
+        "CREATE INDEX IF NOT EXISTS ix_chat_message_archive_role_created_cov "
+        "ON chat_message_archive (role, created_at) "
         "INCLUDE (id, session_id)"
     ),
     # Public skill marketplace pagination & official skill listing

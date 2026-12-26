@@ -1,8 +1,8 @@
 """Admin "Usage & cost" aggregation over the ``llm_usage_event`` ledger.
 
 Days are Beijing calendar days. Window bounds are computed in Python as
-half-open naive-UTC instants and per-day buckets are a portable SQL CASE over
-those bounds, so the same queries run on SQLite (tests) and PostgreSQL (prod).
+half-open naive-UTC instants and per-day buckets use a SQL CASE over those
+bounds.
 Cost is aggregated in SQL as integer 1e-8 CNY units (exact) and converted to
 Decimal only for the response.
 """
@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any, Literal
 
-from sqlalchemy import BigInteger, and_, case, cast, func, or_, text
+from sqlalchemy import BigInteger, and_, case, cast, func, or_, text, tuple_
 from sqlmodel import Session, select
 
 from config.datetime_utils import normalize_datetime_to_utc, utcnow
@@ -259,7 +259,7 @@ def _daily_rows(
     *,
     user_id: str | None = None,
     with_users: bool = False,
-) -> list[dict[str, Any]]:
+) -> tuple[list[dict[str, Any]], int]:
     inner = select(
         _day_bucket(period).label("day"),
         EVENTS.id,
@@ -275,11 +275,25 @@ def _daily_rows(
     if user_id is not None:
         inner = inner.where(EVENTS.user_id == user_id)
     rows_source = inner.subquery("bucketed")
-    columns = [rows_source.c.day, *_aggregate_columns(rows_source.c)]
+    day_column = rows_source.c.day
+    columns = [day_column, *_aggregate_columns(rows_source.c)]
+    grouping = day_column
+    include_period_users = with_users and period.first_day != period.last_day
     if with_users:
         columns.append(func.count(func.distinct(rows_source.c.user_id)).label("users"))
-    query = select(*columns).group_by(rows_source.c.day)
-    by_day = {row.day: row for row in session.exec(query).all()}
+    if include_period_users:
+        # Aggregate distinct users over both levels in one ledger scan. Daily
+        # counts cannot be added because a user may appear on multiple days.
+        columns.append(func.grouping(day_column).label("is_period_total"))
+        grouping = func.grouping_sets(day_column, tuple_())
+
+    by_day = {}
+    period_users = 0
+    for row in session.exec(select(*columns).group_by(grouping)).all():
+        if include_period_users and row.is_period_total:
+            period_users = int(row.users or 0)
+        else:
+            by_day[row.day] = row
     result = []
     for day in period.days:
         row = by_day.get(day.isoformat())
@@ -288,7 +302,9 @@ def _daily_rows(
         if with_users:
             entry["users"] = int(row.users or 0) if row is not None else 0
         result.append(entry)
-    return result
+    if with_users and not include_period_users:
+        period_users = result[0]["users"]
+    return result, period_users
 
 
 def _by_source_rows(session: Session, period: Period, *, user_id: str | None = None) -> list[Any]:
@@ -324,17 +340,7 @@ def get_usage_summary(
     period = window_period(window, now)
     with admin_read_statement_timeout(session):
         source_rows = _by_source_rows(session, period)
-        daily = _daily_rows(session, period, with_users=True)
-        # Single-day windows already computed exact distinct user count in daily[0].
-        if len(daily) == 1:
-            distinct_users = int(daily[0].get("users") or 0)
-        else:
-            distinct_users = int(
-                session.exec(
-                    select(func.count(func.distinct(EVENTS.user_id))).where(*_in_period(period))
-                ).one()
-                or 0
-            )
+        daily, distinct_users = _daily_rows(session, period, with_users=True)
 
     totals = {"users": distinct_users, **_sum_rows_metrics(source_rows)}
     return {
@@ -443,7 +449,7 @@ def get_user_daily_usage(
     period = trailing_period(days, now)
     with admin_read_statement_timeout(session):
         source_rows = _by_source_rows(session, period, user_id=user.id)
-        daily = _daily_rows(session, period, user_id=user.id)
+        daily, _ = _daily_rows(session, period, user_id=user.id)
     return {
         "user_id": user.id,
         "username": user.username,
