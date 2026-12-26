@@ -26,6 +26,9 @@ on:
         default: '90'
         required: true
   workflow_call:
+    secrets:
+      STAGING_RAILWAY_TOKEN:
+        required: true
 
 permissions:
   contents: read

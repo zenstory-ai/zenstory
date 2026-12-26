@@ -37,6 +37,8 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/staging-window.yml
+    secrets:
+      STAGING_RAILWAY_TOKEN: ${{ secrets.STAGING_RAILWAY_TOKEN }}
 
   send:
     needs: open-staging
