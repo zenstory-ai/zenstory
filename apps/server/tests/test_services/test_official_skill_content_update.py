@@ -11,7 +11,12 @@ from sqlmodel import select
 import scripts.update_official_skill_content as content_script
 from agent.skills.active_skills import load_active_skills, resolve_selected_skills
 from agent.skills.context_injector import SkillContextInjector
-from agent.skills.package import MAX_INSTRUCTIONS_CHARS, MAX_RESOURCE_BYTES, MAX_RESOURCES_PER_SKILL
+from agent.skills.package import (
+    MAX_INSTRUCTIONS_CHARS,
+    MAX_RESOURCE_BYTES,
+    MAX_RESOURCES_PER_SKILL,
+    MAX_TOTAL_RESOURCE_BYTES,
+)
 from api.skills import ShareCategory
 from models import PublicSkill, SkillResource, User, UserAddedSkill
 from scripts.update_official_skill_content import (
@@ -174,7 +179,10 @@ def test_expected_resources_alone_is_a_pure_cas_guard(db_session):
         {"references/nul.md": "a\x00b"},
         {"references/big.md": "x" * (MAX_RESOURCE_BYTES + 1)},
         {f"references/{i}.md": "x" for i in range(MAX_RESOURCES_PER_SKILL + 1)},
-        {f"references/{i}.md": "x" * MAX_RESOURCE_BYTES for i in range(5)},
+        {
+            f"references/{i}.md": "x" * MAX_RESOURCE_BYTES
+            for i in range(MAX_TOTAL_RESOURCE_BYTES // MAX_RESOURCE_BYTES + 1)
+        },
         {"references/a.md": "x", " references/a.md": "y"},
     ],
 )
@@ -194,6 +202,28 @@ def test_resources_without_snapshot_are_rejected():
             id="x", name="n", expected_description=None, expected_instructions="i",
             description="d", instructions="i", resources={"references/a.md": "x"},
         )
+
+
+def test_apply_updates_accepts_28_resources_within_new_budget(db_session):
+    _, official, _, _ = make_rows(db_session)
+    resources = {f"references/题材-{i:02d}.md": "原" * 4200 for i in range(28)}
+    total_bytes = sum(len(content.encode("utf-8")) for content in resources.values())
+    assert 256 * 1024 < total_bytes <= MAX_TOTAL_RESOURCE_BYTES
+    patch = SkillContentUpdate(
+        id=official.id,
+        name=official.name,
+        expected_description=official.description,
+        expected_instructions=official.instructions,
+        description=official.description,
+        instructions=official.instructions,
+        expected_resources={},
+        resources=resources,
+    )
+    apply_updates(db_session, [patch])
+    db_session.commit()
+    stored = resource_map(db_session, official.id)
+    assert len(stored) == 28
+    assert sum(size for _, size in stored.values()) == total_bytes
 
 
 def test_create_official_skill_with_resources(db_session):

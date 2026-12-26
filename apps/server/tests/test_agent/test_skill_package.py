@@ -10,6 +10,7 @@ import pytest
 from agent.skills.package import (
     MAX_RESOURCE_BYTES,
     MAX_RESOURCES_PER_SKILL,
+    MAX_TOTAL_RESOURCE_BYTES,
     MAX_TRIGGER_CHARS,
     MAX_TRIGGERS,
     MAX_ZIP_BYTES,
@@ -334,11 +335,29 @@ class TestReadSkillZip:
 
     def test_total_resource_size_limit(self):
         entries = {"s/SKILL.md": STANDARD_SKILL_MD}
-        # 5 × 60 KiB = 300 KiB > 256 KiB，单个文件都在上限内
-        entries.update({f"s/references/{index}.md": "a" * (60 * 1024) for index in range(5)})
+        # 9 × 60 KiB = 540 KiB > 512 KiB，单个文件都在上限内
+        count = MAX_TOTAL_RESOURCE_BYTES // (60 * 1024) + 1
+        entries.update({f"s/references/{index}.md": "a" * (60 * 1024) for index in range(count)})
         with pytest.raises(SkillPackageError) as exc_info:
             read_skill_zip(_zip(entries))
         assert exc_info.value.kind == "too_large"
+
+    def test_multi_track_skill_package_round_trip(self):
+        """28 个资源文件、合计约 350 KiB（对应 24 题材短篇技能包）应能无损导出并重新导入。"""
+        resources = [(f"references/track-{index:02d}.md", "材" * 4200) for index in range(28)]
+        total_bytes = sum(len(content.encode("utf-8")) for _, content in resources)
+        assert 256 * 1024 < total_bytes < MAX_TOTAL_RESOURCE_BYTES
+        original = ParsedSkill(
+            name="短篇写作",
+            description="覆盖 24 赛道的短篇技能包",
+            instructions="按题材读取对应参考文件。",
+        )
+        archive = build_skill_zip(original, resources, skill_id="short-story")
+        parsed, parsed_resources, warnings = read_skill_zip(archive)
+        assert parsed.instructions == original.instructions
+        assert warnings == []
+        assert len(parsed_resources) == 28
+        assert parsed_resources == resources
 
     def test_zip_bomb_declared_size(self):
         """高压缩比条目（声明解压后远超上限）在读取前就被拒绝。"""

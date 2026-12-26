@@ -15,7 +15,7 @@ import pytest
 from httpx import AsyncClient
 from sqlmodel import select
 
-from agent.skills.package import read_skill_zip
+from agent.skills.package import MAX_RESOURCES_PER_SKILL, read_skill_zip
 from models import PublicSkill, SkillResource, UsageQuota, User, UserAddedSkill, UserSkill
 from tests._factories import make_user
 
@@ -324,7 +324,7 @@ async def test_resource_count_limit(client: AsyncClient, db_session):
     skill = UserSkill(user_id=user.id, name="满额技能", instructions="x")
     db_session.add(skill)
     db_session.commit()
-    for index in range(20):
+    for index in range(MAX_RESOURCES_PER_SKILL):
         db_session.add(SkillResource(user_skill_id=skill.id, path=f"references/{index}.md", content="x", size=1))
     db_session.commit()
 

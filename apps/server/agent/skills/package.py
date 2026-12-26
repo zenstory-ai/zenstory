@@ -33,9 +33,9 @@ import yaml
 
 # ==================== 限额（前后端共享口径，改动需同步前端文案） ====================
 
-MAX_RESOURCES_PER_SKILL = 20
+MAX_RESOURCES_PER_SKILL = 32
 MAX_RESOURCE_BYTES = 64 * 1024
-MAX_TOTAL_RESOURCE_BYTES = 256 * 1024
+MAX_TOTAL_RESOURCE_BYTES = 512 * 1024
 MAX_ZIP_BYTES = 1024 * 1024
 MAX_ZIP_ENTRIES = 200
 # 包内所有条目「声明的」解压后总大小上限（含会被丢弃的条目），防 zip bomb。
