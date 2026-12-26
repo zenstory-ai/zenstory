@@ -76,6 +76,8 @@ def _seed_skill_mix(db_session: Session, user_id: str) -> None:
         ("短剧故事概要生成", "短剧故事概要与核心冲突"),
         ("短剧分集集纲生成", "按集拆分短剧集纲"),
         ("短剧剧本正文生成", "写出可拍的短剧剧本"),
+        ("短剧视觉与分镜", "从剧本拆视觉设定、分镜与首尾帧提示词"),
+        ("短剧视频提示词", "把分镜或剧本写成视频生成提示词"),
         ("短剧改编分析", "评估小说改编短剧的可行性"),
         ("续写正文", "长篇小说章节续写"),
         ("创建大纲", "规划长篇总纲与分章细纲"),
@@ -164,6 +166,8 @@ def test_catalog_annotates_official_project_scope_zh_and_en(db_session: Session,
     assert "- **短剧故事概要生成** [仅短剧剧本]:" in catalog_zh
     assert "- **短剧分集集纲生成** [仅短剧剧本]:" in catalog_zh
     assert "- **短剧剧本正文生成** [仅短剧剧本]:" in catalog_zh
+    assert "- **短剧视觉与分镜** [仅短剧剧本]:" in catalog_zh
+    assert "- **短剧视频提示词** [仅短剧剧本]:" in catalog_zh
     assert "- **短剧改编分析** [短剧改编]:" in catalog_zh
     assert "- **续写正文** [长篇正文]:" in catalog_zh
     assert "- **创建大纲** [长篇大纲]:" in catalog_zh
@@ -184,6 +188,8 @@ def test_catalog_annotates_official_project_scope_zh_and_en(db_session: Session,
     assert "- **Short-Drama Synopsis** [Screenplay only]:" in catalog_en
     assert "- **Short-Drama Episode Outlines** [Screenplay only]:" in catalog_en
     assert "- **Write Short-Drama Episodes** [Screenplay only]:" in catalog_en
+    assert "- **Short-Drama Visuals & Storyboard** [Screenplay only]:" in catalog_en
+    assert "- **Short-Drama Video Prompts** [Screenplay only]:" in catalog_en
     assert "- **Short-Drama Adaptation Analysis** [Short-Drama Adaptation]:" in catalog_en
     assert "- **Continue the Draft** [Novel Draft]:" in catalog_en
     assert "- **Create an Outline** [Novel Outline]:" in catalog_en
@@ -233,7 +239,13 @@ def test_catalog_project_type_filtering_is_deterministic_and_preserves_custom_sk
     assert "短篇私房技" in short_names
     assert "短剧式快节奏" in short_names
     assert "我的自定义短剧" in short_names
-    for screenplay_only in ("短剧故事概要生成", "短剧分集集纲生成", "短剧剧本正文生成"):
+    for screenplay_only in (
+        "短剧故事概要生成",
+        "短剧分集集纲生成",
+        "短剧剧本正文生成",
+        "短剧视觉与分镜",
+        "短剧视频提示词",
+    ):
         assert screenplay_only not in short_names
 
     screenplay_catalog = injector.build_skill_catalog(db_session, user.id, language="zh", project_type="screenplay")
@@ -241,6 +253,8 @@ def test_catalog_project_type_filtering_is_deterministic_and_preserves_custom_sk
     screenplay_names = _catalog_names(screenplay_catalog)
     assert "短篇写作" not in screenplay_names
     assert "短剧故事概要生成" in screenplay_names
+    assert "短剧视觉与分镜" in screenplay_names
+    assert "短剧视频提示词" in screenplay_names
     assert "短篇私房技" in screenplay_names
 
     novel_catalog = injector.build_skill_catalog(db_session, user.id, language="zh", project_type="novel")
@@ -251,6 +265,8 @@ def test_catalog_project_type_filtering_is_deterministic_and_preserves_custom_sk
     assert "短剧改编分析" in novel_names
     assert "短篇写作" not in novel_names
     assert "短剧故事概要生成" not in novel_names
+    assert "短剧视觉与分镜" not in novel_names
+    assert "短剧视频提示词" not in novel_names
 
 
 def test_catalog_returns_none_when_only_other_type_official_skill_is_enabled(
@@ -305,7 +321,13 @@ def test_service_prepare_loop_turn_filters_skill_catalog_by_project_type(
     assert "短篇写作" in short_listed
     assert "短剧改编分析" in short_listed
     assert "短篇私房技" in short_listed
-    for screenplay_only in ("短剧故事概要生成", "短剧分集集纲生成", "短剧剧本正文生成"):
+    for screenplay_only in (
+        "短剧故事概要生成",
+        "短剧分集集纲生成",
+        "短剧剧本正文生成",
+        "短剧视觉与分镜",
+        "短剧视频提示词",
+    ):
         assert screenplay_only not in short_listed
 
     _, _, _, screenplay_prompt = service._prepare_loop_turn(
@@ -322,6 +344,8 @@ def test_service_prepare_loop_turn_filters_skill_catalog_by_project_type(
     assert "短篇写作" not in screenplay_listed
     assert "短剧故事概要生成" in screenplay_listed
     assert "短剧剧本正文生成" in screenplay_listed
+    assert "短剧视觉与分镜" in screenplay_listed
+    assert "短剧视频提示词" in screenplay_listed
 
 
 # ---------------------------------------------------------------------------
