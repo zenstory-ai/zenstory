@@ -203,3 +203,10 @@ def test_breakdowns_preserve_unmarked_and_aggregate_the_tail(monkeypatch):
 @pytest.mark.parametrize("host", ["192.0.2.1", "abc.internal", "a..com", "abc.local", "a.test/path", "foo@bar.com"])
 def test_acquisition_rejects_non_public_host_shapes(host):
     assert "referrer_host" not in normalize_acquisition({"referrer_host": host})
+
+
+def test_handoff_hostname_label_and_total_length_limits():
+    valid = ".".join(["a" * 63, "b" * 63, "c" * 63, "d" * 61])
+    assert normalize_acquisition({"referrer_host": valid})["referrer_host"] == valid
+    for invalid in [valid + "a", "a" * 64 + ".com", "0." * 1000, "-a.org", "a-.org", "a.12"]:
+        assert "referrer_host" not in normalize_acquisition({"referrer_host": invalid})

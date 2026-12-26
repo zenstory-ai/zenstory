@@ -31,7 +31,7 @@ ACQUISITION_DAYS = (7, 14, 30, 90)
 MAX_SOURCE_ROWS = 30
 
 _TOKEN = re.compile(r"^[a-z0-9][a-z0-9._\-]{0,63}$")
-_HOST = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?")
+_HOST_LABEL = re.compile(r"[a-z0-9-]{1,63}")
 _PATH = re.compile(r"^/[A-Za-z0-9/_\-.~%]{0,199}$")
 _TOKEN_FIELDS = ("source", "utm_source", "utm_medium", "utm_campaign")
 
@@ -105,6 +105,16 @@ def classify_channel(acquisition: dict[str, Any]) -> str:
     return "direct"
 
 
+def _valid_referrer(host: str) -> bool:
+    if len(host) > 253 or "." not in host or host.endswith((".internal", ".local", ".localhost")):
+        return False
+    labels = host.split(".")
+    return labels[-1][:1].isalpha() and all(
+        _HOST_LABEL.fullmatch(label) and not label.startswith("-") and not label.endswith("-")
+        for label in labels
+    )
+
+
 def normalize_acquisition(raw: Any) -> dict[str, Any] | None:
     """Keep only well-formed codes, a host name and a landing path; add the channel."""
     if not isinstance(raw, dict):
@@ -119,7 +129,7 @@ def normalize_acquisition(raw: Any) -> dict[str, Any] | None:
     host = raw.get("referrer_host")
     if isinstance(host, str):
         host = host.strip().lower().rstrip(".")
-        if len(host) <= 253 and _HOST.fullmatch(host) and not host.endswith((".internal", ".local", ".localhost")):
+        if _valid_referrer(host):
             result["referrer_host"] = host
     path = raw.get("landing_path")
     if isinstance(path, str):
