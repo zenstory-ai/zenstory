@@ -1,17 +1,19 @@
 import React, { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Edit, ArrowUpRight, Search } from "lucide-react";
+import { CalendarClock, CalendarX, CircleCheck, CircleOff, Edit, ArrowUpRight, Search } from "lucide-react";
 import {
   AdminDataTable,
   AdminModal,
   AdminPageState,
   AdminPagination,
   AdminSelect,
+  AdminStatusBadge,
   SubscriptionEditFormFields,
 } from "../../components/admin";
+import { StatsCard } from "../../components/admin/StatsCard";
 import { AdminUserLink } from "../../components/admin/AdminUserLink";
-import { adminApi, type Subscription } from "../../lib/adminApi";
+import { adminApi, type Subscription, type SubscriptionGrantSource } from "../../lib/adminApi";
 import { buildSubscriptionUpdate } from "../../lib/adminSubscription";
 import { formatAdminDate, formatAdminDateTime } from "../../lib/dateUtils";
 import { getLocaleCode } from "../../lib/i18n-helpers";
@@ -20,6 +22,12 @@ import { toast } from "../../lib/toast";
 import type { SubscriptionPlan } from "../../types/subscription";
 
 const LONG_TERM_YEAR_THRESHOLD = 2120;
+const GRANT_LABELS: Record<SubscriptionGrantSource, string> = {
+  payment: "subscriptions.grantPayment",
+  redemption: "subscriptions.grantRedemption",
+  admin: "subscriptions.grantAdmin",
+  unknown: "subscriptions.grantUnknown",
+};
 
 const normalizeSubscriptionStatus = (status: string): string => {
   if (status === "past_due") return "expired";
@@ -131,6 +139,7 @@ const SubscriptionCard: React.FC<{
   t: (key: string, defaultValue?: string) => string;
   getPeriodEndDisplay: (sub: Subscription) => string;
   getPlanDisplayName: (sub: Subscription) => string;
+  grantLabel?: string;
 }> = ({
   subscription,
   onViewDetails,
@@ -138,11 +147,12 @@ const SubscriptionCard: React.FC<{
   t,
   getPeriodEndDisplay,
   getPlanDisplayName,
+  grantLabel,
 }) => {
   return (
     <div className="admin-surface p-4 space-y-3">
-      <div className="flex items-center justify-between">
-        <div>
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0 break-all">
           <div className="font-medium text-[hsl(var(--text-primary))]">
             <AdminUserLink userId={subscription.user_id}>{getUserPrimaryText(subscription)}</AdminUserLink>
           </div>
@@ -151,7 +161,7 @@ const SubscriptionCard: React.FC<{
           </div>
         </div>
         <span
-          className={`px-2 py-1 rounded text-xs font-medium ${getStatusColor(
+          className={`shrink-0 whitespace-nowrap px-2 py-1 rounded text-xs font-medium ${getStatusColor(
             getEffectiveStatus(subscription),
             subscription.has_subscription_record ?? true,
           )}`}
@@ -172,6 +182,12 @@ const SubscriptionCard: React.FC<{
             {getPeriodEndDisplay(subscription)}
           </span>
         </div>
+        {grantLabel && (
+          <div className="col-span-2">
+            <span className="mr-2 text-[hsl(var(--text-secondary))]">{t("subscriptions.grantSource")}</span>
+            <AdminStatusBadge tone="neutral">{grantLabel}</AdminStatusBadge>
+          </div>
+        )}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {subscription.is_test_account && (
@@ -221,7 +237,7 @@ export const SubscriptionManagement: React.FC = () => {
   const pageSize = 20;
 
   // Fetch subscriptions list
-  const { data, isLoading, isFetching, isError, error, refetch } = useQuery({
+  const { data, isLoading, isFetching, isError, isPlaceholderData, error, refetch } = useQuery({
     queryKey: ["admin", "subscriptions", page, statusFilter, search],
     queryFn: () =>
       adminApi.getSubscriptions({
@@ -230,6 +246,9 @@ export const SubscriptionManagement: React.FC = () => {
         status: statusFilter || undefined,
         search: search || undefined,
       }),
+    // The summary applies to the search even while loading a different filter or page.
+    placeholderData: (previous, query) =>
+      previous?.summary && query?.queryKey[4] === search ? previous : undefined,
     staleTime: 30 * 1000,
   });
 
@@ -259,9 +278,12 @@ export const SubscriptionManagement: React.FC = () => {
     },
   });
 
-  const subscriptions = data?.items ?? [];
-  const total = data?.total ?? 0;
-  const totalPages = Math.ceil(total / pageSize);
+  const currentPageData = isPlaceholderData ? undefined : data;
+  const subscriptions = currentPageData?.items ?? [];
+  const total = currentPageData?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const summary = data?.summary;
+  const getGrantLabel = (subscription: Subscription) => t(GRANT_LABELS[subscription.grant_source ?? "unknown"]);
   const queryErrorText = error instanceof Error && error.message
     ? error.message
     : t("common:error");
@@ -372,6 +394,15 @@ export const SubscriptionManagement: React.FC = () => {
         {t("subscriptions.title")}
       </h1>
 
+      {summary && (
+        <section aria-label={t("subscriptions.summaryLabel")} className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <StatsCard icon={<CircleCheck className="h-5 w-5" />} title={t("subscriptions.statusActive")} value={summary.active} />
+          <StatsCard icon={<CalendarClock className="h-5 w-5" />} title={t("subscriptions.statusExpiringSoon")} value={summary.expiring_soon} />
+          <StatsCard icon={<CalendarX className="h-5 w-5" />} title={t("subscriptions.statusPastDue")} value={summary.expired} />
+          <StatsCard icon={<CircleOff className="h-5 w-5" />} title={t("subscriptions.statusCanceled")} value={summary.cancelled} />
+        </section>
+      )}
+
       {/* Filters */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
         <div className="relative flex-1">
@@ -408,6 +439,9 @@ export const SubscriptionManagement: React.FC = () => {
         >
           <option value="">{t("subscriptions.allStatus")}</option>
           <option value="active">{t("subscriptions.statusActive")}</option>
+          {(summary || statusFilter === "expiring_soon") && (
+            <option value="expiring_soon">{t("subscriptions.statusExpiringSoon")}</option>
+          )}
           <option value="expired">{t("subscriptions.statusPastDue")}</option>
           <option value="cancelled">{t("subscriptions.statusCanceled")}</option>
         </AdminSelect>
@@ -430,6 +464,7 @@ export const SubscriptionManagement: React.FC = () => {
         <AdminDataTable
           rows={subscriptions}
           rowKey={(sub) => sub.id}
+          tableRegionLabel={t("subscriptions.title")}
           renderMobileCard={(sub) => (
             <SubscriptionCard
               subscription={sub}
@@ -438,6 +473,7 @@ export const SubscriptionManagement: React.FC = () => {
               t={translate}
               getPeriodEndDisplay={getPeriodEndDisplay}
               getPlanDisplayName={getPlanDisplayName}
+              grantLabel={summary ? getGrantLabel(sub) : undefined}
             />
           )}
           columns={[
@@ -445,7 +481,7 @@ export const SubscriptionManagement: React.FC = () => {
               key: "user",
               header: t("subscriptions.user"),
               render: (sub) => (
-                <div className="flex flex-col">
+                <div className="flex flex-col break-all">
                   <span className="text-[hsl(var(--text-primary))] font-medium">
                     <AdminUserLink userId={sub.user_id}>{getUserPrimaryText(sub)}</AdminUserLink>
                   </span>
@@ -469,11 +505,16 @@ export const SubscriptionManagement: React.FC = () => {
               cellClassName: "px-4 py-3 text-sm text-[hsl(var(--text-primary))] font-medium",
               render: (sub) => getPlanDisplayName(sub),
             },
+            ...(summary ? [{
+              key: "grantSource",
+              header: t("subscriptions.grantSource"),
+              render: (sub: Subscription) => <AdminStatusBadge tone="neutral">{getGrantLabel(sub)}</AdminStatusBadge>,
+            }] : []),
             {
               key: "status",
               header: t("subscriptions.status"),
               render: (sub) => (
-                <span className={`px-2 py-1 rounded text-xs font-medium ${getStatusColor(getEffectiveStatus(sub), sub.has_subscription_record ?? true)}`}>
+                <span className={`shrink-0 whitespace-nowrap px-2 py-1 rounded text-xs font-medium ${getStatusColor(getEffectiveStatus(sub), sub.has_subscription_record ?? true)}`}>
                   {getStatusText(sub, translate)}
                 </span>
               ),
@@ -510,7 +551,16 @@ export const SubscriptionManagement: React.FC = () => {
         />
       </AdminPageState>
 
-      <AdminPagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} />
+      {currentPageData && (
+        <AdminPagination
+          page={page}
+          totalPages={totalPages}
+          total={total}
+          pageSize={pageSize}
+          onPageChange={setPage}
+          alwaysShow={page > 1}
+        />
+      )}
 
       {selectedSubscription && !showModifyModal && (
         <AdminModal
@@ -545,7 +595,7 @@ export const SubscriptionManagement: React.FC = () => {
             </div>
             <div>
               <label className="block text-sm text-[hsl(var(--text-secondary))] mb-1">{t("subscriptions.status")}</label>
-              <span className={`px-2 py-1 rounded text-xs font-medium ${getStatusColor(getEffectiveStatus(selectedSubscription), selectedSubscription.has_subscription_record ?? true)}`}>
+              <span className={`shrink-0 whitespace-nowrap px-2 py-1 rounded text-xs font-medium ${getStatusColor(getEffectiveStatus(selectedSubscription), selectedSubscription.has_subscription_record ?? true)}`}>
                 {getStatusText(selectedSubscription, translate)}
               </span>
             </div>
@@ -557,6 +607,12 @@ export const SubscriptionManagement: React.FC = () => {
               <label className="block text-sm text-[hsl(var(--text-secondary))] mb-1">{t("subscriptions.periodEnd")}</label>
               <p className="text-[hsl(var(--text-primary))]">{getPeriodEndDisplay(selectedSubscription)}</p>
             </div>
+            {(summary || selectedSubscription.grant_source) && (
+              <div>
+                <p className="mb-1 text-sm text-[hsl(var(--text-secondary))]">{t("subscriptions.grantSource")}</p>
+                <AdminStatusBadge tone="neutral">{getGrantLabel(selectedSubscription)}</AdminStatusBadge>
+              </div>
+            )}
             <div className="col-span-2">
               <label className="block text-sm text-[hsl(var(--text-secondary))] mb-1">{t("subscriptions.createdAt")}</label>
               <p className="text-[hsl(var(--text-primary))]">{formatDateTime(selectedSubscription.created_at)}</p>

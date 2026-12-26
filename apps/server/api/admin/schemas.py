@@ -331,12 +331,23 @@ class SubscriptionUpdateRequest(BaseModel):
     status: Literal["active", "expired", "past_due", "cancelled", "canceled"] | None = None
 
 
+class SubscriptionListSummary(BaseModel):
+    """Counts across the search scope before applying the status filter."""
+
+    active: int
+    expiring_soon: int
+    expired: int
+    cancelled: int
+
+
 class SubscriptionListResponse(BaseModel):
     """Response model for subscription list"""
+
     items: list
     total: int
     page: int
     page_size: int
+    summary: SubscriptionListSummary
 
 
 # ==================== Dashboard Schemas ====================
@@ -375,10 +386,7 @@ class ActivationFunnelResponse(BaseModel):
     activation_rate: float
 
 
-class AcquisitionChannelResponse(BaseModel):
-    """Registration cohort of one acquisition channel."""
-
-    channel: str
+class AcquisitionCountsResponse(BaseModel):
     signups: int
     activated_users: int
     activation_rate: float | None
@@ -386,10 +394,22 @@ class AcquisitionChannelResponse(BaseModel):
     paid_rate: float | None
 
 
-class AcquisitionSourceResponse(AcquisitionChannelResponse):
-    """Registration cohort of one source (UTM source, referrer host or internal source code)."""
+class AcquisitionChannelResponse(AcquisitionCountsResponse):
+    channel: str
 
+
+class AcquisitionEntryResponse(AcquisitionCountsResponse):
     source: str
+    other: bool
+
+
+class AcquisitionSourceResponse(AcquisitionEntryResponse):
+    channel: str
+
+
+class AcquisitionCampaignResponse(AcquisitionEntryResponse):
+    medium: str
+    campaign: str
 
 
 class AcquisitionStatsResponse(BaseModel):
@@ -402,6 +422,8 @@ class AcquisitionStatsResponse(BaseModel):
     attributed_signups: int
     channels: list[AcquisitionChannelResponse]
     sources: list[AcquisitionSourceResponse]
+    campaigns: list[AcquisitionCampaignResponse]
+    entries: list[AcquisitionEntryResponse]
 
 
 class UpgradeConversionSourceResponse(BaseModel):

@@ -57,7 +57,7 @@ async def test_admin_users_subscriptions_audit_and_plans_roundtrip(client: Async
     db_session.commit()
 
     subs = (await client.get("/api/admin/subscriptions?page=1&page_size=100", headers=headers)).json()["items"]
-    assert next(i for i in subs if i["user_id"] == sub_user.id)["plan_name"] == "free"
+    assert all(i["user_id"] != sub_user.id for i in subs)
     assert (await client.get(f"/api/admin/subscriptions/{sub_user.id}", headers=headers)).json()["plan"]["name"] == "free"
 
     upd = await client.put(
@@ -68,6 +68,9 @@ async def test_admin_users_subscriptions_audit_and_plans_roundtrip(client: Async
     assert upd.status_code == 200 and upd.json()["success"] is True
     ref_sub = db_session.exec(select(UserSubscription).where(UserSubscription.user_id == sub_user.id)).first()
     assert ref_sub is not None and ref_sub.plan_id == pro_plan.id and ref_sub.status == "cancelled"
+    subs = (await client.get("/api/admin/subscriptions?page=1&page_size=100", headers=headers)).json()["items"]
+    upgraded = next(i for i in subs if i["user_id"] == sub_user.id)
+    assert (upgraded["plan_name"], upgraded["grant_source"]) == ("pro", "admin")
 
     logs = (
         await client.get(

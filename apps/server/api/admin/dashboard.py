@@ -132,7 +132,7 @@ def get_dashboard_acquisition(
         raise HTTPException(status_code=422, detail="days must be one of: 7, 14, 30, 90")
     ttl = DEFAULT_CACHE_TTL_SECONDS if days <= 14 else LONG_WINDOW_CACHE_TTL_SECONDS
     payload = cached_admin_analytics(
-        "dashboard:acquisition",
+        "dashboard:acquisition:v2",
         lambda: get_acquisition_stats(session, days=days),
         ttl_seconds=ttl,
         refresh=refresh,

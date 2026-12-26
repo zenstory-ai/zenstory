@@ -348,8 +348,16 @@ async def test_payment_orders_filter_by_user(client: AsyncClient, db_session: Se
 @pytest.mark.integration
 async def test_subscriptions_search_by_username_or_email(client: AsyncClient, db_session: Session):
     admin = make_user(db_session, "subs_search_admin", admin=True)
-    make_user(db_session, "subs_search_alice")
-    make_user(db_session, "subs_search_bob")
+    alice = make_user(db_session, "subs_search_alice")
+    bob = make_user(db_session, "subs_search_bob")
+    plan = SubscriptionPlan(name="pro", display_name="Pro")
+    db_session.add(plan)
+    for user in (alice, bob):
+        db_session.add(UserSubscription(
+            user_id=user.id, plan_id=plan.id, current_period_start=FIXED_NOW,
+            current_period_end=FIXED_NOW + timedelta(days=30),
+        ))
+    db_session.commit()
     headers = await login(client, admin.username)
 
     by_name = await client.get("/api/admin/subscriptions?search=ALICE", headers=headers)

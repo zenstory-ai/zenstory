@@ -441,7 +441,7 @@ export interface UxHealthDashboard {
 }
 
 export type AcquisitionChannel =
-  | "search" | "ai" | "social" | "org_site" | "referral" | "campaign" | "paid" | "direct" | "unknown";
+  | "github" | "chatgpt" | "search" | "ai" | "social" | "org_site" | "referral" | "campaign" | "paid" | "direct" | "unknown";
 
 export interface AcquisitionCounts {
   signups: number;
@@ -455,9 +455,18 @@ export interface AcquisitionChannelRow extends AcquisitionCounts {
   channel: AcquisitionChannel;
 }
 
-export interface AcquisitionSourceRow extends AcquisitionChannelRow {
-  /** UTM source, referrer host or internal source code; empty when none was recorded. */
+export interface AcquisitionEntryRow extends AcquisitionCounts {
   source: string;
+  other: boolean;
+}
+
+export interface AcquisitionSourceRow extends AcquisitionEntryRow {
+  channel: AcquisitionChannel;
+}
+
+export interface AcquisitionCampaignRow extends AcquisitionEntryRow {
+  medium: string;
+  campaign: string;
 }
 
 export interface AcquisitionStats {
@@ -468,6 +477,8 @@ export interface AcquisitionStats {
   attributed_signups: number;
   channels: AcquisitionChannelRow[];
   sources: AcquisitionSourceRow[];
+  campaigns: AcquisitionCampaignRow[];
+  entries: AcquisitionEntryRow[];
 }
 
 // ==================== Redemption Codes & Audit Logs ====================

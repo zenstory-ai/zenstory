@@ -166,6 +166,42 @@ it('invalid and nullable dates keep their existing dash fallthrough', async () =
   expect(within(subView.container.ownerDocument.querySelector('[role="dialog"]') as HTMLElement).getAllByText('-')).toHaveLength(3)
 })
 
+it('keeps the subscription summary when filtering and replaces it for a new search', async () => {
+  const original = {
+    items: [subscription('2026-10-06T00:32:00Z')],
+    page: 1, page_size: 20, total: 4,
+    summary: { active: 3, expiring_soon: 1, expired: 1, cancelled: 0 },
+  }
+  const filteredResult = { ...original, items: [{ ...original.items[0], email: 'soon@example.test' }], total: 1 }
+  const searchedResult = { ...original, items: [], total: 0, summary: { active: 0, expiring_soon: 0, expired: 0, cancelled: 0 } }
+  const filtered = deferred(filteredResult)
+  const searched = deferred(searchedResult)
+  vi.mocked(adminApi.getSubscriptions).mockImplementation(async params => {
+    if (params?.search) return searched.promise
+    if (params?.status === 'expiring_soon') return filtered.promise
+    return original
+  })
+  mount(<SubscriptionManagement />)
+
+  const summaryName = t('subscriptions.summaryLabel')
+  await screen.findByRole('cell', { name: /writer@example.test/ })
+  fireEvent.change(screen.getByRole('combobox', { name: t('subscriptions.status') }), {
+    target: { value: 'expiring_soon' },
+  })
+  expect(within(screen.getByRole('region', { name: summaryName })).getByText('3')).toBeInTheDocument()
+  expect(screen.queryByRole('cell', { name: /writer@example.test/ })).not.toBeInTheDocument()
+  await act(async () => filtered.resolve(filteredResult))
+  await screen.findByRole('cell', { name: /soon@example.test/ })
+
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'no matches' } })
+  fireEvent.click(screen.getByRole('button', { name: i18n.t('common:search') }))
+  expect(screen.queryByRole('region', { name: summaryName })).not.toBeInTheDocument()
+  expect(screen.queryByRole('cell', { name: /soon@example.test/ })).not.toBeInTheDocument()
+  await act(async () => searched.resolve(searchedResult))
+  await screen.findByText(i18n.t('common:noData'))
+  expect(within(screen.getByRole('region', { name: summaryName })).getAllByText('0')).toHaveLength(4)
+})
+
 describe.each([false, true])('actual order sync rootStrict=%s', strict => {
   it('closed details stay closed after valid old sync success while broad list refresh remains', async () => {
     const gate = deferred(completed()); vi.mocked(adminApi.syncPaymentOrder).mockReturnValue(gate.promise)

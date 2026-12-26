@@ -12,7 +12,7 @@ from api.admin.subscriptions import _is_test_account, _normalize_status, _resolv
 from config.datetime_utils import utcnow
 from core.error_handler import APIException
 from models import User
-from models.subscription import SubscriptionPlan, UsageQuota, UserSubscription
+from models.subscription import SubscriptionHistory, SubscriptionPlan, UsageQuota, UserSubscription
 from tests._factories import make_user
 
 
@@ -101,11 +101,6 @@ def test_normalize_status_rejects_unknown_value():
 
 
 @pytest.mark.unit
-def test_resolve_effective_status_defaults_virtual_subscription_to_active():
-    assert _resolve_effective_status(None) == "active"
-
-
-@pytest.mark.unit
 @pytest.mark.parametrize(
     ("raw_status", "expected"),
     [("canceled", "cancelled"), ("past_due", "expired")],
@@ -121,7 +116,7 @@ def test_resolve_effective_status_preserves_non_active_terminal_status(raw_statu
         cancel_at_period_end=True,
     )
 
-    assert _resolve_effective_status(subscription) == expected
+    assert _resolve_effective_status(subscription, now) == expected
 
 
 @pytest.mark.unit
@@ -136,7 +131,7 @@ def test_resolve_effective_status_treats_naive_expired_subscription_as_expired()
         cancel_at_period_end=False,
     )
 
-    assert _resolve_effective_status(subscription) == "expired"
+    assert _resolve_effective_status(subscription, now) == "expired"
 
 
 @pytest.mark.integration
@@ -211,44 +206,114 @@ async def test_admin_update_subscription_rejects_partial_plan_fields(
 
 
 @pytest.mark.integration
-async def test_admin_list_subscriptions_includes_users_without_subscription_record(
-    client: AsyncClient, db_session: Session
+async def test_admin_list_excludes_free_and_missing_records_from_totals_and_pages(
+    client: AsyncClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
 ):
-    """Admin subscriptions list should include users even if they have no subscription row."""
-    admin = await create_user(db_session, "admin_sub_5", "admin_sub_5@example.com", is_superuser=True)
-    with_record = await create_user(db_session, "user_sub_3", "user_sub_3@example.com")
-    without_record = await create_user(db_session, "user_sub_4", "user_sub_4@example.com")
-
+    admin = await create_user(db_session, "admin_sub_list", "admin_sub_list@example.com", is_superuser=True)
     free_plan = get_or_create_plan(db_session, "free")
+    pro_plan = get_or_create_plan(db_session, "pro")
     now = utcnow()
-    db_session.add(UserSubscription(
-        user_id=with_record.id,
-        plan_id=free_plan.id,
-        status="active",
-        current_period_start=now,
-        current_period_end=now + timedelta(days=30),
-        cancel_at_period_end=False,
-    ))
+    monkeypatch.setattr("api.admin.subscriptions.utcnow", lambda: now)
+    expected = {}
+    for label, plan, status, end_offset in (
+        ("expiring", pro_plan, "active", timedelta(days=7)),
+        ("active", pro_plan, "active", timedelta(days=7, microseconds=1)),
+        ("expired", pro_plan, "active", timedelta()),
+        ("cancelled", pro_plan, "canceled", timedelta(days=2)),
+        ("free", free_plan, "active", timedelta(days=1)),
+        ("missing", None, None, None),
+    ):
+        name = f"scope_{label}"
+        user = await create_user(db_session, name, f"{name}@example.com")
+        if plan is not None:
+            db_session.add(UserSubscription(
+                user_id=user.id,
+                plan_id=plan.id,
+                status=status,
+                current_period_start=now - timedelta(days=30),
+                current_period_end=now + end_offset,
+            ))
+        if plan == pro_plan:
+            expected[label] = user.id
     db_session.commit()
+    headers = auth_headers(await login_user(client, admin.username))
 
-    token = await login_user(client, admin.username)
-    response = await client.get(
-        "/api/admin/subscriptions?page=1&page_size=100",
-        headers=auth_headers(token),
-    )
+    seen = set()
+    for page in (1, 2, 3):
+        response = await client.get(
+            "/api/admin/subscriptions", params={"page": page, "page_size": 2}, headers=headers
+        )
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["total"] == 4
+        assert payload["summary"] == {"active": 2, "expiring_soon": 1, "expired": 1, "cancelled": 1}
+        assert len(payload["items"]) == (0 if page == 3 else 2)
+        for item in payload["items"]:
+            assert item["user_id"] not in seen
+            seen.add(item["user_id"])
+    assert seen == set(expected.values())
 
+    response = await client.get("/api/admin/subscriptions?status=expiring_soon", headers=headers)
     assert response.status_code == 200
     payload = response.json()
-    items = payload["items"]
-    users_by_id = {item["user_id"]: item for item in items}
+    assert payload["total"] == 1
+    assert [item["user_id"] for item in payload["items"]] == [expected["expiring"]]
+    assert payload["summary"] == {"active": 2, "expiring_soon": 1, "expired": 1, "cancelled": 1}
+    response = await client.get("/api/admin/subscriptions?status=expired", headers=headers)
+    assert [item["user_id"] for item in response.json()["items"]] == [expected["expired"]]
 
-    assert with_record.id in users_by_id
-    assert without_record.id in users_by_id
-    assert users_by_id[without_record.id]["has_subscription_record"] is False
-    assert users_by_id[without_record.id]["plan_name"] == "free"
-    assert users_by_id[without_record.id]["status"] == "active"
-    assert users_by_id[without_record.id]["effective_plan_name"] == "free"
-    assert users_by_id[without_record.id]["effective_status"] == "active"
+    for excluded in ("scope_free", "scope_missing"):
+        response = await client.get("/api/admin/subscriptions", params={"search": excluded}, headers=headers)
+        assert response.status_code == 200
+        assert response.json()["total"] == 0
+        assert response.json()["items"] == []
+        assert response.json()["summary"] == {"active": 0, "expiring_soon": 0, "expired": 0, "cancelled": 0}
+    response = await client.get("/api/admin/subscriptions?search=SCOPE_ACTIVE&status=expired", headers=headers)
+    assert response.json()["total"] == 0
+    assert response.json()["summary"] == {"active": 1, "expiring_soon": 0, "expired": 0, "cancelled": 0}
+
+
+@pytest.mark.integration
+async def test_admin_list_subscriptions_uses_latest_grant_for_the_current_period(
+    client: AsyncClient, db_session: Session
+):
+    admin = await create_user(db_session, "admin_sub_grant", "admin_sub_grant@example.com", is_superuser=True)
+    pro_plan = get_or_create_plan(db_session, "pro")
+    now = utcnow()
+    start = now - timedelta(days=10)
+    end = now + timedelta(days=20)
+    expected = {}
+    for source, metadata in (
+        ("payment", {"source": "zpay", "payment_order_id": "order-private-id"}),
+        ("redemption", {"source": "redemption_code", "code_id": "code-private-id"}),
+        ("admin", {"source": "admin_update", "admin_id": "admin-private-id"}),
+        ("unknown", {"source": "migration"}),
+    ):
+        name = f"grant_{source}"
+        owner = await create_user(db_session, name, f"{name}@example.com")
+        expected[owner.id] = source
+        db_session.add(UserSubscription(
+            user_id=owner.id, plan_id=pro_plan.id, current_period_start=start, current_period_end=end,
+        ))
+        for action, days_ago, plan, period_start, history_metadata in (
+            ("upgraded", 10, "pro", start, {"source": "redemption_code"}),
+            ("renewed", 3, "pro", start, metadata),
+            ("renewal_reminder", 2, "pro", start, {"source": "system"}),
+            ("created", 1, "pro", start - timedelta(days=60), {"source": "admin_update"}),
+            ("created", 1, "max", start, {"source": "admin_update"}),
+        ):
+            db_session.add(SubscriptionHistory(
+                user_id=owner.id, action=action, plan_name=plan, start_date=period_start, end_date=end,
+                event_metadata=history_metadata, created_at=now - timedelta(days=days_ago),
+            ))
+    db_session.commit()
+    headers = auth_headers(await login_user(client, admin.username))
+    response = await client.get("/api/admin/subscriptions", headers=headers)
+
+    assert response.status_code == 200
+    assert {item["user_id"]: item["grant_source"] for item in response.json()["items"]} == expected
+    assert "private-id" not in response.text
+    assert "event_metadata" not in response.text
 
 
 @pytest.mark.integration
@@ -372,7 +437,7 @@ async def test_admin_create_codes_batch_returns_503_when_hmac_secret_invalid(
 
 
 @pytest.mark.integration
-async def test_admin_list_subscriptions_status_filter_active_only_returns_active_or_virtual(
+async def test_admin_list_subscriptions_status_filter_active_only_returns_active_non_free(
     client: AsyncClient, db_session: Session
 ):
     admin = await create_user(db_session, "admin_sub_filter_1", "admin_sub_filter_1@example.com", is_superuser=True)
@@ -381,11 +446,11 @@ async def test_admin_list_subscriptions_status_filter_active_only_returns_active
     cancelled_user = await create_user(db_session, "cancelled_user_1", "cancelled_user_1@example.com")
     virtual_user = await create_user(db_session, "virtual_user_1", "virtual_user_1@example.com")
 
-    free_plan = get_or_create_plan(db_session, "free")
+    pro_plan = get_or_create_plan(db_session, "pro")
     now = utcnow()
     db_session.add(UserSubscription(
         user_id=active_user.id,
-        plan_id=free_plan.id,
+        plan_id=pro_plan.id,
         status="active",
         current_period_start=now - timedelta(days=1),
         current_period_end=now + timedelta(days=30),
@@ -393,7 +458,7 @@ async def test_admin_list_subscriptions_status_filter_active_only_returns_active
     ))
     db_session.add(UserSubscription(
         user_id=expired_user.id,
-        plan_id=free_plan.id,
+        plan_id=pro_plan.id,
         status="active",
         current_period_start=now - timedelta(days=40),
         current_period_end=now - timedelta(days=1),
@@ -401,7 +466,7 @@ async def test_admin_list_subscriptions_status_filter_active_only_returns_active
     ))
     db_session.add(UserSubscription(
         user_id=cancelled_user.id,
-        plan_id=free_plan.id,
+        plan_id=pro_plan.id,
         status="cancelled",
         current_period_start=now - timedelta(days=10),
         current_period_end=now + timedelta(days=20),
@@ -421,9 +486,7 @@ async def test_admin_list_subscriptions_status_filter_active_only_returns_active
     assert active_user.id in users_by_id
     assert users_by_id[active_user.id]["effective_status"] == "active"
 
-    assert virtual_user.id in users_by_id
-    assert users_by_id[virtual_user.id]["has_subscription_record"] is False
-    assert users_by_id[virtual_user.id]["effective_status"] == "active"
+    assert virtual_user.id not in users_by_id
 
     assert expired_user.id not in users_by_id
     assert cancelled_user.id not in users_by_id
@@ -439,11 +502,11 @@ async def test_admin_list_subscriptions_status_filter_expired_normalizes_past_du
     expired_status_user = await create_user(db_session, "expired_status_user_1", "expired_status_user_1@example.com")
     active_user = await create_user(db_session, "active_user_2", "active_user_2@example.com")
 
-    free_plan = get_or_create_plan(db_session, "free")
+    pro_plan = get_or_create_plan(db_session, "pro")
     now = utcnow()
     db_session.add(UserSubscription(
         user_id=expired_by_period_user.id,
-        plan_id=free_plan.id,
+        plan_id=pro_plan.id,
         status="active",
         current_period_start=now - timedelta(days=45),
         current_period_end=now - timedelta(days=1),
@@ -451,7 +514,7 @@ async def test_admin_list_subscriptions_status_filter_expired_normalizes_past_du
     ))
     db_session.add(UserSubscription(
         user_id=past_due_user.id,
-        plan_id=free_plan.id,
+        plan_id=pro_plan.id,
         status="past_due",
         current_period_start=now - timedelta(days=15),
         current_period_end=now + timedelta(days=15),
@@ -459,7 +522,7 @@ async def test_admin_list_subscriptions_status_filter_expired_normalizes_past_du
     ))
     db_session.add(UserSubscription(
         user_id=expired_status_user.id,
-        plan_id=free_plan.id,
+        plan_id=pro_plan.id,
         status="expired",
         current_period_start=now - timedelta(days=60),
         current_period_end=now - timedelta(days=30),
@@ -467,7 +530,7 @@ async def test_admin_list_subscriptions_status_filter_expired_normalizes_past_du
     ))
     db_session.add(UserSubscription(
         user_id=active_user.id,
-        plan_id=free_plan.id,
+        plan_id=pro_plan.id,
         status="active",
         current_period_start=now - timedelta(days=1),
         current_period_end=now + timedelta(days=15),
@@ -506,11 +569,11 @@ async def test_admin_list_subscriptions_status_filter_cancelled_accepts_canceled
     canceled_user = await create_user(db_session, "canceled_user_1", "canceled_user_1@example.com")
     active_user = await create_user(db_session, "active_user_3", "active_user_3@example.com")
 
-    free_plan = get_or_create_plan(db_session, "free")
+    pro_plan = get_or_create_plan(db_session, "pro")
     now = utcnow()
     db_session.add(UserSubscription(
         user_id=cancelled_user.id,
-        plan_id=free_plan.id,
+        plan_id=pro_plan.id,
         status="cancelled",
         current_period_start=now - timedelta(days=5),
         current_period_end=now + timedelta(days=20),
@@ -518,7 +581,7 @@ async def test_admin_list_subscriptions_status_filter_cancelled_accepts_canceled
     ))
     db_session.add(UserSubscription(
         user_id=canceled_user.id,
-        plan_id=free_plan.id,
+        plan_id=pro_plan.id,
         status="canceled",
         current_period_start=now - timedelta(days=5),
         current_period_end=now + timedelta(days=20),
@@ -526,7 +589,7 @@ async def test_admin_list_subscriptions_status_filter_cancelled_accepts_canceled
     ))
     db_session.add(UserSubscription(
         user_id=active_user.id,
-        plan_id=free_plan.id,
+        plan_id=pro_plan.id,
         status="active",
         current_period_start=now - timedelta(days=1),
         current_period_end=now + timedelta(days=20),
@@ -578,6 +641,17 @@ async def test_admin_list_subscriptions_only_marks_reserved_test_domain(
     demo_user = await create_user(db_session, "demo_writer_1", "demo_writer_1@zenstory.ai")
     normal_user = await create_user(db_session, "normal_writer_1", "normal_writer_1@zenstory.ai")
 
+    pro_plan = get_or_create_plan(db_session, "pro")
+    now = utcnow()
+    for user in (demo_user, normal_user, admin):
+        db_session.add(UserSubscription(
+            user_id=user.id,
+            plan_id=pro_plan.id,
+            current_period_start=now,
+            current_period_end=now + timedelta(days=30),
+        ))
+    db_session.commit()
+
     token = await login_user(client, admin.username)
     response = await client.get(
         "/api/admin/subscriptions?page=1&page_size=100",
@@ -589,6 +663,7 @@ async def test_admin_list_subscriptions_only_marks_reserved_test_domain(
 
     assert users_by_id[demo_user.id]["is_test_account"] is False
     assert users_by_id[normal_user.id]["is_test_account"] is False
+    assert users_by_id[admin.id]["is_test_account"] is True
 
 
 @pytest.mark.integration
@@ -614,11 +689,11 @@ async def test_admin_list_subscriptions_status_alias_past_due_matches_expired_fi
     past_due_user = await create_user(db_session, "past_due_user_2", "past_due_user_2@example.com")
     active_user = await create_user(db_session, "active_user_4", "active_user_4@example.com")
 
-    free_plan = get_or_create_plan(db_session, "free")
+    pro_plan = get_or_create_plan(db_session, "pro")
     now = utcnow()
     db_session.add(UserSubscription(
         user_id=past_due_user.id,
-        plan_id=free_plan.id,
+        plan_id=pro_plan.id,
         status="past_due",
         current_period_start=now - timedelta(days=10),
         current_period_end=now + timedelta(days=10),
@@ -626,7 +701,7 @@ async def test_admin_list_subscriptions_status_alias_past_due_matches_expired_fi
     ))
     db_session.add(UserSubscription(
         user_id=active_user.id,
-        plan_id=free_plan.id,
+        plan_id=pro_plan.id,
         status="active",
         current_period_start=now - timedelta(days=1),
         current_period_end=now + timedelta(days=10),
