@@ -140,8 +140,12 @@ test('only content-addressed URLs get a year-long immutable cache', () => {
     assert.match(cacheControl(path), /immutable/, path)
   }
   assert.match(cacheControl('/locales/zh/common.json', { v: 'abc123' }), /immutable/)
+  assert.match(cacheControl('/fonts/plus-jakarta-sans-latin.woff2', { v: 'cd8db90cd9' }), /max-age=31536000, immutable/)
+  assert.match(cacheControl('/brand/zenstory-ai-mark.svg', { v: 'abc123' }), /max-age=31536000, immutable/)
   assert.match(cacheControl('/favicon.ico'), /max-age=604800/)
   assert.doesNotMatch(cacheControl('/favicon.ico'), /immutable/)
+  assert.match(cacheControl('/favicon.svg'), /max-age=604800/)
+  assert.doesNotMatch(cacheControl('/favicon.svg'), /immutable/)
   assert.match(cacheControl('/fonts/plus-jakarta-sans-latin.woff2'), /max-age=604800/)
   assert.doesNotMatch(cacheControl('/fonts/plus-jakarta-sans-latin.woff2'), /immutable/)
   for (const path of [

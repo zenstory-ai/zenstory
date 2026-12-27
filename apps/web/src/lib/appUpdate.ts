@@ -8,7 +8,7 @@
  */
 
 export const APP_VERSION_URL = "/version.json";
-const CHECK_INTERVAL_MS = 30 * 60_000;
+const CHECK_INTERVAL_MS = 60 * 60_000;
 const MIN_CHECK_GAP_MS = 60_000;
 
 export interface AppUpdateState {
@@ -102,7 +102,7 @@ export function dismissAppUpdate(): void {
 }
 
 /**
- * Checks visible tabs at most every thirty minutes after a successful check.
+ * Checks visible tabs at most every sixty minutes after a successful check.
  * Failed checks can retry on return or reconnect after a minute.
  * Does nothing when the document has no built entry script (development).
  */
