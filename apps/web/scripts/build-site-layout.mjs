@@ -107,19 +107,32 @@ export const vercelConfig = {
       has: [{ type: 'query', key: 'v' }],
       headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
     },
-    // Unhashed shared files may change in place: fresh for an hour, then refreshed in the background.
+    // Unhashed shared files may change in place: keep finite revalidatable TTLs.
     {
-      source: '/:path(brand/.*|favicon\\.svg)',
+      source: '/brand/(.*)',
       headers: [{ key: 'Cache-Control', value: 'public, max-age=3600, stale-while-revalidate=86400' }],
     },
-    // Self-hosted font subsets are unhashed; keep fresh for a week with background revalidation.
+    {
+      source: '/brand/(.*)',
+      has: [{ type: 'query', key: 'v' }],
+      headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
+    },
+    // Self-hosted font subsets: unversioned URLs revalidate weekly; ?v=<hash> URLs are immutable.
     {
       source: '/fonts/(.*)',
       headers: [{ key: 'Cache-Control', value: 'public, max-age=604800, stale-while-revalidate=86400' }],
     },
-    // Compatibility clients probe the conventional root ICO even when the page advertises an SVG.
-    // Keep it fresh for a week without claiming an unversioned URL is immutable.
-    { source: '/favicon.ico', headers: [{ key: 'Cache-Control', value: 'public, max-age=604800' }] },
+    {
+      source: '/fonts/(.*)',
+      has: [{ type: 'query', key: 'v' }],
+      headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
+    },
+    // Compatibility clients probe /favicon.ico or /favicon.svg even when HTML inlines a data-URI icon.
+    // Keep both fresh for a week without claiming unversioned URLs are immutable.
+    {
+      source: '/:path(favicon\\.(?:ico|svg))',
+      headers: [{ key: 'Cache-Control', value: 'public, max-age=604800' }],
+    },
   ],
   rewrites: [
     rewrite('/:path(api(?:/.*)?)', `${PREVIEW_API}/:path`, previews),

@@ -87,7 +87,7 @@ describe("appUpdate", () => {
     expect(appUpdate.getAppUpdateState()).toEqual({ available: true, required: true });
   });
 
-  it("polls a visible tab every thirty minutes", async () => {
+  it("polls a visible tab every sixty minutes", async () => {
     vi.useFakeTimers();
     const fetchMock = respondWith({ entry: "/assets/index-old.js" });
     vi.stubGlobal("fetch", fetchMock);
@@ -98,12 +98,12 @@ describe("appUpdate", () => {
     doc.dispatchEvent(new Event("visibilitychange"));
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    await vi.advanceTimersByTimeAsync(30 * 60_000);
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     stop();
   });
 
-  it("does not repeat a successful check when switching tabs or reconnecting within thirty minutes", async () => {
+  it("does not repeat a successful check when switching tabs or reconnecting within sixty minutes", async () => {
     vi.useFakeTimers();
     const fetchMock = respondWith({ entry: "/assets/index-old.js" });
     vi.stubGlobal("fetch", fetchMock);
@@ -111,7 +111,7 @@ describe("appUpdate", () => {
 
     doc.dispatchEvent(new Event("visibilitychange"));
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    for (let minute = 1; minute < 30; minute++) {
+    for (let minute = 1; minute < 60; minute++) {
       await vi.advanceTimersByTimeAsync(60_000);
       doc.dispatchEvent(new Event("visibilitychange"));
       window.dispatchEvent(new Event("online"));

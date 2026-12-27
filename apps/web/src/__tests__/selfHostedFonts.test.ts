@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -10,7 +11,7 @@ function extractFontFaceBlocks(css: string): string[] {
 }
 
 function extractLocalFontUrls(css: string): string[] {
-  return [...css.matchAll(/url\(["']?(\/fonts\/[^)"']+\.woff2)["']?\)/g)].map((m) => m[1]);
+  return [...css.matchAll(/url\(["']?(\/fonts\/[^)"']+\.woff2(?:\?v=[0-9a-f]{10})?)["']?\)/g)].map((m) => m[1]);
 }
 
 describe('self-hosted fonts contract', () => {
@@ -26,7 +27,7 @@ describe('self-hosted fonts contract', () => {
     }
   });
 
-  it('ships a valid WOFF2 file on disk with font-display: swap for every local /fonts/*.woff2 URL in CSS', () => {
+  it('ships a valid WOFF2 file on disk with matching content-hash ?v= and font-display: swap for every local /fonts/*.woff2 URL in CSS', () => {
     const stylesheets = ['src/index.css'];
     const allFontUrls = new Set<string>();
 
@@ -50,11 +51,14 @@ describe('self-hosted fonts contract', () => {
     expect(allFontUrls.size).toBeGreaterThanOrEqual(4);
 
     for (const url of allFontUrls) {
-      const diskPath = join('public', url.replace(/^\//, ''));
+      const [pathname, query] = url.split('?');
+      const diskPath = join('public', pathname.replace(/^\//, ''));
       expect(existsSync(diskPath), `Missing self-hosted font file: ${diskPath}`).toBe(true);
       const bytes = readFileSync(diskPath);
       expect(bytes.length, `Empty font file: ${diskPath}`).toBeGreaterThan(1024);
       expect(bytes.subarray(0, 4).toString('ascii'), `${diskPath} must be a valid WOFF2 binary`).toBe('wOF2');
+      const expectedHash = createHash('sha256').update(bytes).digest('hex').slice(0, 10);
+      expect(query, `${url} must carry ?v=<sha256-10> so Vercel can serve it immutable`).toBe(`v=${expectedHash}`);
     }
   });
 
