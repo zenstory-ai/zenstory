@@ -27,6 +27,6 @@
 ## Consequences
 
 - 异常终止率只反映需要修的问题；单轮上限的调整体现在暂停率上。
-- 没写出任何内容就碰到时限的轮次，原因同样是 `run_deadline_exceeded`，会算作暂停。发布交接提前中断的轮次存的也是这个原因，发布会让暂停率略微上升。窄表分不出这两种，要看它们，查 `agent_round_metric`：前者是 `deadline_exceeded` 且 `write_succeeded` 为假，后者是 `billing_reason = 'server_restarting'`。
+- 没写出任何内容就碰到时限的轮次，原因同样是 `run_deadline_exceeded`，会算作暂停。发布交接提前中断的轮次存的也是这个原因，发布会让暂停率略微上升。窄表分不出这两种，要看它们，查 `agent_round_metric`：前者是 `deadline_exceeded` 且 `write_succeeded` 为假、`billing_reason` 不是 `server_restarting`，后者是 `billing_reason = 'server_restarting'`。
 - `tool_failures_count` 的历史行没有重算，口径从包含本改动的版本上线起切换，前后不能直接对比。同期[未知文件 ID 改为报错](2026-12-28-search-and-delete-report-unknown-file-ids.md)又让一部分以前算成功的调用计入失败，对比趋势时要一并考虑。
 - 直接查窄表的人仍会看到 `abnormal`，需要按 `PAUSE_REASONS` 自行拆分。
