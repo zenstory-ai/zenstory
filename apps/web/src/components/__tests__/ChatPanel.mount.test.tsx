@@ -2346,10 +2346,12 @@ describe('ChatPanel mount smoke', () => {
     expect(localStorage.getItem('zenstory_suggestions_cache_project-1')).toBeNull()
   })
 
-  it.each<[string, { unfinishedFiles?: string[]; rolledBackFiles?: string[] }, Record<string, unknown>]>([
+  it.each<[string, { unfinishedFiles?: string[]; rolledBackFiles?: string[]; unsavedFiles?: string[] }, Record<string, unknown>]>([
     ['empty_file_correction', { unfinishedFiles: ['第一章'] }, { unfinishedFiles: [{ id: 'kept', title: '第一章' }] }],
     // Tool-turn cap hit while a created file still had no text: the same card names the file it removed.
     ['tool_call', { rolledBackFiles: ['第一章'] }, { rolledBackFiles: [{ id: 'gone', title: '第一章' }] }],
+    // A whole-chapter rewrite that never got its text: the original stands, the round is unfinished.
+    ['chapter_replacement_unsaved', { unsavedFiles: ['第一章'] }, { unsavedFiles: [{ id: 'kept', title: '第一章' }] }],
   ])('shows no follow-up chips after a %s stop with an unwritten file, live and after reload', async (layer, liveFiles, savedFiles) => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
@@ -2364,7 +2366,7 @@ describe('ChatPanel mount smoke', () => {
       mockStreamSnapshot.items = [{ type: 'content', id: 'reply', content: REPLY_WITH_OPTIONS, timestamp: new Date() }]
       const options = capturedUseAgentStream.options as unknown as RoundOptions & {
         onIterationExhausted: (layer: string, used: number, max: number, reason: string, lastAgent?: string, limit?: string,
-          files?: { unfinishedFiles?: string[]; rolledBackFiles?: string[] }) => void
+          files?: { unfinishedFiles?: string[]; rolledBackFiles?: string[]; unsavedFiles?: string[] }) => void
       }
 
       await act(async () => {

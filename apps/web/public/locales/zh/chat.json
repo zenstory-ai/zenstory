@@ -162,6 +162,8 @@
     "emptyFileUnresolvedPaused": "《{{titles}}》还没写入正文，也没能自动撤销，可以自己删掉。",
     "emptyFileRolledBackPaused": "《{{titles}}》没写成正文，已撤销这个空文件。",
     "emptyFileUnfinishedSummaryPaused": "有文件还没写入正文。",
+    "chapterReplacementUnsaved": "《{{titles}}》的整章改写没有保存，原文保持不变。点「继续完成」会重新写。",
+    "chapterReplacementUnsavedPaused": "《{{titles}}》的整章改写没有保存，原文保持不变。",
     "nextStepHint": "接下来你可以：",
     "actionContinue": "继续完成",
     "actionSplit": "拆成小步骤",

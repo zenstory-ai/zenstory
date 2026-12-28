@@ -90,6 +90,25 @@ def rewrite_not_saved_notice(language_or_english: str | bool | None) -> str:
     return _REWRITE_NOT_SAVED_BY_LANG.get(lang, REWRITE_NOT_SAVED_NOTICE_EN)
 
 
+_SURPLUS_BODY_NOT_SAVED_BY_LANG: dict[str, str] = {
+    "zh": "回复里多写出的一段正文没有写入文件，已保存的内容不受影响。",
+    "zh-TW": "回覆裡多寫出的一段正文沒有寫入檔案，已儲存的內容不受影響。",
+    "en": "Some extra body text in the reply was not written to the file. What was already saved is unaffected.",
+    "id": "Sebagian teks tambahan dalam balasan tidak ditulis ke file. Isi yang sudah tersimpan tidak terpengaruh.",
+    "pt": "Um trecho extra de texto na resposta não foi gravado no arquivo. O que já estava salvo não foi afetado.",
+    "es": "Un fragmento adicional de texto en la respuesta no se escribió en el archivo. Lo que ya estaba guardado no se ve afectado.",
+    "ja": "返信に余分に書かれた本文はファイルに書き込まれていません。保存済みの内容に影響はありません。",
+    "ko": "답변에 추가로 작성된 본문은 파일에 기록되지 않았어요. 이미 저장된 내용에는 영향이 없어요.",
+    "vi": "Một đoạn nội dung viết thừa trong câu trả lời không được ghi vào tệp. Phần đã lưu không bị ảnh hưởng.",
+}
+
+
+def surplus_body_not_saved_notice(language_or_english: str | bool | None) -> str:
+    """The chapter was saved; only an extra block written after it (e.g. during the self-check) was dropped."""
+    lang = resolve_copy_language(language_or_english)
+    return _SURPLUS_BODY_NOT_SAVED_BY_LANG.get(lang, _SURPLUS_BODY_NOT_SAVED_BY_LANG["en"])
+
+
 _CHAPTER_REWRITE_REFUSED_BY_LANG: dict[str, str] = {
     "zh": "这一章的整章替换没有保存，原文保持不变。这一轮先停在这里，确认这一章后再继续。",
     "zh-TW": "這一章的整章取代沒有儲存，原文保持不變。這一輪先停在這裡，確認這一章後再繼續。",
@@ -262,6 +281,40 @@ def saved_files_empty_reply_fallback_text(
             named=named
         )
     return _SAVED_FILES_EMPTY_REPLY_GENERIC.get(lang, _SAVED_FILES_EMPTY_REPLY_GENERIC["en"])
+
+
+_EMPTY_REPLY_BY_LANG: dict[str, str] = {
+    "zh": "这次没有生成回复。",
+    "zh-TW": "這次沒有產生回覆。",
+    "en": "No reply was generated this time.",
+    "id": "Kali ini tidak ada balasan yang dihasilkan.",
+    "pt": "Nenhuma resposta foi gerada desta vez.",
+    "es": "Esta vez no se generó ninguna respuesta.",
+    "ja": "今回は返信が生成されませんでした。",
+    "ko": "이번에는 답변이 생성되지 않았어요.",
+    "vi": "Lần này không có câu trả lời nào được tạo.",
+}
+_EMPTY_REPLY_RESEND_BY_LANG: dict[str, str] = {
+    "zh": "这次没有生成回复，可以把刚才的要求再发一次。",
+    "zh-TW": "這次沒有產生回覆，可以把剛才的要求再傳送一次。",
+    "en": "No reply was generated this time. You can send the request again.",
+    "id": "Kali ini tidak ada balasan yang dihasilkan. Anda bisa mengirim permintaan tadi sekali lagi.",
+    "pt": "Nenhuma resposta foi gerada desta vez. Você pode enviar o pedido novamente.",
+    "es": "Esta vez no se generó ninguna respuesta. Puedes enviar la petición de nuevo.",
+    "ja": "今回は返信が生成されませんでした。先ほどの依頼をもう一度送信してください。",
+    "ko": "이번에는 답변이 생성되지 않았어요. 방금 요청을 다시 보내 주세요.",
+    "vi": "Lần này không có câu trả lời nào được tạo. Bạn có thể gửi lại yêu cầu vừa rồi.",
+}
+
+
+def empty_reply_notice(language_or_english: str | bool | None, *, can_resend: bool) -> str:
+    """A round that ended normally without any visible reply. States only that; claims nothing about files.
+
+    ``can_resend`` is False when an action already succeeded: sending the same request again could repeat it.
+    """
+    lang = resolve_copy_language(language_or_english)
+    table = _EMPTY_REPLY_RESEND_BY_LANG if can_resend else _EMPTY_REPLY_BY_LANG
+    return table.get(lang, table["en"])
 
 
 _COMPACTION_STATUS: dict[str, dict[str, str]] = {

@@ -96,6 +96,7 @@ export function iterationExhaustedText(
     limit?: string;
     unfinishedFiles?: string[];
     rolledBackFiles?: string[];
+    unsavedFiles?: string[];
     savedFiles?: boolean;
   },
   nextStepsBlocked: boolean,
@@ -109,8 +110,15 @@ export function iterationExhaustedText(
   }
   // Used-up day: the same facts without 「点继续完成」 (the quota card says when sending comes back).
   const paused = nextStepsBlocked ? 'Paused' : '';
+  const joiner = t('panel.removedFilesJoiner', { ns: 'chat' });
+  // A whole-chapter rewrite that never got its text: nothing is missing or empty, the original stands.
+  if (card.unsavedFiles?.length) {
+    return {
+      title: t('workflow.emptyFileUnfinished', { ns: 'chat' }),
+      lines: [t(`workflow.chapterReplacementUnsaved${paused}`, { ns: 'chat', titles: card.unsavedFiles.join(joiner) })],
+    };
+  }
   if (exhaustionLeftFilesUnfinished(card)) {
-    const joiner = t('panel.removedFilesJoiner', { ns: 'chat' });
     const lines = [
       card.unfinishedFiles?.length
         ? t(`workflow.emptyFileUnresolved${paused}`, { ns: 'chat', titles: card.unfinishedFiles.join(joiner) })

@@ -65,8 +65,9 @@ def parse_json_list(raw: str | None) -> list[Any]:
 _ITERATION_EXHAUSTED_LAYER_PRIORITY = {
     "unexecuted_tool_text": (1, "unexecuted_tool_text"),
     "empty_file_correction": (2, "empty_file_correction"),
-    "tool_call": (3, "max_turns_exceeded"),
-    "collaboration": (4, "iteration_exhausted"),
+    "chapter_replacement_unsaved": (3, "chapter_replacement_unsaved"),
+    "tool_call": (4, "max_turns_exceeded"),
+    "collaboration": (5, "iteration_exhausted"),
 }
 
 
@@ -85,7 +86,7 @@ def iteration_exhausted_abnormal_reason(metadata: dict[str, Any]) -> str | None:
             return "run_deadline_exceeded"
         raw_layer = card.get("layer")
         layer = raw_layer.strip() if isinstance(raw_layer, str) else ""
-        priority, reason = _ITERATION_EXHAUSTED_LAYER_PRIORITY.get(layer, (5, "iteration_exhausted"))
+        priority, reason = _ITERATION_EXHAUSTED_LAYER_PRIORITY.get(layer, (6, "iteration_exhausted"))
         if best_priority is None or priority < best_priority:
             best_priority = priority
             best_reason = reason

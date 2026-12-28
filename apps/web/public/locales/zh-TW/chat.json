@@ -162,6 +162,8 @@
     "emptyFileUnresolvedPaused": "《{{titles}}》尚未寫入正文，且未能自動移除，可自行刪除。",
     "emptyFileRolledBackPaused": "《{{titles}}》未能寫出正文，已自動移除此空白檔案。",
     "emptyFileUnfinishedSummaryPaused": "有檔案尚未寫入正文。",
+    "chapterReplacementUnsaved": "《{{titles}}》的整章改寫沒有儲存，原文保持不變。點選「繼續完成」可重新撰寫。",
+    "chapterReplacementUnsavedPaused": "《{{titles}}》的整章改寫沒有儲存，原文保持不變。",
     "nextStepHint": "接下來你可以：",
     "actionContinue": "繼續完成",
     "actionSplit": "拆成小步驟",

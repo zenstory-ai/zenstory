@@ -475,6 +475,62 @@ async def test_replacement_never_given_a_body_leaves_the_chapter_unchanged(works
     assert not outcome.of("file_edit_end")
     assert len(_drafts(workspace)) == 1
     assert outcome.state["request_context"].has_pending_empty_file() is False
+    _assert_one_unsaved_card(outcome, three.id)
+
+
+def _assert_one_unsaved_card(outcome: Outcome, chapter_id: str) -> None:
+    """替换没保存的一轮按未完成结束：唯一一张卡点名这一章，「未保存」只说一次，暂停原因不冒充时限或步数。"""
+    [card] = [event.data for event in outcome.of("iteration_exhausted")]
+    assert card["layer"] == "chapter_replacement_unsaved"
+    assert card["unsaved_files"] == [{"id": chapter_id, "title": "第3章 灯塔"}]
+    assert "《第3章 灯塔》" in card["reason"] and "原文保持不变" in card["reason"]
+    assert "limit" not in card and "unfinished_files" not in card
+    assert outcome.chat_text.count("本次改写未保存，原文保持不变。") == 1
+    assert outcome.adapter.get_last_message_metadata()["stop_reason"] == "end_turn"
+
+
+async def test_unsaved_replacement_card_reaches_the_next_turn_and_the_reloaded_message(workspace):
+    """落库的卡片：刷新后仍点名这一章；下一轮的历史里模型看得到它没保存。"""
+    from agent.core.events import iteration_exhausted_status_card
+    from agent.core.session_loader import SessionLoader
+    from agent.loop.history import _row_items
+
+    three = _ai_chapter(workspace.session, workspace.project, "第3章 灯塔", "合成第三章原文。")
+    call = ("write_chapter", {"chapter": 3, "title": "第3章", "file_type": "draft"})
+    outcome = await _run_loop(workspace, ScriptedModel(runs=[
+        [Reply(text="", tools=(call,)), Reply(text="我来改。")],
+        [Reply(text="原文先不动了。")],
+    ]))
+    [event] = outcome.of("iteration_exhausted")
+    card = iteration_exhausted_status_card(event.data)
+
+    assert card["unsavedFiles"] == [{"id": three.id, "title": "第3章 灯塔"}]
+    row = SimpleNamespace(
+        id="row", role="assistant", content="原文先不动了。", tool_calls=None,
+        message_metadata=json.dumps(
+            {"engine": "loop", "stop_reason": "end_turn", "status_cards": [card],
+             "display_events": [{"type": "content", "content": "原文先不动了。"}]}, ensure_ascii=False,
+        ),
+    )
+    record = _row_items(SessionLoader("p", "u"), row)[-1]
+    assert record["role"] == "user"
+    assert "《第3章 灯塔》的整章替换没有保存，原文保持不变" in record["content"]
+
+
+async def test_unsaved_replacement_does_not_add_a_second_card(workspace):
+    """这一轮已经发过「写成文字没执行」的卡：不再叠第二张。"""
+    _ai_chapter(workspace.session, workspace.project, "第3章 灯塔", "合成第三章原文。")
+    call = ("write_chapter", {"chapter": 3, "title": "第3章", "file_type": "draft"})
+    textual = '<tool_call>\n<invoke name="search_files"><parameter name="query">all</parameter></invoke>\n</tool_call>'
+    outcome = await _run_loop(workspace, ScriptedModel(runs=[
+        [Reply(text="", tools=(call,)), Reply(text="我来改。")],
+        [Reply(text="还没写。")],
+        # 纠偏次数已用完：这次 run 之后定位作废，回复里又有一步只写成了文字。
+        [Reply(text=f"我先查一下。\n{textual}")],
+    ]))
+
+    assert [event.data["layer"] for event in outcome.of("iteration_exhausted")] == ["unexecuted_tool_text"]
+    assert outcome.chat_text.count("本次改写未保存，原文保持不变。") == 1
 
 
 async def test_unclosed_replacement_body_never_overwrites_the_chapter(workspace):
@@ -503,7 +559,7 @@ async def test_replacement_left_armed_at_tool_call_exhaustion_reports_it_was_not
     outcome = await _run_loop(workspace, model)
 
     assert _content(workspace, three.id) == "合成第三章原文。"
-    assert outcome.of("iteration_exhausted")
+    assert [event.data["layer"] for event in outcome.of("iteration_exhausted")] == ["tool_call"]
     assert outcome.chat_text.count("本次改写未保存，原文保持不变。") == 1
     assert outcome.state["request_context"].has_pending_empty_file() is False
 
@@ -562,8 +618,9 @@ async def test_unclosed_replacement_body_is_retried_without_claiming_it_was_save
     assert "正文已保存" not in retry_input
     assert _content(workspace, three.id).rstrip("\n") == NEW_BODY
     assert _results(outcome, "write_chapter")[-1]["data"]["body_saved"] is True
-    # 重试成功：作者不会先看到「未保存」再看到新稿。
+    # 重试成功：作者不会先看到「未保存」再看到新稿，也没有未完成卡。
     assert "未保存" not in outcome.chat_text
+    assert not outcome.of("iteration_exhausted")
 
 
 async def test_unclosed_replacement_body_without_retry_budget_reports_the_original_unchanged(workspace, monkeypatch):
@@ -584,7 +641,7 @@ async def test_unclosed_replacement_body_without_retry_budget_reports_the_origin
 
     assert _content(workspace, three.id) == original
     # 引擎放弃这次整章替换时给作者同一句固定说明。
-    assert outcome.chat_text.count("本次改写未保存，原文保持不变。") == 1
+    _assert_one_unsaved_card(outcome, three.id)
     followup = _run_input_text(model, 1)
     assert "正文已保存" not in followup
     assert "原文保持不变" in followup

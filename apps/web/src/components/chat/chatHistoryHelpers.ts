@@ -162,6 +162,7 @@ export const parseMessageStatusCardsFromMetadata = (
         const unfinished = parseIterationExhaustedFiles(
           (card as { unfinishedFiles?: unknown }).unfinishedFiles,
           (card as { rolledBackFiles?: unknown }).rolledBackFiles,
+          (card as { unsavedFiles?: unknown }).unsavedFiles,
         );
 
         return {
@@ -170,7 +171,8 @@ export const parseMessageStatusCardsFromMetadata = (
             layer === "collaboration" ||
             layer === "tool_call" ||
             layer === "empty_file_correction" ||
-            layer === "unexecuted_tool_text"
+            layer === "unexecuted_tool_text" ||
+            layer === "chapter_replacement_unsaved"
               ? layer
               : undefined,
           ...unfinished,
@@ -191,8 +193,8 @@ export const parseMessageStatusCardsFromMetadata = (
 };
 
 /**
- * A saved round that ended in an error (stop_outcome) or stopped with a file that never got its
- * text (an iteration_exhausted card saying so, in the saved timeline or the legacy status cards).
+ * A saved round that ended in an error (stop_outcome) or stopped with a file or a chapter rewrite that
+ * never got its text (an iteration_exhausted card saying so, in the saved timeline or the legacy status cards).
  */
 export const roundEndedUnfinished = (message: Message): boolean =>
   message.stopOutcome?.reason === "error" ||

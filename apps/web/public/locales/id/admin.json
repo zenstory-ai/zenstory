@@ -881,6 +881,7 @@
       "iteration_exhausted": "Batas eksekusi beruntun per putaran tercapai",
       "model_call_budget_exhausted": "Batas panggilan model tercapai",
       "empty_file_correction": "File kosong gagal diisi",
+      "chapter_replacement_unsaved": "Penulisan ulang bab tidak tersimpan",
       "incomplete": "Belum selesai",
       "error": "Kesalahan saat berjalan",
       "leaked_tool_call_early_stop": "Dihentikan karena kebocoran protokol tool",

@@ -26,9 +26,15 @@ from sqlalchemy import desc, or_
 from sqlmodel import Session, and_, select
 
 from agent.core.output_truncation import (
+    EMPTY_REPLY_HISTORY,
+    EMPTY_REPLY_HISTORY_EN,
+    INTERRUPTED_ROUND_NOTES,
+    INTERRUPTED_ROUND_NOTES_EN,
     OUTPUT_TRUNCATED_HISTORY,
     OUTPUT_TRUNCATED_HISTORY_EN,
     OUTPUT_TRUNCATED_REASON,
+    status_record_item,
+    system_note_item,
 )
 from agent.core.protocol_filter import contains_leaked_tool_protocol
 from config.agent_runtime import AGENT_LOOP_COMPACT_KEEP_USER_TOKENS
@@ -45,25 +51,10 @@ logger = get_logger(__name__)
 
 # message_metadata 里标记单循环 agent 写下的行。
 LOOP_ENGINE_METADATA_VALUE = "loop"
+# message_metadata 里标记「这一轮没有可见回复，正文是系统补的说明」的行（service.py 写）。
+EMPTY_REPLY_METADATA_KEY = "empty_reply"
 SUMMARY_PREFIXES: tuple[str, ...] = (SUMMARY_PREFIX, SUMMARY_PREFIX_EN)
 _PAGE_SIZE = 100
-# 没做完就结束的一轮（落库的 stop_reason）：回放时补一句，模型知道「继续」要接着什么做。
-_INTERRUPTED_ROUND_NOTES = {
-    "user_stopped": "（这一轮没做完：作者停止了生成。）",
-    "client_disconnected": "（这一轮没做完：连接中断了。）",
-    "cancelled": "（这一轮没做完：连接中断了。）",
-    "run_deadline_exceeded": "（这一轮没做完：时间用完了。）",
-    "max_turns_exceeded": "（这一轮没做完：工具调用轮数到了上限。）",
-    "model_call_budget_exhausted": "（这一轮没做完：模型调用次数到了上限。）",
-}
-_INTERRUPTED_ROUND_NOTES_EN = {
-    "user_stopped": "(This round ended early: the author stopped generation.)",
-    "client_disconnected": "(This round ended early: the connection dropped.)",
-    "cancelled": "(This round ended early: the connection dropped.)",
-    "run_deadline_exceeded": "(This round ended early: the turn ran out of time.)",
-    "max_turns_exceeded": "(This round ended early: the tool-call turn limit was reached.)",
-    "model_call_budget_exhausted": "(This round ended early: the model-call limit was reached.)",
-}
 # create_file / write_chapter 的结果里只对当时那一步或前端卡片有意义、回放时会误导/膨胀上下文的字段。
 _CREATE_FILE_TRANSIENT_KEYS = ("awaiting_body", "next_step", "content", "body_in_reply", "undo")
 _REPLACE_NOT_SAVED_NOTE = (
@@ -1069,6 +1060,9 @@ def _row_items(
         skill_rehydrator=skill_rehydrator,
         english=english,
     )
+    if metadata.get(EMPTY_REPLY_METADATA_KEY) is True:
+        items = [item for item in items if item.get("role") != "assistant"]
+        items.append(system_note_item(EMPTY_REPLY_HISTORY_EN if english else EMPTY_REPLY_HISTORY))
     stop_reason = metadata.get("stop_reason")
     status_cards = metadata.get("status_cards")
     if isinstance(status_cards, list):
@@ -1079,12 +1073,13 @@ def _row_items(
             _status_cards_to_replay(status_cards, stop_reason, has_text=has_text)
         )
         if summary:
-            items.append({"role": "assistant", "content": summary})
-    interrupted_notes = _INTERRUPTED_ROUND_NOTES_EN if english else _INTERRUPTED_ROUND_NOTES
-    if stop_reason == "output_truncated":
-        items.append({"role": "assistant", "content": OUTPUT_TRUNCATED_HISTORY_EN if english else OUTPUT_TRUNCATED_HISTORY})
+            items.append(status_record_item(summary, english=english))
+    # 停止原因同样是系统记录：写成 assistant 消息会被模型当成自己说过的话，在正常的一轮里照着说「时间用完了」。
+    interrupted_notes = INTERRUPTED_ROUND_NOTES_EN if english else INTERRUPTED_ROUND_NOTES
+    if stop_reason == OUTPUT_TRUNCATED_REASON:
+        items.append(system_note_item(OUTPUT_TRUNCATED_HISTORY_EN if english else OUTPUT_TRUNCATED_HISTORY))
     elif isinstance(stop_reason, str) and stop_reason in interrupted_notes:
-        items.append({"role": "assistant", "content": interrupted_notes[stop_reason]})
+        items.append(system_note_item(interrupted_notes[stop_reason]))
     return items
 
 

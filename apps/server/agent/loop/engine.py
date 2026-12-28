@@ -32,9 +32,13 @@ from agent.core.author_facing_text import (
     this_chapter_fallback_label,
     untitled_label,
 )
-from agent.core.events import UNEXECUTED_TOOL_TEXT_LAYER, WALL_CLOCK_LIMIT
+from agent.core.events import CHAPTER_REPLACEMENT_UNSAVED_LAYER, UNEXECUTED_TOOL_TEXT_LAYER, WALL_CLOCK_LIMIT
 from agent.core.message_manager import AGENT_DIRECTIVE_HEADER, AGENT_DIRECTIVE_HEADER_EN, is_non_zh_language
-from agent.core.output_truncation import OUTPUT_TRUNCATED_RESUME, OUTPUT_TRUNCATED_RESUME_EN
+from agent.core.output_truncation import (
+    OUTPUT_TRUNCATED_RESUME,
+    OUTPUT_TRUNCATED_RESUME_EN,
+    is_interrupted_round_note,
+)
 from agent.core.run_meter import AgentRunMeter
 from agent.core.stream_errors import classify_stream_exception, log_stream_exception
 from agent.core.stream_processor import LEAKED_TOOL_CALL_STOP_REASON
@@ -219,6 +223,10 @@ _REPLACE_UNSAVED_CONTEXT_EN = (
 )
 # 调用后下一次回复用 <file> 写正文的工具（新建文件 / 按章号写一章）。
 _BODY_WRITE_TOOLS = frozenset({"create_file", "write_chapter"})
+_REPLACE_UNSAVED_CARD_REASON = "{titles}的整章替换没有保存，原文保持不变，这一轮没有做完。"
+_REPLACE_UNSAVED_CARD_REASON_EN = (
+    "The whole-chapter replacement of {titles} was not saved; the original text is unchanged and this round is unfinished."
+)
 _UNEXECUTED_TOOL_TEXT_REASON = "回复里有一步工具调用只写成了文字，没有执行。"
 _UNEXECUTED_TOOL_TEXT_REASON_EN = "A tool call in the reply was written out as text and was not executed."
 
@@ -428,6 +436,49 @@ def _rewrite_not_saved_event(language_or_english: str | bool) -> StreamEvent:
     """放弃整章替换时给作者的固定说明（与 StreamAdapter 拒绝截断覆盖时同一份文字）。"""
     return StreamEvent(
         type=StreamEventType.TEXT, data={"text": "\n\n" + rewrite_not_saved_notice(language_or_english)}
+    )
+
+
+def _unsaved_replacement_card(
+    req_ctx: AgentRequestContext,
+    read_guard: RepeatReadGuard,
+    *,
+    english: bool,
+    language: str | bool,
+    runs: int,
+    max_runs: int,
+) -> StreamEvent | None:
+    """这一轮正常结束、却有整章替换到最后都没保存（AgentRequestContext 的结构化事实）：点名这些章节的未完成卡。
+
+    「未保存」的那句话在作废定位时已经说过；这张卡让这一轮按未完成记，并给作者「继续完成」的入口。
+    本轮删掉的章节不列。
+    """
+    unsaved_ids = sorted(req_ctx.unsaved_chapter_replacement_ids() - read_guard.files_deleted)
+    if not unsaved_ids:
+        return None
+    fallback = this_chapter_fallback_label(language)
+    files = [
+        {"file_id": file_id, "title": read_guard.files_targeted.get(file_id) or fallback} for file_id in unsaved_ids
+    ]
+    titles = _format_titles([item["title"] for item in files], english=english, fallback=fallback)
+    log_with_context(
+        logger,
+        30,  # WARNING
+        "Loop agent finished with an unsaved chapter replacement",
+        runs=runs,
+        file_count=len(files),
+    )
+    return StreamEvent(
+        type=StreamEventType.ITERATION_EXHAUSTED,
+        data={
+            "layer": CHAPTER_REPLACEMENT_UNSAVED_LAYER,
+            "iterations_used": runs,
+            "max_iterations": max_runs,
+            "reason": (_REPLACE_UNSAVED_CARD_REASON_EN if english else _REPLACE_UNSAVED_CARD_REASON).format(
+                titles=titles
+            ),
+            "unsaved_files": files,
+        },
     )
 
 
@@ -852,22 +903,19 @@ async def run_loop_agent_streaming(
                             data={"text": emitted_summary},
                         )
                     # 自查阶段被 reasoning_deadline_cut 截停但本轮实际按正常完成收尾：
-                    # 避免把 runner 追加的「这一轮没做完：时间用完了」合成收口留在 wire_prefix_cache 里与 end_turn 矛盾。
-                    if run_policy.wall_clock_interrupted and isinstance(state.get("run_items"), list):
-                        run_items = state["run_items"]
-                        if emitted_summary and run_items and isinstance(run_items[-1], dict) and run_items[-1].get("role") == "assistant":
-                            run_items[-1] = {"role": "assistant", "content": emitted_summary}
+                    # 去掉 runner 追加的「时间用完了」系统记录，避免它留在 wire_prefix_cache 里与 end_turn 矛盾。
+                    run_items = state.get("run_items")
+                    if isinstance(run_items, list) and run_items and is_interrupted_round_note(run_items[-1]):
+                        run_items.pop()
+                        if emitted_summary:
+                            run_items.append({"role": "assistant", "content": emitted_summary})
                         elif (
-                            not emitted_summary
-                            and len(run_items) >= 3
-                            and isinstance(run_items[-1], dict)
-                            and run_items[-1].get("role") == "assistant"
-                            and isinstance(run_items[-2], dict)
-                            and run_items[-2].get("role") == "user"
-                            and isinstance(run_items[-3], dict)
-                            and run_items[-3].get("role") == "assistant"
+                            len(run_items) >= 2
+                            and run_items[-1].get("role") == "user"
+                            and run_items[-2].get("role") == "assistant"
                         ):
-                            del run_items[-2:]
+                            # 自查还没有任何产出：连同自查说明一起去掉，停在已保存正文那条回复上。
+                            run_items.pop()
                     terminated = True
                     break
                 if not in_self_check and _can_soft_land_after_saved_body(
@@ -1117,6 +1165,13 @@ async def run_loop_agent_streaming(
                 )
                 followup = f"{followup}\n{steering_ctx}" if followup else steering_ctx
             if followup is None:
+                # 已经发过「写成文字没执行」的卡时不再发第二张。
+                if not unexecuted_reported and (
+                    unsaved_card := _unsaved_replacement_card(
+                        req_ctx, read_guard, english=english, language=language, runs=runs, max_runs=max_runs
+                    )
+                ):
+                    yield unsaved_card
                 terminated = True
                 break
             log_with_context(

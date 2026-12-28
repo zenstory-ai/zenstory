@@ -164,6 +164,8 @@
     "emptyFileUnresolvedPaused": "\"{{titles}}\" ainda não tem texto e não pôde ser removido automaticamente. Você pode excluí-lo manualmente.",
     "emptyFileRolledBackPaused": "\"{{titles}}\" não recebeu texto, então o arquivo vazio foi removido.",
     "emptyFileUnfinishedSummaryPaused": "Um arquivo ainda está sem conteúdo.",
+    "chapterReplacementUnsaved": "A reescrita completa de \"{{titles}}\" não foi salva e o texto original não mudou. Clique em \"Continuar\" para escrevê-la novamente.",
+    "chapterReplacementUnsavedPaused": "A reescrita completa de \"{{titles}}\" não foi salva e o texto original não mudou.",
     "nextStepHint": "Qual o próximo passo?",
     "actionContinue": "Continuar",
     "actionSplit": "Dividir em etapas",

@@ -46,6 +46,7 @@ from agent.core.llm_providers import (
     SLOT_PRIMARY,
     ModelProvider,
 )
+from agent.core.output_truncation import INTERRUPTED_ROUND_NOTES, is_interrupted_round_note
 from agent.core.round_outcome import RunOutcome
 from agent.core.run_meter import AgentRunMeter
 from agent.core.stream_errors import REPETITION_LOOP_STOP_REASON
@@ -1296,17 +1297,18 @@ async def test_reasoning_only_call_past_cut_point_lands_with_wall_clock_pause_ca
     assert events[-1].type == StreamEventType.MESSAGE_END
     assert events[-1].data["stop_reason"] == runtime_runner.RUN_DEADLINE_STOP_REASON
     assert OUTPUT_CAPPED_KEY not in events[-1].data
-    # The cut reasoning is not replayed; a concise synthetic assistant closing note seals the dangling user tail
-    # so wire_prefix_cache stays well-formed without leaving a bare trailing user item.
+    # The cut reasoning is not replayed; a system note (never an assistant message, which the model would
+    # take for its own words) closes the round and keeps the wire prefix cacheable.
     from agent.loop.wire_prefix_cache import is_well_formed_wire_prefix
 
-    assert [item.get("role") for item in state["run_items"]] == ["user", "assistant"]
+    assert not [item for item in state["run_items"] if item.get("role") == "assistant"]
+    assert state["run_items"][-1] == {"role": "user", "content": INTERRUPTED_ROUND_NOTES["run_deadline_exceeded"]}
     assert is_well_formed_wire_prefix(state["run_items"]) is True
 
 
 @pytest.mark.asyncio
 async def test_reasoning_deadline_cut_after_tool_call_seals_function_call_output_tail():
-    """#548: reasoning_deadline_cut after a tool call appends an assistant closing item so wire_prefix_cache stays valid."""
+    """#548: reasoning_deadline_cut after a tool call appends a closing system note so wire_prefix_cache stays valid."""
     from agent.loop.wire_prefix_cache import is_well_formed_wire_prefix
     from agent.runtime.types import ToolCallDone, ToolCallStart
 
@@ -1338,7 +1340,7 @@ async def test_reasoning_deadline_cut_after_tool_call_seals_function_call_output
 
     assert model.closed_early is True
     assert state["run_items"][-2]["type"] == "function_call_output"
-    assert state["run_items"][-1]["role"] == "assistant"
+    assert is_interrupted_round_note(state["run_items"][-1]) is True
     assert is_well_formed_wire_prefix(state["run_items"]) is True
     exhausted = [e for e in events if e.type == StreamEventType.ITERATION_EXHAUSTED]
     assert len(exhausted) == 1
@@ -1347,7 +1349,7 @@ async def test_reasoning_deadline_cut_after_tool_call_seals_function_call_output
 
 @pytest.mark.asyncio
 async def test_reasoning_deadline_cut_after_synthetic_user_tail_seals_wire_prefix():
-    """#548: reasoning_deadline_cut after a continuing synthetic user prompt seals the tail with an assistant item."""
+    """#548: reasoning_deadline_cut after a continuing synthetic user prompt closes with the system note."""
     from agent.loop.wire_prefix_cache import is_well_formed_wire_prefix
 
     run_meter = _cut_meter(700.0)
@@ -1373,7 +1375,7 @@ async def test_reasoning_deadline_cut_after_synthetic_user_tail_seals_wire_prefi
     await _collect_events(state, model)
 
     assert state["run_items"][-2]["role"] == "user"
-    assert state["run_items"][-1]["role"] == "assistant"
+    assert is_interrupted_round_note(state["run_items"][-1]) is True
     assert is_well_formed_wire_prefix(state["run_items"]) is True
 
 

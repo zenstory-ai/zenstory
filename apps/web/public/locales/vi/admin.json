@@ -881,6 +881,7 @@
       "iteration_exhausted": "Đạt giới hạn số lần chạy liên tiếp trong lượt",
       "model_call_budget_exhausted": "Đạt giới hạn số lần gọi mô hình",
       "empty_file_correction": "Không bổ sung được tệp trống",
+      "chapter_replacement_unsaved": "Bản viết lại chương chưa được lưu",
       "incomplete": "Chưa hoàn tất",
       "error": "Lỗi khi chạy",
       "leaked_tool_call_early_stop": "Dừng do rò rỉ giao thức công cụ",

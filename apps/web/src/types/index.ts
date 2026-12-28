@@ -259,8 +259,14 @@ export type SSEEventType =
  * Which layer stopped the round. empty_file_correction: a created file never got its text
  * (it was removed again, or is left unfinished because it could not be removed safely).
  * unexecuted_tool_text: the reply wrote a complete tool call out as text and it never ran.
+ * chapter_replacement_unsaved: a whole-chapter rewrite never got its text; the original is unchanged.
  */
-export type IterationExhaustedLayer = "collaboration" | "tool_call" | "empty_file_correction" | "unexecuted_tool_text";
+export type IterationExhaustedLayer =
+  | "collaboration"
+  | "tool_call"
+  | "empty_file_correction"
+  | "unexecuted_tool_text"
+  | "chapter_replacement_unsaved";
 
 /** A stop with a file still waiting for its text: titles of the files left unfinished / removed again (never their text). */
 export interface IterationExhaustedFiles {
@@ -268,6 +274,8 @@ export interface IterationExhaustedFiles {
   rolledBackFiles?: string[];
   /** Live-only IDs of rolled-back empty files so file sync can evict selection and skip 404 refresh. */
   rolledBackFileIds?: string[];
+  /** Chapters whose whole-chapter rewrite was not saved (their original text is unchanged). */
+  unsavedFiles?: string[];
   savedFiles?: boolean;
 }
 
@@ -281,6 +289,7 @@ export interface SSEIterationExhaustedData {
   limit?: string;
   unfinished_files?: { id?: string; title?: string }[];
   rolled_back_files?: { id?: string; title?: string }[];
+  unsaved_files?: { id?: string; title?: string }[];
   saved_files?: boolean;
 }
 

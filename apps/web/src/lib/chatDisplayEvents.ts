@@ -119,7 +119,7 @@ export function parseChatDisplayEvents(
             reason: data.reason,
             lastAgent: data.last_agent,
             limit: data.limit,
-            ...parseIterationExhaustedFiles(data.unfinished_files, data.rolled_back_files),
+            ...parseIterationExhaustedFiles(data.unfinished_files, data.rolled_back_files, data.unsaved_files),
             ...(typeof data.saved_files === 'boolean' ? { savedFiles: data.saved_files } : {}),
           });
           break;

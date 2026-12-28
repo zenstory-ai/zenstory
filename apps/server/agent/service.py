@@ -39,6 +39,7 @@ from .core import llm_failover
 from .core.account_run_limit import AccountRunSlot
 from .core.author_facing_text import (
     compaction_status_text,
+    empty_reply_notice,
     saved_files_empty_reply_fallback_text,
     stream_status_text,
 )
@@ -89,6 +90,8 @@ from .loop.compaction import (
 )
 from .loop.engine import run_loop_agent_streaming
 from .loop.history import (
+    ARCHIVABLE_READ_TOOLS,
+    EMPTY_REPLY_METADATA_KEY,
     LOOP_ENGINE_METADATA_VALUE,
     LoopHistory,
     bound_history_for_provider,
@@ -399,6 +402,15 @@ def _default_session_title(language: str | None) -> str:
     from core.i18n import default_chat_session_title
 
     return default_chat_session_title(language)
+
+
+def _has_succeeded_action(tool_calls: list[dict[str, Any]]) -> bool:
+    """Whether any call other than a pure read may have taken effect (its card did not report a failure)."""
+    return any(
+        str(call.get("name") or "").strip() not in ARCHIVABLE_READ_TOOLS
+        and str(call.get("status") or "").lower() not in {"error", "failed"}
+        for call in tool_calls
+    )
 
 
 def _collect_saved_write_summary(
@@ -1373,6 +1385,9 @@ class AgentService:
                 "compaction": loop_compaction_record,
                 "compaction_skipped": loop_compaction_skipped,
             }
+            if empty_reply_noticed:
+                # 这一行的文字是系统补的说明，不是模型写的：回放按它换成系统记录（history._row_items）。
+                meta[EMPTY_REPLY_METADATA_KEY] = True
             if session_provider_route:
                 meta[LLM_PROVIDER_ROUTE_METADATA_KEY] = session_provider_route
             return meta
@@ -1396,6 +1411,7 @@ class AgentService:
         stream_cancelled = False
         history_saved = False
         stored_wire_prefix = False
+        empty_reply_noticed = False
         prepare_cancel_event = threading.Event()
         history_save_task: asyncio.Task | None = None
         cancellation_save_task: asyncio.Task | None = None
@@ -2543,42 +2559,59 @@ class AgentService:
                     usage_candidate = model_metadata.get("usage")
                     assistant_usage = usage_candidate if isinstance(usage_candidate, dict) else None
 
-                    # If the turn completed cleanly with saved files/edits, yet zero visible
-                    # assistant prose reached the chat (e.g. final reply was stripped by
-                    # protocol_filter after leaked tool tags), emit a deterministic localized
-                    # receipt so the author never sees an empty assistant bubble.
+                    # A turn that ended normally with zero visible assistant prose (e.g. the final
+                    # reply was stripped by protocol_filter after leaked tool tags) still gets one
+                    # deterministic localized sentence, so the author never sees an empty bubble:
+                    # a saved receipt when this turn's writes are confirmed, otherwise only that no
+                    # reply was generated. No extra model call; billing is unchanged.
                     if (
                         not assistant_response.strip()
                         and not had_stream_error
                         and not stream_cancelled
                         and not (run_outcome is not None and run_outcome.stop_kind)
                         and not assistant_status_cards
-                        and not request_context.has_pending_empty_file()
-                        and not request_context.unsaved_chapter_replacement_ids()
                     ):
-                        saved_titles_for_fallback, has_confirmed_write = _collect_saved_write_summary(
-                            request_context,
-                            stream_adapter,
-                            all_tool_calls,
-                        )
-                        if has_confirmed_write:
-                            fallback_text = saved_files_empty_reply_fallback_text(
-                                lang, saved_titles_for_fallback
+                        fallback_text: str | None = None
+                        if not request_context.has_pending_empty_file() and (
+                            not request_context.unsaved_chapter_replacement_ids()
+                        ):
+                            saved_titles_for_fallback, has_confirmed_write = _collect_saved_write_summary(
+                                request_context,
+                                stream_adapter,
+                                all_tool_calls,
                             )
-                            if not saw_content_start or saw_content_end:
-                                yield content_start_event().to_sse()
-                            yield content_event(fallback_text).to_sse()
-                            yield content_end_event().to_sse()
-                            _append_display_text("content", fallback_text)
-                            synthetic_empty_reply_fallback = True
+                            if has_confirmed_write:
+                                fallback_text = saved_files_empty_reply_fallback_text(
+                                    lang, saved_titles_for_fallback
+                                )
+                                log_with_context(
+                                    logger,
+                                    20,  # INFO
+                                    "Emitted deterministic saved-files fallback for empty assistant reply",
+                                    project_id=project_id,
+                                    session_id=session_id,
+                                    saved_titles_count=len(saved_titles_for_fallback),
+                                )
+                        if fallback_text is None:
+                            action_succeeded = _has_succeeded_action(all_tool_calls)
+                            fallback_text = empty_reply_notice(lang, can_resend=not action_succeeded)
+                            empty_reply_noticed = True
                             log_with_context(
                                 logger,
-                                20,  # INFO
-                                "Emitted deterministic saved-files fallback for empty assistant reply",
+                                30,  # WARNING
+                                "Round ended without any visible reply",
                                 project_id=project_id,
                                 session_id=session_id,
-                                saved_titles_count=len(saved_titles_for_fallback),
+                                stop_reason=assistant_stop_reason,
+                                tool_calls=len(all_tool_calls),
+                                action_succeeded=action_succeeded,
                             )
+                        if not saw_content_start or saw_content_end:
+                            yield content_start_event().to_sse()
+                        yield content_event(fallback_text).to_sse()
+                        yield content_end_event().to_sse()
+                        _append_display_text("content", fallback_text)
+                        synthetic_empty_reply_fallback = True
                     if run_report is not None and assistant_stop_reason:
                         from models.chat_message_ux_summary import iteration_exhausted_abnormal_reason
 

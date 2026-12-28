@@ -24,6 +24,7 @@ from .core.author_facing_text import (
     chapter_rewrite_refused_notice,
     rewrite_not_saved_notice,
     self_check_saved_fallback_text,
+    surplus_body_not_saved_notice,
 )
 from .core.chat_storage import slim_query_files_result_for_persistence
 from .core.events import (
@@ -688,6 +689,7 @@ class StreamAdapter:
                 unfinished_files=_card_files(data.get("unfinished_files")),
                 rolled_back_files=_card_files(data.get("rolled_back_files")),
                 saved_files=data.get("saved_files") if isinstance(data.get("saved_files"), bool) else None,
+                unsaved_files=_card_files(data.get("unsaved_files")),
             )
 
         elif event_type_value == StreamEventType.STEERING_RECEIVED.value:
@@ -1285,16 +1287,16 @@ class StreamAdapter:
             yield sse_event
         pending = self._pending_file_write
         if not self._fatal_stream_error and pending is not None and pending.replace_card:
-            for sse_event in self._rewrite_not_saved_events():
+            for sse_event in self._unsaved_body_events(rewrite_not_saved_notice):
                 yield sse_event
 
-    def _rewrite_not_saved_events(self) -> list[SSEEvent]:
-        """「改写没有保存、原文不变」的固定说明（与引擎作废整章替换时同一份文字）。"""
+    def _unsaved_body_events(self, notice: Callable[[str | None], str]) -> list[SSEEvent]:
+        """一段正文没有写入文件的固定说明：整章改写没保存，或已保存之后多写出的一段没写入。"""
         events: list[SSEEvent] = []
         if not self._content_started:
             events.append(content_start_event())
             self._content_started = True
-        events.append(content_event("\n\n" + rewrite_not_saved_notice(self.config.language)))
+        events.append(content_event("\n\n" + notice(self.config.language)))
         return events
 
     async def _complete_chapter_replace(self, result: StreamResult, pending: PendingFileWrite) -> AsyncIterator[SSEEvent]:
@@ -1831,13 +1833,13 @@ class StreamAdapter:
         if not self._suppressed_prebody_in_run or self._suppressed_prebody_fallback_emitted_in_run:
             return []
         self._suppressed_prebody_fallback_emitted_in_run = True
+        if self._emitted_chat_in_current_run:
+            # 自查只在正文确认保存之后才有：没写入的是自查里多写出的一段，不是这一章。
+            return self._unsaved_body_events(surplus_body_not_saved_notice)
         events: list[SSEEvent] = []
         if not self._content_started:
             events.append(content_start_event())
             self._content_started = True
-        if self._emitted_chat_in_current_run:
-            events.append(content_event("\n\n" + rewrite_not_saved_notice(self.config.language)))
-            return events
         titles: list[str] = []
         req_ctx = self.config.request_context
         if req_ctx is not None:
@@ -2044,7 +2046,16 @@ class StreamAdapter:
                 # 那时由引擎发「未保存」的说明；这里不先说，重试成功时作者不会看到矛盾的两句话。
                 yield file_content_end_event(result.file_id)
                 return
-            for sse_event in self._rewrite_not_saved_events():
+            request_context = self.config.request_context
+            saved_earlier = bool(
+                result.file_id
+                and request_context is not None
+                and request_context.chapter_body_saved_this_request(result.file_id)
+            )
+            # 这个文件的正文本轮已经保存过：没写入的只是多出来的这一段，不能说成这一章没保存。
+            for sse_event in self._unsaved_body_events(
+                surplus_body_not_saved_notice if saved_earlier else rewrite_not_saved_notice
+            ):
                 yield sse_event
             yield file_content_end_event(result.file_id)
             self._pending_file_write = None

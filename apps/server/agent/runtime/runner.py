@@ -21,7 +21,12 @@ from agent.core.author_facing_text import (
 )
 from agent.core.events import WALL_CLOCK_LIMIT, steering_received_event
 from agent.core.message_manager import is_non_zh_language
-from agent.core.output_truncation import OUTPUT_TRUNCATED_HISTORY
+from agent.core.output_truncation import (
+    INTERRUPTED_ROUND_NOTES,
+    INTERRUPTED_ROUND_NOTES_EN,
+    OUTPUT_TRUNCATED_HISTORY,
+    system_note_item,
+)
 from agent.core.run_meter import AgentRunMeter, TimingOutcome
 from agent.core.server_drain import is_draining
 from agent.core.stream_errors import (
@@ -613,10 +618,10 @@ def normalize_messages_for_agent(messages: MessageList) -> MessageList:
         if role not in {"user", "assistant", "system", "developer"}:
             continue
         text = extract_text_from_message_content(message.get("content"))
-        if role == "assistant" and message.get("stop_reason") == OUTPUT_TRUNCATED_STOP_REASON:
-            text = f"{text}\n\n{OUTPUT_TRUNCATED_HISTORY}".strip()
         if text.strip():
             normalized.append({"role": role, "content": text})
+        if role == "assistant" and message.get("stop_reason") == OUTPUT_TRUNCATED_STOP_REASON:
+            normalized.append(system_note_item(OUTPUT_TRUNCATED_HISTORY))
     return normalized
 
 
@@ -1591,14 +1596,8 @@ async def run_native_streaming_agent(
                     and last_item.get("role") == "assistant"
                     and last_item.get("type") in (None, "message")
                 ):
-                    from agent.loop.history import _INTERRUPTED_ROUND_NOTES, _INTERRUPTED_ROUND_NOTES_EN
-
-                    closing_note = (
-                        _INTERRUPTED_ROUND_NOTES_EN[RUN_DEADLINE_STOP_REASON]
-                        if english
-                        else _INTERRUPTED_ROUND_NOTES[RUN_DEADLINE_STOP_REASON]
-                    )
-                    completed_items.append({"role": "assistant", "content": closing_note})
+                    notes = INTERRUPTED_ROUND_NOTES_EN if english else INTERRUPTED_ROUND_NOTES
+                    completed_items.append(system_note_item(notes[RUN_DEADLINE_STOP_REASON]))
 
     except (asyncio.CancelledError, GeneratorExit):
         timing_outcome = "interrupted"

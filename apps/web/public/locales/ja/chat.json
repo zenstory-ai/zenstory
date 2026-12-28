@@ -162,6 +162,8 @@
     "emptyFileUnresolvedPaused": "「{{titles}}」にはまだ本文がなく、自動で削除できませんでした。手動で削除してください。",
     "emptyFileRolledBackPaused": "「{{titles}}」に本文が書き込まれなかったため、空のファイルを削除しました。",
     "emptyFileUnfinishedSummaryPaused": "本文がまだ空のファイルがあります。",
+    "chapterReplacementUnsaved": "「{{titles}}」の章全体の書き直しは保存されず、元の本文はそのまま残っています。「続けて完了する」を押すと改めて執筆します。",
+    "chapterReplacementUnsavedPaused": "「{{titles}}」の章全体の書き直しは保存されず、元の本文はそのまま残っています。",
     "nextStepHint": "次にどう進めますか？",
     "actionContinue": "続けて完了する",
     "actionSplit": "ステップに分ける",

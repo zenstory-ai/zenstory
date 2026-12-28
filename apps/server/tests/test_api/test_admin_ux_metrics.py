@@ -1010,6 +1010,20 @@ def test_postgres_autocommit_backfill_skips_savepoint():
             },
             ("abnormal", "empty_file_correction"),
         ),
+        # A whole-chapter rewrite that was not saved is a failure of its own, not a pause
+        (
+            {
+                "stop_reason": "end_turn",
+                "status_cards": [
+                    {
+                        "type": "iteration_exhausted",
+                        "layer": "chapter_replacement_unsaved",
+                        "unsavedFiles": [{"id": "f1", "title": "第1章"}],
+                    }
+                ],
+            },
+            ("abnormal", "chapter_replacement_unsaved"),
+        ),
         # Wall-clock pause card under end_turn maps to run_deadline_exceeded
         (
             {
@@ -1055,6 +1069,48 @@ def test_classify_round_marks_iteration_exhausted_and_incomplete_rounds_abnormal
     from models.chat_message_ux_summary import classify_round
 
     assert classify_round(metadata) == expected
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("cards", "reason"),
+    [
+        (["chapter_replacement_unsaved"], "chapter_replacement_unsaved"),
+        (["collaboration", "chapter_replacement_unsaved"], "chapter_replacement_unsaved"),
+        (["chapter_replacement_unsaved", "empty_file_correction"], "empty_file_correction"),
+        (["tool_call"], "max_turns_exceeded"),
+        (["collaboration"], "iteration_exhausted"),
+    ],
+)
+def test_backfill_sql_and_python_agree_on_exhaustion_layers(db_session: Session, cards, reason):
+    from sqlalchemy import delete as sa_delete
+
+    from models import ChatMessageUxSummary
+    from models.chat_message_ux_summary import PAUSE_REASONS
+    from services.usage.chat_message_ux_summary_backfill import backfill_chat_message_ux_summaries
+
+    writer = _user(db_session, "ux_layer_writer", NOW - timedelta(days=5))
+    _, chat_sess = _project_and_session(db_session, writer, "Layer Novel", NOW - timedelta(days=2))
+    msg = _assistant_message(
+        db_session,
+        chat_sess,
+        NOW - timedelta(hours=1),
+        metadata={
+            "stop_reason": "end_turn",
+            "status_cards": [{"type": "iteration_exhausted", "layer": layer} for layer in cards],
+        },
+    )
+    live = db_session.get(ChatMessageUxSummary, msg.id)
+    assert (live.round_category, live.abnormal_reason) == ("abnormal", reason)
+
+    db_session.exec(sa_delete(ChatMessageUxSummary))
+    db_session.commit()
+    assert backfill_chat_message_ux_summaries(db_session.connection(), batch_size=10) == 1
+    db_session.commit()
+    db_session.expire_all()
+    rebuilt = db_session.get(ChatMessageUxSummary, msg.id)
+    assert (rebuilt.round_category, rebuilt.abnormal_reason) == ("abnormal", reason)
+    assert "chapter_replacement_unsaved" not in PAUSE_REASONS
 
 
 @pytest.mark.integration

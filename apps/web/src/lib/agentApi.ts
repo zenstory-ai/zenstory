@@ -771,7 +771,7 @@ export function streamAgentRequest(
           }
           case "iteration_exhausted": {
             const data = event.data as SSEIterationExhaustedData;
-            const parsed = parseIterationExhaustedFiles(data.unfinished_files, data.rolled_back_files);
+            const parsed = parseIterationExhaustedFiles(data.unfinished_files, data.rolled_back_files, data.unsaved_files);
             const rolledBackFileIds = parseIterationExhaustedRolledBackIds(data.rolled_back_files);
             const savedMeta = typeof data.saved_files === "boolean" ? { savedFiles: data.saved_files } : {};
             const meta = {

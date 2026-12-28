@@ -164,6 +164,8 @@
     "emptyFileUnresolvedPaused": "\"{{titles}}\" has no text yet and could not be removed automatically. You can delete it yourself.",
     "emptyFileRolledBackPaused": "\"{{titles}}\" never got its text, so the empty file was removed.",
     "emptyFileUnfinishedSummaryPaused": "A file still has no body text.",
+    "chapterReplacementUnsaved": "The full rewrite of \"{{titles}}\" was not saved, and the original text is unchanged. Click \"Keep going\" to write it again.",
+    "chapterReplacementUnsavedPaused": "The full rewrite of \"{{titles}}\" was not saved, and the original text is unchanged.",
     "nextStepHint": "What next?",
     "actionContinue": "Keep going",
     "actionSplit": "Split into steps",
