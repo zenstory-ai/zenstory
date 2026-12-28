@@ -9,6 +9,7 @@ import threading
 import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from uuid import uuid4
 
 import pytest
@@ -360,3 +361,44 @@ def test_concurrent_refresh_preserves_the_winning_rotation(revocation_probe, rec
         "winner_status": winner.status_code, "concurrent_status": concurrent.status_code,
         "rows_after_concurrent": rows, "winning_child_status": child.status_code})
     assert child.status_code == 200, "the concurrent stale request revoked the winner"
+
+
+@pytest.mark.parametrize("rival", ["same-token", "successor", "logout"])
+def test_lost_response_recovery_serializes_with_a_rival_request(revocation_probe, record_property, rival):
+    """Recovery holds the User row lock, so a rival request sees its complete result."""
+    probe = revocation_probe
+    probe.preload_refresh = True
+    actor = probe.seed("owner")
+    lost = probe.request("lost", "/api/auth/refresh", actor)
+    assert lost.status_code == 200
+    with Session(probe.engine) as writer:
+        old = writer.get(RefreshTokenRecord, actor["old_id"])
+        old.revoked_at -= timedelta(minutes=30)
+        writer.commit()
+    probe.pause_rotation = True
+    path = "/api/auth/logout" if rival == "logout" else "/api/auth/refresh"
+    token = lost.json()["refresh_token"] if rival == "successor" else actor["refresh"]
+    with ThreadPoolExecutor(max_workers=2) as writers:
+        recovery = writers.submit(probe.request, "A", "/api/auth/refresh", actor)
+        try:
+            assert probe.locked.wait(5), "A did not acquire the real User row lock"
+            second = writers.submit(probe.request, "B", path, actor, refresh=token)
+            assert probe.user_gate_started.wait(5)
+            blocked = probe.observe_blocked_user_gate()
+            assert not recovery.done() and not second.done()
+        finally:
+            probe.release.set()
+        recovered, other = recovery.result(10), second.result(10)
+    rows = probe.snapshot(actor)
+    active = [row["token_jti"] for row in rows if not row["revoked_at"]]
+    assert recovered.status_code == 200 and len(rows) == 3
+    replacement = verify_token(recovered.json()["refresh_token"], expected_type=TOKEN_TYPE_REFRESH)
+    child = probe.request("C", "/api/auth/refresh", actor, refresh=recovered.json()["refresh_token"])
+    _record(record_property, {"case": f"recovery-versus-{rival}", "wait": blocked, "rows": rows,
+        "recovery_status": recovered.status_code, "rival_status": other.status_code, "child_status": child.status_code})
+    if rival == "same-token":
+        assert other.status_code == 409 and "refresh_token" not in other.json()
+        assert active == [replacement["jti"]] and child.status_code == 200
+    else:
+        assert other.status_code == (200 if rival == "logout" else 401)
+        assert active == [] and child.status_code == 401

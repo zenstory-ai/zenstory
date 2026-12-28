@@ -61,6 +61,9 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 _REFRESH_TOKEN_CLEANUP_LAST_RUN_AT: datetime | None = None
 _REFRESH_ROTATION_CONFLICT_SECONDS = 10
+# Covers a writer who lost the response one day and returns at a somewhat later hour the next.
+_REFRESH_LOST_RESPONSE_RECOVERY_WINDOW = timedelta(hours=36)
+_REFRESH_LOST_RESPONSE_REASON = "lost_response"
 
 
 # Request/Response schemas
@@ -333,6 +336,22 @@ def _revoke_refresh_family(session: Session, *, family_id: str, reason: str) -> 
         record.updated_at = now
         session.add(record)
     return len(records)
+
+
+def _lock_direct_successor(session: Session, record: RefreshTokenRecord) -> RefreshTokenRecord | None:
+    """Lock the record a rotated token was replaced by (caller already holds the User row)."""
+    if record.revoke_reason != "rotated" or not record.replaced_by_jti:
+        return None
+    return session.exec(
+        select(RefreshTokenRecord)
+        .where(
+            RefreshTokenRecord.token_jti == record.replaced_by_jti,
+            RefreshTokenRecord.user_id == record.user_id,
+            RefreshTokenRecord.family_id == record.family_id,
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).first()
 
 
 # Endpoints
@@ -754,6 +773,9 @@ def refresh_token(
 
     now = utcnow()
     refresh_record: RefreshTokenRecord | None = None
+    # The record that the new pair replaces: the presented one, or its unused successor.
+    retired_record: RefreshTokenRecord | None = None
+    recovered_after: timedelta | None = None
 
     if token_jti:
         refresh_record = session.exec(
@@ -799,12 +821,22 @@ def refresh_token(
                 status_code=status.HTTP_401_UNAUTHORIZED,
             )
 
+        retired_record = refresh_record
         if refresh_record.revoked_at is not None:
-            elapsed = (now - normalize_datetime_to_utc(refresh_record.revoked_at)).total_seconds()
+            successor = _lock_direct_successor(session, refresh_record)
+            # When this token last yielded a pair: its rotation, or its single recovery.
+            last_exchanged_at = refresh_record.revoked_at
+            if (
+                successor is not None
+                and successor.revoked_at is not None
+                and successor.revoke_reason == _REFRESH_LOST_RESPONSE_REASON
+            ):
+                last_exchanged_at = successor.revoked_at
+            elapsed = now - normalize_datetime_to_utc(last_exchanged_at)
             if (
                 refresh_record.revoke_reason == "rotated"
                 and refresh_record.replaced_by_jti
-                and 0 <= elapsed <= _REFRESH_ROTATION_CONFLICT_SECONDS
+                and timedelta(0) <= elapsed <= timedelta(seconds=_REFRESH_ROTATION_CONFLICT_SECONDS)
                 and session.exec(select(RefreshTokenRecord.id).where(
                     RefreshTokenRecord.user_id == user.id,
                     RefreshTokenRecord.family_id == refresh_record.family_id,
@@ -815,24 +847,40 @@ def refresh_token(
                 # The winner owns the only credentials. Do not mint a sibling,
                 # extend the original window, or revoke its active descendant.
                 raise APIException(error_code=ErrorCode.RESOURCE_CONFLICT, status_code=409)
-            revoked_count = _revoke_refresh_family(
-                session,
-                family_id=refresh_record.family_id,
-                reason="replay_detected",
-            )
-            session.commit()
-            log_with_context(
-                logger,
-                logging.WARNING,
-                "Refresh token replay detected; family revoked",
-                user_id=user.id,
-                family_id=refresh_record.family_id,
-                revoked_count=revoked_count,
-            )
-            raise APIException(
-                error_code=ErrorCode.AUTH_TOKEN_INVALID,
-                status_code=status.HTTP_401_UNAUTHORIZED,
-            )
+            if (
+                successor is not None
+                and successor.revoked_at is None
+                and successor.replaced_by_jti is None
+                and normalize_datetime_to_utc(successor.expires_at) > now
+                and timedelta(0) <= elapsed <= _REFRESH_LOST_RESPONSE_RECOVERY_WINDOW
+            ):
+                # No refresh ever presented the successor, so its response was most likely
+                # lost. Replace that successor once. Its revoke reason is not "rotated", so
+                # a client that did hold it still triggers family revocation below, and the
+                # presented token has no unused successor left for a second recovery.
+                retired_record = successor
+                recovered_after = elapsed
+            else:
+                revoke_reason = refresh_record.revoke_reason
+                revoked_count = _revoke_refresh_family(
+                    session,
+                    family_id=refresh_record.family_id,
+                    reason="replay_detected",
+                )
+                session.commit()
+                log_with_context(
+                    logger,
+                    logging.WARNING,
+                    "Refresh token replay detected; family revoked",
+                    user_id=user.id,
+                    family_id=refresh_record.family_id,
+                    revoke_reason=revoke_reason,
+                    revoked_count=revoked_count,
+                )
+                raise APIException(
+                    error_code=ErrorCode.AUTH_TOKEN_INVALID,
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                )
 
         family_id = refresh_record.family_id
 
@@ -844,12 +892,12 @@ def refresh_token(
         data={"sub": user.id, "jti": new_refresh_jti, "family_id": resolved_family_id}
     )
 
-    if refresh_record is not None:
-        refresh_record.revoked_at = now
-        refresh_record.revoke_reason = "rotated"
-        refresh_record.replaced_by_jti = new_refresh_jti
-        refresh_record.updated_at = now
-        session.add(refresh_record)
+    if retired_record is not None:
+        retired_record.revoked_at = now
+        retired_record.revoke_reason = "rotated" if recovered_after is None else _REFRESH_LOST_RESPONSE_REASON
+        retired_record.replaced_by_jti = new_refresh_jti
+        retired_record.updated_at = now
+        session.add(retired_record)
 
     _create_refresh_record(
         session,
@@ -858,6 +906,16 @@ def refresh_token(
         family_id=resolved_family_id,
     )
     session.commit()
+    if recovered_after is not None:
+        log_with_context(
+            logger,
+            logging.WARNING,
+            "Refresh token recovered after an unused rotation",
+            client_ip=get_client_ip(http_request),
+            user_id=user.id,
+            family_id=resolved_family_id,
+            seconds_since_rotation=int(recovered_after.total_seconds()),
+        )
     _run_refresh_token_housekeeping(session)
 
     return {
