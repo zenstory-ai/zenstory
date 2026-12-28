@@ -14,6 +14,7 @@
   "viewContentFailed": "Không thể tải phiên bản này. Vui lòng thử lại.",
   "rollbackHistoryNotSaved": "Nội dung đã được khôi phục, nhưng lần khôi phục này không được ghi vào lịch sử phiên bản.",
   "undoStaleWrite": "Tệp này đã thay đổi sau lần sửa đó nên không thể hoàn tác trực tiếp vì sẽ ghi đè nội dung mới hơn. Để quay lại, hãy mở tệp và khôi phục từ mục \"Phiên bản\" bên dưới trình soạn thảo.",
+  "undoVersionGone": "Phiên bản trước lần sửa này đã được thay bằng các phiên bản mới hơn nên không thể hoàn tác nữa. Nội dung của bạn không thay đổi. Hãy mở tệp và xem các phiên bản còn được giữ trong mục \"Phiên bản\" bên dưới trình soạn thảo.",
   "rollbackConfirm": "Khôi phục phiên bản {{version}}? Nội dung hiện tại sẽ được lưu thành một phiên bản trước khi thay thế.",
   "rollbackConfirmButton": "Khôi phục",
   "rollbackFailed": "Không thể khôi phục phiên bản này. Vui lòng thử lại.",

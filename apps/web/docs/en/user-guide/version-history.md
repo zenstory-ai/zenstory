@@ -20,7 +20,7 @@ To recover just a sentence or paragraph without rolling back later work, open **
 
 ## Undo one AI change
 
-Chat result cards for edits and whole-chapter replacements offer **Undo** to roll the file back to its snapshot from right before that AI write. If the file was edited again afterward or chat was cleared, every pre-write backup and AI version remains in **History** to view, compare, or restore.
+Chat result cards for edits and whole-chapter replacements offer **Undo** to roll the file back to its snapshot from right before that AI write. If the file was edited again afterward or chat was cleared, open **History** to view, compare, or restore the earlier draft and the AI versions. AI versions and automatic pre-write backups stay. If the text before the AI write was already a manual version, no separate backup is made, and a newer version can replace it once the file's manual versions are full, so export drafts you need to keep.
 
 ## Restore the whole file
 

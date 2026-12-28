@@ -98,6 +98,29 @@ async def test_version_endpoint_agent_api_and_restore_roll_the_same_way(client: 
     assert db_session.get(File, file_id).content == "直接建版本\n"
 
 
+@pytest.mark.parametrize(("method", "path"), [("GET", "versions/2"), ("POST", "versions/2/rollback")])
+async def test_agent_api_reports_a_version_dropped_while_it_is_read(
+    client: AsyncClient, db_session: Session, monkeypatch, method: str, path: str
+):
+    user, _, file_id = await _full_file(client, db_session, f"rolling_race_{method.lower()}")
+    _, key = create_test_api_key(db_session, user.id, scopes=["read", "write"])
+    original = FileVersionService.get_version_by_number
+
+    def found_then_dropped(self, session, *args, **kwargs):
+        version = original(self, session, *args, **kwargs)
+        assert self._evict_oldest_user_version(session, file_id)
+        session.commit()
+        return version
+
+    monkeypatch.setattr(FileVersionService, "get_version_by_number", found_then_dropped)
+    response = await client.request(method, f"/api/v1/agent/files/{file_id}/{path}", headers={"X-Agent-API-Key": key})
+
+    assert response.status_code == 404, response.text
+    assert response.json()["error_code"] == "ERR_VERSION_NOT_FOUND"
+    assert _history(db_session, file_id) == {1: "初稿\n", 3: "手动 1\n"}
+    assert db_session.get(File, file_id).content == "手动 1\n"
+
+
 @pytest.mark.parametrize("failing_step", ["_evict_oldest_user_version", "_create_diff_and_stats"])
 async def test_history_failure_never_blocks_the_save_or_loses_a_version(
     client: AsyncClient, db_session: Session, monkeypatch, failing_step: str

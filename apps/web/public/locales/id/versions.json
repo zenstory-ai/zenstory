@@ -14,6 +14,7 @@
   "viewContentFailed": "Gagal memuat versi ini. Silakan coba lagi.",
   "rollbackHistoryNotSaved": "Isi telah dipulihkan, namun pemulihan ini tidak tercatat ke riwayat versi.",
   "undoStaleWrite": "File ini berubah setelah editan tersebut, jadi tidak bisa langsung diurungkan tanpa menimpa teks terbaru. Untuk kembali, buka file lalu pulihkan versi dari \"Versi\" di bawah editor.",
+  "undoVersionGone": "Versi sebelum editan ini sudah digantikan oleh versi yang lebih baru, jadi editan ini tidak bisa diurungkan lagi. Teks Anda tidak berubah. Buka file lalu lihat versi yang masih tersimpan di \"Versi\" di bawah editor.",
   "rollbackConfirm": "Pulihkan versi {{version}}? Teks Anda saat ini akan disimpan sebagai versi terlebih dahulu, lalu diganti.",
   "rollbackConfirmButton": "Pulihkan",
   "rollbackFailed": "Gagal memulihkan versi ini. Silakan coba lagi.",

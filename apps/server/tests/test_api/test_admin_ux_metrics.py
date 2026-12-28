@@ -154,8 +154,9 @@ def _file_with_versions(
     title: str,
     file_type: str,
     versions: list[tuple[int, int, datetime]],
+    created_at: datetime | None = None,
 ) -> File:
-    first_at = versions[0][2]
+    first_at = created_at or versions[0][2]
     file = make_file(session, project.id, title=title, file_type=file_type, content="x", created_at=_naive(first_at), updated_at=_naive(versions[-1][2]))
     for version_number, word_count, at in versions:
         session.add(
@@ -1377,12 +1378,18 @@ def test_net_words_do_not_count_existing_text_when_the_baseline_version_made_roo
     # Baseline kept: 5,000 -> 5,300.
     _file_with_versions(db_session, project, "intact", "draft", [(1, 5000, before), (2, 5200, inside), (3, 5300, inside)])
     # Baseline gone, nothing older left: measured from the period's first remaining version.
-    _file_with_versions(db_session, project, "rolled", "draft", [(5, 5010, inside), (6, 5060, inside)])
+    _file_with_versions(db_session, project, "rolled", "draft", [(5, 5010, inside), (6, 5060, inside)], created_at=before)
     # Only a much older version is left before the gap: not a baseline either.
     _file_with_versions(db_session, project, "old base", "draft", [(1, 10, before), (7, 4000, inside), (8, 4025, inside)])
     # A file started inside the period still counts in full.
     _file_with_versions(db_session, project, "new", "draft", [(1, 100, inside), (2, 700, inside)])
 
-    expected = (4, 300 + 50 + 25 + 700)
+    # Also when its own first versions already made room: nothing existed before the period.
+    _file_with_versions(db_session, project, "new rolled", "draft", [(7, 1400, inside), (16, 3200, inside)], created_at=inside)
+
+    expected = (5, 300 + 50 + 25 + 700 + 3200)
     assert _query_output_metrics(db_session, period) == expected
     assert _query_output_metrics_pair(db_session, period, previous) == (expected, (0, 0))
+    # Each period of the pair decides by its own start.
+    following = UxPeriod(period.end, period.end + timedelta(days=7))
+    assert _query_output_metrics_pair(db_session, following, period) == ((0, 0), expected)

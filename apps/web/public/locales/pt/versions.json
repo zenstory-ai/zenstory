@@ -14,6 +14,7 @@
   "viewContentFailed": "Não foi possível carregar esta versão. Tente novamente.",
   "rollbackHistoryNotSaved": "O conteúdo foi restaurado, mas esta restauração não foi adicionada ao histórico de versões.",
   "undoStaleWrite": "Este arquivo foi alterado depois daquela edição, então não pode ser desfeito diretamente sem sobrescrever o texto mais recente. Para voltar atrás, abra o arquivo e restaure uma versão em \"Versões\" abaixo do editor.",
+  "undoVersionGone": "A versão anterior a esta edição foi substituída por outras mais recentes, então não é mais possível desfazê-la. Seu texto não mudou. Abra o arquivo e confira em \"Versões\", abaixo do editor, as que ainda estão guardadas.",
   "rollbackConfirm": "Restaurar a versão {{version}}? Seu texto atual será salvo primeiro como uma versão e depois substituído.",
   "rollbackConfirmButton": "Restaurar",
   "rollbackFailed": "Não foi possível restaurar esta versão. Tente novamente.",
