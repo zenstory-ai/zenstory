@@ -11,24 +11,32 @@ import { logger } from "../../lib/logger";
 import type { EditorDraftSnapshot } from "../../lib/editorDraftRecovery";
 import type { DiffReviewState, FileTreeNode } from "../../types";
 
-/** The save token of a copy the server already holds (see readStoredSubmission). */
-export interface StoredSubmission {
-  revision: number | undefined;
-  updated_at: string;
-  id?: undefined;
-  project_id?: undefined;
-  version_quota_exceeded?: undefined;
+/** Texts this page sent without getting an answer: the server may hold either of them. */
+export interface UnansweredSaves {
+  fileId: string;
+  /** The first unanswered text: later ones carry an outdated token once it was stored. */
+  first: string;
+  latest: string;
 }
 
-/** The stored copy's token when a save was refused as stale although the server holds the same text. */
-export function readStoredSubmission(saveError: unknown, content: string): StoredSubmission | null {
+/** True when the request may have reached the server although no usable answer came back. */
+export function isUnansweredSave(saveError: unknown): boolean {
+  return !(saveError instanceof ApiError) || saveError.status >= 500;
+}
+
+/** The server's token when a save was refused as stale but the stored text is one this page sent. */
+export function readOwnStoredCopy(
+  saveError: unknown,
+  sentTexts: readonly string[],
+): { revision: number | undefined; updatedAt: string } | null {
   if (!(saveError instanceof ApiError) || saveError.status !== 409) return null;
   const details = saveError.details;
-  if (details?.reason !== "stale_write" || details.current_content !== content) return null;
+  if (details?.reason !== "stale_write" || typeof details.current_content !== "string") return null;
+  if (!sentTexts.includes(details.current_content)) return null;
   if (typeof details.current_updated_at !== "string") return null;
   return {
     revision: typeof details.current_revision === "number" ? details.current_revision : undefined,
-    updated_at: details.current_updated_at,
+    updatedAt: details.current_updated_at,
   };
 }
 

@@ -67,14 +67,15 @@ import type { DiffReviewState, File, TreeNodeType } from "../../types";
 import {
   SERVER_SYNC_RETRY_DELAYS_MS,
   isSameReview,
-  readStoredSubmission,
+  isUnansweredSave,
+  readOwnStoredCopy,
   type ConflictReview,
   type ConflictReviewOutcome,
   type DraftRecoveryState,
   type RemovedDraftEntry,
   type ServerBaselineState,
   type ServerSyncIssueState,
-  type StoredSubmission,
+  type UnansweredSaves,
 } from "./editorFileHelpers";
 import { buildReviewLeaveDraft } from "./useEditorConflictReview";
 
@@ -134,6 +135,7 @@ export function useEditorFileSync({
   const [editContent, setEditContent] = useState("");
   const editTitleRef = useRef(editTitle);
   const longTitleWarnedRef = useRef<string | null>(null);
+  const unansweredSavesRef = useRef<UnansweredSaves | null>(null);
   const editContentRef = useRef(editContent);
   editTitleRef.current = editTitle;
   editContentRef.current = editContent;
@@ -976,28 +978,55 @@ export function useEditorFileSync({
         reason: "stale_write",
       });
     };
-    const putSubmission = (baseRevision: number | undefined, baseUpdatedAt: string | undefined) =>
-      fileApi.update(targetFileId, {
-        ...(titleChanged || !isFileTitleTooLong(submission.title) ? { title: submission.title } : {}),
-        content: submission.content,
-        ...(typeof baseRevision === "number" ? { base_revision: baseRevision } : {}),
-        base_updated_at: baseUpdatedAt,
-        ...submission.versionIntent,
-      });
+    const putSubmission = async (
+      baseRevision: number | undefined,
+      baseUpdatedAt: string | undefined,
+    ) => {
+      try {
+        const saved = await fileApi.update(targetFileId, {
+          ...(titleChanged || !isFileTitleTooLong(submission.title) ? { title: submission.title } : {}),
+          content: submission.content,
+          ...(typeof baseRevision === "number" ? { base_revision: baseRevision } : {}),
+          base_updated_at: baseUpdatedAt,
+          ...submission.versionIntent,
+        });
+        if (unansweredSavesRef.current?.fileId === targetFileId) unansweredSavesRef.current = null;
+        return saved;
+      } catch (saveError) {
+        if (isUnansweredSave(saveError)) {
+          const earlier = unansweredSavesRef.current;
+          unansweredSavesRef.current = {
+            fileId: targetFileId,
+            first: earlier?.fileId === targetFileId ? earlier.first : submission.content,
+            latest: submission.content,
+          };
+        }
+        throw saveError;
+      }
+    };
 
-    let updated: File | StoredSubmission;
+    let updated: File;
     try {
       try {
         updated = await putSubmission(submission.baseRevision, submission.baseUpdatedAt);
       } catch (saveError) {
-        // The server already holds exactly this text, usually because an earlier save was
-        // committed but its response never arrived. There is nothing to compare: finish as a
-        // normal save on the newer token, or every retry would be refused with the old one.
-        const stored = readStoredSubmission(saveError, submission.content);
-        if (!stored) throw saveError;
+        // The stored text is the author's own, usually because an earlier save was committed but
+        // its response never arrived. There is nothing to compare: send this save once more on the
+        // newer token, or every retry would be refused with the old one.
+        const unanswered = unansweredSavesRef.current;
+        const ownCopy = readOwnStoredCopy(
+          saveError,
+          unanswered?.fileId === targetFileId
+            ? [submission.content, unanswered.first, unanswered.latest]
+            : [submission.content],
+        );
+        if (!ownCopy) {
+          // Refused over someone else's text: what this page sent earlier is no longer stored.
+          if (saveError instanceof ApiError && saveError.status === 409) unansweredSavesRef.current = null;
+          throw saveError;
+        }
         emitConflict409Telemetry();
-        // The refusal does not say which title is stored, so an edited title is sent once more.
-        updated = titleChanged ? await putSubmission(stored.revision, stored.updated_at) : stored;
+        updated = await putSubmission(ownCopy.revision, ownCopy.updatedAt);
       }
     } catch (saveError) {
       if (currentProjectId) {

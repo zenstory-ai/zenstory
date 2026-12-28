@@ -469,7 +469,7 @@ describe('a stale save whose text the server already holds', () => {
     expect(screen.queryByText('editor:unsaved')).toBeNull();
     expect(errors()).toEqual([]);
     type(`${FULL}More.`); await advance(3000); await settle();
-    expect(server.log).toEqual(['200 lost', '409 base=8', '200 base=9']);
+    expect(server.log).toEqual(['200 lost', '409 base=8', '200 base=9', '200 base=10']);
     expect(server.stored.content).toBe(`${FULL}More.`);
   });
 
@@ -494,6 +494,37 @@ describe('a stale save whose text the server already holds', () => {
     expect(mocks.context.selectedItem?.id).toBe(fileB.id);
     expect(textarea()).toHaveValue(fileB.content);
     expect(errors()).toEqual([]);
+  });
+
+  it('saves text typed after the lost save without comparing it with the author\'s own earlier text', async () => {
+    const server = revisionedServer(); const view = mount(false);
+    await loseSave(server, () => type(FULL));
+    mocks.update.mockRejectedValueOnce(new TypeError('Load failed'));
+    type(`${FULL}Offline.`); await advance(3000); await settle();
+    type(`${FULL}Offline. Back online.`);
+    mocks.context.selectedItem = selected(fileB); view.redraw(); await settle(); view.redraw(); await settle();
+    expect(server.stored.content).toBe(`${FULL}Offline. Back online.`);
+    expect(mocks.enter).not.toHaveBeenCalled();
+    expect(errors()).toEqual([]);
+    expect(mocks.context.selectedItem?.id).toBe(fileB.id);
+  });
+
+  it('still compares when someone else changed the text after the lost save', async () => {
+    const server = revisionedServer(); mount(false);
+    await loseSave(server, () => type(FULL));
+    Object.assign(server.stored, { content: 'Written elsewhere', revision: 10, updated_at: 'u10' });
+    put(); await settle(); await act(async () => { await vi.dynamicImportSettled(); }); await settle();
+    expect(server.stored.content).toBe('Written elsewhere');
+    expect(errors()).toContain('editor:saveStaleWriteConflict');
+  });
+
+  it('stores the title on screen when a rename in the lost save was undone', async () => {
+    const server = revisionedServer(); mount(false);
+    const rename = (from: string, to: string) => fireEvent.change(screen.getByDisplayValue(from), { target: { value: to } });
+    await loseSave(server, () => { type(FULL); rename(fileA.title, 'New title'); });
+    rename('New title', fileA.title); put(); await settle();
+    expect(server.stored.title).toBe(fileA.title);
+    expect(screen.queryByText('editor:unsaved')).toBeNull();
   });
 
   for (const titleStored of [true, false]) {
