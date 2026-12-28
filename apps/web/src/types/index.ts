@@ -277,6 +277,8 @@ export interface IterationExhaustedFiles {
   /** Chapters whose whole-chapter rewrite was not saved (their original text is unchanged). */
   unsavedFiles?: string[];
   savedFiles?: boolean;
+  /** Time-limit stop only: a finished reply reached the author after the last action. Not proof the work is done. */
+  closingReply?: boolean;
 }
 
 export interface SSEIterationExhaustedData {
@@ -291,6 +293,7 @@ export interface SSEIterationExhaustedData {
   rolled_back_files?: { id?: string; title?: string }[];
   unsaved_files?: { id?: string; title?: string }[];
   saved_files?: boolean;
+  closing_reply?: boolean;
 }
 
 export interface SSEWorkflowStoppedData {

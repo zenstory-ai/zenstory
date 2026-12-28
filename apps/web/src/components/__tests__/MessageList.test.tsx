@@ -566,6 +566,15 @@ describe('MessageList', () => {
     expect(screen.getByText('workflow.timeLimitSummary')).toBeInTheDocument()
   })
 
+  it.each([[true, 'workflow.timeLimitReplied'], [false, 'workflow.timeLimitNoReply'], [undefined, 'workflow.timeLimitSummary']])(
+    'restores what a saved time-limit card knew about the closing reply (%s)', (closingReply, summary) => {
+      const messages = mapBackendHistoryMessages([{ id: 'row', role: 'assistant', content: '写好了。', created_at: new Date().toISOString(),
+        metadata: JSON.stringify({ status_cards: [{ type: 'iteration_exhausted', layer: 'tool_call', limit: 'wall_clock', savedFiles: true, closingReply }] }) }] as never, ((key: string) => key) as never)
+      render(<MessageList messages={messages} />)
+      expect(screen.getByText(summary)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'workflow.actionContinue' })).toBeInTheDocument()
+    })
+
   it('shows the request-level time pause (graph wrap-up or hard timeout) with 继续完成, live and after reload, next to the saved-files receipt', () => {
     const onAction = vi.fn()
     const outcome = {

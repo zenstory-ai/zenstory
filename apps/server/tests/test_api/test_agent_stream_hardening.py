@@ -2225,6 +2225,10 @@ async def test_deadline_round_records_an_interrupted_outcome_after_capture_settl
         assert card["layer"] == "collaboration"
         assert card["iterations_used"] == 2
         assert card.get("last_agent") is None
+        # 这一轮是在工作中被硬时限打断的：没有写完的收尾回复，实时与刷新后一致。
+        assert card["closing_reply"] is False
+        assert metadata["status_cards"][-1]["closingReply"] is False
+        assert metadata["display_events"][-1]["data"]["closing_reply"] is False
         done = _frame_data(text, "done")
         assert done["delivery_incomplete"] is True
         # done 在收尾之前发出：流式正文的保存回执还没到，不在这里声称已保存，也不说成未保存。

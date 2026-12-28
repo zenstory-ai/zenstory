@@ -159,6 +159,7 @@ export const parseMessageStatusCardsFromMetadata = (
         const lastAgent = (card as { lastAgent?: unknown }).lastAgent;
         const limit = (card as { limit?: unknown }).limit;
         const savedFiles = (card as { savedFiles?: unknown }).savedFiles;
+        const closingReply = (card as { closingReply?: unknown }).closingReply;
         const unfinished = parseIterationExhaustedFiles(
           (card as { unfinishedFiles?: unknown }).unfinishedFiles,
           (card as { rolledBackFiles?: unknown }).rolledBackFiles,
@@ -177,6 +178,7 @@ export const parseMessageStatusCardsFromMetadata = (
               : undefined,
           ...unfinished,
           ...(typeof savedFiles === "boolean" ? { savedFiles } : {}),
+          ...(typeof closingReply === "boolean" ? { closingReply } : {}),
           iterationsUsed: typeof iterationsUsed === "number" ? iterationsUsed : undefined,
           maxIterations: typeof maxIterations === "number" ? maxIterations : undefined,
           reason: typeof reason === "string" ? reason : undefined,

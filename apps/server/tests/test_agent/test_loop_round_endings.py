@@ -136,6 +136,7 @@ async def test_wrap_up_does_not_say_reply_continue_once_today_is_used_up(message
     texts = "".join(str(e.data.get("text") or "") for e in events if e.type == StreamEventType.TEXT)
     assert texts.endswith(expected)
     [card] = [e.data for e in events if e.type == StreamEventType.ITERATION_EXHAUSTED]
+    assert card["closing_reply"] is False
     assert card["reason"] == (run_support.WRAP_UP_CARD_REASON_EN if english else run_support.WRAP_UP_CARD_REASON)
 
 
@@ -814,6 +815,8 @@ async def test_chapter_write_run_soft_landing_keeps_pause_card_when_not_clean_co
         else:
             req_ctx.mark_chapter_body_saved("ch10", "第十章", "draft")
             yield _BODY
+            yield _DONE
+        run_policy.last_reply_finished = case != "wall_clock_interrupted"
         run_policy.deferred_wall_clock_exhausted = {
             "layer": "tool_call",
             "limit": "wall_clock",
@@ -838,6 +841,8 @@ async def test_chapter_write_run_soft_landing_keeps_pause_card_when_not_clean_co
 
     [card] = [e.data for e in events if e.type == StreamEventType.ITERATION_EXHAUSTED]
     assert card["limit"] == "wall_clock"
+    # 停在 </file> 上、被截停、作者又插了话：都不算给作者写完了收尾回复。
+    assert card["closing_reply"] is (case == "summary_after_file")
     if case == "outline_only":
         texts = "".join(str(e.data.get("text") or "") for e in events if e.type == StreamEventType.TEXT)
         assert run_support.WRAP_UP_TEXT in texts
@@ -883,5 +888,114 @@ async def test_self_check_run_soft_landing_without_reply_after_file_block_emits_
     assert "回复「继续」" not in texts
 
 
+_LANDED_REPLY = "第一章改好了，第二章还没写。"
 
 
+@pytest.mark.parametrize(
+    ("case", "expected"),
+    [
+        ("reply", True),
+        # 收尾提醒之后又试了两次工具、第三次才写回复：回复照样完整送达。
+        ("reply_after_blocked_tools", True),
+        ("prose_before_blocked_tools", False),
+        ("reasoning_cut", False),
+        ("output_capped", False),
+        ("prose_then_unexecuted_call", False),
+        # 工具之后只有泄漏的协议残片：StreamAdapter 全部剥掉，作者什么也没看到。
+        ("stripped_protocol", False),
+    ],
+)
+async def test_time_limit_card_says_whether_a_closing_reply_reached_the_author(case: str, expected: bool):
+    """真实 runner + engine + StreamAdapter：卡上的 closing_reply 与最后一次工具之后实际发给作者的文字一致。"""
+    from unittest.mock import AsyncMock
+
+    from agent.core.events import iteration_exhausted_status_card
+    from agent.loop.engine import run_loop_agent_streaming
+    from agent.runtime.types import ReasoningDelta, ResponseDone, TextDelta
+    from agent.stream_adapter import StreamAdapter, StreamAdapterConfig
+
+    meter = AgentRunMeter(wrap_up_after_s=600)
+
+    def message(text: str, **done):
+        item = {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": text}]}
+        return [TextDelta(delta=text), ResponseDone(output_items=[item], **done)]
+
+    def tool(call_id: str, text: str = ""):
+        call = {"type": "function_call", "call_id": call_id, "name": "search_files", "arguments": "{}"}
+        return [*([TextDelta(delta=text)] if text else []), ResponseDone(output_items=[call])]
+
+    replies = {
+        "reply": [message(_LANDED_REPLY)],
+        "reply_after_blocked_tools": [tool("b1"), tool("b2"), message(_LANDED_REPLY)],
+        "prose_before_blocked_tools": [tool(f"b{i}", "我再看一眼。") for i in range(3)],
+        "reasoning_cut": [[ReasoningDelta("还在想。"), *message("来不及了")]],
+        "output_capped": [message(_LANDED_REPLY, output_capped=True, stop_basis="max_output_tokens")],
+        "prose_then_unexecuted_call": [message("接着建第七章。\n" + _TEXTUAL_CALL)],
+        "stripped_protocol": [message("</invoke></tool_call>")],
+    }[case]
+    turns = iter([tool("c1"), *replies])
+
+    class _Client:
+        served_model = "mock-model"
+
+        async def stream_turn(self, _turn_input):
+            for event in next(turns):
+                yield event
+
+    async def fake_search(_args):
+        meter.wrap_up_after_s = 0
+        if case == "reasoning_cut":
+            meter.reasoning_cut_after_s = 0
+        return '{"status":"success","data":[]}'
+
+    state = _state(user_message="改第一章，再写第二章", run_meter=meter)
+    adapter = StreamAdapter(StreamAdapterConfig(request_context=state["request_context"], run_meter=meter))
+    with (
+        patch("agent.runtime.runner.FailoverStreamClient", return_value=_Client()),
+        patch("agent.runtime.runner._preferred_model_name", AsyncMock(return_value="mock-model")),
+        patch("agent.runtime.usage_metering.schedule_llm_usage_record"),
+        patch.dict("agent.runtime.tool_executor.TOOL_FUNCTIONS", {"search_files": fake_search}),
+    ):
+        sent = [sse async for sse in adapter.process_workflow_events(run_loop_agent_streaming(state))]
+
+    kinds = [sse.type.value for sse in sent]
+    card = next(sse.data for sse in sent if sse.type.value == "iteration_exhausted" and sse.data.get("limit"))
+    assert card["limit"] == "wall_clock"
+    assert card["closing_reply"] is expected
+    assert iteration_exhausted_status_card(card)["closingReply"] is expected
+    assert adapter.get_last_message_metadata()["stop_reason"] == "run_deadline_exceeded"
+    last_tool = max(i for i, kind in enumerate(kinds) if kind == "tool_result")
+    after = "".join(sse.data["text"] for sse in sent[last_tool:] if sse.type.value == "content")
+    if expected:
+        assert after == _LANDED_REPLY
+    elif case not in {"output_capped", "prose_then_unexecuted_call"}:
+        assert after.strip() == ""
+
+
+async def test_loop_top_time_limit_card_keeps_a_reply_already_delivered():
+    """回复写完之后才因为要续跑而撞上收尾时间：上一次 run 的回复作者已经看到，不能说没来得及写。"""
+    from agent.loop.engine import run_loop_agent_streaming
+    from agent.stream_adapter import StreamAdapter, StreamAdapterConfig
+
+    async def runner(*, state, agent_type, system_prompt, get_steering_messages=None, run_policy=None, **_kwargs):
+        # 本次 run 里有一段按截断补全保存的正文：需要续跑核对，不能按正常完成收尾。
+        state["request_context"].mark_chapter_body_saved("ch1", "第1章", "draft")
+        state["request_context"].mark_cut_body_saved("ch1", "第1章")
+        yield StreamEvent(type=StreamEventType.MESSAGE_START, data={"agent_type": agent_type})
+        for event in _create_events():
+            yield event
+        yield _DONE
+        run_policy.last_reply_finished = True
+        state["run_items"] = [{"role": "user", "content": "x"}]
+        yield StreamEvent(type=StreamEventType.MESSAGE_END, data={"stop_reason": "end_turn"})
+
+    state = _state(user_message="写第1章", run_meter=AgentRunMeter(wrap_up_after_s=0))
+    adapter = StreamAdapter(StreamAdapterConfig(request_context=state["request_context"]))
+    with (
+        patch("agent.loop.engine.run_native_streaming_agent", runner),
+        patch("agent.loop.run_support._ai_messages_left_today", return_value=True),
+    ):
+        sent = [sse async for sse in adapter.process_workflow_events(run_loop_agent_streaming(state))]
+
+    [card] = [sse.data for sse in sent if sse.type.value == "iteration_exhausted"]
+    assert (card["layer"], card["limit"], card["closing_reply"]) == ("collaboration", "wall_clock", True)

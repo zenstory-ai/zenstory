@@ -48,6 +48,7 @@ export type MessageStatusCard =
       rolledBackFiles?: string[];
       unsavedFiles?: string[];
       savedFiles?: boolean;
+      closingReply?: boolean;
     };
 
 export interface Message {

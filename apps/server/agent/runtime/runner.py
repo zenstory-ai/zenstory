@@ -1504,6 +1504,8 @@ async def run_native_streaming_agent(
         defer_wall_clock = (
             time_landed and run_policy is not None and run_policy.defer_wall_clock_soft_landing
         )
+        if run_policy is not None:
+            run_policy.last_reply_finished = natural_no_tool_exit
         if turns_exhausted:
             has_saved_files = _has_saved_project_files(read_guard, req_ctx)
             exhausted_log, limit_fields, exhausted_data = _build_exhausted_payload(

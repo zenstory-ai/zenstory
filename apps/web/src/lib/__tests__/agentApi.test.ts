@@ -979,6 +979,18 @@ describe('agentApi', () => {
         { unsavedFiles: ['Chapter 3'] })
     })
 
+    it('passes whether a closing reply was delivered to the exhaustion callback', async () => {
+      const onIterationExhausted = vi.fn()
+      const payload = { layer: 'tool_call', iterations_used: 9, max_iterations: 120, reason: 'internal', limit: 'wall_clock',
+        saved_files: true, closing_reply: false }
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true,
+        body: createMockStream([`event: iteration_exhausted\ndata: ${JSON.stringify(payload)}\n\n`]) }))
+      streamAgentRequest({ project_id: 'test-project', message: 'Write chapter 3' }, { onIterationExhausted })
+      await vi.waitFor(() => expect(onIterationExhausted).toHaveBeenCalledTimes(1))
+      expect(onIterationExhausted).toHaveBeenCalledWith('tool_call', 9, 120, 'internal', undefined, 'wall_clock',
+        { savedFiles: true, closingReply: false })
+    })
+
     it('calls onError on network failure', async () => {
       const onError = vi.fn()
       const mockFetch = vi.fn().mockRejectedValue(new Error('Network error'))

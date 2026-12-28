@@ -98,6 +98,14 @@ describe('persisted chat display sequence', () => {
     expect(items[0]).toMatchObject({ type: 'iteration_exhausted', layer: 'chapter_replacement_unsaved', unsavedFiles: ['第三章'] });
   });
 
+  it.each([[true, { closingReply: true }], [false, { closingReply: false }], [undefined, {}]])(
+    'keeps whether a closing reply was delivered after a reload (%s)', (closing_reply, expected) => {
+      const events = [{ type: 'iteration_exhausted', data: { layer: 'tool_call', limit: 'wall_clock', saved_files: true, closing_reply } }];
+      const [item] = parseChatDisplayEvents(JSON.stringify({ display_events: events }), [], timestamp, t)!;
+      expect('closingReply' in item).toBe('closingReply' in expected);
+      expect(item).toMatchObject({ savedFiles: true, ...expected });
+    });
+
   it('replays the time pause the server appends after the reply (graph wrap-up or hard timeout after writes)', () => {
     const events = [
       { type: 'content', content: '第3章写好了。' },

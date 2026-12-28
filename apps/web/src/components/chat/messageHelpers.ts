@@ -85,6 +85,18 @@ export const contextItemTitle = (item: AgentContextItem): string => {
 };
 
 /**
+ * The time-limit card says only what the server knows: what was saved, and whether a finished reply
+ * reached the author. Neither proves the work is done. Rows without `closingReply` keep the older text.
+ */
+function timeLimitSummaryKey(card: { savedFiles?: boolean; closingReply?: boolean }): string {
+  if (card.savedFiles === false) {
+    return card.closingReply ? 'timeLimitRepliedNoWrites' : 'timeLimitSummaryNoWrites';
+  }
+  if (card.closingReply === undefined) return 'timeLimitSummary';
+  return card.closingReply ? 'timeLimitReplied' : 'timeLimitNoReply';
+}
+
+/**
  * What an iteration_exhausted card says. A round that stopped with a file that never got its text
  * (empty_file_correction, or a tool-turn stop that names such files) names the files left
  * unfinished and the empty ones removed, instead of the 「任务比较大」 summary.
@@ -98,6 +110,7 @@ export function iterationExhaustedText(
     rolledBackFiles?: string[];
     unsavedFiles?: string[];
     savedFiles?: boolean;
+    closingReply?: boolean;
   },
   nextStepsBlocked: boolean,
 ): { title: string; lines: string[] } {
@@ -133,12 +146,7 @@ export function iterationExhaustedText(
     };
   }
   const summary = card.limit === 'wall_clock'
-    ? t(
-        card.savedFiles === false
-          ? `workflow.timeLimitSummaryNoWrites${paused}`
-          : `workflow.timeLimitSummary${paused}`,
-        { ns: 'chat' },
-      )
+    ? t(`workflow.${timeLimitSummaryKey(card)}${paused}`, { ns: 'chat' })
     : nextStepsBlocked
       ? t('workflow.stepLimitSummaryPaused', { ns: 'chat' })
       : card.layer === 'collaboration'

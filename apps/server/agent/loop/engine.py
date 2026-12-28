@@ -617,6 +617,25 @@ def _has_author_prose_outside_files(text: str) -> bool:
     return bool(_FILE_BLOCK_STRIP_RE.sub("", text).strip())
 
 
+def _closing_reply_delivered(
+    run_policy: RunExecutionPolicy, *, tail_text: str, output_capped: bool, has_steering: bool
+) -> bool:
+    """这次 run 最后一次动作之后，模型有没有给作者写完一段回复（只看有没有，不看内容，也不代表任务做完）。
+
+    ``tail_text`` 在每个工具事件处清零。停在 ``<file>`` 正文上、被截停或撞输出上限、后面跟着写成文字没执行的
+    工具调用、之后作者又插了话的都不算。文字有没有真的发出去由 StreamAdapter 再核对一次。
+    """
+    return (
+        run_policy.last_reply_finished
+        and not output_capped
+        and not has_steering
+        and not ends_on_file_block(tail_text)
+        and not ends_on_unclosed_file_block(tail_text)
+        and _has_author_prose_outside_files(tail_text)
+        and not unexecuted_tool_protocol(tail_text, frozenset(LOOP_TOOL_NAMES))
+    )
+
+
 def _saved_titles_before_empty_file_rollback(
     req_ctx: AgentRequestContext,
     read_guard: RepeatReadGuard,
@@ -735,6 +754,7 @@ async def run_loop_agent_streaming(
     pending_self_check_closed_file = False
     followup_ended_on_file = False
     followup_saved_titles: list[str] = []
+    closing_reply = False
     try:
         while runs < max_runs:
             if runs > 0 and run_meter.past_wrap_up:
@@ -779,6 +799,7 @@ async def run_loop_agent_streaming(
                         "reason": run_support.WRAP_UP_CARD_REASON_EN if english else run_support.WRAP_UP_CARD_REASON,
                         "limit": WALL_CLOCK_LIMIT,
                         "saved_files": has_saved_files,
+                        "closing_reply": closing_reply,
                     },
                 )
                 terminated = True
@@ -800,6 +821,7 @@ async def run_loop_agent_streaming(
             resumed_correction = False
 
             tail_text = ""
+            closing_reply = False
             run_started = False
             mid_run_steering = False
             errored = False
@@ -910,7 +932,7 @@ async def run_loop_agent_streaming(
                             data={"text": emitted_summary},
                         )
                     # 自查阶段被 reasoning_deadline_cut 截停但本轮实际按正常完成收尾：
-                    # 去掉 runner 追加的「时间用完了」系统记录，避免它留在 wire_prefix_cache 里与 end_turn 矛盾。
+                    # 去掉 runner 追加的「到时间后停下」系统记录，避免它留在 wire_prefix_cache 里与 end_turn 矛盾。
                     run_items = state.get("run_items")
                     if isinstance(run_items, list) and run_items and is_interrupted_round_note(run_items[-1]):
                         run_items.pop()
@@ -970,7 +992,15 @@ async def run_loop_agent_streaming(
                 tool_call_exhausted = True
                 deferred_exhausted = StreamEvent(
                     type=StreamEventType.ITERATION_EXHAUSTED,
-                    data=run_policy.deferred_wall_clock_exhausted,
+                    data={
+                        **run_policy.deferred_wall_clock_exhausted,
+                        "closing_reply": _closing_reply_delivered(
+                            run_policy,
+                            tail_text=tail_text,
+                            output_capped=output_capped,
+                            has_steering=has_steering_after_landing,
+                        ),
+                    },
                 )
 
             if deferred_exhausted is not None:
@@ -1186,6 +1216,12 @@ async def run_loop_agent_streaming(
                     yield unsaved_card
                 terminated = True
                 break
+            closing_reply = _closing_reply_delivered(
+                run_policy,
+                tail_text=tail_text,
+                output_capped=output_capped,
+                has_steering=bool(mid_run_steering or boundary_steering),
+            )
             log_with_context(
                 logger,
                 20,  # INFO

@@ -205,6 +205,10 @@ class StreamAdapter:
         self._saw_message_start = False
         self._run_in_self_check = False
         self._emitted_chat_in_current_run = False
+        # 这次 run 最后一次动作（工具、写进文件的正文）之后有没有真的发出过回复文字；run 结束时定下来，
+        # 引擎之后补的固定说明不算。时限暂停卡的 closing_reply 以它为准。
+        self._chat_since_last_action = False
+        self._closing_reply_sent = False
         self._mutated_in_current_run = False
         self._suppressed_prebody_in_run = False
         self._suppressed_prebody_fallback_emitted_in_run = False
@@ -516,6 +520,8 @@ class StreamAdapter:
                 self.config.request_context is not None and getattr(self.config.request_context, "in_self_check", False)
             )
             self._emitted_chat_in_current_run = False
+            self._chat_since_last_action = False
+            self._closing_reply_sent = False
             self._mutated_in_current_run = False
             self._suppressed_prebody_in_run = False
             self._suppressed_prebody_fallback_emitted_in_run = False
@@ -530,6 +536,7 @@ class StreamAdapter:
                 # 新的一条回复开始了：上一条回复里没被认领的正文按原顺序放出
                 for sse_event in self._release_held_reply():
                     yield sse_event
+                self._chat_since_last_action = False
             async for sse_event in self._handle_text_content(data.get("text", "")):
                 yield sse_event
 
@@ -547,6 +554,7 @@ class StreamAdapter:
                 yield thinking_content_event(thinking_text, is_complete=False)
 
         elif event_type == StreamEventType.TOOL_USE:
+            self._chat_since_last_action = False
             if data.get("status") == "complete":
                 tool_id = data.get("id", "")
                 tool_name = data.get("name", "")
@@ -561,6 +569,7 @@ class StreamAdapter:
             # Tool result from workflow nodes
             async for sse_event in self._handle_workflow_tool_result(data):
                 yield sse_event
+            self._chat_since_last_action = False
 
         elif event_type == StreamEventType.MESSAGE_END:
             # Message completed - capture metadata for downstream persistence
@@ -628,6 +637,7 @@ class StreamAdapter:
                     yield sse_event
             for sse_event in self._release_held_reply():
                 yield sse_event
+            self._closing_reply_sent = self._chat_since_last_action
             for sse_event in self._emit_suppressed_prebody_fallback():
                 yield sse_event
                 # NOTE: deliberately keep self._pending_file_write and the
@@ -680,6 +690,7 @@ class StreamAdapter:
                 and not self._run_leak_stripped
             ):
                 self.config.run_meter.record_leaked_tool_call()
+            closing_reply = data.get("closing_reply")
             yield iteration_exhausted_event(
                 layer=data.get("layer", ""),
                 iterations_used=data.get("iterations_used", 0),
@@ -690,6 +701,7 @@ class StreamAdapter:
                 rolled_back_files=_card_files(data.get("rolled_back_files")),
                 saved_files=data.get("saved_files") if isinstance(data.get("saved_files"), bool) else None,
                 unsaved_files=_card_files(data.get("unsaved_files")),
+                closing_reply=closing_reply and self._closing_reply_sent if isinstance(closing_reply, bool) else None,
             )
 
         elif event_type_value == StreamEventType.STEERING_RECEIVED.value:
@@ -1794,6 +1806,7 @@ class StreamAdapter:
             if text:
                 if text.strip():
                     self._emitted_chat_in_current_run = True
+                    self._chat_since_last_action = True
                 yield content_event(text)
             return
 
@@ -1867,6 +1880,7 @@ class StreamAdapter:
             return []
         if text.strip():
             self._emitted_chat_in_current_run = True
+            self._chat_since_last_action = True
         return [content_event(text)]
 
     async def _emit_stream_result(
@@ -1888,6 +1902,8 @@ class StreamAdapter:
 
         # Emit file content chunk
         if result.file_content and result.file_id:
+            if result.file_content.strip():
+                self._chat_since_last_action = False
             if result.file_content.strip() and self.config.run_meter is not None:
                 self.config.run_meter.mark_first_file_prose_chunk(result.file_id)
             yield file_content_event(result.file_id, result.file_content)

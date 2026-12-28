@@ -60,6 +60,20 @@ def test_replayed_stop_record_is_a_system_note_not_the_assistants_words(stop_rea
     assert _is_user_turn_item(note) is False
 
 
+@pytest.mark.parametrize(
+    ("notes", "source_of_truth", "verdict"),
+    [
+        (INTERRUPTED_ROUND_NOTES, "以上一轮的回复和文件实际内容为准", "没有做完"),
+        (INTERRUPTED_ROUND_NOTES_EN, "that round's reply and the actual file contents", "ended early"),
+    ],
+)
+def test_time_limit_note_does_not_say_the_round_was_unfinished(notes, source_of_truth, verdict):
+    """到时间停下的一轮可能已经做完：只说停下，不替作者判断；其他停止原因的说明不变。"""
+    assert source_of_truth in notes["run_deadline_exceeded"]
+    assert verdict not in notes["run_deadline_exceeded"]
+    assert all(verdict in text for reason, text in notes.items() if reason != "run_deadline_exceeded")
+
+
 def test_status_card_record_keeps_its_facts_and_names_its_source():
     card = {"type": "iteration_exhausted", "layer": "collaboration", "iterationsUsed": 12, "maxIterations": 12,
             "reason": "先停在这里。"}
@@ -102,7 +116,7 @@ def test_wire_prefix_may_end_on_the_closing_note_but_not_on_another_user_item():
 @pytest.mark.parametrize("after_tool", [False, True])
 @pytest.mark.parametrize("ended_on_file", [True, False])
 async def test_clean_landing_of_a_cut_self_check_drops_the_closing_note(ended_on_file, after_tool, language):
-    """自查被截停、这一轮仍按正常完成收尾：历史里不能留下「时间用完了」，整轮的线格式前缀仍可缓存。"""
+    """自查被截停、这一轮仍按正常完成收尾：历史里不能留下到时间停下的记录，整轮的线格式前缀仍可缓存。"""
     from agent.loop.engine import run_loop_agent_streaming
 
     req_ctx = AgentRequestContext(session=None, user_id="u", project_id="p", session_id="s")

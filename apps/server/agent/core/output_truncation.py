@@ -23,17 +23,21 @@ OUTPUT_TRUNCATED_HISTORY_EN = (
     f"{SYSTEM_NOTE_PREFIX_EN} [output_truncated] The previous step hit the output limit during thinking without "
     f"delivering body text or tool actions. {_RECORD_SUFFIX_EN}"
 )
-# 没做完就结束的一轮（落库的 stop_reason）：回放时补一条，模型知道「继续」要接着什么做。
+# 中途停下的一轮（落库的 stop_reason）：回放时补一条，模型知道「继续」要接着什么做。
 INTERRUPTED_ROUND_NOTES = {
     reason: f"{SYSTEM_NOTE_PREFIX} 上一轮没有做完：{cause}。{_RECORD_SUFFIX}"
     for reason, cause in {
         "user_stopped": "作者停止了生成",
         "client_disconnected": "连接中断了",
         "cancelled": "连接中断了",
-        "run_deadline_exceeded": "时间用完了",
         "max_turns_exceeded": "工具调用轮数到了上限",
         "model_call_budget_exhausted": "模型调用次数到了上限",
     }.items()
+} | {
+    # 到时间停下的一轮可能已经做完，也可能没有，服务端分不清：只说停在哪里、以什么为准。
+    "run_deadline_exceeded": (
+        f"{SYSTEM_NOTE_PREFIX} 上一轮到时间后停下。有没有剩下的，以上一轮的回复和文件实际内容为准。{_RECORD_SUFFIX}"
+    )
 }
 INTERRUPTED_ROUND_NOTES_EN = {
     reason: f"{SYSTEM_NOTE_PREFIX_EN} The previous round ended early: {cause}. {_RECORD_SUFFIX_EN}"
@@ -41,10 +45,14 @@ INTERRUPTED_ROUND_NOTES_EN = {
         "user_stopped": "the author stopped generation",
         "client_disconnected": "the connection dropped",
         "cancelled": "the connection dropped",
-        "run_deadline_exceeded": "the turn ran out of time",
         "max_turns_exceeded": "the tool-call turn limit was reached",
         "model_call_budget_exhausted": "the model-call limit was reached",
     }.items()
+} | {
+    "run_deadline_exceeded": (
+        f"{SYSTEM_NOTE_PREFIX_EN} The previous round stopped when its time was up. Whether anything is left is shown "
+        f"by that round's reply and the actual file contents. {_RECORD_SUFFIX_EN}"
+    )
 }
 # 写后自查在工具调用之后被截停、这一轮仍按正常完成收尾：实时历史用它收口，不说这一轮没做完。
 SELF_CHECK_STOPPED_NOTE = f"{SYSTEM_NOTE_PREFIX} 上一轮的写后自查提前结束，已经保存的正文照常有效。{_RECORD_SUFFIX}"

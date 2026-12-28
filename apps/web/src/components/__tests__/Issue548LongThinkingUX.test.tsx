@@ -133,6 +133,22 @@ describe("Issue #548: Long-thinking interruption UX & collapsed performance", ()
     expect(enChat.workflow.timeLimitSummaryNoWrites).toContain("no files were written");
   });
 
+  it.each([
+    [{ savedFiles: true, closingReply: true }, "timeLimitReplied"],
+    [{ savedFiles: true, closingReply: false }, "timeLimitNoReply"],
+    [{ savedFiles: false, closingReply: true }, "timeLimitRepliedNoWrites"],
+    [{ savedFiles: false, closingReply: false }, "timeLimitSummaryNoWrites"],
+    [{ savedFiles: true }, "timeLimitSummary"],
+  ] as const)("time-limit card %o says %s, with a paused variant", (facts, key) => {
+    const copy = zhChat.workflow as Record<string, string>;
+    const card = { type: "iteration_exhausted" as const, layer: "tool_call" as const, limit: "wall_clock", ...facts };
+    const { rerender } = render(<IterationExhaustedCard card={card} nextStepsBlocked={false} />);
+    expect(screen.getByText(copy[key])).toBeInTheDocument();
+    rerender(<IterationExhaustedCard card={card} nextStepsBlocked />);
+    expect(screen.getByText(copy[`${key}Paused`])).toBeInTheDocument();
+    expect(copy[`${key}Paused`]).not.toContain("继续完成");
+  });
+
   it("sanitizes only a bounded tail slice when collapsed on 200k-char streaming text and renders full text on expand", () => {
     const sanitizeSpy = vi.spyOn(thinkingDisplay, "sanitizeThinkingForDisplay");
     const longPrefix = `${"先整理人物关系与时间线，确保伏笔前后呼应。\n".repeat(10000)}`;

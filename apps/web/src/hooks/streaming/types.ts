@@ -193,6 +193,8 @@ export interface StreamRenderItem {
   unsavedFiles?: string[];
   /** Whether this round actually saved/modified project files (false when 0 writes happened) */
   savedFiles?: boolean;
+  /** Time-limit stop: whether a finished reply reached the author after the last action (absent on old rows) */
+  closingReply?: boolean;
   /** Number of iterations actually used */
   iterationsUsed?: number;
   /** Reason for stopping or completing the workflow */

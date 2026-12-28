@@ -774,10 +774,12 @@ export function streamAgentRequest(
             const parsed = parseIterationExhaustedFiles(data.unfinished_files, data.rolled_back_files, data.unsaved_files);
             const rolledBackFileIds = parseIterationExhaustedRolledBackIds(data.rolled_back_files);
             const savedMeta = typeof data.saved_files === "boolean" ? { savedFiles: data.saved_files } : {};
+            const replyMeta = typeof data.closing_reply === "boolean" ? { closingReply: data.closing_reply } : {};
             const meta = {
               ...parsed,
               ...(rolledBackFileIds.length > 0 ? { rolledBackFileIds } : {}),
               ...savedMeta,
+              ...replyMeta,
             };
             const files = data.layer === "empty_file_correction" || Object.keys(meta).length > 0
               ? meta

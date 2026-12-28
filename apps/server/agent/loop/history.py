@@ -1018,7 +1018,7 @@ def _legacy_row_items(row: Any) -> list[dict[str, Any]]:
     return [{"role": "assistant", "content": content}] if content else []
 
 
-# 这些 stop_reason 已有「这一轮没做完」的说明，同一原因的工具轮数卡（layer=tool_call）不再重复。
+# 这些 stop_reason 已有自己的停止说明，同一原因的工具轮数卡（layer=tool_call）不再重复。
 _NOTED_TOOL_CALL_STOPS = frozenset({"max_turns_exceeded", "run_deadline_exceeded", "model_call_budget_exhausted"})
 
 

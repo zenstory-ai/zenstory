@@ -417,6 +417,7 @@ def iteration_exhausted_event(
     rolled_back_files: list[dict[str, str]] | None = None,
     saved_files: bool | None = None,
     unsaved_files: list[dict[str, str]] | None = None,
+    closing_reply: bool | None = None,
 ) -> StreamEvent:
     """Create an iteration_exhausted event when iteration limit is reached."""
     data: dict[str, Any] = {
@@ -436,6 +437,9 @@ def iteration_exhausted_event(
         data["unsaved_files"] = _exhausted_file_items(unsaved_files)
     if isinstance(saved_files, bool):
         data["saved_files"] = saved_files
+    # 时限暂停卡：最后一次动作（工具、写文件、插话）之后，作者有没有收到一段写完的回复。只说送达，不说做完。
+    if isinstance(closing_reply, bool):
+        data["closing_reply"] = closing_reply
     return StreamEvent(type=EventType.ITERATION_EXHAUSTED, data=data)
 
 
@@ -463,6 +467,8 @@ def iteration_exhausted_status_card(data: dict[str, Any]) -> dict[str, Any]:
         card["lastAgent"] = data["last_agent"]
     if isinstance(data.get("saved_files"), bool):
         card["savedFiles"] = data["saved_files"]
+    if isinstance(data.get("closing_reply"), bool):
+        card["closingReply"] = data["closing_reply"]
     return card
 
 
