@@ -21,7 +21,7 @@ Status: implemented
 - **撤销冲突**：`handleConfirmUndo` 识别 `ApiError.errorCode === "ERR_RESOURCE_CONFLICT"` 且 `details.reason === "stale_write"`，toast `versions:undoStaleWrite`：文件在这次修改后又改过，不能直接撤销以免覆盖后来的内容，到编辑器下方「历史版本」里选版本恢复。服务端版本守卫不动；卡片不标「已撤销」，正文不刷新。
 - **去AI味**：中文可见标签改「· 用 1 条」，中英 tooltip 补「没有改动或失败不计」。英文标签维持「· 1 msg」（窄屏页脚布局的 e2e 已按此长度验收）。
 - **路由芯片**：`useChatStreaming.onRouterDecided` 追加决策时移除实时列表里的 `router_thinking`，与刷新后一致。
-- **无内容观测**：`AgentRunMeter.record_tool_failure` 只在工具真正执行、正常返回 `status=error`（含 `parallel_execute` 子任务失败，判定复用 `tool_failure_breaker._parse_error_payload`）或 `status=partial`（`continue_on_error` 下部分失败，error_type 记 `partial`）时计数；`timing_report()["tool_failures"]` 按工具名给 `count`、`rolled_back_batches`（`edits` 超过 1 项且没开 `continue_on_error` 的失败，整批回滚）与 `error_types`（只收 `[a-z0-9_]{1,48}` 的程序标识符，每个工具最多 8 种，其余归 `other`），随既有 `Agent stream billing evaluated` 行以 `run_tool_failures` 输出。守卫拒绝、参数解析失败不算执行；异常仍只计在 `tool.error_count`。
+- **无内容观测**：`AgentRunMeter.record_tool_failure` 只在工具真正执行、正常返回 `status=error`（含 `parallel_execute` 子任务失败，判定复用 `tool_failure_breaker._parse_error_payload`）或 `status=partial`（`continue_on_error` 下部分失败，error_type 记 `partial`）时计数；`timing_report()["tool_failures"]` 按工具名给 `count`、`rolled_back_batches`（`edits` 超过 1 项且没开 `continue_on_error` 的失败，整批回滚）与 `error_types`（只收 `[a-z0-9_]{1,48}` 的程序标识符，每个工具最多 8 种，其余归 `other`），随既有 `Agent stream billing evaluated` 行以 `run_tool_failures` 输出。守卫拒绝、参数解析失败不算执行；异常仍只计在 `tool.error_count`。（2026-12-28 起 `partial` 改记在 `unfinished`，不再计入失败，见[正常暂停与真正出错分开统计](2026-12-28-pauses-apart-from-failures.md)。）
 
 ## Alternatives considered
 

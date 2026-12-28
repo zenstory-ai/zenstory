@@ -215,7 +215,7 @@ def _record_business_failure(
                 rolled_back_batch=_is_rolled_back_edit_batch(tool_name, args),
             )
         elif status == "partial":
-            run_meter.record_tool_failure(tool_name, "partial", rolled_back_batch=False)
+            run_meter.record_unfinished_tool_call(tool_name, "partial")
     except Exception as exc:  # noqa: BLE001
         logger.warning(f"Tool failure count for the run summary failed: {type(exc).__name__}")
 
@@ -635,9 +635,7 @@ class ToolExecutor:
         elif wall_clock_wrapping and cancelled_id is None and run_meter is not None:
             # L3: Synchronous wall-clock wrap-up block.
             output = wall_clock_wrap_up_text(tool_name)
-            run_meter.record_tool_failure(
-                tool_name, WALL_CLOCK_WRAP_UP_ERROR_TYPE, rolled_back_batch=False
-            )
+            run_meter.record_unfinished_tool_call(tool_name, WALL_CLOCK_WRAP_UP_ERROR_TYPE)
         elif parsed_args is None and parse_error_text is not None:
             output = parse_error_text
         else:

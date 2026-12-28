@@ -831,7 +831,7 @@
       "cacheHit": "プロンプトキャッシュヒット率",
       "cacheDetail": "ヒット {{hit}} / 入力 {{total}}",
       "healthyRounds": "正常ラウンド完了率",
-      "healthyDetail": "正常 {{healthy}} / 全 {{total}} ラウンド",
+      "healthyDetail": "正常 {{healthy}} / 全 {{total}} ラウンド · 一時停止 {{paused}} · 異常 {{abnormal}}",
       "userStopped": "ストリーム中ユーザー停止率",
       "stopDetail": "停止 {{stopped}} · 切断 {{disconnected}}（{{disconnectedRate}}）",
       "editUndo": "AI編集の取り消し率",
@@ -847,6 +847,10 @@
       "title": "異常停止の内訳",
       "summary": "{{count}} ラウンド（{{rate}}）",
       "empty": "この期間に異常停止はありません"
+    },
+    "pauses": {
+      "title": "通常の一時停止の内訳",
+      "empty": "この期間に一時停止はありません"
     },
     "dislikePresets": {
       "title": "主な低評価理由",
@@ -873,12 +877,21 @@
       "unexecuted_tool_text": "未実行ツールテキスト",
       "unwritten_files": "未書き込みファイル",
       "cancelled": "キャンセル",
-      "unknown": "理由不明"
+      "unknown": "理由不明",
+      "iteration_exhausted": "1 ラウンドの連続実行回数上限",
+      "model_call_budget_exhausted": "モデル呼び出し回数の上限",
+      "empty_file_correction": "空ファイルの補完に失敗",
+      "incomplete": "未完了",
+      "error": "実行エラー",
+      "leaked_tool_call_early_stop": "ツールプロトコル漏れによる停止",
+      "output_truncated": "出力の途中切れ",
+      "no_progress": "読み取りの繰り返しで進展なし"
     },
     "methodology": {
       "scope": "一般顧客アカウントのみ対象（管理者および遡及補完行は除外）。集計期間は北京時間の暦日基準で、直前の同一期間と比較します。",
       "speed": "プロバイダーTTFTと ≥10秒TTFTスローテールは成功したストリーミング呼び出しが対象、≥10秒総時間スローテールは全成功呼び出しが対象です。プロンプトキャッシュヒット率はトークン加重です。",
       "quality": "正常ラウンドは end_turn で終了し、未実行ツールテキスト・未書き込みファイル・暴走停止フラグがないものです。ユーザー停止とクライアント切断は分離して集計します。",
+      "pauses": "通常の一時停止は、1 ラウンドの時間・連続実行回数・ステップ数・モデル呼び出し回数を使い切ったものです。書かれた内容は保存され、作者は続行できるため、異常停止には含めません。過去の期間も同じ基準で再計算します。",
       "undo": "AI編集の取り消し率および削除復元率はライブチャット上のツールカード状態から算出し、チャット高評価率はメッセージ作成日に帰属させます。",
       "value": "TTFVは新規登録から最初のAI執筆またはファイル保存までの中央値（分）、W1継続率は前7日間と直近7日間のアクティブ作家比較、執筆出力は期間前ベースラインに対する有効な下書き・脚本章数と純増文字数、端末比率はアクティベーションイベントの is_mobile から算出します。"
     }

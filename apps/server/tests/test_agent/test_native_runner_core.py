@@ -931,6 +931,15 @@ async def test_hook1_past_wrap_up_overlap_arms_wall_clock_landing_and_blocks_too
     assert tool_called is False
     tool_res = next(e for e in events if e.type == StreamEventType.TOOL_RESULT)
     assert json.loads(tool_res.data["result"]["content"][0]["text"])["error_type"] == WALL_CLOCK_WRAP_UP_ERROR_TYPE
+    # Refusing a call because the round is wrapping up is not a tool failure.
+    assert run_meter.timing_report()["tool_failures"] == {
+        "read_files": {
+            "count": 0,
+            "rolled_back_batches": 0,
+            "error_types": {},
+            "unfinished": {WALL_CLOCK_WRAP_UP_ERROR_TYPE: 1},
+        }
+    }
     assert all(inp.system_prompt == "STATIC_SYSTEM_PROMPT" for inp in model.received_inputs)
     assert any("系统提醒" in str(item.get("content", "")) for item in model.received_inputs[0].items)
     assert not any("系统提醒" in str(item.get("content", "")) for item in state["run_items"])

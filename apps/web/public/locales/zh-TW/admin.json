@@ -831,7 +831,7 @@
       "cacheHit": "Prompt 快取命中率",
       "cacheDetail": "命中 {{hit}} / 輸入 {{total}}",
       "healthyRounds": "健康輪次完成率",
-      "healthyDetail": "健康 {{healthy}} / 總輪次 {{total}}",
+      "healthyDetail": "健康 {{healthy}} / 總輪次 {{total}} · 暫停 {{paused}} · 異常 {{abnormal}}",
       "userStopped": "中途主動停止率",
       "stopDetail": "主動停止 {{stopped}} · 斷線 {{disconnected}} ({{disconnectedRate}})",
       "editUndo": "AI 修改復原率",
@@ -847,6 +847,10 @@
       "title": "異常終止分佈",
       "summary": "共 {{count}} 輪（{{rate}}）",
       "empty": "本期無異常終止輪次"
+    },
+    "pauses": {
+      "title": "正常暫停分佈",
+      "empty": "本期無暫停輪次"
     },
     "dislikePresets": {
       "title": "高頻倒讚原因",
@@ -873,12 +877,21 @@
       "unexecuted_tool_text": "未執行工具文本",
       "unwritten_files": "新增檔案未寫入",
       "cancelled": "已取消",
-      "unknown": "未紀錄原因"
+      "unknown": "未紀錄原因",
+      "iteration_exhausted": "達到單輪連續執行次數上限",
+      "model_call_budget_exhausted": "模型呼叫次數用完",
+      "empty_file_correction": "空檔案補寫失敗",
+      "incomplete": "未完成",
+      "error": "執行錯誤",
+      "leaked_tool_call_early_stop": "洩漏工具協議截停",
+      "output_truncated": "輸出被截斷",
+      "no_progress": "重複讀取無進展"
     },
     "methodology": {
       "scope": "僅統計非管理員客戶，排除歷史回填紀錄；時間區間依 UTC+8 日曆日劃分，並與上一等長時段（含同等當日進度）比較。",
       "speed": "供應商首字延遲（TTFT）與 ≥10s 慢尾率依成功串流呼叫計算，總耗時 ≥10s 慢尾依全部成功呼叫計算；Prompt 快取命中率依輸入 tokens 加權。",
       "quality": "健康輪次指 stop_reason 為 end_turn 且無未執行工具文本、未寫入空檔案或失控截停；主動停止（user_stopped）與用戶端斷線（client_disconnected）分開統計。",
+      "pauses": "正常暫停指單輪的時間、連續執行次數、步數或模型呼叫次數用完：已寫內容照常儲存，作者可以繼續，不計入異常終止。歷史資料按同一口徑重新計算。",
       "undo": "修改復原率與刪除還原率來自助手訊息工具卡的實際回寫狀態，對話好評率依訊息產生時間區間統計。",
       "value": "TTFV 為本期新註冊使用者到首次 AI 寫稿或首次儲存檔案的中位分鐘數；次週寫作留存比較前 7 天與近 7 天活躍寫作者；成稿產出統計未刪除草稿與劇本相較期前版本的淨增字數；裝置佔比取自啟用事件中的 is_mobile 欄位。"
     }
