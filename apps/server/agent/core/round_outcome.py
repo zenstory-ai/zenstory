@@ -24,7 +24,11 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from agent.constants import coerce_bool
-from agent.core.events import UNEXECUTED_TOOL_TEXT_LAYER, iteration_exhausted_status_card
+from agent.core.events import (
+    CHAPTER_REPLACEMENT_UNSAVED_LAYER,
+    UNEXECUTED_TOOL_TEXT_LAYER,
+    iteration_exhausted_status_card,
+)
 from agent.core.stream_billing import _parse_sse as parse_sse_frame
 from agent.runtime.guards.events import parse_mcp_tool_payload
 from utils.logger import get_logger, log_with_context
@@ -261,7 +265,7 @@ class RoundWrittenFiles:
                 self._empty_file_incomplete = True
             elif layer == UNEXECUTED_TOOL_TEXT_LAYER:
                 self._unexecuted_tool_text = True
-            elif layer in {"tool_call", "collaboration"}:
+            elif layer in {"tool_call", "collaboration", CHAPTER_REPLACEMENT_UNSAVED_LAYER}:
                 self._pending_run_exhaustion = True
             # 空文件补不成时已撤销的空文件：它们不再存在，不列为「未确认保存」。
             for item in payload.get("rolled_back_files") or []:

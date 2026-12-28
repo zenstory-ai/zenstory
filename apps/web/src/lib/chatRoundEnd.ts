@@ -85,18 +85,21 @@ export function parseWrittenFiles(raw: unknown, { withIds = false }: { withIds?:
 
 /**
  * The files named on an iteration_exhausted card that stopped with a file still waiting for its text
- * (empty_file_correction, or a tool-turn stop that settled such files): [{id, title}] as the server
- * sends them, live as `unfinished_files` / `rolled_back_files`, saved as `unfinishedFiles` /
- * `rolledBackFiles`. Only titles are kept; absent lists stay absent.
+ * (empty_file_correction, a tool-turn stop that settled such files, or a whole-chapter rewrite that was
+ * not saved): [{id, title}] as the server sends them, live as `unfinished_files` / `rolled_back_files` /
+ * `unsaved_files`, saved as `unfinishedFiles` / `rolledBackFiles` / `unsavedFiles`. Only titles are kept;
+ * absent lists stay absent.
  */
-export function parseIterationExhaustedFiles(unfinished: unknown, rolledBack: unknown): {
+export function parseIterationExhaustedFiles(unfinished: unknown, rolledBack: unknown, unsaved: unknown): {
   unfinishedFiles?: string[];
   rolledBackFiles?: string[];
+  unsavedFiles?: string[];
 } {
   const titles = (raw: unknown) => parseWrittenFiles(raw).map((file) => file.title);
   return {
     ...(Array.isArray(unfinished) ? { unfinishedFiles: titles(unfinished) } : {}),
     ...(Array.isArray(rolledBack) ? { rolledBackFiles: titles(rolledBack) } : {}),
+    ...(Array.isArray(unsaved) ? { unsavedFiles: titles(unsaved) } : {}),
   };
 }
 
@@ -111,8 +114,9 @@ export function parseIterationExhaustedRolledBackIds(rolledBack: unknown): strin
 }
 
 /**
- * Whether an iteration_exhausted card says the round stopped unfinished because a created file never
- * got its text: the empty_file_correction layer, or any card that names such files.
+ * Whether an iteration_exhausted card says the round stopped unfinished because a file never got its
+ * text: a created file (empty_file_correction, or any card that names such files) or a whole-chapter
+ * rewrite that was not saved (chapter_replacement_unsaved).
  */
 export function exhaustionLeftFilesUnfinished(card: {
   layer?: string;
@@ -120,6 +124,7 @@ export function exhaustionLeftFilesUnfinished(card: {
   rolledBackFiles?: string[];
 }): boolean {
   return card.layer === "empty_file_correction"
+    || card.layer === "chapter_replacement_unsaved"
     || Boolean(card.unfinishedFiles?.length || card.rolledBackFiles?.length);
 }
 

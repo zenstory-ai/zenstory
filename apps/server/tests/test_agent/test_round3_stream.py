@@ -148,6 +148,25 @@ async def test_truncated_overwrite_notice_is_localized_without_protocol_details(
 
 
 @pytest.mark.asyncio
+async def test_surplus_body_for_a_file_saved_this_round_is_not_reported_as_an_unsaved_chapter():
+    """正文本轮已经保存，之后多写出的残段被拒：不能告诉作者这一章没保存。"""
+    from agent.core.author_facing_text import surplus_body_not_saved_notice
+    from agent.tools.tool_context import AgentRequestContext
+
+    req_ctx = AgentRequestContext(user_id="u1", project_id="p1")
+    req_ctx.mark_chapter_body_saved("f-ep3", "第3集 迷雾", "script")
+    adapter = StreamAdapter(StreamAdapterConfig(language="zh", request_context=req_ctx))
+    adapter._save_file_content = AsyncMock(return_value=True)
+    events = await _drive(adapter, [
+        _create_file_result("f-ep3", content="", reused_existing=True, original_content_length=8000),
+        _text_event("<file>又写了一段"),
+        _message_end(stop_reason="end_turn"),
+    ])
+    adapter._save_file_content.assert_not_awaited()
+    assert _chat(events).strip() == surplus_body_not_saved_notice("zh")
+
+
+@pytest.mark.asyncio
 async def test_reused_episode_blanked_content_still_protected():
     """即便 create_file 仍按旧写法把 content 抹成空串（只给出 reused_existing /
     original_content_length），截断补全同样不得覆盖已有正文——这是缺陷 #3 的

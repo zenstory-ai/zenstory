@@ -397,6 +397,9 @@ WALL_CLOCK_LIMIT = "wall_clock"
 # iteration_exhausted 的一层：回复里有写成文字的完整工具调用、它没有执行（见
 # loop.completion_evidence.unexecuted_tool_protocol）。不带 limit，不改 stop_reason，不是失控停止。
 UNEXECUTED_TOOL_TEXT_LAYER = "unexecuted_tool_text"
+# iteration_exhausted 的一层：write_chapter 定下的整章替换到这一轮结束都没有保存，原文不变。点名这些章节
+# （unsaved_files），作者可以继续；不带 limit，不改 stop_reason，不是失控停止，也不是用完预算的暂停。
+CHAPTER_REPLACEMENT_UNSAVED_LAYER = "chapter_replacement_unsaved"
 
 
 def _exhausted_file_items(files: list[dict[str, str]]) -> list[dict[str, str]]:
@@ -413,6 +416,8 @@ def iteration_exhausted_event(
     unfinished_files: list[dict[str, str]] | None = None,
     rolled_back_files: list[dict[str, str]] | None = None,
     saved_files: bool | None = None,
+    unsaved_files: list[dict[str, str]] | None = None,
+    closing_reply: bool | None = None,
 ) -> StreamEvent:
     """Create an iteration_exhausted event when iteration limit is reached."""
     data: dict[str, Any] = {
@@ -428,8 +433,14 @@ def iteration_exhausted_event(
         data["unfinished_files"] = _exhausted_file_items(unfinished_files)
     if rolled_back_files is not None:
         data["rolled_back_files"] = _exhausted_file_items(rolled_back_files)
+    if unsaved_files is not None:
+        data["unsaved_files"] = _exhausted_file_items(unsaved_files)
     if isinstance(saved_files, bool):
         data["saved_files"] = saved_files
+    # 时限暂停卡：最后一次动作（工具、写文件）之后，作者有没有收到一段写完的回复。只说送达，不说做完，
+    # 也不说回应了插话（没交给模型的插话见 unconsumed_steering）。
+    if isinstance(closing_reply, bool):
+        data["closing_reply"] = closing_reply
     return StreamEvent(type=EventType.ITERATION_EXHAUSTED, data=data)
 
 
@@ -442,12 +453,13 @@ def iteration_exhausted_status_card(data: dict[str, Any]) -> dict[str, Any]:
         "maxIterations": data.get("max_iterations"),
         "reason": data.get("reason"),
         "limit": data.get("limit"),
-        # 空文件补不成：未写完 / 已撤销的文件（id 与标题），刷新后照样说清楚。
+        # 空文件补不成：未写完 / 已撤销的文件；整章替换没保存的章节（id 与标题），刷新后照样说清楚。
         **{
             card_key: data[event_key]
             for event_key, card_key in (
                 ("unfinished_files", "unfinishedFiles"),
                 ("rolled_back_files", "rolledBackFiles"),
+                ("unsaved_files", "unsavedFiles"),
             )
             if isinstance(data.get(event_key), list)
         },
@@ -456,6 +468,8 @@ def iteration_exhausted_status_card(data: dict[str, Any]) -> dict[str, Any]:
         card["lastAgent"] = data["last_agent"]
     if isinstance(data.get("saved_files"), bool):
         card["savedFiles"] = data["saved_files"]
+    if isinstance(data.get("closing_reply"), bool):
+        card["closingReply"] = data["closing_reply"]
     return card
 
 

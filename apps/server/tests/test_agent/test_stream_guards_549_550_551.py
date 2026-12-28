@@ -20,7 +20,11 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from agent.core.author_facing_text import REWRITE_NOT_SAVED_NOTICE, text_contains_cjk
+from agent.core.author_facing_text import (
+    REWRITE_NOT_SAVED_NOTICE,
+    surplus_body_not_saved_notice,
+    text_contains_cjk,
+)
 from agent.core.llm_providers import DEEPSEEK, ModelProvider
 from agent.core.run_meter import AgentRunMeter
 from agent.core.stream_processor import StreamProcessor
@@ -151,7 +155,9 @@ class TestIssue549SelfCheckPrebodySuppression:
         assert "我发现两处错字" in text
         assert "改写版本正文" not in text
         assert "以上已全部修订完毕" not in text
-        assert REWRITE_NOT_SAVED_NOTICE in text
+        # 这一章已经保存：只说多写出的一段没写入，不能说成这一章的改写没保存。
+        assert surplus_body_not_saved_notice("zh") in text
+        assert REWRITE_NOT_SAVED_NOTICE not in text
         assert adapter.suppressed_unclaimed_prebody is True
 
     @pytest.mark.asyncio
