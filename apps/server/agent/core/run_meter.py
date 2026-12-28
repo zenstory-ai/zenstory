@@ -43,6 +43,8 @@ class _ToolFailureStats:
     count: int = 0
     rolled_back_batches: int = 0
     error_types: dict[str, int] = field(default_factory=dict)
+    # Calls that did not finish their work without failing; never part of ``count``.
+    unfinished: dict[str, int] = field(default_factory=dict)
 
 
 _ROLE_STAGES: dict[str, TimingStage] = {
@@ -114,6 +116,7 @@ class AgentRunMeter:
                 "count": stats.count,
                 "rolled_back_batches": stats.rolled_back_batches,
                 "error_types": dict(stats.error_types),
+                **({"unfinished": dict(stats.unfinished)} if stats.unfinished else {}),
             }
             for tool, stats in self._tool_failures.items()
         }
@@ -227,7 +230,7 @@ class AgentRunMeter:
             self.record_stage(stage, (time.monotonic() - started) * 1000, outcome=outcome)
 
     def record_tool_failure(self, tool_name: str, error_type: object, *, rolled_back_batch: bool) -> None:
-        """An executed tool returned status=error or partial (business failure; raised errors stay in tool.error_count).
+        """A tool call was refused or returned status=error (raised errors stay in tool.error_count).
 
         Counts only: the tool name (registry key), a bounded error_type id, and whether a multi-edit
         batch was rolled back as a whole (the default without continue_on_error). No arguments,
@@ -240,6 +243,15 @@ class AgentRunMeter:
         if key not in stats.error_types and len(stats.error_types) >= _MAX_ERROR_TYPES_PER_TOOL:
             key = _OTHER_ERROR_TYPE
         stats.error_types[key] = stats.error_types.get(key, 0) + 1
+        self._notify_report({"tool_failures": self._tool_failures_snapshot()})
+
+    def record_unfinished_tool_call(self, tool_name: str, kind: str) -> None:
+        """A call that applied only part of its work, or was not started because the round is wrapping up.
+
+        ``kind`` is a constant of the caller. Kept apart from failures so failure counts mean errors.
+        """
+        stats = self._tool_failures.setdefault(tool_name, _ToolFailureStats())
+        stats.unfinished[kind] = stats.unfinished.get(kind, 0) + 1
         self._notify_report({"tool_failures": self._tool_failures_snapshot()})
 
     def _offset_ms(self) -> float:

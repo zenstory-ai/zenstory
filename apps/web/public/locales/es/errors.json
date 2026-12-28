@@ -113,6 +113,7 @@
   "ERR_AGENT_UPSTREAM_UNAVAILABLE": "La IA no responde en este momento. Inténtalo en breve.",
   "ERR_AGENT_CONTEXT_TOO_LONG": "Esta conversación es demasiado larga. Acorta tu mensaje o inicia un nuevo chat.",
   "ERR_AGENT_RUN_FAILED": "Algo salió mal al generar la respuesta. Inténtalo de nuevo.",
+  "ERR_AGENT_CONTENT_BLOCKED": "La revisión de contenido del proveedor del modelo bloqueó este contenido. Puedes volver a intentarlo en un nuevo chat.",
   "ERR_AGENT_ROUTING_FAILED": "No pudimos procesar tu solicitud esta vez y tu obra no sufrió cambios. Puedes intentarlo más tarde.",
   "ERR_AGENT_REQUEST_DECLINED": "El modelo rechazó esta solicitud y tu obra no sufrió cambios. Esto suele ocurrir cuando el contenido queda fuera de lo que el modelo puede atender, así que reenviarlo igual rara vez ayuda. Ajusta tu solicitud y vuelve a enviarla.",
   "ERR_AGENT_TOOL_FAILURE_LIMIT": "La IA no pudo completar un paso tras varios intentos, por lo que esta ronda se detuvo. Los cambios anteriores no se ven afectados. Intenta reformular o dividir la tarea.",

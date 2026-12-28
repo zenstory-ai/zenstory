@@ -831,7 +831,7 @@
       "cacheHit": "Tỷ lệ trúng cache prompt",
       "cacheDetail": "Trúng {{hit}} / Đầu vào {{total}}",
       "healthyRounds": "Tỷ lệ lượt hoàn tất ổn định",
-      "healthyDetail": "Ổn định {{healthy}} / {{total}} lượt",
+      "healthyDetail": "Ổn định {{healthy}} / {{total}} lượt · Tạm dừng {{paused}} · Bất thường {{abnormal}}",
       "userStopped": "Người dùng dừng giữa luồng",
       "stopDetail": "Đã dừng {{stopped}} · Mất kết nối {{disconnected}} ({{disconnectedRate}})",
       "editUndo": "Tỷ lệ hoàn tác sửa của AI",
@@ -847,6 +847,10 @@
       "title": "Chi tiết lượt dừng bất thường",
       "summary": "{{count}} lượt ({{rate}})",
       "empty": "Không có lượt dừng bất thường nào trong giai đoạn này"
+    },
+    "pauses": {
+      "title": "Chi tiết lượt tạm dừng thông thường",
+      "empty": "Không có lượt tạm dừng nào trong giai đoạn này"
     },
     "dislikePresets": {
       "title": "Lý do không thích phổ biến",
@@ -873,12 +877,21 @@
       "unexecuted_tool_text": "Văn bản công cụ chưa thực thi",
       "unwritten_files": "Tệp chưa được ghi",
       "cancelled": "Đã hủy",
-      "unknown": "Lý do không xác định"
+      "unknown": "Lý do không xác định",
+      "iteration_exhausted": "Đạt giới hạn số lần chạy liên tiếp trong lượt",
+      "model_call_budget_exhausted": "Đạt giới hạn số lần gọi mô hình",
+      "empty_file_correction": "Không bổ sung được tệp trống",
+      "incomplete": "Chưa hoàn tất",
+      "error": "Lỗi khi chạy",
+      "leaked_tool_call_early_stop": "Dừng do rò rỉ giao thức công cụ",
+      "output_truncated": "Đầu ra bị cắt",
+      "no_progress": "Đọc lặp lại không có tiến triển"
     },
     "methodology": {
       "scope": "Chỉ tính tài khoản khách hàng (loại trừ quản trị cấp cao và bản ghi điền bù). Khung thời gian tính theo ngày lịch Bắc Kinh so với giai đoạn liền trước có cùng độ dài.",
       "speed": "TTFT nhà cung cấp và đuôi chậm TTFT ≥10s tính trên các lượt gọi streaming thành công; đuôi chậm thời lượng ≥10s tính trên mọi lượt gọi thành công. Tỷ lệ trúng cache prompt có trọng số theo token.",
       "quality": "Lượt ổn định là lượt kết thúc bằng end_turn và không có cờ văn bản công cụ chưa thực thi, tệp chưa ghi hoặc dừng do lệch hướng. Lượt người dùng dừng được tách riêng khỏi mất kết nối máy khách.",
+      "pauses": "Tạm dừng thông thường là lượt đã dùng hết thời gian, số lần chạy liên tiếp, số bước hoặc số lần gọi mô hình của một lượt. Nội dung đã viết vẫn được lưu, tác giả có thể tiếp tục và lượt này không tính là dừng bất thường. Các giai đoạn trước được tính lại theo cùng cách.",
       "undo": "Tỷ lệ hoàn tác sửa của AI và khôi phục xóa lấy từ trạng thái thẻ công cụ trực tiếp trong chat; tỷ lệ thích trong chat được gán theo ngày tạo tin nhắn.",
       "value": "TTFV là số phút trung vị từ lúc đăng ký đến lần AI viết hoặc lưu tệp đầu tiên; giữ chân W1 so sánh tác giả hoạt động 7 ngày trước với 7 ngày gần nhất; sản lượng đếm các chương bản thảo/kịch bản còn tồn tại và số từ ròng so với mốc trước khung thời gian; tỷ trọng thiết bị đọc từ sự kiện kích hoạt is_mobile."
     }

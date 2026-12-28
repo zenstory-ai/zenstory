@@ -352,10 +352,12 @@ async def test_executed_tool_business_failures_reach_the_run_summary_without_con
     report = meter.timing_report()
     assert report["tool_failures"] == {
         "edit_file": {
-            "count": 5,
+            "count": 4,
             # continue_on_error batches are not rolled back as a whole.
             "rolled_back_batches": 1,
-            "error_types": {"old_text_not_found": 1, "stale_content": 1, "other": 2, "partial": 1},
+            "error_types": {"old_text_not_found": 1, "stale_content": 1, "other": 2},
+            # A partly applied batch is not a failure.
+            "unfinished": {"partial": 1},
         }
     }
     # Returned failures are not exceptions: the tool stage error_count stays for raised errors.

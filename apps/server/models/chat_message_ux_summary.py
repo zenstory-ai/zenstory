@@ -29,6 +29,18 @@ _FAILED_CARD_STATUSES = frozenset({"error", "failed", "pending"})
 _RUNAWAY_STOP_REASONS = frozenset({"repetition_loop", "runaway_stop"})
 _MAX_LABEL_LEN = 128
 
+# Stored as ``abnormal`` like every other early end, but the round only used up a per-round budget:
+# its work is saved and the author can continue. Metrics report these apart from failures. Keep this
+# a read-time split so rows written before it are counted the same way without a rewrite.
+PAUSE_REASONS = frozenset(
+    {
+        "run_deadline_exceeded",
+        "iteration_exhausted",
+        "max_turns_exceeded",
+        "model_call_budget_exhausted",
+    }
+)
+
 
 def parse_json_dict(raw: str | None) -> dict[str, Any]:
     if not raw:
@@ -84,7 +96,8 @@ def classify_round(metadata: dict[str, Any]) -> tuple[str, str | None]:
     """Classify one assistant round from ``message_metadata``.
 
     Returns ``(category, abnormal_reason)`` where ``category`` is one of
-    ``healthy``, ``user_stopped``, ``client_disconnected``, or ``abnormal``.
+    ``healthy``, ``user_stopped``, ``client_disconnected``, or ``abnormal``. ``abnormal`` covers
+    budget pauses too; see ``PAUSE_REASONS``.
     """
     raw_stop_reason = metadata.get("stop_reason")
     stop_reason = raw_stop_reason.strip() if isinstance(raw_stop_reason, str) else ""

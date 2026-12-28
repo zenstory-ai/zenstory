@@ -117,6 +117,11 @@ def classify_stream_exception(exc: BaseException) -> StreamErrorInfo:
                 return StreamErrorInfo(code, True, True)
             server_side = status is None or status >= 500
             return StreamErrorInfo(code, server_side, server_side)
+    from agent.runtime.types import ProviderIncompleteResponseError
+
+    if isinstance(exc, ProviderIncompleteResponseError) and exc.reason == "content_filter":
+        # 只换文案：重试入口与计费沿用 AGENT_RUN_FAILED（runner 按是否已进入供应商调用覆盖 refundable）。
+        return StreamErrorInfo(ErrorCode.AGENT_CONTENT_BLOCKED, True, True)
     if status == 429 or type(exc).__name__ == "RateLimitError":
         return StreamErrorInfo(ErrorCode.AGENT_UPSTREAM_RATE_LIMITED, True, True)
     if status is not None and status >= 500:

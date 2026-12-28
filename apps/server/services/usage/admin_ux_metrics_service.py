@@ -48,6 +48,7 @@ from models.activation_event import (
 )
 from models.chat_message_archive import ChatMessageArchive, has_chat_message_archive_table
 from models.chat_message_ux_summary import (
+    PAUSE_REASONS,
     ChatMessageUxSummary,
     classify_round,
     count_tool_cards,
@@ -325,6 +326,7 @@ def _empty_round_stats() -> dict[str, Any]:
         "healthy_rounds": 0,
         "user_stopped_rounds": 0,
         "client_disconnected_rounds": 0,
+        "paused_rounds": 0,
         "abnormal_stop_rounds": 0,
         "abnormal_reasons": Counter(),
         "ai_edit_cards": 0,
@@ -373,7 +375,10 @@ def _merge_missing_round_and_tool_metrics(
                 elif category == "client_disconnected":
                     target["client_disconnected_rounds"] += 1
                 else:
-                    target["abnormal_stop_rounds"] += 1
+                    if abnormal_reason in PAUSE_REASONS:
+                        target["paused_rounds"] += 1
+                    else:
+                        target["abnormal_stop_rounds"] += 1
                     if abnormal_reason:
                         target["abnormal_reasons"][abnormal_reason] += 1
 
@@ -436,6 +441,7 @@ def _merge_missing_round_and_tool_metrics(
             dst["healthy_rounds"] += src["healthy_rounds"]
             dst["user_stopped_rounds"] += src["user_stopped_rounds"]
             dst["client_disconnected_rounds"] += src["client_disconnected_rounds"]
+            dst["paused_rounds"] += src["paused_rounds"]
             dst["abnormal_stop_rounds"] += src["abnormal_stop_rounds"]
             dst["abnormal_reasons"].update(src["abnormal_reasons"])
             dst["feedback_up"] += src["feedback_up"]
@@ -589,7 +595,22 @@ def _query_round_and_tool_metrics(
             ).label("client_disconnected_rounds"),
             func.coalesce(
                 func.sum(case((ChatMessageUxSummary.round_category == "abnormal", 1), else_=0)), 0
-            ).label("abnormal_stop_rounds"),
+            ).label("early_end_rounds"),
+            func.coalesce(
+                func.sum(
+                    case(
+                        (
+                            and_(
+                                ChatMessageUxSummary.round_category == "abnormal",
+                                ChatMessageUxSummary.abnormal_reason.in_(sorted(PAUSE_REASONS)),
+                            ),
+                            1,
+                        ),
+                        else_=0,
+                    )
+                ),
+                0,
+            ).label("paused_rounds"),
             func.coalesce(func.sum(ChatMessageUxSummary.ai_edit_cards), 0).label("ai_edit_cards"),
             func.coalesce(func.sum(ChatMessageUxSummary.ai_edit_undone), 0).label("ai_edit_undone"),
             func.coalesce(func.sum(ChatMessageUxSummary.ai_delete_cards), 0).label("ai_delete_cards"),
@@ -619,7 +640,8 @@ def _query_round_and_tool_metrics(
         healthy_r = int(row.healthy_rounds or 0)
         user_stopped_r = int(row.user_stopped_rounds or 0)
         disconnected_r = int(row.client_disconnected_rounds or 0)
-        abnormal_r = int(row.abnormal_stop_rounds or 0)
+        early_end_r = int(row.early_end_rounds or 0)
+        paused_r = int(row.paused_rounds or 0)
         edit_c = int(row.ai_edit_cards or 0)
         edit_u = int(row.ai_edit_undone or 0)
         del_c = int(row.ai_delete_cards or 0)
@@ -631,14 +653,15 @@ def _query_round_and_tool_metrics(
         target["healthy_rounds"] += healthy_r
         target["user_stopped_rounds"] += user_stopped_r
         target["client_disconnected_rounds"] += disconnected_r
-        target["abnormal_stop_rounds"] += abnormal_r
+        target["paused_rounds"] += paused_r
+        target["abnormal_stop_rounds"] += early_end_r - paused_r
         target["ai_edit_cards"] += edit_c
         target["ai_edit_undone"] += edit_u
         target["ai_delete_cards"] += del_c
         target["ai_delete_restored"] += del_r
         target["feedback_up"] += fb_up
         target["feedback_down"] += fb_down
-        if abnormal_r > 0 or fb_down > 0:
+        if early_end_r > 0 or fb_down > 0:
             has_abnormal_or_dislike = True
 
         if row.period_key == "current" and row.bj_day:
@@ -1130,8 +1153,7 @@ def _assemble_period_metrics(
     healthy_rounds = rounds["healthy_rounds"]
     user_stopped_rounds = rounds["user_stopped_rounds"]
     client_disconnected_rounds = rounds["client_disconnected_rounds"]
-    abnormal_stop_rounds = rounds["abnormal_stop_rounds"]
-    abnormal_stops = [
+    early_ends = [
         {
             "reason": reason,
             "count": count,
@@ -1139,6 +1161,10 @@ def _assemble_period_metrics(
         }
         for reason, count in sorted(rounds["abnormal_reasons"].items(), key=lambda item: (-item[1], item[0]))
     ]
+    pauses = [item for item in early_ends if item["reason"] in PAUSE_REASONS]
+    abnormal_stops = [item for item in early_ends if item["reason"] not in PAUSE_REASONS]
+    paused_rounds = rounds["paused_rounds"]
+    abnormal_stop_rounds = rounds["abnormal_stop_rounds"]
     top_dislike_presets = [
         {"preset": preset, "count": count}
         for preset, count in sorted(rounds["dislike_presets"].items(), key=lambda item: (-item[1], item[0]))[
@@ -1169,6 +1195,9 @@ def _assemble_period_metrics(
         "user_stopped_rate": _rate(user_stopped_rounds, total_rounds),
         "client_disconnected_rounds": client_disconnected_rounds,
         "client_disconnected_rate": _rate(client_disconnected_rounds, total_rounds),
+        "paused_rounds": paused_rounds,
+        "paused_rate": _rate(paused_rounds, total_rounds),
+        "pauses": pauses,
         "abnormal_stop_rounds": abnormal_stop_rounds,
         "abnormal_stop_rate": _rate(abnormal_stop_rounds, total_rounds),
         "abnormal_stops": abnormal_stops,
@@ -1204,6 +1233,7 @@ _DELTA_FLOAT_KEYS = (
     "healthy_round_rate",
     "user_stopped_rate",
     "client_disconnected_rate",
+    "paused_rate",
     "abnormal_stop_rate",
     "ai_edit_undo_rate",
     "ai_delete_restore_rate",
@@ -1227,6 +1257,8 @@ UX_HEALTH_DEFINITIONS = {
     "provider_ttft": "Provider-side time to first token (ttft_ms) and >=10s slow-tail rates across successful non-backfilled LLM attempts.",
     "prompt_cache_hit_rate": "Weighted cache_hit_tokens / (cache_hit_tokens + cache_miss_tokens) over non-backfilled customer calls.",
     "healthy_round_rate": "Assistant rounds with stop_reason=end_turn and no unexecuted_tool_text, unwritten_files, or runaway_stop flags.",
+    "paused_rate": "Rounds that used up a per-round budget (time, agent runs, tool turns or model calls) and can be continued; not failures.",
+    "abnormal_stop_rate": "Rounds that ended early for any other reason: errors, circuit breaks, rollbacks, leaked or unexecuted tool text.",
     "user_stop_vs_disconnect": "Mid-stream user_stopped separated from client_disconnected.",
     "ai_edit_undo_rate": "Undone edit_file/write_chapter cards (result.undo.undone=true) divided by undoable edit cards.",
     "ai_delete_restore_rate": "Restored delete_file cards (result.restored=true) divided by applied delete cards.",

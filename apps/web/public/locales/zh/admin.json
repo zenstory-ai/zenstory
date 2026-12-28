@@ -831,7 +831,7 @@
       "cacheHit": "Prompt 缓存命中率",
       "cacheDetail": "命中 {{hit}} / 输入 {{total}}",
       "healthyRounds": "健康轮次完成率",
-      "healthyDetail": "健康 {{healthy}} / 总轮次 {{total}}",
+      "healthyDetail": "健康 {{healthy}} / 总轮次 {{total}} · 暂停 {{paused}} · 异常 {{abnormal}}",
       "userStopped": "中途主动停止率",
       "stopDetail": "主动停止 {{stopped}} · 断线 {{disconnected}} ({{disconnectedRate}})",
       "editUndo": "AI 修改撤销率",
@@ -847,6 +847,10 @@
       "title": "异常终止分布",
       "summary": "共 {{count}} 轮（{{rate}}）",
       "empty": "本期无异常终止轮次"
+    },
+    "pauses": {
+      "title": "正常暂停分布",
+      "empty": "本期无暂停轮次"
     },
     "dislikePresets": {
       "title": "高频点踩原因",
@@ -873,12 +877,21 @@
       "unexecuted_tool_text": "未执行工具文本",
       "unwritten_files": "新建文件未写入",
       "cancelled": "已取消",
-      "unknown": "未记录原因"
+      "unknown": "未记录原因",
+      "iteration_exhausted": "达到单轮连续运行次数上限",
+      "model_call_budget_exhausted": "模型调用次数用完",
+      "empty_file_correction": "空文件补写失败",
+      "incomplete": "未完成",
+      "error": "运行错误",
+      "leaked_tool_call_early_stop": "泄漏工具协议截停",
+      "output_truncated": "输出被截断",
+      "no_progress": "重复读取无进展"
     },
     "methodology": {
       "scope": "仅统计非管理员客户，排除历史回填记录；时间窗口按北京时间自然日划分，与上一等长时段（含同等当日进度）比较。",
       "speed": "供应商首字延迟（TTFT）与 ≥10s 慢尾率按成功流式调用计算，总耗时 ≥10s 慢尾按全部成功调用计算；Prompt 缓存命中率按输入 tokens 加权。",
       "quality": "健康轮次指 stop_reason 为 end_turn 且无未执行工具文本、未落盘空文件或失控截停；主动停止（user_stopped）与客户端断线（client_disconnected）分开统计。",
+      "pauses": "正常暂停指单轮的时间、连续运行次数、步数或模型调用次数用完：已写内容照常保存，作者可以继续，不计入异常终止。历史数据按同一口径重新计算。",
       "undo": "修改撤销率与删除恢复率来自助手消息工具卡的实际回写状态，对话好评率按消息产生时间窗口统计。",
       "value": "TTFV 为本期新注册用户到首次 AI 写稿或首次保存文件的中位分钟数；次周写作留存比较前 7 天与近 7 天活跃写作者；成稿产出统计未删除草稿与剧本相对期前版本的净增字数；设备占比取自激活事件中的 is_mobile 字段。"
     }

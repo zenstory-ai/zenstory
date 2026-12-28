@@ -446,7 +446,7 @@ async def test_ux_health_metrics_prior_period_delta_and_daily_trend(
     # Cache: hit = 800+600+900+700 = 3000, miss = 200+400+100+300 = 1000 -> 3000/4000 = 0.75
     assert m["prompt_cache_hit_rate"] == 0.75
 
-    # Rounds: 8 total -> 3 healthy, 1 user_stopped, 1 client_disconnected, 3 abnormal
+    # Rounds: 8 total -> 3 healthy, 1 user_stopped, 1 client_disconnected, 1 paused, 2 abnormal
     assert m["total_rounds"] == 8
     assert m["healthy_rounds"] == 3
     assert m["healthy_round_rate"] == 0.375
@@ -454,10 +454,13 @@ async def test_ux_health_metrics_prior_period_delta_and_daily_trend(
     assert m["user_stopped_rate"] == 0.125
     assert m["client_disconnected_rounds"] == 1
     assert m["client_disconnected_rate"] == 0.125
-    assert m["abnormal_stop_rounds"] == 3
-    assert m["abnormal_stop_rate"] == 0.375
+    assert m["paused_rounds"] == 1
+    assert m["paused_rate"] == 0.125
+    assert m["pauses"] == [{"reason": "run_deadline_exceeded", "count": 1, "rate": 0.125}]
+    assert payload["delta"]["paused_rate"] == 0.125
+    assert m["abnormal_stop_rounds"] == 2
+    assert m["abnormal_stop_rate"] == 0.25
     assert {item["reason"]: item["count"] for item in m["abnormal_stops"]} == {
-        "run_deadline_exceeded": 1,
         "unexecuted_tool_text": 1,
         "tool_failure_circuit_open": 1,
     }
@@ -1055,6 +1058,55 @@ def test_classify_round_marks_iteration_exhausted_and_incomplete_rounds_abnormal
 
 
 @pytest.mark.integration
+def test_pauses_and_failures_split_the_same_way_with_and_without_summary_rows(db_session: Session):
+    from sqlalchemy import delete as sa_delete
+
+    from models import ChatMessageUxSummary
+
+    writer = _user(db_session, "ux_pause_writer", NOW - timedelta(days=5))
+    _, chat_sess = _project_and_session(db_session, writer, "Pause Novel", NOW - timedelta(days=2))
+    pauses = {"run_deadline_exceeded", "iteration_exhausted", "max_turns_exceeded", "model_call_budget_exhausted"}
+    failures = {"error", "tool_failure_circuit_open", "leaked_tool_call_early_stop", "no_progress"}
+    others = {"end_turn", "user_stopped", "client_disconnected"}
+    messages = {
+        reason: _assistant_message(db_session, chat_sess, NOW - timedelta(hours=1), metadata={"stop_reason": reason})
+        for reason in sorted(pauses | failures | others)
+    }
+
+    def check(metrics, *, failed_reasons):
+        assert {item["reason"] for item in metrics["pauses"]} == pauses
+        assert {item["reason"] for item in metrics["abnormal_stops"]} == failed_reasons
+        assert metrics["paused_rounds"] == len(pauses)
+        assert metrics["abnormal_stop_rounds"] == len(failures)
+        assert metrics["total_rounds"] == len(messages) == sum(
+            metrics[key]
+            for key in (
+                "healthy_rounds",
+                "paused_rounds",
+                "abnormal_stop_rounds",
+                "user_stopped_rounds",
+                "client_disconnected_rounds",
+            )
+        )
+
+    check(get_ux_health_dashboard(db_session, days=7, now=NOW)["current"]["metrics"], failed_reasons=failures)
+
+    # A row without a recorded reason is still a failure, and the groups still add up.
+    summary = db_session.get(ChatMessageUxSummary, messages["error"].id)
+    summary.abnormal_reason = None
+    db_session.add(summary)
+    db_session.commit()
+    check(
+        get_ux_health_dashboard(db_session, days=7, now=NOW)["current"]["metrics"],
+        failed_reasons=failures - {"error"},
+    )
+
+    db_session.exec(sa_delete(ChatMessageUxSummary))
+    db_session.commit()
+    check(get_ux_health_dashboard(db_session, days=7, now=NOW)["current"]["metrics"], failed_reasons=failures)
+
+
+@pytest.mark.integration
 def test_ux_health_dashboard_and_fallback_classify_iteration_exhausted_as_abnormal(
     db_session: Session,
 ):
@@ -1115,9 +1167,11 @@ def test_ux_health_dashboard_and_fallback_classify_iteration_exhausted_as_abnorm
     m = fast_payload["current"]["metrics"]
     assert m["total_rounds"] == 3
     assert m["healthy_rounds"] == 1
-    assert m["abnormal_stop_rounds"] == 2
-    reasons = {item["reason"]: item["count"] for item in m["abnormal_stops"]}
-    assert reasons == {"iteration_exhausted": 1, "empty_file_correction": 1}
+    # The run limit is a pause the author can continue; the rolled back empty file is a failure.
+    assert m["paused_rounds"] == 1
+    assert {item["reason"]: item["count"] for item in m["pauses"]} == {"iteration_exhausted": 1}
+    assert m["abnormal_stop_rounds"] == 1
+    assert {item["reason"]: item["count"] for item in m["abnormal_stops"]} == {"empty_file_correction": 1}
 
     # Clear summary table -> un-backfilled fallback path must produce identical metrics
     db_session.exec(sa_delete(ChatMessageUxSummary))

@@ -113,6 +113,7 @@
   "ERR_AGENT_UPSTREAM_UNAVAILABLE": "AI sedang tidak merespons. Silakan coba lagi sebentar lagi.",
   "ERR_AGENT_CONTEXT_TOO_LONG": "Percakapan ini terlalu panjang. Persingkat pesan Anda atau mulai obrolan baru.",
   "ERR_AGENT_RUN_FAILED": "Terjadi kesalahan saat menghasilkan balasan. Silakan coba lagi.",
+  "ERR_AGENT_CONTENT_BLOCKED": "Konten diblokir oleh peninjauan penyedia model. Anda dapat mencoba lagi di obrolan baru.",
   "ERR_AGENT_ROUTING_FAILED": "Kami gagal memproses permintaan Anda kali ini, dan karya Anda tidak berubah. Anda dapat mencoba lagi nanti.",
   "ERR_AGENT_REQUEST_DECLINED": "Model menolak permintaan ini, dan karya Anda tidak berubah. Biasanya ini berarti konten berada di luar cakupan yang dapat dibantu model, jadi mengirim ulang tanpa perubahan jarang berhasil. Silakan sesuaikan permintaan Anda lalu kirim kembali.",
   "ERR_AGENT_TOOL_FAILURE_LIMIT": "AI gagal menyelesaikan satu langkah setelah beberapa percobaan, sehingga putaran ini dihentikan. Perubahan sebelumnya tetap tersimpan. Coba ubah instruksi atau pecah tugasnya.",
