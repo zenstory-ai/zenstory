@@ -321,6 +321,7 @@ def record_delete_card_restored(
         ):
             return False
         data["restored"] = True
+        data.pop("note", None)  # 恢复方法说明只对仍处于删除状态的卡片成立
         return True
 
     return _mutate_locked_card(

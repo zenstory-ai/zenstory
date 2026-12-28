@@ -168,3 +168,33 @@ def test_nonchapter_ordinals_sort_without_claiming_chapter_evidence(
         select(File).where(File.project_id == project.id, File.file_type == "draft")
     ).all()
     assert all("chapter_number" not in row.get_metadata() for row in stored)
+
+
+def test_upload_into_a_shifted_folder_follows_the_existing_chapters(db_session):
+    user, project = _owned_project(db_session, "shifted")
+    folder = File(project_id=project.id, title="Drafts", file_type="folder")
+    db_session.add(folder)
+    db_session.flush()
+    for number in (92, 93, 94):
+        db_session.add(
+            File(
+                project_id=project.id,
+                parent_id=folder.id,
+                title=f"Chapter {number}",
+                file_type="draft",
+                content="existing",
+                order=number + 4,
+            )
+        )
+    db_session.commit()
+
+    result = files_api.upload_drafts(
+        project.id,
+        [_upload("novel.txt", "".join(f"Chapter {n} Part\nbody {n}\n\n" for n in range(95, 101)))],
+        parent_id=folder.id,
+        current_user=user,
+        session=db_session,
+    )
+
+    assert result.errors == []
+    assert [row.order for row in result.files] == [99, 100, 101, 102, 103, 104]

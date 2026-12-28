@@ -68,7 +68,9 @@ from services.file_tree_rules import (
     begin_file_creation_savepoint,
     load_file_for_write,
     load_live_subtree_postorder,
+    load_numbered_siblings,
     lock_project_for_files,
+    place_sequence_number,
     resolve_new_file_order,
     restore_deleted_file,
     validate_parent_assignment,
@@ -354,10 +356,11 @@ def _resolve_uploaded_draft_order(
     *,
     fallback_order: int,
     inferred_order: int | None,
+    numbered_siblings: list[tuple[int, int]],
 ) -> int:
-    """Prefer the source ordinal; otherwise validate the generated append slot."""
+    """Place by the source ordinal; otherwise validate the generated append slot."""
     if inferred_order is not None:
-        return validate_persisted_file_order(inferred_order)
+        return place_sequence_number(inferred_order, numbered_siblings)
     return validate_persisted_file_order(fallback_order)
 
 
@@ -2069,6 +2072,7 @@ def upload_drafts(
         )
     ).one()
     next_order = max_order + 1 if max_order is not None else 0
+    numbered_siblings = load_numbered_siblings(session, project_id, target_folder.id, "draft")
 
     for upload_file in files:
         try:
@@ -2146,6 +2150,7 @@ def upload_drafts(
                 resolved_order = _resolve_uploaded_draft_order(
                     fallback_order=next_order + order_index + len(pending_drafts),
                     inferred_order=ordering_number,
+                    numbered_siblings=numbered_siblings,
                 )
 
                 draft = File(

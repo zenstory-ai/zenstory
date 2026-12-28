@@ -200,7 +200,8 @@ async def test_files_ordering_inference_nonzero_preservation_and_reorder(client:
         json={"title": "第58章 真相", "file_type": "draft", "content": "c", "parent_id": body.id, "metadata": {"chapter_number": 99}},
         headers=headers,
     )
-    assert r_meta.status_code == 200 and r_meta.json()["order"] == 99
+    # Number 99 (not the title's 58) follows chapter 58, which sits at 580.
+    assert r_meta.status_code == 200 and r_meta.json()["order"] == 621
 
     # Nonzero stored order is authoritative over chapter title numbers on tree read, update, and reorder.
     f57 = make_file(db_session, project.id, title="第57章 魔君", file_type="draft", parent_id=body.id, order=57)

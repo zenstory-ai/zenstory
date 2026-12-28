@@ -803,6 +803,108 @@ async def test_write_chapter_needs_a_folder_when_volumes_restart_numbering(loop_
     assert _content(loop_tools, first.id) == "合成卷一第一章。"
 
 
+def _tree_titles(workspace, folder: File) -> list[str]:
+    from api.files import build_project_file_tree
+
+    workspace.session.expire_all()
+    tree = build_project_file_tree(workspace.session, workspace.project.id)
+    return [child["title"] for node in tree if node["id"] == folder.id for child in node["children"]]
+
+
+def _shifted_folder(tools, title: str, siblings: list[tuple[str, int]], *, file_type: str = "draft") -> File:
+    session, project = tools.session, tools.project
+    folder = File(project_id=project.id, title=title, file_type="folder")
+    session.add(folder)
+    session.flush()
+    for sibling_title, order in siblings:
+        session.add(
+            File(
+                project_id=project.id,
+                title=sibling_title,
+                content="合成。",
+                file_type=file_type,
+                parent_id=folder.id,
+                order=order,
+            )
+        )
+    session.commit()
+    return folder
+
+
+async def _create_chapter(tools, chapter: int, title: str, folder: File, file_type: str = "draft") -> dict:
+    from agent.tools.mcp_tools import write_chapter
+
+    payload = _payload(
+        await write_chapter(
+            {"chapter": chapter, "title": title, "file_type": file_type, "parent_id": folder.id},
+            request_context=tools.req_ctx,
+        )
+    )
+    tools.req_ctx.clear_pending_empty_file()
+    assert payload["status"] == "success" and payload["data"]["action"] == "created"
+    return payload["data"]
+
+
+async def test_new_chapters_follow_their_numbered_siblings_in_a_shifted_folder(loop_tools):
+    session = loop_tools.session
+    body = _shifted_folder(
+        loop_tools,
+        "正文",
+        [("第91章 甲", 95), ("第92章 乙", 96), ("番外 丙", 97), ("第94章 丁", 98), ("第98章 戊", 100)],
+    )
+    # 别的卷和别的类型不影响这个目录里的位置。
+    _shifted_folder(loop_tools, "卷二", [("第94章 他卷", 500)])
+    session.add(
+        File(project_id=loop_tools.project.id, title="第94章 细纲", file_type="outline", parent_id=body.id, order=300)
+    )
+    session.commit()
+    before = {f.id: (f.order, f.updated_at) for f in session.exec(select(File)).all()}
+
+    for number in (95, 96, 97, 99):
+        await _create_chapter(loop_tools, number, "合成", body)
+
+    assert _tree_titles(loop_tools, body) == [
+        "第91章 甲", "第92章 乙", "番外 丙", "第94章 丁",
+        "第95章 合成", "第96章 合成", "第97章 合成", "第98章 戊", "第99章 合成", "第94章 细纲",
+    ]
+    after = {f.id: (f.order, f.updated_at) for f in session.exec(select(File)).all()}
+    assert {fid: after[fid] for fid in before} == before
+
+
+async def test_a_chapter_recreated_after_deletion_returns_to_its_place(loop_tools):
+    from agent.tools.mcp_tools import delete_file
+
+    body = _shifted_folder(
+        loop_tools, "正文", [("第94章 甲", 98), ("第95章 旧", 99), ("第96章 乙", 100)]
+    )
+    old = next(f for f in _drafts(loop_tools) if f.title == "第95章 旧")
+    deleted = _payload(await delete_file({"id": old.id}, request_context=loop_tools.req_ctx))
+    assert deleted["status"] == "success"
+
+    created = await _create_chapter(loop_tools, 95, "新", body)
+
+    assert created["order"] == 99
+    assert _tree_titles(loop_tools, body) == ["第94章 甲", "第95章 新", "第96章 乙"]
+
+
+@pytest.mark.parametrize(
+    ("file_type", "siblings", "number", "title", "expected"),
+    [
+        ("script", [("第1集 甲", 11), ("第2集 乙", 12)], 3, "第3集 丙", "第3集 丙"),
+        ("draft", [("Chapter 1 One", 11), ("Chapter 2 Two", 12)], 3, "Chapter 3 Three", "Chapter 3 Three"),
+    ],
+)
+async def test_episodes_and_foreign_titles_use_the_same_placement(
+    loop_tools, file_type, siblings, number, title, expected
+):
+    folder = _shifted_folder(loop_tools, "合成目录", siblings, file_type=file_type)
+
+    created = await _create_chapter(loop_tools, number, title, folder, file_type)
+
+    assert created["order"] == 13
+    assert _tree_titles(loop_tools, folder) == [*(t for t, _ in siblings), expected]
+
+
 @pytest.fixture
 def screenplay_tools(workspace):
     project = workspace.project
