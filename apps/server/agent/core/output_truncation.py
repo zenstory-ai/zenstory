@@ -51,9 +51,16 @@ EMPTY_REPLY_HISTORY = f"{SYSTEM_NOTE_PREFIX} 上一轮结束时没有生成给�
 EMPTY_REPLY_HISTORY_EN = (
     f"{SYSTEM_NOTE_PREFIX_EN} The previous round ended without a reply to the author. {_RECORD_SUFFIX_EN}"
 )
+# 写后自查在工具调用之后被截停、这一轮仍按正常完成收尾：实时历史用它收口，不说这一轮没做完。
+SELF_CHECK_STOPPED_NOTE = f"{SYSTEM_NOTE_PREFIX} 上一轮的写后自查提前结束，已经保存的正文照常有效。{_RECORD_SUFFIX}"
+SELF_CHECK_STOPPED_NOTE_EN = (
+    f"{SYSTEM_NOTE_PREFIX_EN} The post-save self-check of the previous round stopped early; the text already saved "
+    f"still stands. {_RECORD_SUFFIX_EN}"
+)
 _INTERRUPTED_ROUND_NOTE_TEXTS = frozenset(
     {*INTERRUPTED_ROUND_NOTES.values(), *INTERRUPTED_ROUND_NOTES_EN.values()}
 )
+_CLOSING_NOTE_TEXTS = _INTERRUPTED_ROUND_NOTE_TEXTS | {SELF_CHECK_STOPPED_NOTE, SELF_CHECK_STOPPED_NOTE_EN}
 OUTPUT_TRUNCATED_RESUME = (
     "上一步在思考阶段达到输出上限，作者没有收到该步骤的交付。"
     "这次请简短思考，直接调用工具或开始写；任务较大时先完成授权范围内的第一部分，"
@@ -81,10 +88,19 @@ def status_record_item(summary: str, *, english: bool = False) -> dict[str, Any]
 
 def is_interrupted_round_note(item: Any) -> bool:
     """Whether ``item`` is exactly one of the interrupted-round notes above."""
+    return _is_exact_note(item, _INTERRUPTED_ROUND_NOTE_TEXTS)
+
+
+def is_closing_note(item: Any) -> bool:
+    """Whether ``item`` is exactly a system note that may close a round's live transcript."""
+    return _is_exact_note(item, _CLOSING_NOTE_TEXTS)
+
+
+def _is_exact_note(item: Any, texts: frozenset[str]) -> bool:
     return (
         isinstance(item, dict)
         and item.get("role") == "user"
         and item.get("type") in (None, "message")
         and isinstance(content := item.get("content"), str)
-        and content in _INTERRUPTED_ROUND_NOTE_TEXTS
+        and content in texts
     )

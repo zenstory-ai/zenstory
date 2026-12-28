@@ -37,7 +37,10 @@ from agent.core.message_manager import AGENT_DIRECTIVE_HEADER, AGENT_DIRECTIVE_H
 from agent.core.output_truncation import (
     OUTPUT_TRUNCATED_RESUME,
     OUTPUT_TRUNCATED_RESUME_EN,
+    SELF_CHECK_STOPPED_NOTE,
+    SELF_CHECK_STOPPED_NOTE_EN,
     is_interrupted_round_note,
+    system_note_item,
 )
 from agent.core.run_meter import AgentRunMeter
 from agent.core.stream_errors import classify_stream_exception, log_stream_exception
@@ -451,7 +454,7 @@ def _unsaved_replacement_card(
     """这一轮正常结束、却有整章替换到最后都没保存（AgentRequestContext 的结构化事实）：点名这些章节的未完成卡。
 
     「未保存」的那句话在作废定位时已经说过；这张卡让这一轮按未完成记，并给作者「继续完成」的入口。
-    本轮删掉的章节不列。
+    本轮删掉的、以及定位作废后又被编辑工具确认改过正文的章节不列。
     """
     unsaved_ids = sorted(req_ctx.unsaved_chapter_replacement_ids() - read_guard.files_deleted)
     if not unsaved_ids:
@@ -916,6 +919,11 @@ async def run_loop_agent_streaming(
                         ):
                             # 自查还没有任何产出：连同自查说明一起去掉，停在已保存正文那条回复上。
                             run_items.pop()
+                        else:
+                            # 自查停在工具结果上：用一条如实的系统记录收口，这一轮的线格式前缀仍可缓存。
+                            run_items.append(
+                                system_note_item(SELF_CHECK_STOPPED_NOTE_EN if english else SELF_CHECK_STOPPED_NOTE)
+                            )
                     terminated = True
                     break
                 if not in_self_check and _can_soft_land_after_saved_body(

@@ -12,6 +12,8 @@ import pytest
 from agent.core.output_truncation import (
     INTERRUPTED_ROUND_NOTES,
     INTERRUPTED_ROUND_NOTES_EN,
+    SELF_CHECK_STOPPED_NOTE,
+    SELF_CHECK_STOPPED_NOTE_EN,
     system_note_item,
 )
 from agent.core.run_meter import AgentRunMeter
@@ -84,21 +86,32 @@ def test_interrupted_round_reaches_both_provider_formats_as_user_items():
 
 def test_wire_prefix_may_end_on_the_closing_note_but_not_on_another_user_item():
     base = [{"role": "user", "content": "写"}, {"role": "assistant", "content": "好"}]
-    for notes in (INTERRUPTED_ROUND_NOTES, INTERRUPTED_ROUND_NOTES_EN):
-        for text in notes.values():
-            assert is_well_formed_wire_prefix([*base, system_note_item(text)]) is True
+    closing_texts = [
+        *INTERRUPTED_ROUND_NOTES.values(), *INTERRUPTED_ROUND_NOTES_EN.values(),
+        SELF_CHECK_STOPPED_NOTE, SELF_CHECK_STOPPED_NOTE_EN,
+    ]
+    for text in closing_texts:
+        assert is_well_formed_wire_prefix([*base, system_note_item(text)]) is True
+        assert _is_user_turn_item(system_note_item(text)) is False
     assert is_well_formed_wire_prefix([*base, {"role": "user", "content": "[系统提醒] 请自查。"}]) is False
     assert is_well_formed_wire_prefix([*base, {"role": "user", "content": "继续"}]) is False
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("language", ["zh", "en"])
+@pytest.mark.parametrize("after_tool", [False, True])
 @pytest.mark.parametrize("ended_on_file", [True, False])
-async def test_clean_landing_of_a_cut_self_check_drops_the_closing_note(ended_on_file):
-    """自查只来得及思考就被截停、这一轮仍按正常完成收尾：历史里不能留下「时间用完了」。"""
+async def test_clean_landing_of_a_cut_self_check_drops_the_closing_note(ended_on_file, after_tool, language):
+    """自查被截停、这一轮仍按正常完成收尾：历史里不能留下「时间用完了」，整轮的线格式前缀仍可缓存。"""
     from agent.loop.engine import run_loop_agent_streaming
 
     req_ctx = AgentRequestContext(session=None, user_id="u", project_id="p", session_id="s")
     saved_reply = {"role": "assistant", "content": "<file>\n正文\n</file>"}
+    notes = INTERRUPTED_ROUND_NOTES_EN if language == "en" else INTERRUPTED_ROUND_NOTES
+    tool_items = [
+        {"type": "function_call", "call_id": "c1", "name": "read_files", "arguments": "{}"},
+        {"type": "function_call_output", "call_id": "c1", "output": "{}"},
+    ] if after_tool else []
     runs = 0
 
     async def fake(*, state, agent_type, system_prompt, get_steering_messages=None, run_policy=None, **_kwargs):
@@ -116,21 +129,25 @@ async def test_clean_landing_of_a_cut_self_check_drops_the_closing_note(ended_on
             state["run_items"] = [
                 *state["run_items"],
                 {"role": "user", "content": state["user_message"]},
-                system_note_item(INTERRUPTED_ROUND_NOTES["run_deadline_exceeded"]),
+                *tool_items,
+                system_note_item(notes["run_deadline_exceeded"]),
             ]
         yield StreamEvent(type=StreamEventType.MESSAGE_END, data={"stop_reason": "end_turn"})
 
     state = {"user_message": "写第1章", "messages": [], "system_prompt": "系统", "request_context": req_ctx,
-             "run_meter": AgentRunMeter(wrap_up_after_s=600)}
+             "language": language, "run_meter": AgentRunMeter(wrap_up_after_s=600)}
     with patch("agent.loop.engine.run_native_streaming_agent", fake):
         events = [event async for event in run_loop_agent_streaming(state)]
 
     assert runs == 2
     assert not [event for event in events if event.type == StreamEventType.ITERATION_EXHAUSTED]
     items = state["run_items"]
-    assert "时间用完了" not in json.dumps(items, ensure_ascii=False)
+    assert system_note_item(notes["run_deadline_exceeded"]) not in items
     assert is_well_formed_wire_prefix(items) is True
     if ended_on_file:
         assert items[-1]["role"] == "assistant" and "第1章" in items[-1]["content"]
+    elif after_tool:
+        stopped = SELF_CHECK_STOPPED_NOTE_EN if language == "en" else SELF_CHECK_STOPPED_NOTE
+        assert items[-3:] == [*tool_items, system_note_item(stopped)]
     else:
         assert items[-1] == saved_reply

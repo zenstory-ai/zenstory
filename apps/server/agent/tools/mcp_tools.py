@@ -1926,6 +1926,8 @@ def _edit_file_sync(
             if seen_spans:
                 edit_kwargs["seen_spans"] = seen_spans
             result = executor.edit_file(**edit_kwargs)
+            if result.get("mutation_applied") is True:
+                req_ctx.note_body_edited(str(result.get("id") or file_id))
             # status 必须按实际结果降级：continue_on_error 下部分/全部 edit 失败时，
             # 恒返回 "success" 会让模型以为改动已经落地、继续往下写，
             # 失败的 edit 只藏在 data.failed_edits 里没人看。
@@ -3211,6 +3213,8 @@ def _batch_replace_files_sync(
                     req_ctx.record_batch_replace_processed(
                         parsed.old_text, parsed.new_text, committed_ids
                     )
+                for committed_id in committed_ids:
+                    req_ctx.note_body_edited(committed_id)
             skipped = result.get("skipped_files") if isinstance(result.get("skipped_files"), list) else []
             if parsed.dry_run:
                 status = "success"

@@ -517,6 +517,60 @@ async def test_unsaved_replacement_card_reaches_the_next_turn_and_the_reloaded_m
     assert "《第3章 灯塔》的整章替换没有保存，原文保持不变" in record["content"]
 
 
+_EDIT_OLD, _EDIT_NEW = "第二段原文在这里。", "第二段已经改成新的写法。"
+
+
+@pytest.mark.parametrize("tool", ["edit_file", "batch_replace_files"])
+async def test_chapter_edited_after_an_abandoned_replacement_is_not_reported_unchanged(workspace, monkeypatch, tool):
+    """替换作废后同一章用局部修改改成了：原文已经变了，不能再说「原文保持不变」，这一轮也不算没做完。"""
+    from agent.core import empty_files
+
+    monkeypatch.setattr(empty_files, "MAX_FILE_CORRECTION_ATTEMPTS", 0)
+    three = _ai_chapter(workspace.session, workspace.project, "第3章 灯塔", f"合成第三章原文。\n\n{_EDIT_OLD}")
+    call = ("write_chapter", {"chapter": 3, "title": "第3章", "file_type": "draft"})
+    edit = {
+        "edit_file": {"id": three.id, "edits": [{"op": "replace", "old": _EDIT_OLD, "new": _EDIT_NEW}]},
+        "batch_replace_files": {"old_text": _EDIT_OLD, "new_text": _EDIT_NEW, "file_ids": [three.id]},
+    }[tool]
+    outcome = await _run_loop(workspace, ScriptedModel(runs=[
+        [Reply(text="", tools=(call,)), Reply(text="<file>\n只写了一个开头")],
+        [
+            Reply(text="", tools=(("read_files", {"ids": [three.id]}),)),
+            Reply(text="", tools=((tool, edit),)),
+            Reply(text="第三章改用局部修改完成了。"),
+        ],
+    ]))
+
+    assert _content(workspace, three.id) == f"合成第三章原文。\n\n{_EDIT_NEW}"
+    assert outcome.of("iteration_exhausted") == []
+    assert outcome.state["request_context"].unsaved_chapter_replacement_ids() == set()
+
+
+async def test_edits_that_leave_the_abandoned_chapter_alone_keep_its_card(workspace, monkeypatch):
+    """定位之前的修改、以及作废之后没有改成的修改（锚点不存在）都不算：替换仍然没保存，卡片照旧。"""
+    from agent.core import empty_files
+
+    monkeypatch.setattr(empty_files, "MAX_FILE_CORRECTION_ATTEMPTS", 0)
+    three = _ai_chapter(workspace.session, workspace.project, "第3章 灯塔", f"合成第三章原文。\n\n{_EDIT_OLD}")
+    call = ("write_chapter", {"chapter": 3, "title": "第3章", "file_type": "draft"})
+    applied = {"id": three.id, "edits": [{"op": "replace", "old": _EDIT_OLD, "new": _EDIT_NEW}]}
+    missed = {"id": three.id, "edits": [{"op": "replace", "old": "这一句不在文件里。", "new": "新句子。"}]}
+    outcome = await _run_loop(workspace, ScriptedModel(runs=[
+        [
+            Reply(text="", tools=(("read_files", {"ids": [three.id]}),)),
+            Reply(text="", tools=(("edit_file", applied),)),
+            Reply(text="", tools=(call,)),
+            Reply(text="<file>\n只写了一个开头"),
+        ],
+        [Reply(text="", tools=(("edit_file", missed),)), Reply(text="没有改成。")],
+    ]))
+
+    assert _content(workspace, three.id) == f"合成第三章原文。\n\n{_EDIT_NEW}"
+    [card] = [event.data for event in outcome.of("iteration_exhausted")]
+    assert card["layer"] == "chapter_replacement_unsaved"
+    assert card["unsaved_files"] == [{"id": three.id, "title": "第3章 灯塔"}]
+
+
 async def test_unsaved_replacement_does_not_add_a_second_card(workspace):
     """这一轮已经发过「写成文字没执行」的卡：不再叠第二张。"""
     _ai_chapter(workspace.session, workspace.project, "第3章 灯塔", "合成第三章原文。")
