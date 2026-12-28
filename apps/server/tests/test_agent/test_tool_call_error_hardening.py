@@ -556,6 +556,81 @@ async def test_p2_malformed_uuid_length_hint_without_guessing(db_session, owner_
         ctx.clear()
 
 
+@pytest.mark.asyncio
+@pytest.mark.integration
+@pytest.mark.parametrize("query", ["青铜镜", None], ids=["keyword", "listing"])
+async def test_search_files_reports_ids_it_could_not_search(db_session, owner_project, query):
+    """An unknown or deleted ID must not read as "searched, no match"."""
+    user, project = owner_project
+    live = File(project_id=project.id, title="第一章", content="正文里没有那件东西。", file_type="draft")
+    deleted = File(project_id=project.id, title="旧稿", content="青铜镜", file_type="draft", is_deleted=True)
+    other_project = Project(name="另一个项目", owner_id=user.id, project_type="novel")
+    db_session.add_all([live, deleted, other_project])
+    db_session.flush()
+    foreign = File(project_id=other_project.id, title="别处", content="青铜镜", file_type="draft")
+    db_session.add(foreign)
+    db_session.commit()
+    live_id, bad_ids = live.id, [deleted.id, foreign.id, str(uuid4())]
+    base_args = {"query": query} if query else {}
+
+    ctx = _make_ctx(db_session, user, project)
+    try:
+        partial = _payload(
+            await mcp_tools.search_files({**base_args, "ids": [bad_ids[0], live_id, *bad_ids[1:]]}, request_context=ctx)
+        )
+        assert partial["status"] == "success"
+        assert partial["missing_ids"] == bad_ids
+        assert "missing_ids" in partial["note"]
+
+        # Existing files that a filter leaves out were still looked at: they are not missing.
+        filtered = _payload(
+            await mcp_tools.search_files(
+                {**base_args, "ids": [live_id], "file_types": ["character"]}, request_context=ctx
+            )
+        )
+        assert filtered["status"] == "success"
+        assert "missing_ids" not in filtered
+
+        none_found = _payload(await mcp_tools.search_files({**base_args, "ids": bad_ids}, request_context=ctx))
+        assert none_found["status"] == "error"
+        assert none_found["error_type"] == "files_not_found"
+        assert none_found["missing_ids"] == bad_ids
+        assert none_found["user_message"] == edit_error_user_message(EDIT_ERROR_FILE_NOT_FOUND)
+    finally:
+        ctx.clear()
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("tool", "extra_args"),
+    [(mcp_tools.delete_file, {}), (mcp_tools.rename_file, {"title": "新标题"})],
+    ids=["delete_file", "rename_file"],
+)
+async def test_delete_and_rename_tell_deleted_file_from_unknown_id(db_session, owner_project, tool, extra_args):
+    user, project = owner_project
+    deleted = File(project_id=project.id, title="旧稿", content="", file_type="draft", is_deleted=True)
+    db_session.add(deleted)
+    db_session.commit()
+    deleted_id, unknown_id = deleted.id, str(uuid4())
+
+    ctx = _make_ctx(db_session, user, project)
+    try:
+        gone = _payload(await tool({"id": deleted_id, **extra_args}, request_context=ctx))
+        unknown = _payload(await tool({"id": unknown_id, **extra_args}, request_context=ctx))
+    finally:
+        ctx.clear()
+
+    for result in (gone, unknown):
+        assert result["status"] == "error"
+        assert result["error_type"] == EDIT_ERROR_FILE_NOT_FOUND
+        assert result["mutation_applied"] is False
+        assert result["user_message"] == edit_error_user_message(EDIT_ERROR_FILE_NOT_FOUND)
+    assert "《旧稿》此前已删除" in gone["error"]
+    assert "此前已删除" not in unknown["error"]
+    assert "search_files" in unknown["error"]
+
+
 @pytest.mark.integration
 def test_p2_edit_file_same_turn_merge_hint_and_paragraph_break_excerpt(db_session, owner_project):
     user, project = owner_project
