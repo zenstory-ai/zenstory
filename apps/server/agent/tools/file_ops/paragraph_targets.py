@@ -16,6 +16,7 @@ from agent.tools.tool_inputs import _EDIT_OP_INSERT_ALIASES
 from utils.cjk_quotes import QUOTE_STYLE_CURLY, normalize_inserted_spans
 from utils.text_metrics import count_words
 
+from .closing_tags import closing_tag_only_message
 from .content_range import (
     PARAGRAPH_OUT_OF_RANGE_ERROR_TYPE,
     format_paragraph_stats,
@@ -80,6 +81,7 @@ class _ParaOp:
     sub_end: int = 0
     match_mode: str = "exact"
     explicit_exact: bool = False
+    closing_tag_stripped: bool = False
 
 
 @dataclass
@@ -345,6 +347,7 @@ def plan_paragraph_edits(
     old_candidates: Callable[[str], list[str]],
     is_seen: Callable[[int, int], bool] | None,
     continue_on_error: bool = False,
+    strip_closing_tag: Callable[..., tuple[str, str | None]] | None = None,
 ) -> tuple[list[tuple[int, Any]], list[dict[str, Any]], dict[int, dict[str, Any]]]:
     """按调用前的 ``content`` 解析带 ``paragraph`` 的修改。
 
@@ -356,6 +359,7 @@ def plan_paragraph_edits(
     ``old_candidates`` 给出 old / anchor 依次尝试的写法；``is_seen(start, end)`` 为 None 表示不限制，
     否则这一段本请求没看过时：不抄原文的整段改写、删段、插段以 ``paragraph_not_read`` 拒绝，带 old / anchor
     的修改只允许逐字/引号等价且要求它们在全文唯一（与不带 paragraph 时同一条唯一性守卫；段落号可能来自更早的轮次）。
+    ``strip_closing_tag`` 去掉写入文字末尾多出来的字段结束标签（见 ``closing_tags``）。
     ``continue_on_error=True`` 时仅跳过失败段落（及其同段兄弟修改），其余合法段落与普通修改照常返回执行。
     """
     spans = paragraph_line_spans(content)
@@ -385,6 +389,18 @@ def plan_paragraph_edits(
                 )
             start, end = spans[p.number - 1]
             paragraph_text = content[start:end]
+            if strip_closing_tag is not None and p.new:
+                is_insert = p.kind.startswith("insert")
+                p.new, closing_tag = strip_closing_tag(
+                    p.new,
+                    edit=raw,
+                    field="text" if is_insert else "new",
+                    op=p.op,
+                    target="" if is_insert else (p.old or paragraph_text),
+                )
+                if closing_tag and not p.new.strip():
+                    raise _fail(index, p.op, closing_tag_only_message(p.op, closing_tag), paragraph=p.number)
+                p.closing_tag_stripped = closing_tag is not None
             paragraph_seen = is_seen is None or is_seen(start, end)
             needle = p.old if p.kind == "sub" else p.anchor
             if needle is not None:
@@ -546,6 +562,8 @@ def _detail(op: _ParaOp, number: int, kind: str, **texts: str) -> dict[str, Any]
     else:
         detail.update(old_preview=_preview(texts["old"]), new_preview=_preview(texts["new"]))
     detail.update(paragraphs=[number], edit_indices=[op.index], paragraph_ops=[op.op])
+    if op.closing_tag_stripped:
+        detail["protocol_tag_stripped"] = True
     return detail
 
 
