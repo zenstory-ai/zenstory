@@ -17,7 +17,8 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 # 同一轮里为一个建好却没写正文的文件恢复正文写入、再跑一次 agent 的次数上限（空文件纠偏）。
-# 有上限，模型一直写不成时不会无限循环；用完就回滚能确认的空文件并报告。
+# 有上限，模型一直写不成时不会无限循环；用完就回滚能确认的空文件并报告。又有新的文件正文确认落库后重新计
+# （engine 的 correction_progress_ids），前面文件用掉的次数不占后面文件的。
 MAX_FILE_CORRECTION_ATTEMPTS = 2
 
 # pending-empty-file 标记的落库核验结果
