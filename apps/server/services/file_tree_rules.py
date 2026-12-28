@@ -240,29 +240,32 @@ def load_numbered_siblings(
 
 
 def place_sequence_number(number: int, siblings: Sequence[tuple[int, int]]) -> int:
-    """带序号的新文件排在最近的较小序号之后、较大序号之前，不改动任何已有文件。
+    """带序号的新文件插到兄弟 (order, 序号) 之间次序颠倒最少的位置，不改动任何已有文件。
 
-    兄弟的 order 与序号一致时结果就是序号本身。前一个兄弟的 order 已经后移时，按同样的
+    个别兄弟错位或被作者手动移走时，位置由其余兄弟决定；同样好的位置取最靠后的一个。
+    兄弟的 order 与序号一致时结果就是序号本身。前面兄弟的 order 已经后移时，按同样的
     偏移量后移（中间跳过的序号仍有位置）；两个兄弟之间没有空位时与后一个取相同的 order，
     由 ``build_sequence_sort_key`` 的序号次序排在它前面。
     """
     placed = validate_persisted_file_order(number)
-    lower = max(((n, order) for order, n in siblings if n <= number), default=None)
-    low_order = None
-    if lower is not None:
-        low_number, low_order = lower
-        placed = min(max(number, low_order + number - low_number), MAX_FILE_ORDER)
-    # 作者手动排到前一个兄弟之前的较大序号不构成上界。
-    high_order = min(
-        (
-            order
-            for order, n in siblings
-            if n > number and (low_order is None or order >= low_order)
-        ),
-        default=None,
-    )
-    if high_order is None or placed < high_order:
+    rows = sorted(siblings)
+    # 颠倒数 = 排在前面的较大序号 + 排在后面的较小序号。
+    cut, inversions = 0, sum(n < number for _, n in rows)
+    fewest = inversions
+    for index, (_, n) in enumerate(rows, start=1):
+        inversions += (n > number) - (n < number)
+        if inversions <= fewest:
+            cut, fewest = index, inversions
+
+    low_order = rows[cut - 1][0] if cut else None
+    if low_order is not None:
+        # 偏移量取序号最近、且结果不落到插入点之前的较小序号；插入点前一个兄弟总能满足。
+        lower = sorted(((n, order) for order, n in rows[:cut] if n <= number), reverse=True)
+        shifted = next(p for n, order in lower if (p := order + number - n) >= low_order)
+        placed = min(max(number, shifted), MAX_FILE_ORDER)
+    if cut == len(rows) or placed < rows[cut][0]:
         return placed
+    high_order = rows[cut][0]
     last_free = high_order - 1
     # order 为 0 表示「未指定」，不能当作一个位置。
     if low_order is not None and last_free > low_order and last_free != 0:

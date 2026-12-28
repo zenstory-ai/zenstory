@@ -129,6 +129,51 @@ def test_manual_order_that_is_not_numeric_keeps_the_new_file_after_its_predecess
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    ("numbers", "siblings", "expected_orders", "expected_shown"),
+    [
+        pytest.param(
+            (96, 97),
+            [(94, 90), (95, 91), (95, 95), (96, 92), (97, 93), (98, 94)],
+            [100, 101],
+            [90, 91, 95, 92, 93, 94, 96, 97],
+            id="nearest-lower-number-sits-too-early",
+        ),
+        pytest.param(
+            (6,),
+            [(1, 1), (2, 2), (3, 3), (4, 4), (7, 7), (8, 8), (9, 9), (10, 10), (11, 5)],
+            [6],
+            [1, 2, 3, 4, 6, 7, 8, 9, 10, 5],
+            id="nearest-lower-number-sits-at-the-end",
+        ),
+        pytest.param(
+            (11,),
+            [(1, 1), (2, 2), (3, 3), (4, 4), (6, 6), (10, 10), (11, 5)],
+            [11],
+            [1, 2, 3, 4, 6, 10, 5, 11],
+            id="append-after-a-lower-number-at-the-end",
+        ),
+        pytest.param(
+            (65,),
+            [(49, 49), (50, 50), (55, 51), (64, 60)],
+            [69],
+            [49, 50, 51, 60, 65],
+            id="only-the-later-part-is-shifted",
+        ),
+    ],
+)
+def test_one_misplaced_sibling_does_not_decide_the_position(
+    numbers, siblings, expected_orders, expected_shown
+):
+    rows = list(siblings)
+    for number in numbers:
+        rows.append((place_sequence_number(number, rows), number))
+
+    assert [order for order, _ in rows[len(siblings):]] == expected_orders
+    assert [n for _, n in sorted(rows)] == expected_shown
+
+
+@pytest.mark.unit
 def test_sequence_number_beyond_the_order_range_is_still_rejected():
     with pytest.raises(ValueError):
         place_sequence_number(MAX_FILE_ORDER + 1, [(1, 1)])

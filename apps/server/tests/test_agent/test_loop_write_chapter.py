@@ -871,6 +871,26 @@ async def test_new_chapters_follow_their_numbered_siblings_in_a_shifted_folder(l
     assert {fid: after[fid] for fid in before} == before
 
 
+@pytest.mark.parametrize(
+    ("siblings", "numbers", "expected"),
+    [
+        # 目录里已有一章错位（95 排在 92 前面）时，后面的新章节仍接在末尾。
+        ([(91, 95), (95, 95), (92, 96), (93, 97), (94, 98)], (96, 97), [91, 95, 92, 93, 94, 96, 97]),
+        # 一章被排到末尾时，紧随其后的序号不跟过去。
+        ([(4, 4), (7, 7), (8, 8), (5, 9)], (6,), [4, 6, 7, 8, 5]),
+        # 两章之间没有空位时共用一个 order，按序号显示。
+        ([(92, 96), (96, 97)], (93, 94, 95), [92, 93, 94, 95, 96]),
+    ],
+)
+async def test_new_chapters_find_their_place_among_irregular_orders(loop_tools, siblings, numbers, expected):
+    body = _shifted_folder(loop_tools, "正文", [(f"第{n}章 合成", order) for n, order in siblings])
+
+    for number in numbers:
+        await _create_chapter(loop_tools, number, "合成", body)
+
+    assert _tree_titles(loop_tools, body) == [f"第{n}章 合成" for n in expected]
+
+
 async def test_a_chapter_recreated_after_deletion_returns_to_its_place(loop_tools):
     from agent.tools.mcp_tools import delete_file
 
