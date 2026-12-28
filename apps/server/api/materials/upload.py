@@ -230,7 +230,8 @@ def _analyze_upload(
     source_char_count = len(text)
 
     # Up to this length the splitter takes text without headings as one piece,
-    # so an empty split means less text than one chapter needs, not missing headings.
+    # so an empty split means the text apart from headings (volume and episode
+    # lines included) is shorter than one chapter, not that headings are missing.
     if source_char_count <= SINGLE_PIECE_MAX_CHARACTERS and not split_novel_text(text):
         raise APIException(error_code=ErrorCode.MATERIAL_TEXT_TOO_SHORT, status_code=400)
 

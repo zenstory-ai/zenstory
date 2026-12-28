@@ -47,7 +47,7 @@
   "ERR_FILE_CONTENT_TOO_LONG": "Tệp chứa quá nhiều văn bản. Hãy chia nhỏ rồi tải lên lại.",
   "ERR_FILE_ENCODING_UNSUPPORTED": "Không nhận diện được bảng mã văn bản. Hãy lưu tệp ở định dạng UTF-8 hoặc GBK rồi tải lên lại.",
   "ERR_MATERIAL_NO_CHAPTERS": "Không tìm thấy tiêu đề chương nào. Hãy đảm bảo văn bản có các tiêu đề như \"Chương 1\" hoặc \"Tập 1\" rồi tải lên lại. Lần này chưa bị trừ lượt phân tích.",
-  "ERR_MATERIAL_TEXT_TOO_SHORT": "Phần nội dung trong tệp chưa đến 100 ký tự nên không thể phân tích. Hãy tải lên tệp có nhiều nội dung hơn. Lần này chưa bị trừ lượt phân tích.",
+  "ERR_MATERIAL_TEXT_TOO_SHORT": "Không tính tiêu đề quyển, tập và chương, phần nội dung trong tệp chưa đến 100 ký tự nên không thể phân tích. Hãy tải lên tệp có nhiều nội dung hơn. Lần này chưa bị trừ lượt phân tích.",
   "ERR_MATERIAL_TOO_MANY_CHAPTERS": "Tiểu thuyết có nhiều chương hơn mức hỗ trợ trong một lần phân tích. Hãy chia nhỏ tệp rồi tải lên lại. Lần này chưa bị trừ lượt phân tích.",
   "ERR_MATERIAL_FILE_UNREADABLE": "Không thể đọc tệp gốc. Vui lòng tải lên lại.",
   "ERR_MATERIAL_DISPATCH_FAILED": "Không thể khởi chạy quá trình phân tích. Vui lòng thử lại sau.",

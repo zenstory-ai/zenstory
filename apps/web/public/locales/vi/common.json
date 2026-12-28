@@ -34,7 +34,7 @@
   "confirmDelete": "Bạn có chắc chắn muốn xóa không?",
   "operationFailed": "Thao tác thất bại",
   "copyFailed": "Không thể sao chép. Vui lòng sao chép thủ công.",
-  "exportInAppBrowserHint": "Đã bắt đầu xuất. Nếu bạn không tìm thấy tệp hoặc tệp mở ra trống, hãy mở trang này bằng trình duyệt của điện thoại rồi xuất lại.",
+  "exportInAppBrowserHint": "Đã bắt đầu xuất. Nếu bạn không tìm thấy tệp hoặc tệp mở ra trống, hãy mở trang này bằng trình duyệt có sẵn trên thiết bị rồi xuất lại.",
   "errors": {
     "network": "Lỗi kết nối mạng. Vui lòng thử lại."
   },

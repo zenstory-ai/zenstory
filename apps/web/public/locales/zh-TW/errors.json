@@ -43,7 +43,7 @@
   "ERR_FILE_CONTENT_TOO_LONG": "檔案字數過多，請拆分後再上傳",
   "ERR_FILE_ENCODING_UNSUPPORTED": "無法識別檔案編碼，請另存為 UTF-8 編碼後再上傳",
   "ERR_MATERIAL_NO_CHAPTERS": "未識別到章節標題。請確認正文中有「第一章」「第一回」或「Chapter 1」等標題後再上傳，本次未扣除拆解次數",
-  "ERR_MATERIAL_TEXT_TOO_SHORT": "檔案中的正文不足 100 字，無法拆解。請換一份內容更完整的檔案再上傳，本次未扣除拆解次數",
+  "ERR_MATERIAL_TEXT_TOO_SHORT": "除分卷、分集和章節標題外，檔案中的正文不足 100 字，無法拆解。請換一份內容更完整的檔案再上傳，本次未扣除拆解次數",
   "ERR_MATERIAL_TOO_MANY_CHAPTERS": "章節數超過單次拆解上限，請拆分後再上傳，本次未扣除拆解次數",
   "ERR_MATERIAL_FILE_UNREADABLE": "原始檔案無法讀取，請重新上傳",
   "ERR_MATERIAL_DISPATCH_FAILED": "拆解未能啟動，請稍後重試",

@@ -34,7 +34,7 @@
   "confirmDelete": "Tem certeza de que deseja excluir?",
   "operationFailed": "Falha na operação",
   "copyFailed": "Não foi possível copiar. Copie manualmente.",
-  "exportInAppBrowserHint": "A exportação foi iniciada. Se você não encontrar o arquivo ou ele abrir em branco, abra este site no navegador do seu celular e exporte novamente.",
+  "exportInAppBrowserHint": "A exportação foi iniciada. Se você não encontrar o arquivo ou ele abrir em branco, abra este site no navegador do seu dispositivo e exporte novamente.",
   "errors": {
     "network": "Erro de rede. Tente novamente."
   },

@@ -34,7 +34,7 @@
   "confirmDelete": "確定要刪除嗎？",
   "operationFailed": "操作失敗",
   "copyFailed": "複製失敗，請手動複製",
-  "exportInAppBrowserHint": "已開始匯出。如果找不到檔案，或開啟後是空白，請改用手機內建的瀏覽器開啟本站，再匯出一次。",
+  "exportInAppBrowserHint": "已開始匯出。如果找不到檔案，或開啟後是空白，請改用手機或電腦內建的瀏覽器開啟本站，再匯出一次。",
   "errors": {
     "network": "網路異常，請重試"
   },

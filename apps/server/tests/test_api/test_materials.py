@@ -919,6 +919,11 @@ def test_material_upload_size_limit_is_20mb():
         ("第一章\n太短", ErrorCode.MATERIAL_TEXT_TOO_SHORT),
         # 101 characters in all, but the chapter itself is under the minimum.
         ("第一章\n" + "字" * 97, ErrorCode.MATERIAL_TEXT_TOO_SHORT),
+        # Volume and episode lines are headings, so they never count as text.
+        (
+            "\n".join(f"第{i}集 主角离开这座城市" for i in range(1, 101)),
+            ErrorCode.MATERIAL_TEXT_TOO_SHORT,
+        ),
     ],
 )
 async def test_upload_without_chapters_is_rejected_without_charging(

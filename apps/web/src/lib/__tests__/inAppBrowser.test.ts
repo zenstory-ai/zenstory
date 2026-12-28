@@ -15,6 +15,8 @@ describe('isInAppBrowser', () => {
     [`${IPHONE} Mobile/15E148 QQ/9.0.20.601 V1_IPH_SQ_9.0.20_1_APP_A`],
     [`${IPHONE} Mobile/15E148 [FBAN/FBIOS;FBAV/450.0.0.0]`],
     [`${IPHONE} Mobile/15E148 Safari Line/14.2.0`],
+    // Desktop clients embed a browser too, so the hint must not assume a phone.
+    ['Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/107.0.0.0 Safari/537.36 MicroMessenger/7.0.20.1781(0x6700143B) NetType/WIFI WindowsWechat'],
   ])('recognizes a browser embedded in another app: %s', (userAgent) => {
     expect(isInAppBrowser(userAgent)).toBe(true)
   })

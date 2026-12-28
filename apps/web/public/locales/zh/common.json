@@ -34,7 +34,7 @@
   "confirmDelete": "确定要删除吗？",
   "operationFailed": "操作失败",
   "copyFailed": "复制失败，请手动复制",
-  "exportInAppBrowserHint": "已开始导出。如果找不到文件，或打开后是空白，请用手机自带的浏览器打开本站，再导出一次。",
+  "exportInAppBrowserHint": "已开始导出。如果找不到文件，或打开后是空白，请用手机或电脑自带的浏览器打开本站，再导出一次。",
   "errors": {
     "network": "网络异常，请重试"
   },

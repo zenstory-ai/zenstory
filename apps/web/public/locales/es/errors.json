@@ -47,7 +47,7 @@
   "ERR_FILE_CONTENT_TOO_LONG": "El archivo tiene demasiado texto. Divídelo y súbelo de nuevo.",
   "ERR_FILE_ENCODING_UNSUPPORTED": "Codificación de texto no reconocida. Guarda el archivo en UTF-8 o GBK y súbelo de nuevo.",
   "ERR_MATERIAL_NO_CHAPTERS": "No se encontraron títulos de capítulos. Asegúrate de que el texto incluya encabezados como \"Capítulo 1\" o \"Episodio 1\" y vuelve a subirlo. Esto no consumió ningún análisis.",
-  "ERR_MATERIAL_TEXT_TOO_SHORT": "El archivo tiene menos de 100 caracteres de texto, muy poco para analizarlo. Sube un archivo con más contenido. Esto no consumió ningún análisis.",
+  "ERR_MATERIAL_TEXT_TOO_SHORT": "Sin contar los títulos de volúmenes, episodios y capítulos, el archivo tiene menos de 100 caracteres de texto, muy poco para analizarlo. Sube un archivo con más contenido. Esto no consumió ningún análisis.",
   "ERR_MATERIAL_TOO_MANY_CHAPTERS": "La novela tiene más capítulos de los que admite un solo análisis. Divide el archivo y vuelve a subirlo. Esto no consumió ningún análisis.",
   "ERR_MATERIAL_FILE_UNREADABLE": "No pudimos leer el archivo original. Vuelve a subirlo.",
   "ERR_MATERIAL_DISPATCH_FAILED": "No se pudo iniciar el análisis. Inténtalo más tarde.",
