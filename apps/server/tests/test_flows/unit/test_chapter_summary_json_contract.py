@@ -468,10 +468,12 @@ def test_chapter_summary_rejects_truncated_malformed_or_short_plain_text(
         chapter_mod.generate_chapter_summary_task.fn(42)
 
 
-def _summary_task_returning(monkeypatch, raw_content: str) -> MagicMock:
+def _summary_task_returning(
+    monkeypatch, raw_content: str, *, finish_reason: str = "stop", chapter: str = "章" * 3000
+) -> MagicMock:
     logger = MagicMock()
     response = llm_mod.LLMResponse(
-        content=raw_content, usage={}, model="MiniMax-M3.1-Flash", finish_reason="stop"
+        content=raw_content, usage={}, model="MiniMax-M3.1-Flash", finish_reason=finish_reason
     )
     monkeypatch.setattr(prefect_decorators, "get_run_logger", lambda: logger)
     monkeypatch.setattr(chapter_mod, "get_run_logger", lambda: logger)
@@ -480,7 +482,7 @@ def _summary_task_returning(monkeypatch, raw_content: str) -> MagicMock:
     monkeypatch.setattr(
         chapter_mod.ChaptersService,
         "get_chapter_core_fields",
-        lambda *_args: {"content": "synthetic chapter", "title": "title", "number": 1},
+        lambda *_args: {"content": chapter, "title": "title", "number": 1},
     )
     monkeypatch.setattr(chapter_mod, "call_material_llm", lambda **_kwargs: response)
     monkeypatch.setattr(
@@ -519,3 +521,23 @@ def test_chapter_summary_keeps_the_stricter_limit_for_plain_text(monkeypatch):
 
     with pytest.raises(LLMOutputError):
         chapter_mod.generate_chapter_summary_task.fn(45)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("finish_reason", "chapter_length"),
+    [("content_filter", 3000), ("stop", 800)],
+    ids=["cut-off-reply", "echoed-chapter"],
+)
+def test_chapter_summary_over_the_soft_limit_must_be_complete_and_shorter_than_the_chapter(
+    monkeypatch, finish_reason, chapter_length
+):
+    _summary_task_returning(
+        monkeypatch,
+        json.dumps({"summary": "摘" * 800}, ensure_ascii=False),
+        finish_reason=finish_reason,
+        chapter="章" * chapter_length,
+    )
+
+    with pytest.raises(ValidationError):
+        chapter_mod.generate_chapter_summary_task.fn(46)

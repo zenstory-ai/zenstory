@@ -10,7 +10,7 @@ Status: implemented
 
 1. **章节摘要 `invalid_llm_output` 占全站格式错误的 25/26**：全部发生在 2026-11-25 章节摘要去掉 `response_format={"type":"json_object"}` 切回 MiniMax（`reasoning_effort="low"`）之后。同步查验 Prefect 失败任务元信息证实，26 次失败全部为 `finish_reason=stop` 且 `content_length` 落在 131–238 字（正好是合法摘要长度），即模型省略了外层 `{"summary": "..."}` 包装（或漏闭合 `}`）而直接输出了完整摘要文本；解析端直接抛 `LLMOutputError` 丢弃已付费生成的摘要。
 2. **MiniMax 内容审查（HTTP 422 / 业务码 1026、1027）导致正常网文章节丢失（近 30 天 11 次）**：现行同步 failover 仅对 5xx/429/超时/连接/账号故障切换备源，422 一律直接报错，即使备源 DeepSeek 已配置且可正常拆解，也没有机会挽救该单章。
-3. **断点续跑把 `completed_with_errors` 退化为 `failed`（线上 `job 142`）**：一本已成功 108/109 章、处于 `completed_with_errors`（可检索）的素材在用户点击重试时，仅重跑剩余 1 章；该章再次命中 `content_filtered` 后，`_raise_if_all_failed` 见本轮 `1/1` 失败便抛出 `ERR_MATERIAL_EXTRACTION_FAILED`，既不退额度又把整本素材状态覆写为 `failed`，导致已完成的 108 章从素材搜索结果中消失。
+3. **断点续跑把 `completed_with_errors` 退化为 `failed`**：一本已成功 108/109 章、处于 `completed_with_errors`（可检索）的素材在用户点击重试时，仅重跑剩余 1 章；该章再次命中 `content_filtered` 后，`_raise_if_all_failed` 见本轮 `1/1` 失败便抛出 `ERR_MATERIAL_EXTRACTION_FAILED`，既不退额度又把整本素材状态覆写为 `failed`，导致已完成的 108 章从素材搜索结果中消失。
 
 ## Decision
 

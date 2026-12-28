@@ -53,7 +53,6 @@ class MaterialSettings(BaseSettings):
     TRIAL_MAX_CHARACTERS: int = TRIAL_CHARACTER_CEILING
 
     # ============ 摘要配置 ============
-    CHAPTER_SUMMARY_MAX_LENGTH: int = 500
     NOVEL_SYNOPSIS_MAX_LENGTH: int = 2000
 
     # ============ 人物关系配置 ============
