@@ -54,10 +54,12 @@ const CLIENT_RUN_TOKEN_HEADER = "X-Client-Run-Token";
 const AGENT_DETACH_HEADER = "X-Agent-Detach";
 
 const generateTraceId = (): string => {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+  if (typeof crypto.randomUUID === "function") {
     return crypto.randomUUID();
   }
-  return `${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}`;
+  // 非安全上下文和旧浏览器没有 randomUUID，但都有 getRandomValues。
+  const words = crypto.getRandomValues(new Uint32Array(2));
+  return `${Date.now().toString(16)}-${Array.from(words, (word) => word.toString(16).padStart(8, "0")).join("")}`;
 };
 
 /**

@@ -192,8 +192,11 @@ async def test_delete_file_rejects_predictable_root_folder_of_other_project(
 
     payload = _parse_payload(result)
     assert payload["status"] == "error"
-    assert "文件不存在" in payload["error"]
-    assert project_b.id not in payload["error"]
+    # 与传入一个不存在的 id 结果一致：只回显调用方自己传入的 id，不透露标题或存在性
+    assert payload["error_type"] == "file_not_found"
+    assert "不存在这个 id 的文件" in payload["error"]
+    assert draft_folder_b.title not in payload["error"]
+    assert project_b.name not in payload["error"]
 
     db_session.expire_all()
     folder = db_session.get(File, draft_folder_b.id)

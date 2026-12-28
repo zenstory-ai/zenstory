@@ -2051,6 +2051,38 @@ def _derive_edit_status(result: dict[str, Any]) -> str:
     return "success"
 
 
+# Shared text of the CRUD and permission layers for "no such live file in this project".
+_FILE_NOT_FOUND_TEXT = "文件不存在或已删除"
+
+
+def _file_not_found_result(
+    session: Session, project_id: str, file_id: str, *, tool_name: str
+) -> dict[str, Any]:
+    """Tell an already deleted file of this project from an ID that matches none of its files."""
+    from models import File
+
+    # A concurrent delete may have landed after this session first loaded the row.
+    file = session.get(File, file_id, populate_existing=True)
+    if file is not None and file.is_deleted and file.project_id == project_id:
+        error = (
+            f"《{file.title}》此前已删除，本次没有改动。"
+            "如果作者指的是现存的同名文件，请用 search_files 重新查询文件列表，改用它的 id。"
+        )
+    else:
+        error = (
+            "当前项目里不存在这个 id 的文件，本次没有改动；这不代表目标文件已删除，不要据此告诉作者已处理。"
+            "请用 search_files 重新查询文件列表，再逐字复制目标 id。"
+            f"{format_malformed_uuid_hint([file_id])}"
+        )
+    return _make_structured_error(
+        error,
+        error_type=EDIT_ERROR_FILE_NOT_FOUND,
+        user_message=edit_error_user_message(EDIT_ERROR_FILE_NOT_FOUND),
+        tool_name=tool_name,
+        id=file_id,
+    )
+
+
 async def delete_file(
     args: dict[str, Any],
     *,
@@ -2121,15 +2153,9 @@ def _delete_file_sync(
                 {"status": "success", "mutation_applied": True, "data": data},
                 tool_name=tool_name,
             )
-        except ValueError as e:
-            if "文件不存在或已删除" in str(e):
-                return _make_structured_error(
-                    f"文件不存在或已删除。{format_malformed_uuid_hint([file_id])}",
-                    error_type=EDIT_ERROR_FILE_NOT_FOUND,
-                    user_message=edit_error_user_message(EDIT_ERROR_FILE_NOT_FOUND),
-                    tool_name=tool_name,
-                    id=file_id,
-                )
+        except (ValueError, NotFoundError) as e:
+            if _FILE_NOT_FOUND_TEXT in str(e):
+                return _file_not_found_result(session, project_id, file_id, tool_name=tool_name)
             return _make_error(str(e), tool_name=tool_name)
         except Exception as e:
             return _make_error(str(e), tool_name=tool_name)
@@ -2177,13 +2203,7 @@ def _rename_file_sync(
 
             current = session.get(File, file_id)
             if current is None or current.is_deleted or current.project_id != project_id:
-                return _make_structured_error(
-                    f"文件不存在或已删除。{format_malformed_uuid_hint([file_id])}",
-                    error_type=EDIT_ERROR_FILE_NOT_FOUND,
-                    user_message=edit_error_user_message(EDIT_ERROR_FILE_NOT_FOUND),
-                    tool_name=tool_name,
-                    id=file_id,
-                )
+                return _file_not_found_result(session, project_id, file_id, tool_name=tool_name)
             previous_title = current.title
             if title == previous_title:
                 data = {"id": file_id, "title": title, "previous_title": previous_title, "mutation_applied": False}
@@ -2220,6 +2240,10 @@ def _rename_file_sync(
                 {"status": "success", "mutation_applied": True, "data": data},
                 tool_name=tool_name,
             )
+        except (ValueError, NotFoundError) as e:
+            if _FILE_NOT_FOUND_TEXT in str(e):
+                return _file_not_found_result(session, project_id, file_id, tool_name=tool_name)
+            return _make_error(str(e), tool_name=tool_name)
         except Exception as e:
             return _make_error(str(e), tool_name=tool_name)
 
@@ -2405,6 +2429,49 @@ def _read_files_sync(
             return _make_error(str(exc), tool_name=tool_name)
 
 
+def _missing_file_ids(session: Session, project_id: str, requested_ids: list[str]) -> list[str]:
+    """Requested IDs that are not live files of this project, in request order."""
+    from models import File
+
+    if not requested_ids:
+        return []
+    live_ids = set(
+        session.exec(
+            select(File.id).where(
+                File.id.in_(requested_ids),  # type: ignore[attr-defined]
+                File.project_id == project_id,
+                File.is_deleted.is_(False),
+            )
+        ).all()
+    )
+    return [file_id for file_id in requested_ids if file_id not in live_ids]
+
+
+def _search_ids_not_found(
+    missing_ids: list[str], truncated_ids: list[str], *, tool_name: str
+) -> dict[str, Any]:
+    """None of the checked IDs exist, so nothing was searched: an error, not zero matches."""
+    extra: dict[str, Any] = {"missing_ids": missing_ids}
+    scope = "ids 里的文件"
+    if truncated_ids:
+        extra["truncated_ids"] = truncated_ids
+        scope = f"ids 单次最多核对 {QUERY_MATCHES_MAX_FILES} 个，前 {len(missing_ids)} 个文件"
+    return _make_structured_error(
+        f"{scope}都不存在、已删除或不属于当前项目，没有搜索任何文件；这不代表没有命中。"
+        "请不带 ids 重新查询文件列表，再逐字复制目标 id。"
+        f"{format_malformed_uuid_hint(missing_ids)}",
+        error_type="files_not_found",
+        user_message=edit_error_user_message(EDIT_ERROR_FILE_NOT_FOUND),
+        tool_name=tool_name,
+        **extra,
+    )
+
+
+_SEARCH_MISSING_IDS_NOTE = (
+    "missing_ids 里的文件不存在、已删除或不属于当前项目，没有被搜索；不要据此判断它们没有命中。"
+)
+
+
 async def search_files(
     args: dict[str, Any],
     *,
@@ -2464,6 +2531,9 @@ def _search_files_sync(
                     stmt = stmt.where(File.file_type.in_(parsed.file_types))  # type: ignore[attr-defined]
                 if parsed.parent_id is not None:
                     stmt = stmt.where(File.parent_id == parsed.parent_id)
+                missing_ids = _missing_file_ids(session, project_id, requested_ids)
+                if missing_ids and len(missing_ids) == len(requested_ids):
+                    return _search_ids_not_found(missing_ids, truncated_ids, tool_name=tool_name)
                 rows = session.exec(stmt).all()
                 order_index = {fid: idx for idx, fid in enumerate(requested_ids)}
                 rows.sort(key=lambda row: order_index.get(str(row.id), len(requested_ids)))
@@ -2486,6 +2556,9 @@ def _search_files_sync(
                     for file in rows
                 ]
                 payload: dict[str, Any] = {"status": "success", "data": result}
+                if missing_ids:
+                    payload["missing_ids"] = missing_ids
+                    payload["note"] = _SEARCH_MISSING_IDS_NOTE
                 if truncated_ids:
                     payload["truncated_ids"] = truncated_ids
                 return _make_result(payload, tool_name=tool_name)
@@ -2521,6 +2594,9 @@ def _search_files_matches_sync(
             file_ids=parsed.ids,
             max_ids=QUERY_MATCHES_MAX_FILES,
         )
+        missing_ids = _missing_file_ids(session, project_id, requested_ids)
+        if missing_ids and len(missing_ids) == len(requested_ids):
+            return _search_ids_not_found(missing_ids, truncated_ids, tool_name=tool_name)
         stmt = (
             select(File.id, File.title, File.file_type, File.content)
             .where(
@@ -2611,6 +2687,11 @@ def _search_files_matches_sync(
         "status": "success",
         "data": result_data,
     }
+    if missing_ids:
+        # Only ``data`` is stored and replayed in later turns, so it carries the ids as well.
+        result_data["missing_ids"] = missing_ids
+        payload["missing_ids"] = missing_ids
+        payload["note"] = _SEARCH_MISSING_IDS_NOTE
     if truncated_ids:
         result_data["truncated_ids"] = truncated_ids
         payload["truncated_ids"] = truncated_ids
