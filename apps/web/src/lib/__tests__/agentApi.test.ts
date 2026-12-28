@@ -655,6 +655,24 @@ describe('agentApi', () => {
       expect(fallback[0]).not.toBe(fallback[1])
     })
 
+    it('sends a distinct trace id per round without crypto.randomUUID', async () => {
+      const mockFetch = vi.fn().mockImplementation(async () => ({
+        ok: true,
+        status: 200,
+        body: createMockStream(['event: done\ndata: {}\n\n']),
+      }))
+      vi.stubGlobal('fetch', mockFetch)
+      vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) })
+
+      await runStream({ project_id: 'test-project', message: 'one' }, {})
+      await runStream({ project_id: 'test-project', message: 'two' }, {})
+      vi.unstubAllGlobals()
+
+      const [first, second] = mockFetch.mock.calls.map(([, init]) => init.headers['X-Trace-ID'])
+      expect(first).toMatch(/^[0-9a-f]+-[0-9a-f]{16}$/)
+      expect(second).not.toBe(first)
+    })
+
     it('declares the stop contract on every stream request', async () => {
       const mockFetch = vi.fn().mockResolvedValue({
         ok: true,
