@@ -581,6 +581,9 @@ async def test_search_files_reports_ids_it_could_not_search(db_session, owner_pr
         assert partial["status"] == "success"
         assert partial["missing_ids"] == bad_ids
         assert "missing_ids" in partial["note"]
+        if query:
+            # History keeps only ``data``.
+            assert partial["data"]["missing_ids"] == bad_ids
 
         # Existing files that a filter leaves out were still looked at: they are not missing.
         filtered = _payload(
@@ -610,14 +613,19 @@ async def test_search_files_reports_ids_it_could_not_search(db_session, owner_pr
 async def test_delete_and_rename_tell_deleted_file_from_unknown_id(db_session, owner_project, tool, extra_args):
     user, project = owner_project
     deleted = File(project_id=project.id, title="旧稿", content="", file_type="draft", is_deleted=True)
-    db_session.add(deleted)
+    other_project = Project(name="另一个项目", owner_id=user.id, project_type="novel")
+    db_session.add_all([deleted, other_project])
+    db_session.flush()
+    foreign = File(project_id=other_project.id, title="别处的文件", content="", file_type="draft")
+    db_session.add(foreign)
     db_session.commit()
-    deleted_id, unknown_id = deleted.id, str(uuid4())
+    deleted_id, foreign_id, unknown_id = deleted.id, foreign.id, str(uuid4())
 
     ctx = _make_ctx(db_session, user, project)
     try:
         gone = _payload(await tool({"id": deleted_id, **extra_args}, request_context=ctx))
         unknown = _payload(await tool({"id": unknown_id, **extra_args}, request_context=ctx))
+        elsewhere = _payload(await tool({"id": foreign_id, **extra_args}, request_context=ctx))
     finally:
         ctx.clear()
 
@@ -628,7 +636,10 @@ async def test_delete_and_rename_tell_deleted_file_from_unknown_id(db_session, o
         assert result["user_message"] == edit_error_user_message(EDIT_ERROR_FILE_NOT_FOUND)
     assert "《旧稿》此前已删除" in gone["error"]
     assert "此前已删除" not in unknown["error"]
+    assert "search_files" in gone["error"]
     assert "search_files" in unknown["error"]
+    # A file of another project is indistinguishable from an unknown id.
+    assert {**elsewhere, "id": unknown_id} == unknown
 
 
 @pytest.mark.integration
