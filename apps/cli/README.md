@@ -82,9 +82,9 @@ and server stale-write errors use `STALE_WRITE`. Re-read and merge before retryi
 naive timestamps are UTC, and microseconds must not be rounded.
 
 `files put` refuses to shrink a file below half its size without `--allow-shrink`. Every
-CLI content change is kept as a server-side version (unless the plan's per-file version quota
-is full, in which case the CLI warns and the local backup remains available). Inspect history
-before choosing a version to restore:
+CLI content change is kept as a server-side version. When the plan's per-file version quota is
+full, the oldest user version makes room for the new one; if none can, the CLI warns and the
+local backup remains available. Inspect history before choosing a version to restore:
 
 ```bash
 zenstory files versions $CHAPTER                 # newest first

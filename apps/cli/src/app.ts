@@ -847,11 +847,12 @@ export const COMMANDS: CommandDef<Ctx>[] = [
       '  1. zenstory files get <fileId> --json            (note updated_at)\n' +
       '  2. zenstory files get <fileId> -o <path>          (edit <path>)\n' +
       '  3. zenstory files put <fileId> --content-file <path> --if-updated-at <updated_at>\n' +
-      'The server records a version for every content change unless the plan\'s per-file version quota is\n' +
-      'full (then a warning is printed and version_quota_exceeded is true in --json): undo with\n' +
+      'The server records a version for every content change; when the plan\'s per-file version quota is\n' +
+      'full, the oldest user version makes room (if none can, a warning is printed and\n' +
+      'version_quota_exceeded is true in --json). Undo with\n' +
       '`files versions <fileId>` and `files rollback <fileId> <n> --yes`. As a second net, the current server\n' +
       'content is also saved to $XDG_CACHE_HOME/zenstory/backups (default ~/.cache/zenstory/backups,\n' +
-      'mode 0600) and the path is printed; with the quota full, that backup is the only copy of the old content.',
+      'mode 0600) and the path is printed; after that warning it may be the only copy of the old content.',
     async run(ctx, values, pos) {
       requirePositionals(this, pos, 1);
       const content = await readContent(ctx, values);
@@ -1010,8 +1011,8 @@ export const COMMANDS: CommandDef<Ctx>[] = [
     args: ['<fileId>', '<n>'],
     options: { yes: { type: 'boolean', short: 'y', description: 'Confirm replacing the current content' } },
     details:
-      'Replaces the current content with version <n>. History is kept: the restored content becomes a new\n' +
-      'version (unless the per-file version quota is full), so a rollback can itself be undone.',
+      'Replaces the current content with version <n>. The restored content becomes a new version (in a full\n' +
+      'history the oldest user version makes room), so a rollback can itself be undone.',
     async run(ctx, values, pos) {
       requirePositionals(this, pos, 2);
       const n = versionNumber(pos[1]);

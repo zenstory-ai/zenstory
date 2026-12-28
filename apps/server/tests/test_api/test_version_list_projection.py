@@ -101,6 +101,7 @@ async def test_metadata_version_lists_omit_payload_without_n_plus_one(
     expected = {"versions": visible[offset:offset + 5], "total": len(visible), "file_id": file_id, "file_title": "正文🙂"}
     if route == "web":
         expected["current_version_number"] = 12 if offset == 0 else None
+        expected["user_version_limit"] = 10 if offset == 0 else None
     else:
         expected.update(limit=5, offset=offset)
     assert response.json() == expected
@@ -109,9 +110,9 @@ async def test_metadata_version_lists_omit_payload_without_n_plus_one(
     listed = [sql for sql in selects if "ORDER BY file_version.version_number DESC" in sql and "LIMIT" in sql]
     assert len(listed) == 1
     assert "file_version.content" not in listed[0].split("FROM", 1)[0]
-    # list + count. Web page 0 also reconstructs latest delta from its target,
-    # nearest base and chain; no deferred-body SELECT per listed row.
-    assert len(selects) == (5 if route == "web" and offset == 0 else 2)
+    # list + count. Web page 0 also reconstructs latest delta from its target and
+    # one base-plus-chain read; no deferred-body SELECT per listed row.
+    assert len(selects) == (4 if route == "web" and offset == 0 else 2)
     # Only the web's first page compares the current body with the latest version.
     # Metadata-only ownership reads must not load it, including via a lazy SELECT.
     assert len(file_selects) == 1
@@ -244,8 +245,8 @@ async def test_single_version_reads_defer_only_the_ownership_body(version_projec
         assert FileVersionService().get_content_at_version(check, file_id, number) == requested
     # Snapshot/delta contents and complete responses pass before the old code
     # fails this column contract. Exactly one file read also rules out lazy N+1.
-    expected_selects = {"metadata": 4, "content": 5 if number == 1 else 7, "compare": 7,
-                        "latest": 4, "agent": 7 if number == 1 else 9}
+    expected_selects = {"metadata": 4, "content": 5 if number == 1 else 6, "compare": 6,
+                        "latest": 4, "agent": 7 if number == 1 else 8}
     assert len(selects) == expected_selects[route]
     assert len(file_selects) == 1
     assert "file.content" not in file_selects[0].split("FROM", 1)[0]

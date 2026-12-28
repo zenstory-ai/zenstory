@@ -2203,7 +2203,7 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
         title={t("editor:versionHistory.fileVersionLimitTitle")}
         description={t("editor:versionHistory.fileVersionLimitUpgrade")}
         paidDescription={t("editor:versionHistory.fileVersionLimitPaid", {
-          defaultValue: "正文照常保存，只是这个文件不再生成新版本。",
+          defaultValue: "正文照常保存，只是这次没有生成新版本。",
         })}
         primaryLabel={t("common:viewUpgrade")}
         secondaryLabel={t("common:viewPlans")}
@@ -2216,7 +2216,7 @@ const ChatPanelComponent: React.FC<ChatPanelProps> = () => {
         title={t("chat:tool.undo_edit")}
         message={t(
           "editor:versionHistory.confirmUndoAIEdit",
-          "撤销这次 AI 修改？正文会换回修改前的内容，已有的历史版本都会保留。",
+          "撤销这次 AI 修改？正文会换回修改前的内容，现在的内容仍可在历史版本里找到。",
         )}
         confirmLabel={t("chat:actions.undo")}
         cancelLabel={t("common:cancel")}

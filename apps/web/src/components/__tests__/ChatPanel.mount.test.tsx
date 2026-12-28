@@ -3255,7 +3255,7 @@ describe('ChatPanel new-author flow', () => {
 
     act(() => lastMessageListProps().onUndo?.(target))
     const dialog = await screen.findByRole('dialog')
-    expect(dialog).toHaveTextContent('撤销这次 AI 修改？正文会换回修改前的内容，已有的历史版本都会保留。')
+    expect(dialog).toHaveTextContent('撤销这次 AI 修改？正文会换回修改前的内容，现在的内容仍可在历史版本里找到。')
     expect(nativeConfirm).not.toHaveBeenCalled()
 
     // Cancelling leaves the text alone.
@@ -3311,7 +3311,10 @@ describe('ChatPanel new-author flow', () => {
     }))
   })
 
-  it('offers the earlier card again once the later card turns out to be stale', async () => {
+  it.each([
+    ['is stale', 409, 'ERR_RESOURCE_CONFLICT', { reason: 'stale_write', file_id: 'ch-1' }, 'versions:undoStaleWrite'],
+    ['lost the version it returns to', 404, 'ERR_VERSION_NOT_FOUND', undefined, 'versions:undoVersionGone'],
+  ])('offers the earlier card again once the later card %s', async (_case, status, errorCode, details, message) => {
     const { undoneEditKey } = await import('../../lib/undoneEdits')
     const { ApiError } = await import('../../lib/apiClient')
     const hash = 'c'.repeat(64)
@@ -3327,7 +3330,7 @@ describe('ChatPanel new-author flow', () => {
         { id: 'ed-1', name: 'edit_file', arguments: {}, status: 'success', result: { data: { id: 'ch-1', undo: editUndo, details: [] } } },
       ]),
     }] as never)
-    mockRollback.mockRejectedValueOnce(new ApiError(409, 'ERR_RESOURCE_CONFLICT', { reason: 'stale_write', file_id: 'ch-1' }))
+    mockRollback.mockRejectedValueOnce(new ApiError(status, errorCode, details))
     render(<ChatPanel />)
     const replaceTarget = { fileId: 'ch-1', beforeVersionNumber: 2, expectedAfterUpdatedAt: replaceUndo.expected_after_updated_at, expectedAfterContentSha256: hash }
     const editTarget = { fileId: 'ch-1', beforeVersionNumber: 3, expectedAfterUpdatedAt: editUndo.expected_after_updated_at }
@@ -3338,7 +3341,8 @@ describe('ChatPanel new-author flow', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: '撤销' }))
     })
-    expect(toast.error).toHaveBeenCalledWith('versions:undoStaleWrite')
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith(message)
+    expect(mockProjectState.triggerEditorRefresh).not.toHaveBeenCalled()
     // The server decides the earlier undo (by token or content); the chat no longer holds it back.
     await waitFor(() => expect(lastUndoBlocked().size).toBe(0))
   })

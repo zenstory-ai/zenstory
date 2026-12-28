@@ -422,6 +422,10 @@ class ToolFailureBreaker:
         self.soft_stop = None
         return current
 
+    def note_body_saved(self) -> None:
+        """又一份文件的 <file> 正文确认落库：同跨文件有效写入，连续未推进失败重新计；累计失败照常保留。"""
+        self.consecutive_failures = 0
+
     @property
     def lifetime_failure_cap(self) -> int:
         if self.max_lifetime_failures is not None:

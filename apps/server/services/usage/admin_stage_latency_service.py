@@ -334,6 +334,9 @@ def _compute_ai_draft_survival(
                     LIMIT 1
                 ) latest_v
                 WHERE first_v.change_source = :ai_source
+                  -- A full file drops its oldest user versions, which can leave a
+                  -- later AI version in front; only version 1 is the first draft.
+                  AND first_v.version_number = 1
             )
             SELECT
                 COUNT(*) AS eligible,

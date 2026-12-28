@@ -59,7 +59,7 @@ from models.file_version import (
 )
 from services.core.auth_service import get_current_active_user
 from services.features.activation_event_service import activation_event_service
-from services.features.file_version_service import get_file_version_service
+from services.features.file_version_service import get_file_version_service, is_version_quota_exceeded
 from services.file_tree_rules import (
     MAX_FILE_ORDER,
     FileRestoreConflictError,
@@ -1234,11 +1234,9 @@ def update_file(
 
         file.updated_at = advance_timestamp(file.updated_at, now=utcnow())
 
-        # 版本额度预检必须发生在 commit 之前。
-        # 旧顺序是「先 commit 正文，再 create_version」，配额超限时 402 原样上抛，
-        # 前端提示「保存失败」而正文其实已经落库——典型的误导性失败。
-        # 现在的口径：per-file 版本额度限制的是历史深度，不该把用户的正文保存
-        # 整体判负；超限就跳过版本快照，并在响应里显式告诉前端。
+        # per-file 版本额度限制的是历史深度，不该把用户的正文保存整体判负：额度满时
+        # create_version 删掉一个最旧的用户版本腾位；腾不出来才跳过版本快照，正文照存，
+        # 并在响应里显式告诉前端（version_quota_exceeded）。
         file_version_service = get_file_version_service()
         # skip_version 只为兼容旧客户端保留：正文有变化时一律「合并或新建」版本。
         # 旧编辑器对 ≤10 字的改动发 skip_version，结果这些小改动永远进不了历史，
@@ -1276,29 +1274,6 @@ def update_file(
                     )
 
         if create_version_needed:
-            has_quota, used_versions, max_versions = (
-                file_version_service.check_user_version_quota(
-                    session,
-                    file.id,
-                    current_user.id,
-                    commit=False,
-                )
-            )
-            if not has_quota:
-                version_quota_exceeded = True
-                create_version_needed = False
-                log_with_context(
-                    logger,
-                    logging.INFO,
-                    "File version quota reached, saving content without a version snapshot",
-                    user_id=current_user.id,
-                    file_id=file.id,
-                    used_versions=used_versions,
-                    max_versions=max_versions,
-                    operation="update_file_version_quota",
-                )
-
-        if create_version_needed:
             try:
                 # A savepoint preserves the product contract that snapshot
                 # failures do not block content saves, while the outer locked
@@ -1313,18 +1288,20 @@ def update_file(
                         change_source=change_source,
                         change_summary=change_summary,
                         user_id=current_user.id,
-                        # Quota was checked above while holding the same file lock.
-                        skip_quota=True,
                         quota_source=CHANGE_SOURCE_USER,
                         commit=False,
                         precomputed_word_count=computed_word_count,
                     )
             except Exception as e:
+                version_quota_exceeded = is_version_quota_exceeded(e)
                 log_with_context(
                     logger,
-                    logging.WARNING,
-                    "Failed to create file version after content update",
+                    logging.INFO if version_quota_exceeded else logging.WARNING,
+                    "File version quota reached, saving content without a version snapshot"
+                    if version_quota_exceeded
+                    else "Failed to create file version after content update",
                     error=str(e),
+                    user_id=current_user.id,
                     file_id=file.id,
                     operation="update_file_create_version",
                 )

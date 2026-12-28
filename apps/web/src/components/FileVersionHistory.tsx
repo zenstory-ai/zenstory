@@ -29,9 +29,16 @@ import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { logger } from "../lib/logger";
 import { UpgradePromptModal } from "./subscription/UpgradePromptModal";
 import { useIsMobile } from "../hooks/useMediaQuery";
-import { getUpgradePromptDefinition } from "../config/upgradeExperience";
+import { usePaidPlanWhenOpen } from "../hooks/usePaidPlanWhenOpen";
+import { useUpgradeExposure } from "../hooks/useUpgradeExposure";
+import { trackUpgradeClick } from "../lib/upgradeAnalytics";
+import { buildUpgradeUrl, getUpgradePromptDefinition } from "../config/upgradeExperience";
 
 const VERSION_PAGE_SIZE = 50;
+
+/** A full history makes room for new versions, so a listed version can be gone. */
+const isVersionGone = (err: unknown) =>
+  err instanceof ApiError && err.errorCode === "ERR_VERSION_NOT_FOUND";
 
 interface FileVersionHistoryProps {
   open?: boolean;
@@ -213,6 +220,17 @@ export const FileVersionHistory: React.FC<FileVersionHistoryProps> = ({
   // Only the server can tell whether the live text is already in history.
   // A missing field (older server) leaves every row unmarked.
   const [currentVersionNumber, setCurrentVersionNumber] = useState<number | null>(null);
+  // Manual versions the plan keeps per file; null while unknown or unlimited.
+  const [userVersionLimit, setUserVersionLimit] = useState<number | null>(null);
+  const showsVersionLimit = open && userVersionLimit !== null;
+  const { isPaid, resolved: planResolved } = usePaidPlanWhenOpen(showsVersionLimit);
+  const showsUpgradeEntry = showsVersionLimit && planResolved && !isPaid;
+  const upgradeEntryRef = useUpgradeExposure({
+    enabled: showsUpgradeEntry,
+    source: fileVersionUpgradePrompt.source,
+    surface: "card",
+    placement: "version-history",
+  });
   const rollbackInFlightRef = useRef(false);
   const [preview, setPreview] = useState<{ content: string; versionNumber: number } | null>(null);
   // Phones (<768px) hide the list (display:none) while a preview or comparison
@@ -253,7 +271,23 @@ export const FileVersionHistory: React.FC<FileVersionHistoryProps> = ({
       ) {
         return;
       }
-      if (!append) setCurrentVersionNumber(response.current_version_number ?? null);
+      if (!append) {
+        const limit = response.user_version_limit ?? -1;
+        setCurrentVersionNumber(response.current_version_number ?? null);
+        setUserVersionLimit(limit > 0 ? limit : null);
+        // Deselect rows that are no longer listed. A preview closes only when its
+        // version is certainly gone, not when it may sit on a later page.
+        const listed = response.versions.map((version) => version.version_number);
+        const isComplete = listed.length >= response.total;
+        setSelectedVersions((current) => current.filter((number) => listed.includes(number)));
+        setPreview((current) =>
+          current &&
+          !listed.includes(current.versionNumber) &&
+          (isComplete || current.versionNumber > Math.min(...listed))
+            ? null
+            : current,
+        );
+      }
       setVersions((current) => {
         if (!append) return response.versions;
         const existing = new Set(current.map((version) => version.version_number));
@@ -290,6 +324,7 @@ export const FileVersionHistory: React.FC<FileVersionHistoryProps> = ({
     setVersions([]);
     setTotal(0);
     setCurrentVersionNumber(null);
+    setUserVersionLimit(null);
     setPendingRollback(null);
     setSelectedVersions([]);
     setComparison(null);
@@ -310,6 +345,16 @@ export const FileVersionHistory: React.FC<FileVersionHistoryProps> = ({
     if (listHidden) return;
     if (listRef.current) listRef.current.scrollTop = listScrollRef.current;
   }, [listHidden]);
+
+  // Retrying cannot bring a replaced version back: say so and show what is left.
+  const handleVersionGone = async (versionNumber?: number) => {
+    toast.error(translateRef.current('versionGone'));
+    if (versionNumber !== undefined) {
+      setSelectedVersions((current) => current.filter((number) => number !== versionNumber));
+      setPreview((current) => (current?.versionNumber === versionNumber ? null : current));
+    }
+    await loadVersions(0, false);
+  };
 
   const handleSelectVersion = (versionNumber: number) => {
     if (selectedVersions.includes(versionNumber)) {
@@ -336,6 +381,11 @@ export const FileVersionHistory: React.FC<FileVersionHistoryProps> = ({
       setShowComparison(true);
     } catch (err) {
       if (fileContextGeneration !== fileContextGenerationRef.current) return;
+      if (isVersionGone(err)) {
+        // Either side may be the missing one; the reloaded list settles which.
+        await handleVersionGone();
+        return;
+      }
       logger.error("Failed to compare versions:", err);
       toast.error(translateRef.current('compareFailed'));
     } finally {
@@ -397,6 +447,10 @@ export const FileVersionHistory: React.FC<FileVersionHistoryProps> = ({
         }
         return;
       }
+      if (isVersionGone(err)) {
+        await handleVersionGone(versionNumber);
+        return;
+      }
       logger.error("Failed to rollback:", err);
       toast.error(translateRef.current('rollbackFailed'));
     } finally {
@@ -430,6 +484,10 @@ export const FileVersionHistory: React.FC<FileVersionHistoryProps> = ({
       }
     } catch (err) {
       if (fileContextGeneration !== fileContextGenerationRef.current) return;
+      if (isVersionGone(err)) {
+        await handleVersionGone(versionNumber);
+        return;
+      }
       logger.error("Failed to get version content:", err);
       toast.error(translateRef.current('viewContentFailed', {
         defaultValue: '加载该版本失败，请重试',
@@ -456,6 +514,29 @@ export const FileVersionHistory: React.FC<FileVersionHistoryProps> = ({
             <h2 className="text-base font-semibold text-[hsl(var(--text-primary))]">{t('title')}</h2>
           </div>
           <p className="mt-1 break-words text-sm text-[hsl(var(--text-secondary))]">{fileTitle}</p>
+          {showsVersionLimit && (
+            <div
+              ref={upgradeEntryRef}
+              data-testid="version-limit-note"
+              className="mt-1 text-xs leading-relaxed text-[hsl(var(--text-secondary))]"
+            >
+              {t('quota.keepsLatest', { limit: userVersionLimit })}
+              {showsUpgradeEntry && (
+                <button
+                  type="button"
+                  className="ml-1 inline-flex items-center rounded-sm text-[hsl(var(--accent-primary))] hover:underline max-md:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--accent-primary)/0.6)]"
+                  onClick={() => {
+                    trackUpgradeClick(fileVersionUpgradePrompt.source, "primary", "billing", "card");
+                    window.location.assign(
+                      buildUpgradeUrl(fileVersionUpgradePrompt.billingPath, fileVersionUpgradePrompt.source),
+                    );
+                  }}
+                >
+                  {t('quota.keepMore')}
+                </button>
+              )}
+            </div>
+          )}
         </div>
         <IconButton
           onClick={handleClose}
@@ -655,7 +736,7 @@ export const FileVersionHistory: React.FC<FileVersionHistoryProps> = ({
         title={t("quota.limitTitle")}
         description={t("quota.limitDescription")}
         paidDescription={t("quota.paidLimitDescription", {
-          defaultValue: "正文照常保存，只是这个文件不再生成新版本。",
+          defaultValue: "正文照常保存，只是这次没有生成新版本。",
         })}
         primaryLabel={t("quota.upgradePrimary")}
         secondaryLabel={t("quota.upgradeSecondary")}
