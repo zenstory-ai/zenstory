@@ -42,6 +42,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import tempfile
 import time
@@ -253,6 +254,7 @@ def _run_novel_ingestion(
             return {"novel_id": novel_id, "job_id": job_id, "status": "skipped"}
 
     persisted_chapter_ids: list[int] | None = None
+    heading_lines: list[int] = []
     if novel_id is not None:
         from sqlmodel import func, select
 
@@ -266,6 +268,7 @@ def _run_novel_ingestion(
                 raise ValueError(f"novel_id={novel_id} 不属于 user_id={user_id}")
             if existing_novel.deleted_at is not None:
                 raise ValueError(f"小说已删除: novel_id={novel_id}")
+            heading_lines = _recorded_heading_lines(existing_novel.source_meta)
 
             persisted_rows = session.exec(
                 select(
@@ -396,6 +399,7 @@ def _run_novel_ingestion(
                     existing_novel_id=novel_id,
                     job_id=job_id,
                     novel_text=decoded_text,
+                    heading_lines=heading_lines,
                 )
                 chapter_ids = stage0_result["chapter_ids"]
                 checkpoint_manager = stage0_result["checkpoint_manager"]
@@ -643,12 +647,14 @@ def _execute_stage0(
     existing_novel_id: int | None = None,
     job_id: int | None = None,
     novel_text: str | None = None,
+    heading_lines: list[int] | None = None,
 ) -> dict[str, Any]:
     """
     执行阶段0: 文件摄取与章节建立
 
     Args:
         existing_novel_id: 由 upload 端点预创建的 novel ID，传入时复用该记录
+        heading_lines: 上传时按整本选定、截断后的文本自身可能看不出来的标题行
 
     Returns:
         Dict[str, Any]: {
@@ -663,7 +669,7 @@ def _execute_stage0(
 
     # 解析章节（若主流程已解码全文则直接复用，避免二次读盘解码）
     parse_result = (
-        parse_novel_chapters(file_path, encoding, text=novel_text)
+        parse_novel_chapters(file_path, encoding, text=novel_text, heading_lines=heading_lines or ())
         if novel_text is not None
         else parse_novel_chapters(file_path, encoding)
     )
@@ -704,10 +710,9 @@ def _execute_stage0(
             novel_id = novel.id
 
             # 更新 novel 的 source_meta（补充 content_hash 等信息）
-            import json as _json
             try:
                 source_meta = (
-                    _json.loads(novel.source_meta)
+                    json.loads(novel.source_meta)
                     if isinstance(novel.source_meta, str)
                     else dict(novel.source_meta or {})
                 )
@@ -721,7 +726,7 @@ def _execute_stage0(
                     "md5_checksum": content_hash,
                 }
             )
-            novel.source_meta = _json.dumps(source_meta)
+            novel.source_meta = json.dumps(source_meta)
 
             # 更新已有的 IngestionJob 状态
             if job_id is not None:
@@ -873,6 +878,15 @@ def _execute_stage0(
         "checkpoint_manager": checkpoint_manager,
         "job_id": job_id,
     }
+
+
+def _recorded_heading_lines(source_meta: str | None) -> list[int]:
+    """The heading lines the upload recorded for a cut text; empty for books without them."""
+    try:
+        recorded = json.loads(source_meta or "{}").get("heading_lines")
+    except (AttributeError, TypeError, ValueError):
+        return []
+    return recorded if isinstance(recorded, list) else []
 
 
 def _enforce_trial_scope(job_id: int | None, chapter_ids: list[int]) -> None:

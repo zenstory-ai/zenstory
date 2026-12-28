@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
@@ -107,6 +108,20 @@ _CHINESE_CHAPTER_RE = re.compile(
 # A volume line without a chapter on it ("第一卷 风起云涌") separates
 # chapters; it is not chapter content.
 _VOLUME_ONLY_RE = re.compile(rf"^{_VOLUME_PREFIX}(?:\s*[:：·\-—]?\s*[^第。，,]{{0,30}})?$")
+# Episode lines of a screenplay ("第1集 重逢", "第 1 集", "第一部 第3集：归来").
+# They are volumes as long as the text has any other heading; see
+# _episode_headings. Unlike on a volume line the title must be set off from 集,
+# so that "第三集团军" and "第1集完" stay body text. A line that names a second
+# episode or a scene ("第1集-第3集") is not an episode heading. A title with a
+# comma or full stop needs proof from the episodes around it, see
+# _proven_episodes.
+_PART_PREFIX = rf"(?:第{_NUM}[卷部篇]|卷{_NUM})"
+_PART_ONLY_RE = re.compile(rf"^{_PART_PREFIX}(?:\s*[:：·\-—]?\s*[^第。，,]{{0,30}})?$")
+_EPISODE_RE = re.compile(
+    rf"^(?:{_PART_PREFIX}[^第]{{0,20}}?\s*)?第\s*({_NUM})\s*集"
+    rf"(?=$|[\s:：、.．·\-—（(【《「『\[])(?!.*第\s*{_NUM}\s*[集场場])"
+    r"[\s:：、.．·\-—]*(.{0,30})$"
+)
 
 _ENGLISH_NUMBER_WORDS = {
     "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
@@ -380,27 +395,181 @@ def _is_sequential_numeric(numbers: list[int]) -> bool:
     return hits >= max(2, int((len(numbers) - 1) * 0.6))
 
 
-def _split_by_bare_numeric(
+def _bare_number(line: str) -> int | None:
+    match = _BARE_NUMERIC_RE.match(_heading_candidate(line) or "")
+    return int(match.group(1)) if match else None
+
+
+def _bare_numeric_headings(lines: list[str]) -> dict[int, tuple[int, str]]:
+    """Section lines of short stories that use bare numbers only (1 / 01 / 2)."""
+    numbers = {
+        index: number
+        for index, line in enumerate(lines)
+        if (number := _bare_number(line.strip())) is not None
+    }
+    if not _is_sequential_numeric(list(numbers.values())):
+        return {}
+    return {index: (number, f"第{number}节") for index, number in numbers.items()}
+
+
+@dataclass
+class _EpisodeLine:
+    """A "第N集" line; ``proven`` ones are episode lines, the others may be sentences."""
+
+    index: int
+    token: str
+    number: int | None
+    title: str
+    proven: bool
+    has_text: bool = False
+
+    @property
+    def key(self) -> int | str:
+        """The episode named, however its number is written (1 / 01 / １ / 一)."""
+        return self.token if self.number is None else self.number
+
+
+def _episode_line(index: int, line: str) -> _EpisodeLine | None:
+    if "集" not in line or len(line) > MAX_RAW_HEADING_LENGTH:
+        return None
+    normalized = _normalize_heading_line(line)
+    match = _EPISODE_RE.match(normalized) if len(normalized) <= MAX_HEADING_LENGTH else None
+    if match is None:
+        return None
+    token, title = match.group(1), match.group(2).strip()
+    proven = _heading_candidate(line) is not None and not any(mark in title for mark in "。，,")
+    return _EpisodeLine(index, token, chinese_num_to_int(token), title, proven)
+
+
+def _proven_episodes(episodes: list[_EpisodeLine]) -> list[_EpisodeLine]:
+    """
+    Drop the lines with a comma or full stop that may just as well be sentences.
+
+    Such a line is an episode when, together with others like it, it supplies
+    exactly the numbers missing between two episodes (or before the first one,
+    also after a table of contents). Nothing follows the last episode, so there
+    the next number is not enough: the text must also have another proven title
+    of this kind, or name the same episode with the same title earlier.
+    """
+    if not any(episode.proven for episode in episodes):
+        return []
+    previous: int | None = 0
+    in_list = False  # The previous proven line has no text of its own.
+    unproven: list[_EpisodeLine] = []
+    filled = False
+    for episode in episodes:
+        if not episode.proven:
+            unproven.append(episode)
+            continue
+        number = episode.number
+        if number is not None and previous is not None and (number != previous or in_list):
+            first = previous + 1 if number > previous else 1
+            # "第2集 完" with no text of its own may close the episode it names.
+            for last in (number - 1,) if episode.has_text else (number, number - 1):
+                gap = [line for line in unproven if line.number is not None and first <= line.number <= last]
+                if gap and _count_up([line.number for line in gap], first) and len(gap) == last - first + 1:
+                    for line in gap:
+                        line.proven = filled = True
+                    break
+        previous, in_list = number, not episode.has_text
+        unproven = []
+
+    if unproven and previous is not None and _count_up([line.number for line in unproven], previous + 1):
+        named = {(line.key, line.title) for line in episodes[: -len(unproven)]}
+        if filled or any((line.key, line.title) in named for line in unproven):
+            for line in unproven:
+                line.proven = True
+
+    kept: list[_EpisodeLine] = []
+    for episode in episodes:
+        if episode.proven:
+            kept.append(episode)
+        elif kept:
+            kept[-1].has_text = True
+    return kept
+
+
+def _count_up(numbers: list[int | None], first: int) -> bool:
+    return numbers == list(range(first, first + len(numbers)))
+
+
+def _episode_headings(lines: list[str]) -> dict[int, tuple[int, str]]:
+    """
+    Episode lines of screenplays that have no other heading.
+
+    An episode starts at a line with text under it. Episode lines that follow
+    each other directly (a table of contents, "第1集 完" before the next episode)
+    start nothing and stay in the text. Neither does the last line of such a list
+    when other text follows it and the next episode is one the list already named.
+    """
+    episodes: list[_EpisodeLine] = []
+    for index, raw_line in enumerate(lines):
+        line = raw_line.strip()
+        if not line:
+            continue
+        episode = _episode_line(index, line)
+        if episode:
+            episodes.append(episode)
+        elif episodes and not _is_part_line(line):
+            episodes[-1].has_text = True
+    episodes = _proven_episodes(episodes)
+
+    starts: list[_EpisodeLine] = []
+    listed: list[int | str] = []
+    for position, episode in enumerate(episodes):
+        if not episode.has_text:
+            listed.append(episode.key)
+            continue
+        following = episodes[position + 1].key if position + 1 < len(episodes) else None
+        if episode.key in listed or following not in listed:
+            starts.append(episode)
+        listed = []
+    return _numbered_episodes(starts)
+
+
+def _numbered_episodes(episodes: Iterable[_EpisodeLine]) -> dict[int, tuple[int, str]]:
+    headings: dict[int, tuple[int, str]] = {}
+    last_number = 0
+    for episode in episodes:
+        number = last_number + 1 if episode.number is None else episode.number
+        last_number = max(last_number, number)
+        headings[episode.index] = (number, episode.title or f"第{number}集")
+    return headings
+
+
+def _is_part_line(line: str) -> bool:
+    return bool(_PART_ONLY_RE.match(_heading_candidate(line) or ""))
+
+
+def _recorded_headings(lines: list[str], heading_lines: Collection[int]) -> dict[int, tuple[int, str]]:
+    """The headings on the given lines; empty when a line is not in this text or holds none."""
+    if any(type(index) is not int or not 0 <= index < len(lines) for index in heading_lines):
+        return {}
+    numbers = {index: _bare_number(lines[index].strip()) for index in heading_lines}
+    if None not in numbers.values():
+        return {index: (number, f"第{number}节") for index, number in numbers.items() if number is not None}
+    episodes = [_episode_line(index, lines[index].strip()) for index in heading_lines]
+    if None in episodes:
+        return {}
+    return _numbered_episodes(episode for episode in episodes if episode)
+
+
+def _fallback_headings(
+    lines: list[str], heading_lines: Collection[int]
+) -> Iterator[dict[int, tuple[int, str]]]:
+    """What may divide a text without ordinary headings, best first."""
+    yield _recorded_headings(lines, heading_lines)
+    yield _bare_numeric_headings(lines)
+    yield _episode_headings(lines)
+
+
+def _split_at_headings(
     lines: list[str],
+    headings: dict[int, tuple[int, str]],
     min_chapter_length: int,
 ) -> list[dict[str, Any]]:
-    """Fallback splitter for short stories using bare numeric section lines (1 / 01 / 2)."""
-    candidates: list[tuple[int, int, str]] = []
-    for idx, raw_line in enumerate(lines):
-        stripped = raw_line.strip()
-        if not stripped:
-            continue
-        candidate = _heading_candidate(stripped)
-        if candidate is None:
-            continue
-        match = _BARE_NUMERIC_RE.match(candidate)
-        if match:
-            candidates.append((idx, int(match.group(1)), stripped))
-
-    if not _is_sequential_numeric([num for _, num, _ in candidates]):
-        return []
-
-    heading_by_line = {idx: (num, raw_title) for idx, num, raw_title in candidates}
+    """Split at the given ``{line index: (number, title)}``; between episodes, leave out part lines."""
+    by_episode = any(_bare_number(lines[index].strip()) is None for index in headings)
     preamble: list[str] = []
     raw_chapters: list[dict[str, Any]] = []
     current: dict[str, Any] | None = None
@@ -412,16 +581,18 @@ def _split_by_bare_numeric(
             if target:
                 target.append("")
             continue
-        if index in heading_by_line:
-            num, raw_title = heading_by_line[index]
+        if index in headings:
+            number, title = headings[index]
             current = {
-                "chapter_number": num,
-                "title": f"第{num}节",
-                "original_title_line": raw_title,
+                "chapter_number": number,
+                "title": title,
+                "original_title_line": line,
                 "lines": [],
                 "start_line": index,
             }
             raw_chapters.append(current)
+            continue
+        if by_episode and _is_part_line(line):
             continue
         (current["lines"] if current else preamble).append(line)
 
@@ -496,10 +667,15 @@ def extract_chapter_number(title_line: str) -> tuple[int, str]:
 def _split_lines(
     lines: list[str],
     min_chapter_length: int,
-) -> list[dict[str, Any]]:
+    heading_lines: Collection[int] = (),
+) -> tuple[list[dict[str, Any]], list[int]]:
     """
     Split normalized lines into chapters; each chapter also records
     ``start_line``, the index of the line where it begins in ``lines``.
+
+    Bare numbers and episode lines are headings only because of the text around
+    them. The second value lists the lines chosen that way (else it is empty);
+    pass it as ``heading_lines`` to split a part of the same text alike.
     """
     preamble: list[str] = []
     raw_chapters: list[dict[str, Any]] = []
@@ -541,9 +717,10 @@ def _split_lines(
         raw_chapters.append(current)
 
     if not raw_chapters:
-        bare_chapters = _split_by_bare_numeric(lines, min_chapter_length)
-        if bare_chapters:
-            return bare_chapters
+        for headings in _fallback_headings(lines, heading_lines):
+            chapters = _split_at_headings(lines, headings, min_chapter_length) if headings else []
+            if chapters:
+                return chapters, list(headings)
         whole_text = "\n".join(preamble).strip()
         if min_chapter_length <= len(whole_text) <= SINGLE_PIECE_MAX_CHARACTERS:
             return [
@@ -554,10 +731,10 @@ def _split_lines(
                     "content": whole_text,
                     "start_line": 0,
                 }
-            ]
-        return []
+            ], []
+        return [], []
 
-    return _finalize_raw_chapters(raw_chapters, preamble, min_chapter_length)
+    return _finalize_raw_chapters(raw_chapters, preamble, min_chapter_length), []
 
 
 def _normalized_lines(text: str) -> list[str]:
@@ -757,6 +934,7 @@ def split_novel_text(
     *,
     max_chapter_characters: int = MAX_CHAPTER_CHARACTERS,
     target_subchapter_characters: int = TARGET_SUBCHAPTER_CHARACTERS,
+    heading_lines: Collection[int] = (),
 ) -> list[dict[str, Any]]:
     """
     Split novel text into chapters.
@@ -764,7 +942,9 @@ def split_novel_text(
     - Recognises 第X章/节/回 (also after 第X卷 on the same line, or in matching
       brackets/decorative wrappers/prefixes), Chapter N, "N. 标题", and
       楔子/序章/尾声/番外 style headings.
-    - Volume-only lines are separators, not content.
+    - Volume-only lines are separators, not content. Episode lines (第X集) are
+      volumes too, unless the text has no other heading: then each episode is a
+      chapter.
     - Text before the first heading becomes a prologue chapter when it is long
       enough; a text without any heading becomes a single chapter (``全文``) when
       its length is within ``[min_chapter_length, SINGLE_PIECE_MAX_CHARACTERS]``
@@ -774,8 +954,10 @@ def split_novel_text(
     - Chapters longer than ``max_chapter_characters`` are split into balanced
       segments targeting ``target_subchapter_characters`` with strictly
       monotonic ``chapter_number``s.
+    - ``heading_lines`` are those of the :class:`NovelTruncation` that ``text``
+      comes from; a text cut from a longer one may not show them by itself.
     """
-    chapters = _split_lines(_normalized_lines(text), min_chapter_length)
+    chapters, _ = _split_lines(_normalized_lines(text), min_chapter_length, heading_lines)
     for chapter in chapters:
         chapter.pop("start_line", None)
     return _split_oversized_chapters(
@@ -805,12 +987,15 @@ class NovelTruncation:
     The first chapters of a novel, cut at a chapter-heading boundary.
 
     Both counts leave out untitled front matter (``front_matter_entries``),
-    which ``text`` still holds.
+    which ``text`` still holds. ``heading_lines`` are the lines of ``text`` that
+    are headings only by the structure of the whole novel (bare numbers, episode
+    lines); empty when the novel has ordinary chapter headings.
     """
 
     text: str
     total_chapters: int
     kept_chapters: int
+    heading_lines: tuple[int, ...] = ()
 
     @property
     def truncated(self) -> bool:
@@ -827,20 +1012,26 @@ def truncate_novel_text(
 
     Front matter before the first heading is kept and does not use up a chapter.
     The cut is made on the line where chapter ``max_chapters + 1`` begins, so
-    ``split_novel_text`` on the result yields exactly the same first chapters
-    as on the whole text (short chapters merged into chapter N stay with it).
+    ``split_novel_text`` on the result and its ``heading_lines`` yields exactly
+    the same first chapters as on the whole text (short chapters merged into
+    chapter N stay with it).
     Line endings are normalized to ``\\n``, so ``len(text)`` of the result is
     the number of characters that are stored and processed.
     """
     if max_chapters < 1:
         raise ValueError("max_chapters must be positive")
     lines = _normalized_lines(text)
-    chapters = _split_lines(lines, min_chapter_length)
+    chapters, heading_lines = _split_lines(lines, min_chapter_length)
     front_matter = front_matter_entries(chapters)
     total = len(chapters) - front_matter
     cut_line = chapters[front_matter + max_chapters]["start_line"] if total > max_chapters else len(lines)
     kept_text = "\n".join(lines[:cut_line]).rstrip()
-    return NovelTruncation(text=kept_text, total_chapters=total, kept_chapters=min(total, max_chapters))
+    return NovelTruncation(
+        text=kept_text,
+        total_chapters=total,
+        kept_chapters=min(total, max_chapters),
+        heading_lines=tuple(index for index in heading_lines if index < cut_line),
+    )
 
 
 def analyze_novel_bytes(data: bytes) -> NovelTextAnalysis:
