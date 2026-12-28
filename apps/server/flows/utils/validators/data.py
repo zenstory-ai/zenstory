@@ -7,7 +7,7 @@ from typing import Any
 
 from flows.utils.helpers.exceptions import ValidationError
 
-# 提示词要求的篇幅上限（留有弹性）；结构完整的摘要超过它仍可用。
+# 提示词要求的篇幅上限（留有弹性）；正常结束的 JSON 摘要超过它仍可用。
 CHAPTER_SUMMARY_SOFT_MAX = 500
 # 超过它视为输出失控（例如把正文抄了回来）。
 CHAPTER_SUMMARY_HARD_MAX = 2000
