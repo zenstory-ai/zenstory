@@ -12,8 +12,10 @@
   "versionPreview": "版本 {{version}} 预览",
   "closePreview": "关闭预览",
   "viewContentFailed": "加载该版本失败，请重试",
+  "versionGone": "所选版本已经被更新的版本替换，不能再查看、对比或恢复。正文没有变动。",
   "rollbackHistoryNotSaved": "正文已恢复，但本次恢复未能写入版本历史。",
   "undoStaleWrite": "这个文件在这次修改之后又改过，不能直接撤销，以免覆盖后来的内容。想回到之前的样子，请打开文件，在编辑器下方的「历史版本」里选一个版本恢复。",
+  "undoVersionGone": "这次修改之前的那个版本已经被更新的版本替换，不能再直接撤销，正文没有变动。请打开文件，在编辑器下方的「历史版本」里看看还保留着的版本。",
   "rollbackConfirm": "恢复到版本 {{version}}？当前正文会先存成一个版本，再换成这个版本的内容。",
   "rollbackConfirmButton": "恢复",
   "rollbackFailed": "恢复失败，请重试",
@@ -51,9 +53,11 @@
     "aiEditCount_other": "AI 改了 {{count}} 处"
   },
   "quota": {
+    "keepsLatest": "每个文件保留 {{limit}} 个手动版本，存满后，新版本会替换最早的一个。",
+    "keepMore": "保留更多版本",
     "limitTitle": "这个文件的历史版本存满了",
-    "limitDescription": "正文照常保存，只是不再生成新版本。开通 Pro 可以保留更多版本。",
-    "paidLimitDescription": "正文照常保存，只是这个文件不再生成新版本。",
+    "limitDescription": "正文照常保存，只是这次没有生成新版本。开通 Pro 可以保留更多版本。",
+    "paidLimitDescription": "正文照常保存，只是这次没有生成新版本。",
     "upgradePrimary": "开通 Pro",
     "upgradeSecondary": "对比套餐"
   }

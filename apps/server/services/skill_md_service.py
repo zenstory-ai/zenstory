@@ -277,7 +277,7 @@ curl -X POST "{self.api_base}/agent/projects/{{project_id}}/search" \\
 ```
 1. GET  /agent/files/{{file_id}}/versions                    → 版本历史（最新在前，不含正文）
 2. GET  /agent/files/{{file_id}}/versions/{{n}}               → 查看第 n 版正文
-3. POST /agent/files/{{file_id}}/versions/{{n}}/rollback      → 恢复到第 n 版（历史不丢；版本额度未满时生成一个新版本）
+3. POST /agent/files/{{file_id}}/versions/{{n}}/rollback      → 恢复到第 n 版（生成一个新版本；手动版本存满时会永久删除最旧的一个来腾位，被删的编号返回 404）
 ```
 
 ## 错误处理
@@ -478,7 +478,7 @@ Default folder ids are predictable: `{{project_id}}-lore-folder`, `-character-fo
 ```
 1. GET  /agent/files/{{file_id}}/versions                    → Version history (newest first, no content)
 2. GET  /agent/files/{{file_id}}/versions/{{n}}               → Content of version n
-3. POST /agent/files/{{file_id}}/versions/{{n}}/rollback      → Restore version n (history is kept; adds a new version unless the per-file version quota is full)
+3. POST /agent/files/{{file_id}}/versions/{{n}}/rollback      → Restore version n (adds a new version; when the file's user versions are full, the oldest one is permanently removed to make room and its number returns 404)
 ```
 
 ## Error Handling

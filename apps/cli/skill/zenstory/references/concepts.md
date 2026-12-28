@@ -84,12 +84,14 @@ API records non-empty creation and content changes; title/order-only updates and
 record none. Web-editor saves may coalesce into one recent user version, while the
 built-in writing agent records AI versions under its own path.
 Versions are numbered from 1 per file; `files versions` lists them newest first.
-`files rollback <fileId> <n> --yes` restores version n, recording a new restore version
-when the user quota permits. Before a restore, current text not already in history is
+`files rollback <fileId> <n> --yes` restores version n, recording a new restore version.
+Before a restore, current text not already in history is
 saved as a system backup version; a backup failure aborts the restore.
 
-The Agent API saves content even when the user version quota is full, returning
-`version_quota_exceeded: true`. The CLI warns. For `files put`, retain the local
+When the user version quota is full, each new user version removes the oldest one (AI,
+system and snapshot-linked versions stay), so numbers can have gaps and are never reused.
+If none can be removed, the Agent API still saves the content and returns
+`version_quota_exceeded: true`; the CLI warns. For `files put`, retain the local
 pre-write backup in `~/.cache/zenstory/backups`; the new text may have no server version.
 
 ## Writing context

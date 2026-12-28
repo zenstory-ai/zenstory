@@ -33,7 +33,11 @@ from models import File, FileVersion, Project
 from models.file_model import MAX_FILE_TITLE_LENGTH
 from models.file_version import CHANGE_SOURCE_USER, CHANGE_TYPE_AI_EDIT, CHANGE_TYPE_CREATE
 from services.agent_auth_service import verify_project_access
-from services.features.file_version_service import get_file_version_service
+from services.features.file_version_service import (
+    VersionNotFoundError,
+    get_file_version_service,
+    is_version_quota_exceeded,
+)
 from services.file_tree_rules import (
     MAX_FILE_ORDER,
     ParentNotFoundError,
@@ -144,8 +148,8 @@ class FileWriteResponse(FileResponse):
     version_quota_exceeded: bool = Field(
         default=False,
         description=(
-            "The content was saved, but no version was recorded because the plan's per-file "
-            "version quota is full."
+            "The content was saved, but no version was recorded: the plan's per-file version "
+            "quota is full and no old user version could make room."
         ),
     )
 
@@ -785,12 +789,13 @@ def _snapshot_agent_file_content(
 
     Same contract as api/files.py update_file: the version is attributed to the user
     (quota_source=user, so an API key cannot bypass the per-file version quota), it is
-    flushed inside a savepoint of the caller's transaction. Only an expected version
-    quota overflow permits an unsnapshotted content save; unexpected failure aborts it.
+    flushed inside a savepoint of the caller's transaction. On a full file create_version
+    drops one old user version to make room. Only a full history with nothing to drop
+    permits an unsnapshotted content save; unexpected failure aborts it.
 
     Returns:
         True when no version was recorded because the per-file version quota is full
-        (reported to the caller as `version_quota_exceeded`).
+        and no old version could make room (reported as `version_quota_exceeded`).
     """
     try:
         with session.begin_nested():
@@ -806,7 +811,7 @@ def _snapshot_agent_file_content(
                 commit=False,
             )
     except Exception as e:
-        if isinstance(e, APIException) and e.error_code == ErrorCode.QUOTA_FILE_VERSIONS_EXCEEDED:
+        if is_version_quota_exceeded(e):
             log_with_context(
                 logger,
                 logging.INFO,
@@ -1082,14 +1087,18 @@ def list_file_versions(
     )
 
 
+def _version_not_found(version_number: int) -> APIException:
+    return APIException(
+        error_code=ErrorCode.VERSION_NOT_FOUND,
+        status_code=404,
+        detail=f"Version {version_number} not found for this file",
+    )
+
+
 def _require_version(session, file_id: str, version_number: int) -> FileVersion:
     version = get_file_version_service().get_version_by_number(session, file_id, version_number)
     if not version:
-        raise APIException(
-            error_code=ErrorCode.VERSION_NOT_FOUND,
-            status_code=404,
-            detail=f"Version {version_number} not found for this file",
-        )
+        raise _version_not_found(version_number)
     return version
 
 
@@ -1110,7 +1119,11 @@ def get_file_version(
 
     _load_accessible_file(session, user_id, api_key, file_id, include_content=False)
     version = _require_version(session, file_id, version_number)
-    content = get_file_version_service().get_content_at_version(session, file_id, version_number)
+    try:
+        content = get_file_version_service().get_content_at_version(session, file_id, version_number)
+    except VersionNotFoundError:
+        # A concurrent save may have dropped this version as the oldest one.
+        raise _version_not_found(version_number) from None
 
     return FileVersionDetailResponse(
         **FileVersionResponse.model_validate(version).model_dump(),
@@ -1131,9 +1144,9 @@ def rollback_file_version(
     Requires scope: write
     Requires project access (via file ownership)
 
-    Same semantics as the web rollback: history is kept, the restored content becomes a new
-    version (change_type=restore) when the per-file version quota allows it; the content is
-    restored even when the quota is full (version_quota_exceeded=true, new_version_number=null).
+    Same semantics as the web rollback: the restored content becomes a new version
+    (change_type=restore). On a full file the oldest user version makes room for it; if none
+    can, the content is still restored (version_quota_exceeded=true, new_version_number=null).
     """
     session, user_id, api_key = context
 
@@ -1147,6 +1160,8 @@ def rollback_file_version(
             version_number,
             user_id=user_id,
         )
+    except VersionNotFoundError:
+        raise _version_not_found(version_number) from None
     except ValueError as e:
         raise APIException(error_code=ErrorCode.VALIDATION_ERROR, status_code=400, detail=str(e)) from e
 

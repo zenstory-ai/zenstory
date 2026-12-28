@@ -12,8 +12,10 @@
   "versionPreview": "버전 {{version}} 미리보기",
   "closePreview": "미리보기 닫기",
   "viewContentFailed": "이 버전을 불러오지 못했어요. 다시 시도해 주세요.",
+  "versionGone": "선택한 버전이 새 버전으로 대체되어 더 이상 보거나 비교하거나 복원할 수 없어요. 본문은 그대로예요.",
   "rollbackHistoryNotSaved": "본문은 복원되었지만 이번 복원 내역은 버전 기록에 남기지 못했어요.",
   "undoStaleWrite": "이 파일은 해당 수정 이후 다시 변경되어 최신 본문을 덮어쓰지 않고는 바로 실행 취소할 수 없어요. 이전 상태로 돌아가려면 파일을 열고 에디터 아래의 \"버전 기록\"에서 원하는 버전을 복원해 주세요.",
+  "undoVersionGone": "이 수정 이전의 버전이 새 버전으로 대체되어 더 이상 실행 취소할 수 없어요. 본문은 그대로예요. 파일을 열고 에디터 아래의 \"버전 기록\"에서 남아 있는 버전을 확인해 주세요.",
   "rollbackConfirm": "버전 {{version}}으로 복원할까요? 현재 본문을 먼저 새 버전으로 백업한 뒤 이 버전의 내용으로 바꿔요.",
   "rollbackConfirmButton": "복원",
   "rollbackFailed": "이 버전을 복원하지 못했어요. 다시 시도해 주세요.",
@@ -51,9 +53,11 @@
     "aiEditCount_other": "AI가 {{count}}곳 수정"
   },
   "quota": {
+    "keepsLatest": "파일마다 수동 버전을 {{limit}}개까지 보관해요. 가득 차면 새 버전이 가장 오래된 버전을 대신해요.",
+    "keepMore": "더 많이 보관하기",
     "limitTitle": "이 파일의 버전 기록이 가득 찼어요",
-    "limitDescription": "본문은 그대로 저장되지만 새 버전은 더 이상 생성되지 않아요. Pro 요금제에서는 파일당 더 많은 버전을 보관할 수 있어요.",
-    "paidLimitDescription": "본문은 그대로 저장되지만 이 파일에는 새 버전이 더 이상 생성되지 않아요.",
+    "limitDescription": "본문은 그대로 저장되었지만 이번에는 새 버전이 생성되지 않았어요. Pro 요금제에서는 파일당 더 많은 버전을 보관할 수 있어요.",
+    "paidLimitDescription": "본문은 그대로 저장되었지만 이번에는 새 버전이 생성되지 않았어요.",
     "upgradePrimary": "Pro 시작하기",
     "upgradeSecondary": "요금제 비교"
   }

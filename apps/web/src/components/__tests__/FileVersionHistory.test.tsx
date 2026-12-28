@@ -1,10 +1,13 @@
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest'
-const { getVersions, getVersionContent, rollback, compare, toastError, upgradeModal, translator, viewport } = vi.hoisted(() => ({
+const { getVersions, getVersionContent, rollback, compare, toastError, upgradeModal, translator, viewport, plan, trackUpgradeClick, trackUpgradeExpose } = vi.hoisted(() => ({
   getVersions: vi.fn(), getVersionContent: vi.fn(), rollback: vi.fn(), compare: vi.fn(),
   toastError: vi.fn(), upgradeModal: vi.fn(), translator: { current: (key: string) => key },
   viewport: { isMobile: true },
+  plan: { isPaid: false, resolved: true }, trackUpgradeClick: vi.fn(), trackUpgradeExpose: vi.fn(),
 }))
+vi.mock('../../hooks/usePaidPlanWhenOpen', () => ({ usePaidPlanWhenOpen: () => ({ ...plan }) }))
+vi.mock('../../lib/upgradeAnalytics', () => ({ trackUpgradeClick, trackUpgradeExpose }))
 vi.mock('../../hooks/useMediaQuery', () => ({ useIsMobile: () => viewport.isMobile }))
 vi.mock('../../lib/api', () => ({ fileVersionApi: { getVersions, getVersionContent, rollback, compare } }))
 vi.mock('../../lib/toast', () => ({ toast: { error: toastError, success: vi.fn(), info: vi.fn() } }))
@@ -16,6 +19,7 @@ vi.mock('../subscription/UpgradePromptModal', () => ({
   },
 }))
 import { FileVersionHistory } from '../FileVersionHistory'
+import { ApiError } from '../../lib/apiClient'
 import versionsZh from '../../../public/locales/zh/versions.json'
 import versionsEn from '../../../public/locales/en/versions.json'
 
@@ -335,6 +339,54 @@ describe('FileVersionHistory saved-state boundary', () => {
       expect(screen.getByRole('button', { name: 'compare' })).not.toBeDisabled()
     })
   })
+  describe('how many versions a file keeps', () => {
+    beforeEach(() => {
+      Object.assign(plan, { isPaid: false, resolved: true })
+      translator.current = (key: string, options?: Record<string, unknown>) => {
+        const value = key === 'quota.keepsLatest' ? versionsZh.quota.keepsLatest : key
+        return value.replace('{{limit}}', String(options?.limit ?? ''))
+      }
+    })
+
+    it('states the limit and offers a free author the upgrade entry without a dialog', async () => {
+      const assign = vi.fn()
+      vi.stubGlobal('location', { ...window.location, assign })
+      vi.stubGlobal('IntersectionObserver', undefined)
+      getVersions.mockResolvedValue({ total: 1, versions: [version(3)], user_version_limit: 10 })
+      render(<FileVersionHistory fileId="file-1" fileTitle="Draft" onClose={vi.fn()} />)
+
+      const note = await screen.findByTestId('version-limit-note')
+      expect(note).toHaveTextContent('每个文件保留 10 个手动版本，存满后，新版本会替换最早的一个。')
+      await waitFor(() => expect(trackUpgradeExpose).toHaveBeenCalledWith('file_version_quota_blocked', 'card', { placement: 'version-history' }))
+      expect(screen.queryByTestId('upgrade-modal')).not.toBeInTheDocument()
+
+      fireEvent.click(within(note).getByRole('button', { name: 'quota.keepMore' }))
+      expect(trackUpgradeClick).toHaveBeenCalledWith('file_version_quota_blocked', 'primary', 'billing', 'card')
+      expect(assign).toHaveBeenCalledWith('/dashboard/billing?source=file_version_quota_blocked')
+    })
+
+    it.each([
+      ['already on a paid plan', { isPaid: true, resolved: true }],
+      ['not known yet', { isPaid: false, resolved: false }],
+    ])('states the limit without an upgrade entry when the plan is %s', async (_case, state) => {
+      Object.assign(plan, state)
+      getVersions.mockResolvedValue({ total: 1, versions: [version(3)], user_version_limit: 100 })
+      render(<FileVersionHistory fileId="file-1" fileTitle="Draft" onClose={vi.fn()} />)
+
+      const note = await screen.findByTestId('version-limit-note')
+      expect(note).toHaveTextContent('每个文件保留 100 个手动版本')
+      expect(within(note).queryByRole('button')).not.toBeInTheDocument()
+      expect(trackUpgradeExpose).not.toHaveBeenCalled()
+    })
+
+    it.each([['unlimited', { user_version_limit: -1 }], ['missing (older server)', {}]])(
+      'shows no limit when it is %s', async (_case, extra) => {
+        getVersions.mockResolvedValue({ total: 1, versions: [version(3)], ...extra })
+        render(<FileVersionHistory fileId="file-1" fileTitle="Draft" onClose={vi.fn()} />)
+        expect(await screen.findByText('v3')).toBeInTheDocument()
+        expect(screen.queryByTestId('version-limit-note')).not.toBeInTheDocument()
+      })
+  })
   describe('version summaries', () => {
     const localeTranslator = (resources: Record<string, unknown>) => (key: string, options?: Record<string, unknown>) => {
       // Summary keys are namespaced (`versions:summary.*`); the component's own keys are not.
@@ -454,6 +506,103 @@ describe('FileVersionHistory saved-state boundary', () => {
     fireEvent.click(screen.getByRole('button', { name: 'closePreview' }))
     await waitFor(() => expect(screen.queryByTestId('version-preview')).not.toBeInTheDocument())
     expect(list.scrollTop).toBe(60)
+  })
+})
+
+describe('FileVersionHistory versions replaced by newer ones', () => {
+  const gone = () => new ApiError(404, 'ERR_VERSION_NOT_FOUND')
+  const list = (...numbers: number[]) => ({ total: numbers.length, versions: numbers.map(version) })
+
+  beforeEach(() => {
+    vi.resetAllMocks()
+    translator.current = (key: string) => key
+    // Wide screen: the list stays beside an open preview.
+    viewport.isMobile = false
+  })
+  afterEach(() => { viewport.isMobile = true })
+
+  it('closes the preview of the oldest version when restoring it made that version give way', async () => {
+    getVersions.mockResolvedValueOnce(list(4, 3, 2)).mockResolvedValueOnce(list(5, 4, 3))
+    getVersionContent.mockResolvedValue({ content: 'Oldest text' })
+    rollback.mockResolvedValue({ snapshot_created: true })
+    const onRollback = vi.fn()
+    render(<FileVersionHistory fileId="file-1" fileTitle="Draft" onClose={vi.fn()} onRollback={onRollback} />)
+    fireEvent.click((await screen.findAllByTitle('viewContent'))[2])
+    fireEvent.click(within(await screen.findByTestId('version-preview')).getByRole('button', { name: 'rollback' }))
+    await confirmRestore()
+
+    await waitFor(() => expect(onRollback).toHaveBeenCalledWith(2))
+    expect(screen.getByText('v5')).toBeInTheDocument()
+    expect(screen.queryByTestId('version-preview')).not.toBeInTheDocument()
+    expect(toastError).not.toHaveBeenCalled()
+  })
+
+  it('says a viewed version is gone, reloads the list and keeps the preview of a version that is still there', async () => {
+    getVersions.mockResolvedValueOnce(list(4, 3, 2)).mockResolvedValueOnce(list(5, 4, 3))
+    getVersionContent.mockResolvedValueOnce({ content: 'Third text' }).mockRejectedValueOnce(gone())
+    render(<FileVersionHistory fileId="file-1" fileTitle="Draft" onClose={vi.fn()} />)
+    fireEvent.click((await screen.findAllByTitle('viewContent'))[1])
+    await screen.findByText('Third text')
+    fireEvent.click(screen.getAllByTitle('viewContent')[2])
+
+    expect(await screen.findByText('v5')).toBeInTheDocument()
+    expect(screen.queryByText('v2')).not.toBeInTheDocument()
+    expect(screen.getByText('Third text')).toBeInTheDocument()
+    expect(toastError.mock.calls).toEqual([['versionGone']])
+  })
+
+  it('says a compared version is gone and keeps only the selection still listed', async () => {
+    // The reloaded first page stops at v4, so v2 is out of sight whether or not it was the one replaced.
+    getVersions
+      .mockResolvedValueOnce(list(4, 3, 2))
+      .mockResolvedValueOnce({ total: 3, versions: [version(5), version(4)] })
+    compare.mockRejectedValue(gone())
+    render(<FileVersionHistory fileId="file-1" fileTitle="Draft" onClose={vi.fn()} />)
+    fireEvent.click(await screen.findByText('v2'))
+    fireEvent.click(screen.getByText('v4'))
+    fireEvent.click(screen.getByRole('button', { name: 'compare' }))
+
+    expect(await screen.findByText('v5')).toBeInTheDocument()
+    expect(toastError.mock.calls).toEqual([['versionGone']])
+    // One selection left: repeating the failed comparison is not offered.
+    expect(screen.getByText(/selectOneMoreToCompare/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'compare' })).not.toBeInTheDocument()
+  })
+
+  it('drops the preview and selection of a version that is gone when restored, even beyond the first page', async () => {
+    // The reloaded first page stops at v4, so the list alone cannot tell whether v2 still exists.
+    getVersions
+      .mockResolvedValueOnce(list(4, 3, 2))
+      .mockResolvedValueOnce({ total: 3, versions: [version(5), version(4)] })
+    getVersionContent.mockResolvedValue({ content: 'Oldest text' })
+    rollback.mockRejectedValue(gone())
+    const onRollback = vi.fn()
+    render(<FileVersionHistory fileId="file-1" fileTitle="Draft" onClose={vi.fn()} onRollback={onRollback} />)
+    fireEvent.click(await screen.findByText('v2'))
+    fireEvent.click(screen.getAllByTitle('viewContent')[2])
+    fireEvent.click(within(await screen.findByTestId('version-preview')).getByRole('button', { name: 'rollback' }))
+    await confirmRestore()
+
+    expect(await screen.findByText('v5')).toBeInTheDocument()
+    expect(toastError.mock.calls).toEqual([['versionGone']])
+    expect(screen.queryByTestId('version-preview')).not.toBeInTheDocument()
+    expect(screen.queryByText('selectedVersions')).not.toBeInTheDocument()
+    expect(onRollback).not.toHaveBeenCalled()
+  })
+
+  it('keeps the preview of an older version that may only sit beyond the reloaded first page', async () => {
+    getVersions
+      .mockResolvedValueOnce(list(4, 3, 2))
+      .mockResolvedValueOnce({ total: 4, versions: [version(5), version(4)] })
+    getVersionContent.mockResolvedValue({ content: 'Older text' })
+    rollback.mockResolvedValue({ snapshot_created: true })
+    render(<FileVersionHistory fileId="file-1" fileTitle="Draft" onClose={vi.fn()} />)
+    fireEvent.click((await screen.findAllByTitle('viewContent'))[2])
+    fireEvent.click(within(await screen.findByTestId('version-preview')).getByRole('button', { name: 'rollback' }))
+    await confirmRestore()
+
+    expect(await screen.findByText('v5')).toBeInTheDocument()
+    expect(screen.getByText('Older text')).toBeInTheDocument()
   })
 })
 

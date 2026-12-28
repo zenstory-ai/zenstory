@@ -124,7 +124,7 @@ async def test_compare_and_rollback_versions(client: AsyncClient, db_session):
 
 @pytest.mark.integration
 async def test_rollback_is_not_blocked_by_file_version_quota(client: AsyncClient, db_session):
-    """回滚不受版本配额约束：额度满时正文仍须恢复，只跳过新建快照。"""
+    """额度满时回滚照常恢复正文，并由最旧的用户版本给恢复记录腾位。"""
     user, headers = make_authed_user(db_session, "user8_quota")
     plan = ensure_plan(db_session, f"rollback-limit-{user.id[:8]}", features={"file_versions_per_file": 1})
     now = datetime.utcnow()
@@ -150,8 +150,12 @@ async def test_rollback_is_not_blocked_by_file_version_quota(client: AsyncClient
     assert rb.status_code == 200, rb.text
     payload = rb.json()
     assert (payload["success"], payload["restored_version"], payload["snapshot_created"], payload["version_quota_exceeded"], payload["new_version_number"]) == (
-        True, 2, False, True, None,
+        True, 2, True, False, 4,
     )
+    # v2 made room; the system backup of the replaced text (v3) stays.
+    assert [v["version_number"] for v in (await client.get(f"/api/v1/files/{file_id}/versions", headers=headers)).json()["versions"]] == [4, 3, 1]
+    assert (await client.get(f"/api/v1/files/{file_id}/versions/2/content", headers=headers)).status_code == 404
+    assert (await client.get(f"/api/v1/files/{file_id}/versions/4/content", headers=headers)).json()["content"] == "Version 1 content"
     assert (await client.get(f"/api/v1/files/{file_id}", headers=headers)).json()["content"] == "Version 1 content"
 
 
