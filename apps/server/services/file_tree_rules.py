@@ -13,7 +13,8 @@ REST 层捕获后转成带 error_code 的 APIException，Agent 工具层转成�
 """
 
 import contextlib
-from collections.abc import Callable, Mapping
+import json
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
@@ -44,7 +45,9 @@ __all__ = [
     "is_descendant_of",
     "load_file_for_write",
     "load_live_subtree_postorder",
+    "load_numbered_siblings",
     "lock_project_for_files",
+    "place_sequence_number",
     "resolve_new_file_order",
     "restore_deleted_file",
     "validate_parent_assignment",
@@ -209,6 +212,67 @@ def validate_parent_assignment(
     return parent_id
 
 
+def load_numbered_siblings(
+    session: Session,
+    project_id: str,
+    parent_id: str | None,
+    file_type: str,
+) -> list[tuple[int, int]]:
+    """同一父节点下同类型、未删除且带序号的兄弟：(文件树实际使用的 order, 序号)。"""
+    rows = session.exec(
+        select(File.order, File.title, File.file_metadata).where(
+            File.project_id == project_id,
+            File.parent_id == parent_id,
+            File.file_type == file_type,
+            File.is_deleted.is_(False),
+        )
+    ).all()
+    numbered: list[tuple[int, int]] = []
+    for order, title, raw_metadata in rows:
+        try:
+            metadata = json.loads(raw_metadata) if raw_metadata else None
+        except ValueError:
+            metadata = None
+        number = extract_sequence_number_with_metadata(title, metadata, file_type=file_type)
+        if number is not None:
+            numbered.append((order or number, number))
+    return numbered
+
+
+def place_sequence_number(number: int, siblings: Sequence[tuple[int, int]]) -> int:
+    """带序号的新文件插到兄弟 (order, 序号) 之间次序颠倒最少的位置，不改动任何已有文件。
+
+    个别兄弟错位或被作者手动移走时，位置由其余兄弟决定；同样好的位置取最靠后的一个。
+    兄弟的 order 与序号一致时结果就是序号本身。前面兄弟的 order 已经后移时，按同样的
+    偏移量后移（中间跳过的序号仍有位置）；两个兄弟之间没有空位时与后一个取相同的 order，
+    由 ``build_sequence_sort_key`` 的序号次序排在它前面。
+    """
+    placed = validate_persisted_file_order(number)
+    rows = sorted(siblings)
+    # 颠倒数 = 排在前面的较大序号 + 排在后面的较小序号。
+    cut, inversions = 0, sum(n < number for _, n in rows)
+    fewest = inversions
+    for index, (_, n) in enumerate(rows, start=1):
+        inversions += (n > number) - (n < number)
+        if inversions <= fewest:
+            cut, fewest = index, inversions
+
+    low_order = rows[cut - 1][0] if cut else None
+    if low_order is not None:
+        # 偏移量取序号最近、且结果不落到插入点之前的较小序号；插入点前一个兄弟总能满足。
+        lower = sorted(((n, order) for order, n in rows[:cut] if n <= number), reverse=True)
+        shifted = next(p for n, order in lower if (p := order + number - n) >= low_order)
+        placed = min(max(number, shifted), MAX_FILE_ORDER)
+    if cut == len(rows) or placed < rows[cut][0]:
+        return placed
+    high_order = rows[cut][0]
+    last_free = high_order - 1
+    # order 为 0 表示「未指定」，不能当作一个位置。
+    if low_order is not None and last_free > low_order and last_free != 0:
+        return last_free
+    return high_order
+
+
 def resolve_new_file_order(
     session: Session,
     project_id: str,
@@ -222,7 +286,8 @@ def resolve_new_file_order(
     """新建文件时要落库的 order。Web 与 Agent API 的建文件入口共用这一份。
 
     - 非零显式 order 是调用方提供的结构化事实，原样保留（含负数）。
-    - order 未给或为零时，先用类型兼容的 metadata，再用标题开头的序号。
+    - order 未给或为零时，序号先取类型兼容的 metadata，再取标题开头的序号，
+      并按同类兄弟的序号定位（见 place_sequence_number）。
     - 都没有：排到同一父节点下现有兄弟的末尾。
     """
     if requested_order not in (None, 0):
@@ -236,10 +301,11 @@ def resolve_new_file_order(
     sequence_number = extract_sequence_number_with_metadata(
         title, metadata, file_type=file_type,
     )
-    resolved_order: int
     if sequence_number is not None:
-        resolved_order = validate_persisted_file_order(sequence_number)
-        return resolved_order
+        return place_sequence_number(
+            sequence_number,
+            load_numbered_siblings(session, project_id, parent_id, file_type),
+        )
 
     max_order = session.exec(
         select(func.max(File.order)).where(
@@ -248,8 +314,7 @@ def resolve_new_file_order(
             File.is_deleted.is_(False),
         )
     ).one()
-    resolved_order = validate_persisted_file_order(0 if max_order is None else int(max_order) + 1)
-    return resolved_order
+    return validate_persisted_file_order(0 if max_order is None else int(max_order) + 1)
 
 
 def has_sibling_title_conflict(

@@ -2056,6 +2056,13 @@ def _derive_edit_status(result: dict[str, Any]) -> str:
 # Shared text of the CRUD and permission layers for "no such live file in this project".
 _FILE_NOT_FOUND_TEXT = "文件不存在或已删除"
 
+# What is really possible after a delete: versions are unreachable while the file is deleted,
+# and restore_deleted_file (offered only on this card, no expiry) refuses a same-title sibling.
+DELETE_RESTORE_NOTE = (
+    "已删内容不在历史版本里；作者可在当前对话的这张删除卡片上点「恢复」找回，不限时间，"
+    "但新建或清空对话后卡片不再显示；原位置已有同名文件时要先给它改名。"
+)
+
 
 def _file_not_found_result(
     session: Session, project_id: str, file_id: str, *, tool_name: str
@@ -2151,6 +2158,7 @@ def _delete_file_sync(
                 for key in ("title", "file_type", "deleted_at"):
                     if isinstance(meta.get(key), str):
                         data[key] = meta[key]
+            data["note"] = DELETE_RESTORE_NOTE
             return _make_result(
                 {"status": "success", "mutation_applied": True, "data": data},
                 tool_name=tool_name,

@@ -60,7 +60,8 @@ accepted as an alias), `script`, `document`, `folder`.
 picks the folder-title language (default from `ZENSTORY_LANG`, `LC_ALL` or `LANG`). Keys
 limited to specific projects cannot create projects (403). A file's
 `--parent` must be a folder of the same project; `--order` sets its position among its
-siblings (draft/outline/script files titled `第N章` / `Chapter N` always sort by N).
+siblings. Omit it when creating a numbered chapter (`第N章` / `Chapter N`): the server places
+the file among its numbered siblings, while a nonzero `--order` is stored as given.
 
 Run `zenstory --help` or `zenstory <command> --help` for details. Full reference:
 [`skill/zenstory/references/cli.md`](skill/zenstory/references/cli.md).

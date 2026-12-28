@@ -256,7 +256,7 @@ curl -X POST "{self.api_base}/agent/projects/{{project_id}}/search" \\
 3. POST /agent/projects/{{id}}/files             → 创建人物设定 (file_type=character, parent_id=角色文件夹)
 4. POST /agent/projects/{{id}}/files             → 创建世界观设定 (file_type=lore, parent_id=设定文件夹)
 5. GET  /agent/projects/{{id}}/writing-context   → 获取写作上下文
-6. POST /agent/projects/{{id}}/files             → 创建章节 (file_type=draft, parent_id=正文文件夹, order=章节序号)
+6. POST /agent/projects/{{id}}/files             → 创建章节 (file_type=draft, parent_id=正文文件夹；不传 order，按标题序号排到已有章节之间)
 ```
 
 默认文件夹 id 可预测：`{{project_id}}-lore-folder`、`-character-folder`、`-material-folder`、`-outline-folder`、
@@ -457,7 +457,7 @@ curl -X POST "{self.api_base}/agent/projects/{{project_id}}/search" \\
 3. POST /agent/projects/{{id}}/files             → Create character profiles (file_type=character, parent_id=character folder)
 4. POST /agent/projects/{{id}}/files             → Create lore entries (file_type=lore, parent_id=lore folder)
 5. GET  /agent/projects/{{id}}/writing-context   → Get writing context
-6. POST /agent/projects/{{id}}/files             → Create chapter (file_type=draft, parent_id=draft folder, order=chapter number)
+6. POST /agent/projects/{{id}}/files             → Create chapter (file_type=draft, parent_id=draft folder; omit order, the title number places it among existing chapters)
 ```
 
 Default folder ids are predictable: `{{project_id}}-lore-folder`, `-character-folder`, `-material-folder`,
