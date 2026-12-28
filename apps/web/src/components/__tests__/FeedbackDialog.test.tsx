@@ -161,4 +161,33 @@ describe('FeedbackDialog', () => {
       )
     })
   })
+
+  it.each([
+    ['/project/project-open?tab=chat', 'project-open'],
+    ['/project/project-open/dashboard', 'project-open'],
+    ['/dashboard/projects', 'project-of-run'],
+  ])('reports the project of %s and keeps the last run as a lead', async (sourceRoute, projectId) => {
+    mockSubmit.mockResolvedValue({ id: 'feedback-3', message: 'ok', created_at: '2026-03-07T12:00:00Z' })
+    sessionStorage.setItem(
+      'zenstory_debug_context_v1',
+      JSON.stringify({ agent_run_id: 'run-xyz', project_id: 'project-of-run', agent_session_id: 'session-1' }),
+    )
+
+    render(<FeedbackDialog open onClose={vi.fn()} sourcePage="editor" sourceRoute={sourceRoute} />)
+    fireEvent.change(screen.getByLabelText(/问题描述/), { target: { value: 'Reported after switching projects' } })
+    fireEvent.click(screen.getByRole('button', { name: '提交反馈' }))
+
+    await waitFor(() => {
+      expect(mockSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sourceRoute,
+          debugContext: expect.objectContaining({
+            agent_run_id: 'run-xyz',
+            project_id: projectId,
+            agent_session_id: 'session-1',
+          }),
+        }),
+      )
+    })
+  })
 })

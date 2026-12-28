@@ -22,6 +22,9 @@ const MAX_ISSUE_LENGTH = 2000;
 const MAX_SCREENSHOT_BYTES = 5 * 1024 * 1024;
 const ACCEPTED_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
 
+/** The project of a `/project/:projectId` page path (query string included). */
+const projectIdFromRoute = (route?: string) => route?.match(/^\/project\/([^/?#]+)/)?.[1];
+
 export function FeedbackDialog({
   open,
   onClose,
@@ -143,7 +146,9 @@ export function FeedbackDialog({
           trace_id: debugSnapshot.trace_id,
           request_id: debugSnapshot.request_id,
           agent_run_id: debugSnapshot.agent_run_id,
-          project_id: debugSnapshot.project_id,
+          // The snapshot is the last AI round of this tab, possibly from another project. The page
+          // decides the project; the run ID stays as a lead and resolves to its own project.
+          project_id: projectIdFromRoute(sourceRoute) ?? debugSnapshot.project_id,
           agent_session_id: debugSnapshot.agent_session_id ?? null,
         };
       }
