@@ -1330,17 +1330,37 @@ class TestAgentServiceProcessStream:
         project = test_user_with_project["project"]
         user = test_user_with_project["user"]
 
+        stream_started = False
+
         async def stream():
+            nonlocal stream_started
+            stream_started = True
             yield StreamEvent(type=StreamEventType.TOOL_RESULT, data={"name": "edit_file", "result": {"status": "success", "mutation_applied": True}})
             if has_assistant_payload:
                 yield StreamEvent(type=StreamEventType.TEXT, data={"text": "Completed"})
             yield StreamEvent(type=StreamEventType.MESSAGE_END, data={"stop_reason": "end_turn"})
 
-        # A round without prose still saves an assistant row (the no-reply notice), so both
-        # cases go through the async MessageManager save boundary.
-        failure = AsyncMock(side_effect=RuntimeError("db unavailable"))
+        # Empty-assistant runs append user-only history through an independent
+        # Session; nonempty runs use the async MessageManager save boundary.
+        import agent.service as agent_service_mod
+
+        orig_create_session = agent_service_mod.create_session
+
+        def _fail_history_create_session():
+            if stream_started:
+                raise RuntimeError("db unavailable")
+            return orig_create_session()
+
+        failure_target = (
+            "agent.service.MessageManager.save_messages"
+            if has_assistant_payload else "agent.service.create_session"
+        )
+        failure = (
+            AsyncMock(side_effect=RuntimeError("db unavailable"))
+            if has_assistant_payload else MagicMock(side_effect=_fail_history_create_session)
+        )
         with patch("agent.service.run_loop_agent_streaming", return_value=stream()), patch(
-            "agent.service.MessageManager.save_messages", new=failure,
+            failure_target, new=failure,
         ):
             events = [event async for event in service.process_stream(
                 project_id=project.id, user_id=user.id, message="Continue", session=db_session,

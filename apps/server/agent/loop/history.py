@@ -26,8 +26,6 @@ from sqlalchemy import desc, or_
 from sqlmodel import Session, and_, select
 
 from agent.core.output_truncation import (
-    EMPTY_REPLY_HISTORY,
-    EMPTY_REPLY_HISTORY_EN,
     INTERRUPTED_ROUND_NOTES,
     INTERRUPTED_ROUND_NOTES_EN,
     OUTPUT_TRUNCATED_HISTORY,
@@ -51,8 +49,6 @@ logger = get_logger(__name__)
 
 # message_metadata 里标记单循环 agent 写下的行。
 LOOP_ENGINE_METADATA_VALUE = "loop"
-# message_metadata 里标记「这一轮没有可见回复，正文是系统补的说明」的行（service.py 写）。
-EMPTY_REPLY_METADATA_KEY = "empty_reply"
 SUMMARY_PREFIXES: tuple[str, ...] = (SUMMARY_PREFIX, SUMMARY_PREFIX_EN)
 _PAGE_SIZE = 100
 # create_file / write_chapter 的结果里只对当时那一步或前端卡片有意义、回放时会误导/膨胀上下文的字段。
@@ -1060,9 +1056,6 @@ def _row_items(
         skill_rehydrator=skill_rehydrator,
         english=english,
     )
-    if metadata.get(EMPTY_REPLY_METADATA_KEY) is True:
-        items = [item for item in items if item.get("role") != "assistant"]
-        items.append(system_note_item(EMPTY_REPLY_HISTORY_EN if english else EMPTY_REPLY_HISTORY))
     stop_reason = metadata.get("stop_reason")
     status_cards = metadata.get("status_cards")
     if isinstance(status_cards, list):

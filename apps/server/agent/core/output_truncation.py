@@ -46,11 +46,6 @@ INTERRUPTED_ROUND_NOTES_EN = {
         "model_call_budget_exhausted": "the model-call limit was reached",
     }.items()
 }
-# 正常结束却没有任何可见回复的一轮：聊天里那句说明是系统补的，回放时换成这条记录。
-EMPTY_REPLY_HISTORY = f"{SYSTEM_NOTE_PREFIX} 上一轮结束时没有生成给作者的回复。{_RECORD_SUFFIX}"
-EMPTY_REPLY_HISTORY_EN = (
-    f"{SYSTEM_NOTE_PREFIX_EN} The previous round ended without a reply to the author. {_RECORD_SUFFIX_EN}"
-)
 # 写后自查在工具调用之后被截停、这一轮仍按正常完成收尾：实时历史用它收口，不说这一轮没做完。
 SELF_CHECK_STOPPED_NOTE = f"{SYSTEM_NOTE_PREFIX} 上一轮的写后自查提前结束，已经保存的正文照常有效。{_RECORD_SUFFIX}"
 SELF_CHECK_STOPPED_NOTE_EN = (

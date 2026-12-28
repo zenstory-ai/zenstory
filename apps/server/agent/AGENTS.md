@@ -190,7 +190,6 @@ agent/
   重复 → `duplicated_paragraph`。整批不落库。资料文件不受影响。
 - **落库**：assistant 行 `routing` 为空，`display_events` 只有 content / thinking_content / tool_call / iteration_exhausted / workflow_stopped / history_compacted（`file_content_end` 邻接纯空白协议换行丢弃、移除孤立纯空白文本段并仅裁去首个非空 `content` 段首部换行，普通内部文本段逐字保留，纯空白文本段不触发空 assistant 行落库；本轮已保存正文的章节在自查中重调 `write_chapter` 返回的 `chapter_written_this_turn` 以及墙钟收尾提醒后被拦截的 `wall_clock_wrap_up` 属内部守卫，前端 `INTERNAL_ORDERING_ERROR_TYPES` 不渲染为失败卡，见 [issue-413][n-issue-413]），额外 metadata
   `engine`、`prompt_tokens`、`compaction`（`MessageManager.save_messages(assistant_extra_metadata=…)`，取消 / 失败补存也带）。
-  正常结束却没有可见回复时 `service.py` 补一句固定说明：有确认写入说已保存，否则只说没有生成回复并记 `empty_reply: true`（回放换成系统提醒）；不加模型调用、不改计费。[round-endings][n-round-endings]
 - **测试**：AgentService 外壳用例（test_service、test_round3_service、test_user_message_sent_at、test_steering_live_run_enqueue、
   test_agent_service_session_id、test_first_message_hint、test_prompt_cache_prefix、e2e/test_agent_stream_e2e 与 test_api/test_agent、
   test_account_run_limit 里走 AgentService 的用例）替换 `agent.service.run_loop_agent_streaming` 产出工作流事件，外壳照常跑单循环的输入准备

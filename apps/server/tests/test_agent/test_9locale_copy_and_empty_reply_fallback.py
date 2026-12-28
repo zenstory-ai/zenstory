@@ -27,8 +27,6 @@ def test_all_9_locales_produce_distinct_native_deterministic_copy(lang: str):
     empty_reply_named = author_facing_text.saved_files_empty_reply_fallback_text(lang, titles)
     empty_reply_generic = author_facing_text.saved_files_empty_reply_fallback_text(lang, [])
     surplus_body = author_facing_text.surplus_body_not_saved_notice(lang)
-    no_reply = author_facing_text.empty_reply_notice(lang, can_resend=False)
-    no_reply_resend = author_facing_text.empty_reply_notice(lang, can_resend=True)
     untitled = author_facing_text.untitled_label(lang)
     compacting = author_facing_text.compaction_status_text(lang, "compacting")
     archived = author_facing_text.compaction_status_text(lang, "archived")
@@ -75,8 +73,6 @@ def test_all_9_locales_produce_distinct_native_deterministic_copy(lang: str):
         empty_reply_named,
         empty_reply_generic,
         surplus_body,
-        no_reply,
-        no_reply_resend,
         untitled,
         compacting,
         archived,
@@ -101,8 +97,6 @@ def test_all_9_locales_produce_distinct_native_deterministic_copy(lang: str):
     # Non-English locales must NOT silently fall back to the English string.
     if lang != "en":
         assert surplus_body != author_facing_text.surplus_body_not_saved_notice("en")
-        assert no_reply != author_facing_text.empty_reply_notice("en", can_resend=False)
-        assert no_reply_resend != author_facing_text.empty_reply_notice("en", can_resend=True)
         assert rewrite != author_facing_text.rewrite_not_saved_notice("en")
         assert refused != author_facing_text.chapter_rewrite_refused_notice("en")
         assert skipped_named != run_support.wrap_up_self_check_skipped_text("en", titles)
@@ -453,7 +447,7 @@ async def test_process_stream_emits_and_persists_localized_fallback_on_empty_rep
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("writing_prompt_configs", "shell_engine")
 async def test_process_stream_does_not_emit_saved_fallback_on_readonly_empty_reply(db_session):
-    """Read-only empty turns say that no reply was generated, never a false 'files saved' receipt."""
+    """Read-only empty turns must NOT emit a false 'files saved' receipt."""
     import json
     import uuid
     from unittest.mock import patch
@@ -524,9 +518,7 @@ async def test_process_stream_does_not_emit_saved_fallback_on_readonly_empty_rep
         ]
 
     content_events = [ev for ev in events if "event: content\n" in ev]
-    streamed_text = "".join(json.loads(ev.split("data:", 1)[1].strip())["text"] for ev in content_events)
-    assert streamed_text == author_facing_text.empty_reply_notice("zh", can_resend=True)
-    assert "保存" not in streamed_text
+    assert content_events == []
 
 
 @pytest.mark.unit
@@ -549,8 +541,6 @@ async def test_native_copy_polish_invariants_across_all_locales():
             author_facing_text.saved_files_empty_reply_fallback_text(lang, titles),
             author_facing_text.saved_files_empty_reply_fallback_text(lang, []),
             author_facing_text.surplus_body_not_saved_notice(lang),
-            author_facing_text.empty_reply_notice(lang, can_resend=False),
-            author_facing_text.empty_reply_notice(lang, can_resend=True),
             author_facing_text.compaction_status_text(lang, "compacting"),
             author_facing_text.compaction_status_text(lang, "archived"),
             author_facing_text.compaction_status_text(lang, "skipped"),

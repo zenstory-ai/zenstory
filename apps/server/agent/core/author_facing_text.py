@@ -283,40 +283,6 @@ def saved_files_empty_reply_fallback_text(
     return _SAVED_FILES_EMPTY_REPLY_GENERIC.get(lang, _SAVED_FILES_EMPTY_REPLY_GENERIC["en"])
 
 
-_EMPTY_REPLY_BY_LANG: dict[str, str] = {
-    "zh": "这次没有生成回复。",
-    "zh-TW": "這次沒有產生回覆。",
-    "en": "No reply was generated this time.",
-    "id": "Kali ini tidak ada balasan yang dihasilkan.",
-    "pt": "Nenhuma resposta foi gerada desta vez.",
-    "es": "Esta vez no se generó ninguna respuesta.",
-    "ja": "今回は返信が生成されませんでした。",
-    "ko": "이번에는 답변이 생성되지 않았어요.",
-    "vi": "Lần này không có câu trả lời nào được tạo.",
-}
-_EMPTY_REPLY_RESEND_BY_LANG: dict[str, str] = {
-    "zh": "这次没有生成回复，可以把刚才的要求再发一次。",
-    "zh-TW": "這次沒有產生回覆，可以把剛才的要求再傳送一次。",
-    "en": "No reply was generated this time. You can send the request again.",
-    "id": "Kali ini tidak ada balasan yang dihasilkan. Anda bisa mengirim permintaan tadi sekali lagi.",
-    "pt": "Nenhuma resposta foi gerada desta vez. Você pode enviar o pedido novamente.",
-    "es": "Esta vez no se generó ninguna respuesta. Puedes enviar la petición de nuevo.",
-    "ja": "今回は返信が生成されませんでした。先ほどの依頼をもう一度送信してください。",
-    "ko": "이번에는 답변이 생성되지 않았어요. 방금 요청을 다시 보내 주세요.",
-    "vi": "Lần này không có câu trả lời nào được tạo. Bạn có thể gửi lại yêu cầu vừa rồi.",
-}
-
-
-def empty_reply_notice(language_or_english: str | bool | None, *, can_resend: bool) -> str:
-    """A round that ended normally without any visible reply. States only that; claims nothing about files.
-
-    ``can_resend`` is False when an action already succeeded: sending the same request again could repeat it.
-    """
-    lang = resolve_copy_language(language_or_english)
-    table = _EMPTY_REPLY_RESEND_BY_LANG if can_resend else _EMPTY_REPLY_BY_LANG
-    return table.get(lang, table["en"])
-
-
 _COMPACTION_STATUS: dict[str, dict[str, str]] = {
     "compacting": {
         "zh": "正在压缩对话…",

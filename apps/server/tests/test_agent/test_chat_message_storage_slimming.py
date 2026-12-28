@@ -10,7 +10,6 @@ from uuid import uuid4
 import pytest
 from sqlmodel import Session, select
 
-from agent.core.author_facing_text import empty_reply_notice
 from agent.core.chat_storage import (
     ARCHIVED_QUERY_CONTENT_NOTE,
     archive_historical_tool_calls_json,
@@ -172,14 +171,11 @@ async def test_agent_service_loop_thinking_only_turn_persists_without_duplicatin
     ).all()
     assert len(assistant_rows) == 1
     row = assistant_rows[0]
-    # 只有思考、没有回复：正文是系统补的那句说明，不是空白气泡。
-    notice = empty_reply_notice("zh", can_resend=True)
-    assert row.content == notice
+    assert row.content == ""
     assert row.reasoning_content is None
     metadata = json.loads(row.message_metadata or "{}")
     assert metadata["display_events"] == [
-        {"type": "thinking_content", "content": "先检查第三章人物立场"},
-        {"type": "content", "content": notice},
+        {"type": "thinking_content", "content": "先检查第三章人物立场"}
     ]
 
 
