@@ -182,6 +182,48 @@ EPISODE_CASES = [
     pytest.param(f"第1集 重逢\n{BODY}\n第1集 重逢\n{BODY}\n第2集 真相\n{BODY}", [(1, "重逢"), (1, "重逢"), (2, "真相")], 3, id="repeated_number"),
     pytest.param(f"目录\n{_CONTENTS}\n\n{_EPISODES}", _EPISODE_TITLES, 4, id="contents"),
     pytest.param(f"{_CONTENTS}\n{_CAST}\n{_EPISODES}", [(0, "序章"), *_EPISODE_TITLES], 4, id="contents_then_cast"),
+    pytest.param(
+        f"第一集 重逢\n第０２集 真相\n第３集 远行\n第四集 归来\n{_CAST}\n{_EPISODES}",
+        [(0, "序章"), *_EPISODE_TITLES], 4, id="contents_with_other_numerals",
+    ),
+    # A comma or full stop in the title: the other episodes must leave room for it.
+    pytest.param(
+        f"第1集 重逢\n{BODY}\n第二集 风起，云涌\n{BODY}\n第3集：她走了。\n{BODY}\n第4集 归来\n{BODY}",
+        [(1, "重逢"), (2, "风起，云涌"), (3, "她走了。"), (4, "归来")], 4, id="comma_titles",
+    ),
+    pytest.param(f"第1集 雾港，旧信\n{BODY}\n第2集 真相\n{BODY}", [(1, "雾港，旧信"), (2, "真相")], 2, id="comma_in_first_title"),
+    pytest.param(
+        f"第1集 雾港，旧信\n{BODY}\n第2集 真相\n{BODY}\n第3集 远行，归来\n{BODY}",
+        [(1, "雾港，旧信"), (2, "真相"), (3, "远行，归来")], 3, id="comma_in_last_title_like_another",
+    ),
+    pytest.param(
+        f"第1集 雾港，旧信\n第2集 真相\n第3集 远行，归来\n\n第1集 雾港，旧信\n{BODY}\n第2集 真相\n{BODY}\n第3集 远行，归来\n{BODY}",
+        [(1, "雾港，旧信"), (2, "真相"), (3, "远行，归来")], 3, id="comma_titles_with_contents",
+    ),
+    pytest.param(
+        f"第1集 重逢\n第2集 真相\n第3集 远行，归来\n\n第1集 重逢\n{BODY}\n第2集 真相\n{BODY}\n第3集 远行，归来\n{BODY}",
+        [(1, "重逢"), (2, "真相"), (3, "远行，归来")], 3, id="comma_in_last_title_named_by_contents",
+    ),
+    pytest.param(
+        f"第1集 重逢\n{BODY}\n第2集 风起，云涌\n{BODY}\n第2集 完\n第3集 远行\n{BODY}",
+        [(1, "重逢"), (2, "风起，云涌"), (3, "远行")], 3, id="comma_title_with_end_mark",
+    ),
+    *[
+        pytest.param(
+            f"第1集 重逢\n{BODY}\n{line}\n{BODY}\n第2集 真相\n{BODY}\n第4集 归来\n{BODY}",
+            [(1, "重逢"), (2, "真相"), (4, "归来")], 3, id=f"between_episodes_{line}",
+        )
+        for line in ("第一集 他看完了，没有说话", "第2集 他看完了，没有说话", "第3集 他看完了，没有说话。")
+    ],
+    pytest.param(
+        f"第1集 重逢\n{BODY}\n第2集 他看完了，没有说话\n{BODY}\n第2集 风起，云涌\n{BODY}\n第3集 远行\n{BODY}",
+        [(1, "重逢"), (3, "远行")], 2, id="two_lines_for_one_gap",
+    ),
+    pytest.param(
+        f"第1集 重逢\n{BODY}\n第2集 真相\n{BODY}\n第3集 他看完了，没有说话\n{BODY}",
+        [(1, "重逢"), (2, "真相")], 2, id="nothing_proves_the_last_one",
+    ),
+    pytest.param(f"第1集 雾港，旧信\n{BODY}\n第2集 风起，云涌\n{BODY}", [(1, "全文")], 1, id="only_comma_titles"),
     # Any other heading keeps the episodes as volumes.
     pytest.param(
         f"第1集 旧城\n第一章 重逢\n{BODY}\n第二章 真相\n{BODY}\n第2集 新城\n第三章 远行\n{BODY}",
@@ -208,7 +250,46 @@ def test_episode_lines_are_chapters_only_without_other_headings(text, entries, t
 
     kept = truncate_novel_text(text, 3)
     assert (kept.total_chapters, kept.kept_chapters) == (total, min(total, 3))
-    assert split_novel_text(kept.text) == whole[: len(entries) - total + kept.kept_chapters]
+    assert split_novel_text(kept.text, heading_lines=kept.heading_lines) == whole[
+        : len(entries) - total + kept.kept_chapters
+    ]
+
+
+def _with_scenes(*scenes_per_episode: int) -> str:
+    """Episodes whose scenes are bare numbers starting again at 1."""
+    return "\n".join(
+        f"第{episode}集\n" + "\n".join(f"{scene}\n{BODY}" for scene in range(1, scenes + 1))
+        for episode, scenes in enumerate(scenes_per_episode, start=1)
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("text", "titles"),
+    [
+        # The whole script restarts too often to be split by scene, its first three episodes do not.
+        pytest.param(_with_scenes(3, 1, 1, 1, 1), ["第1集", "第2集", "第3集"], id="episodes"),
+        # The whole text counts on, its first three sections do not.
+        pytest.param(_with_scenes(1, 1, 6), ["第1节", "第1节", "第1节"], id="bare_numeric"),
+    ],
+)
+def test_a_cut_text_keeps_the_split_of_the_whole(text, titles):
+    kept = truncate_novel_text(text, 3)
+
+    chapters = split_novel_text(kept.text, heading_lines=kept.heading_lines)
+
+    assert [chapter["title"] for chapter in chapters] == titles
+    assert chapters == split_novel_text(text)[:3]
+    assert split_novel_text(kept.text) != chapters
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("recorded", [(), [999], [-1], ["0"], [True], [[0]], [0, 1, 2]])
+def test_unusable_recorded_heading_lines_are_ignored(recorded):
+    text = truncate_novel_text(_with_scenes(3, 1, 1, 1, 1), 3).text
+
+    assert split_novel_text(text, heading_lines=recorded) == split_novel_text(text)
+    assert split_novel_text(f"第一章 甲\n{text}", heading_lines=recorded) == split_novel_text(f"第一章 甲\n{text}")
 
 
 @pytest.mark.unit

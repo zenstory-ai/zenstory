@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countCharacters, SINGLE_PIECE_MAX_CHARACTERS, truncateNovelText } from "../novelChapterSplit";
+import { chineseNumber, countCharacters, SINGLE_PIECE_MAX_CHARACTERS, truncateNovelText } from "../novelChapterSplit";
 
 // Same fixtures as apps/server/tests/test_services/test_novel_text.py: the
 // browser must cut a book where the server's splitter would.
@@ -72,6 +72,21 @@ describe("truncateNovelText", () => {
     ["repeated number", `第1集 重逢\n${BODY}\n第1集 重逢\n${BODY}\n第2集 真相\n${BODY}`, 3, null],
     ["contents", `目录\n${contents}\n\n${episodes}`, 4, "第4集"],
     ["contents then cast", `${contents}\n${cast}\n${episodes}`, 4, "第4集"],
+    ["contents with other numerals", `第一集 重逢\n第０２集 真相\n第３集 远行\n第四集 归来\n${cast}\n${episodes}`, 4, "第4集"],
+    ["comma titles", `第1集 重逢\n${BODY}\n第二集 风起，云涌\n${BODY}\n第3集：她走了。\n${BODY}\n第4集 归来\n${BODY}`, 4, "第4集"],
+    ["comma in the first title", `第1集 雾港，旧信\n${BODY}\n第2集 真相\n${BODY}`, 2, null],
+    ["comma in the last title, like another", `第1集 雾港，旧信\n${BODY}\n第2集 真相\n${BODY}\n第3集 远行，归来\n${BODY}`, 3, null],
+    ["comma titles with contents", `第1集 雾港，旧信\n第2集 真相\n第3集 远行，归来\n\n第1集 雾港，旧信\n${BODY}\n第2集 真相\n${BODY}\n第3集 远行，归来\n${BODY}`, 3, null],
+    ["comma in the last title, named by the contents", `第1集 重逢\n第2集 真相\n第3集 远行，归来\n\n第1集 重逢\n${BODY}\n第2集 真相\n${BODY}\n第3集 远行，归来\n${BODY}`, 3, null],
+    ["comma title with end mark", `第1集 重逢\n${BODY}\n第2集 风起，云涌\n${BODY}\n第2集 完\n第3集 远行\n${BODY}`, 3, null],
+    ...["第一集 他看完了，没有说话", "第2集 他看完了，没有说话", "第3集 他看完了，没有说话。"].map(
+      (line): [string, string, number, null] => [
+        `between episodes: ${line}`, `第1集 重逢\n${BODY}\n${line}\n${BODY}\n第2集 真相\n${BODY}\n第4集 归来\n${BODY}`, 3, null,
+      ],
+    ),
+    ["two lines for one gap", `第1集 重逢\n${BODY}\n第2集 他看完了，没有说话\n${BODY}\n第2集 风起，云涌\n${BODY}\n第3集 远行\n${BODY}`, 2, null],
+    ["nothing proves the last one", `第1集 重逢\n${BODY}\n第2集 真相\n${BODY}\n第3集 他看完了，没有说话\n${BODY}`, 2, null],
+    ["only comma titles", `第1集 雾港，旧信\n${BODY}\n第2集 风起，云涌\n${BODY}`, 1, null],
     ["chapters win", `第1集 旧城\n第一章 重逢\n${BODY}\n第二章 真相\n${BODY}\n第2集 新城\n第三章 远行\n${BODY}`, 3, null],
     ["bare numeric wins", `第1集\n1\n${BODY}\n2\n${BODY}\n第2集\n3\n${BODY}`, 3, null],
     ["volumes only", `第一卷 旧城\n${BODY}\n第二部 新城\n${BODY}`, 1, null],
@@ -84,7 +99,26 @@ describe("truncateNovelText", () => {
 
     expect(kept).toMatchObject({ totalChapters: total, keptChapters: Math.min(total, 3) });
     expect(kept.text).toBe(firstCut === null ? text : text.slice(0, text.lastIndexOf(firstCut)).trimEnd());
-    expect(chapterCount(kept.text)).toBe(kept.keptChapters);
+  });
+
+  // The first three episodes alone would pass for scenes 1, 2, 3; the server
+  // hands the headings chosen here to the worker with the kept text.
+  it("counts episodes when the scene numbers restart in each of them", () => {
+    const scenes = [3, 1, 1, 1, 1].map(
+      (count, index) =>
+        `第${index + 1}集\n${Array.from({ length: count }, (_unused, scene) => `${scene + 1}\n${BODY}`).join("\n")}`,
+    );
+
+    expect(truncateNovelText(scenes.join("\n"), 3)).toEqual({
+      text: scenes.slice(0, 3).join("\n"), totalChapters: 5, keptChapters: 3, truncated: true,
+    });
+  });
+
+  it.each<[string, number | null]>([
+    ["0１", 1], ["〇", 0], ["十", 10], ["十二", 12], ["二十", 20], ["一百零五", 105], ["一百二", 120], ["两千三百", 2300],
+    ["三萬零一十", 30010], ["二〇一", 201], ["1十2", 12], ["一百05", 105], ["十百", null], ["百二", null],
+  ])("reads the numeral %s like the server", (token, value) => {
+    expect(chineseNumber(token)).toBe(value);
   });
 
   it("leaves books within the limit untouched", () => {
