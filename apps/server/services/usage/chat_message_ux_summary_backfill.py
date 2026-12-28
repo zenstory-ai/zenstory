@@ -117,18 +117,21 @@ _PG_INSERT_BATCH_SQL = text(
                                 WHEN json_typeof(card->'layer') = 'string'
                                      AND btrim(card->>'layer') = 'empty_file_correction' THEN 2
                                 WHEN json_typeof(card->'layer') = 'string'
-                                     AND btrim(card->>'layer') = 'tool_call' THEN 3
+                                     AND btrim(card->>'layer') = 'chapter_replacement_unsaved' THEN 3
                                 WHEN json_typeof(card->'layer') = 'string'
-                                     AND btrim(card->>'layer') = 'collaboration' THEN 4
-                                ELSE 5
+                                     AND btrim(card->>'layer') = 'tool_call' THEN 4
+                                WHEN json_typeof(card->'layer') = 'string'
+                                     AND btrim(card->>'layer') = 'collaboration' THEN 5
+                                ELSE 6
                             END
                         )
                             WHEN 0 THEN 'run_deadline_exceeded'
                             WHEN 1 THEN 'unexecuted_tool_text'
                             WHEN 2 THEN 'empty_file_correction'
-                            WHEN 3 THEN 'max_turns_exceeded'
-                            WHEN 4 THEN 'iteration_exhausted'
+                            WHEN 3 THEN 'chapter_replacement_unsaved'
+                            WHEN 4 THEN 'max_turns_exceeded'
                             WHEN 5 THEN 'iteration_exhausted'
+                            WHEN 6 THEN 'iteration_exhausted'
                             ELSE NULL
                         END
                     FROM json_array_elements(b.meta->'status_cards') AS card

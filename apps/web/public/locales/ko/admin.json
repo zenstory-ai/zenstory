@@ -881,6 +881,7 @@
       "iteration_exhausted": "라운드 연속 실행 횟수 한도 도달",
       "model_call_budget_exhausted": "모델 호출 횟수 한도 도달",
       "empty_file_correction": "빈 파일 보완 실패",
+      "chapter_replacement_unsaved": "챕터 다시 쓰기 저장 안 됨",
       "incomplete": "미완료",
       "error": "실행 오류",
       "leaked_tool_call_early_stop": "도구 프로토콜 누출로 중단",

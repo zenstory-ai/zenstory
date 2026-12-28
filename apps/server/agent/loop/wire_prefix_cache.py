@@ -29,6 +29,7 @@ import zlib
 from dataclasses import dataclass
 from typing import Any
 
+from agent.core.output_truncation import is_closing_note
 from config import agent_runtime
 from services.infra import redis_client as _redis_client_mod
 from services.infra.redis_client import (
@@ -149,8 +150,9 @@ def is_well_formed_wire_prefix(items: Any) -> bool:
     Checks that ``items`` is a non-empty list of dicts, every ``function_call`` has a
     unique non-empty ``call_id`` answered by a matching ``function_call_output`` before
     any subsequent non-tool item or end of list, no orphan ``function_call_output``
-    appears, and the tail is not a dangling ``function_call``, ``reasoning``, or
-    ``function_call_output`` item.
+    appears, and the tail is an assistant message or a system note that closes the
+    round (``is_closing_note``; never a dangling ``function_call``, ``reasoning``,
+    ``function_call_output`` or other user item).
     """
     if not isinstance(items, list) or not items:
         return False
@@ -174,6 +176,8 @@ def is_well_formed_wire_prefix(items: Any) -> bool:
     if pending_call_ids:
         return False
     last = items[-1]
+    if is_closing_note(last):
+        return True
     return last.get("role") == "assistant" and last.get("type") in (None, "message")
 
 

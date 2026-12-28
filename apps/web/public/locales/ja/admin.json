@@ -881,6 +881,7 @@
       "iteration_exhausted": "1 ラウンドの連続実行回数上限",
       "model_call_budget_exhausted": "モデル呼び出し回数の上限",
       "empty_file_correction": "空ファイルの補完に失敗",
+      "chapter_replacement_unsaved": "章の書き直しが未保存",
       "incomplete": "未完了",
       "error": "実行エラー",
       "leaked_tool_call_early_stop": "ツールプロトコル漏れによる停止",

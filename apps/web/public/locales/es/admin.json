@@ -881,6 +881,7 @@
       "iteration_exhausted": "Límite de ejecuciones por ronda alcanzado",
       "model_call_budget_exhausted": "Límite de llamadas al modelo alcanzado",
       "empty_file_correction": "Archivo vacío sin completar",
+      "chapter_replacement_unsaved": "Reescritura de capítulo no guardada",
       "incomplete": "Incompleta",
       "error": "Error de ejecución",
       "leaked_tool_call_early_stop": "Detenida por fuga de protocolo de herramienta",

@@ -881,6 +881,7 @@
       "iteration_exhausted": "达到单轮连续运行次数上限",
       "model_call_budget_exhausted": "模型调用次数用完",
       "empty_file_correction": "空文件补写失败",
+      "chapter_replacement_unsaved": "整章改写未保存",
       "incomplete": "未完成",
       "error": "运行错误",
       "leaked_tool_call_early_stop": "泄漏工具协议截停",

@@ -881,6 +881,7 @@
       "iteration_exhausted": "Run limit per round reached",
       "model_call_budget_exhausted": "Model call limit reached",
       "empty_file_correction": "Empty file not filled in",
+      "chapter_replacement_unsaved": "Chapter rewrite not saved",
       "incomplete": "Incomplete",
       "error": "Run error",
       "leaked_tool_call_early_stop": "Leaked tool protocol stopped",

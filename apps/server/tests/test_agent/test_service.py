@@ -2161,6 +2161,7 @@ class TestStoppedRoundHistory:
         self, test_user_with_project, db_session: Session
     ):
         """单循环 agent（生产默认）被作者停止：补存的行带引擎标记与停止原因，下一轮回放时注明没做完。"""
+        from agent.core.output_truncation import INTERRUPTED_ROUND_NOTES
         from agent.core.round_outcome import RunOutcome
         from agent.core.workflow_events import StreamEvent, StreamEventType
         from agent.loop.history import load_loop_history
@@ -2220,7 +2221,7 @@ class TestStoppedRoundHistory:
         contents = [item.get("content") for item in history.items]
         assert contents[0] == "写第一章"
         assert "合成的半段回复" in contents
-        assert contents[-1] == "（这一轮没做完：作者停止了生成。）"
+        assert contents[-1] == INTERRUPTED_ROUND_NOTES["user_stopped"]
 
     async def test_retrying_an_unanswered_message_reuses_it(
         self, mock_agent_service, test_user_with_project, db_session: Session, mock_workflow_stream

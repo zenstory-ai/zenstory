@@ -439,6 +439,27 @@ describe('MessageList', () => {
     expect(screen.queryByText('workflow.toolCallExhaustedSummary')).not.toBeInTheDocument()
   })
 
+  it('names the chapter whose rewrite was not saved and offers to continue, live and after reload', () => {
+    const onAction = vi.fn()
+    const item: NonNullable<Message['displayItems']>[number] = { id: 'unsaved', type: 'iteration_exhausted',
+      layer: 'chapter_replacement_unsaved', iterationsUsed: 2, maxIterations: 12, reason: 'internal reason',
+      unsavedFiles: ['第三章'], timestamp: new Date() }
+    const { unmount } = render(<MessageList messages={[]} streamRenderItems={[item]} onIterationAssistAction={onAction} />)
+    expect(screen.getByText('workflow.emptyFileUnfinished')).toBeInTheDocument()
+    expect(screen.getByText('workflow.chapterReplacementUnsaved 第三章')).toBeInTheDocument()
+    unmount()
+
+    const card = { type: 'iteration_exhausted' as const, layer: 'chapter_replacement_unsaved' as const, unsavedFiles: ['第三章'] }
+    const saved = createMessage({ role: 'assistant', content: '', statusCards: [card],
+      stopOutcome: { reason: 'incomplete', charged: true, savedOutput: false, removedFiles: [], writtenFiles: [] } })
+    render(<MessageList messages={[saved]} onIterationAssistAction={onAction} />)
+    expect(screen.getByText('workflow.chapterReplacementUnsaved 第三章')).toBeInTheDocument()
+    // Not the empty-file wording: the original chapter still stands.
+    expect(screen.queryByText('workflow.emptyFileUnfinishedSummary')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'workflow.actionContinue' }))
+    expect(onAction).toHaveBeenLastCalledWith('continue', card)
+  })
+
   it('says a step written out as text did not run, live and after reload, without next-step buttons', () => {
     const onAction = vi.fn()
     const item: NonNullable<Message['displayItems']>[number] = { id: 'textual', type: 'iteration_exhausted',
@@ -544,6 +565,15 @@ describe('MessageList', () => {
     render(<MessageList messages={[createMessage({ role: 'assistant', content: '', statusCards: [{ type: 'iteration_exhausted', layer: 'tool_call', limit: 'wall_clock' }] })]} />)
     expect(screen.getByText('workflow.timeLimitSummary')).toBeInTheDocument()
   })
+
+  it.each([[true, 'workflow.timeLimitReplied'], [false, 'workflow.timeLimitNoReply'], [undefined, 'workflow.timeLimitSummary']])(
+    'restores what a saved time-limit card knew about the closing reply (%s)', (closingReply, summary) => {
+      const messages = mapBackendHistoryMessages([{ id: 'row', role: 'assistant', content: '写好了。', created_at: new Date().toISOString(),
+        metadata: JSON.stringify({ status_cards: [{ type: 'iteration_exhausted', layer: 'tool_call', limit: 'wall_clock', savedFiles: true, closingReply }] }) }] as never, ((key: string) => key) as never)
+      render(<MessageList messages={messages} />)
+      expect(screen.getByText(summary)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'workflow.actionContinue' })).toBeInTheDocument()
+    })
 
   it('shows the request-level time pause (graph wrap-up or hard timeout) with 继续完成, live and after reload, next to the saved-files receipt', () => {
     const onAction = vi.fn()

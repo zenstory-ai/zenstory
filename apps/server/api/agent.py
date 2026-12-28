@@ -811,6 +811,7 @@ class _AgentStreamSettlement:
                     reason=deadline_pause_reason(self.lang),
                     limit=WALL_CLOCK_LIMIT,
                     saved_files=True,
+                    closing_reply=False,
                 )
                 self.deadline_pause_card = dict(card.data)
                 frames.append(card.to_sse())
