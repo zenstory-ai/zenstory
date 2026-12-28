@@ -172,6 +172,27 @@ describe('Header', () => {
       expect(btn.querySelector('[role="status"]')).toBeInTheDocument()
     })
 
+    it('gives the way out instead of a success claim when exporting inside another app', async () => {
+      const userAgent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.47',
+      )
+      mockCurrentProjectId = 'project-123'
+      render(<Header />)
+      fireEvent.click(screen.getByTestId('download-icon').closest('button')!)
+      await waitFor(() => expect(mockToastInfo).toHaveBeenCalledWith('common:exportInAppBrowserHint', { long: true }))
+      expect(mockToastSuccess).not.toHaveBeenCalled()
+      userAgent.mockRestore()
+    })
+
+    it('confirms a screenplay export with the screenplay copy', async () => {
+      mockCurrentProjectId = 'project-123'
+      mockCurrentProject = { id: 'project-123', project_type: 'screenplay' }
+      render(<Header />)
+      fireEvent.click(screen.getByTestId('download-icon').closest('button')!)
+      await waitFor(() => expect(mockToastSuccess).toHaveBeenCalledTimes(1))
+      expect(mockToastSuccess).not.toHaveBeenCalledWith('正文已导出为 TXT 文件')
+    })
+
     it('handles export success, generic error toast, and 402 upgrade modal without duplicate toast', async () => {
       mockCurrentProjectId = 'project-123'
       const { unmount } = render(<Header />)

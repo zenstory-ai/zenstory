@@ -36,12 +36,16 @@ export type ToastType = 'error' | 'success' | 'info';
  * @property id - Unique auto-incremented identifier for this toast
  * @property message - Human-readable message to display
  * @property type - Severity level determining visual styling
+ * @property long - Keep the toast longer, for messages the reader has to act on
  */
 export interface ToastEvent {
   id: number;
   message: string;
   type: ToastType;
+  long?: boolean;
 }
+
+export type ToastOptions = Pick<ToastEvent, 'long'>;
 
 export type ToastListener = (event: ToastEvent) => void;
 
@@ -67,9 +71,10 @@ export function subscribeToast(listener: ToastListener): () => void {
  *
  * @param message - Message to display in the toast
  * @param type - Severity type determining visual styling
+ * @param options - Optional display settings
  */
-function emit(message: string, type: ToastType): void {
-  const event: ToastEvent = { id: nextId++, message, type };
+function emit(message: string, type: ToastType, options?: ToastOptions): void {
+  const event: ToastEvent = { id: nextId++, message, type, ...options };
   listeners.forEach((listener) => listener(event));
 }
 
@@ -99,7 +104,7 @@ export const toast = {
    *
    * @param message - Error message to display
    */
-  error: (message: string) => emit(message, 'error'),
+  error: (message: string, options?: ToastOptions) => emit(message, 'error', options),
 
   /**
    * Display a success toast notification.
@@ -119,5 +124,5 @@ export const toast = {
    *
    * @param message - Info message to display
    */
-  info: (message: string) => emit(message, 'info'),
+  info: (message: string, options?: ToastOptions) => emit(message, 'info', options),
 };

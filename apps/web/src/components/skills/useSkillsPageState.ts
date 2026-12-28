@@ -7,6 +7,7 @@ import { skillsQueryKeys } from "../../hooks/useSkillsQuery";
 import { ApiError } from "../../lib/apiClient";
 import { logger } from "../../lib/logger";
 import { toast } from "../../lib/toast";
+import { notifyExportStarted } from "../../lib/inAppBrowser";
 import { PUBLIC_SKILLS_PAGE_SIZE, PUBLIC_SKILLS_SEARCH_DEBOUNCE_MS, SKILL_FIELD_LIMITS } from "../../config/skills";
 import { getUpgradePromptDefinition } from "../../config/upgradeExperience";
 import { useAnimatedPresence } from "../../hooks/useAnimatedPresence";
@@ -472,6 +473,7 @@ export function useSkillsPageState() {
     setExportingId(id);
     try {
       await skillsApi.exportSkill(id, name);
+      notifyExportStarted(t);
     } catch (error) {
       logger.error("Failed to export skill:", error);
       toast.error(error instanceof Error && error.message ? error.message : t("skills:export.failed"));

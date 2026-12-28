@@ -9,6 +9,7 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown, Download } from "lucide-react";
 import { Button } from "../ui/Button";
+import { downloadBlob } from "../../lib/downloadBlob";
 import type {
   DraftRecoveryState,
   RemovedDraftEntry,
@@ -74,18 +75,12 @@ export const RemovedDraftsBanner: React.FC<RemovedDraftsBannerProps> = ({
               type="button"
               className="btn-secondary inline-flex min-h-11 items-center gap-2"
               onClick={() => {
-                const url = URL.createObjectURL(
+                downloadBlob(
                   new Blob([`${snapshot.title}\n\n${snapshot.content}`], {
                     type: "text/plain;charset=utf-8",
                   }),
+                  `${snapshot.title || "draft"}.txt`,
                 );
-                const anchor = document.createElement("a");
-                anchor.href = url;
-                anchor.download = `${snapshot.title || "draft"}.txt`;
-                document.body.appendChild(anchor);
-                anchor.click();
-                anchor.remove();
-                setTimeout(() => URL.revokeObjectURL(url), 0);
               }}
             >
               <Download size={16} aria-hidden="true" />

@@ -10,7 +10,9 @@ import { api, ApiError, authenticatedFetch, readApiError } from "../apiClient";
 import { isFileTitleTooLong } from "../fileTitle";
 import { captureException, trackEvent } from "../analytics";
 
+// Keep in sync with apps/server/api/files.py (MATERIAL_MAX_BYTES / MATERIAL_MAX_CHARS).
 const MATERIAL_UPLOAD_MAX_BYTES = 2_000_000; // 2MB
+const MATERIAL_UPLOAD_MAX_CHARS = 200_000;
 const MATERIAL_UPLOAD_EXTENSIONS = [".txt", ".md"] as const;
 
 // Autosave fires after every typing pause; one file_saved per file per
@@ -23,6 +25,26 @@ function shouldTrackFileSaved(fileId: string, now: number = Date.now()): boolean
   if (last !== undefined && now - last < FILE_SAVED_TRACK_INTERVAL_MS) return false;
   fileSavedTrackedAt.set(fileId, now);
   return true;
+}
+
+/**
+ * Characters of a UTF-8 file as the server counts them (code points, byte-order
+ * mark included). Null when the file is not valid UTF-8: the server then tries
+ * other encodings, so its count decides.
+ */
+async function countUtf8Characters(file: globalThis.File): Promise<number | null> {
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    let count = 0;
+    for (const byte of bytes) {
+      // Every code point has exactly one byte that is not a continuation byte.
+      if ((byte & 0xc0) !== 0x80) count += 1;
+    }
+    return count;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -250,6 +272,19 @@ export const fileApi = {
         file_size_bytes: file.size,
       });
       throw new ApiError(400, "ERR_FILE_TOO_LARGE");
+    }
+    // A UTF-8 character takes at least one byte, so smaller files cannot be over.
+    const charCount = file.size > MATERIAL_UPLOAD_MAX_CHARS ? await countUtf8Characters(file) : null;
+    if (charCount !== null && charCount > MATERIAL_UPLOAD_MAX_CHARS) {
+      trackEvent("material_upload_failed", {
+        project_id: projectId,
+        reason: "content_too_long",
+        file_size_bytes: file.size,
+      });
+      throw new ApiError(400, "ERR_FILE_CONTENT_TOO_LONG", {
+        char_count: charCount,
+        limit: MATERIAL_UPLOAD_MAX_CHARS,
+      });
     }
 
     const formData = new FormData();

@@ -55,6 +55,8 @@
     "uploading": "업로드 중…",
     "uploadSuccess": "'{{name}}' 업로드를 완료했어요. '대화에 추가'를 누르면 AI가 참고할 수 있어요",
     "uploadFailed": "업로드하지 못했어요. 다시 시도해 주세요.",
+    "uploadTooLong": "이 파일은 {{chars}}자로, 레퍼런스 텍스트 한도인 {{limit}}자를 넘었어요. 나누어서 다시 업로드해 주세요.",
+    "uploadTooLongUseImport": "이 파일은 {{chars}}자로, 레퍼런스 텍스트 한도인 {{limit}}자를 넘었어요. 나누어서 다시 업로드해 주세요. 직접 쓴 원고라면 '{{folder}}' 폴더 옆의 가져오기 버튼을 쓰면 화별로 자동 분할돼요.",
     "errorFileTooLarge": "파일이 너무 커요",
     "errorFileTypeInvalid": ".txt 및 .md 파일만 지원해요",
     "errorFileContentTooLong": "파일 글자 수 한도를 초과했어요",

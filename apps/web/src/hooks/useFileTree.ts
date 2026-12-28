@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { useOptionalAuth } from "../contexts/AuthContext";
 import { useProject } from "../contexts/ProjectContext";
 import { fileApi } from "../lib/api";
+import { ApiError } from "../lib/apiClient";
 import { isFileTitleTooLong } from "../lib/fileTitle";
 import { inferFolderFileType, MATERIAL_FOLDER_NAMES } from "../lib/folderTypeMap";
 import { findAncestorFolderIds } from "../lib/lastOpenedFile";
@@ -13,6 +14,7 @@ import {
   notifyFileRemoved,
   recordKnownProjectTree,
 } from "../lib/fileRemovalEvents";
+import { getLocaleCode } from "../lib/i18n-helpers";
 import { logger } from "../lib/logger";
 import { toast } from "../lib/toast";
 import { readWorkbenchSwr } from "../lib/workbenchSwrCache";
@@ -21,6 +23,7 @@ import {
   peekBootstrappedFileTree,
 } from "../lib/workbenchBootstrap";
 import type { FileTreeNode, TreeNodeType } from "../types";
+import { DRAFT_IMPORT_MAX_CHARACTERS } from "./useDraftImport";
 
 const FILE_TYPE_TO_NODE_TYPE: Record<string, TreeNodeType> = {
   outline: "outline",
@@ -45,6 +48,21 @@ export const isMaterialFolder = (node: FileTreeNode): boolean =>
   node.file_type === "folder" &&
   (node.id.endsWith("-material-folder") ||
     MATERIAL_FOLDER_NAMES.some((name) => name === node.title));
+
+const DRAFT_FOLDER_NAMES = [
+  "正文",
+  "Drafts",
+  "Draft",
+  "Naskah",
+  "Manuscritos",
+  "下書き",
+  "초고",
+  "Bản thảo",
+];
+
+export const isDraftFolder = (node: FileTreeNode): boolean =>
+  node.file_type === "folder" &&
+  (node.id.endsWith("-draft-folder") || DRAFT_FOLDER_NAMES.includes(node.title));
 
 export interface PendingDeleteFile {
   id: string;
@@ -405,8 +423,28 @@ export function useFileTree(options: UseFileTreeOptions = {}) {
         toast.success(t("editor:fileTree.uploadSuccess", { name: file.name }));
       } catch (error) {
         logger.error("Failed to upload file:", error);
-        const message =
-          error instanceof Error ? error.message : t("editor:fileTree.uploadFailed");
+        const { char_count: charCount, limit } =
+          error instanceof ApiError && error.errorCode === "ERR_FILE_CONTENT_TOO_LONG"
+            ? (error.details ?? {})
+            : {};
+        const isTooLong = typeof charCount === "number" && typeof limit === "number";
+        let message = error instanceof Error ? error.message : t("editor:fileTree.uploadFailed");
+        if (isTooLong) {
+          // The import button sits on the desktop tree's draft folder only.
+          const importFolder =
+            uploadErrorMode === "toast" && charCount <= DRAFT_IMPORT_MAX_CHARACTERS
+              ? tree.find(isDraftFolder)
+              : undefined;
+          const localeCode = getLocaleCode();
+          message = t(
+            importFolder ? "editor:fileTree.uploadTooLongUseImport" : "editor:fileTree.uploadTooLong",
+            {
+              chars: charCount.toLocaleString(localeCode),
+              limit: limit.toLocaleString(localeCode),
+              folder: importFolder?.title,
+            },
+          );
+        }
         if (uploadErrorMode === "inline") {
           if (mountedRef.current) {
             setUploadError(message);
@@ -415,6 +453,8 @@ export function useFileTree(options: UseFileTreeOptions = {}) {
               if (mountedRef.current) setUploadError(null);
             }, 5000);
           }
+        } else if (isTooLong) {
+          toast.error(message, { long: true });
         } else {
           toast.error(message);
         }
@@ -427,7 +467,7 @@ export function useFileTree(options: UseFileTreeOptions = {}) {
         }
       }
     },
-    [currentProjectId, loadData, t, uploadErrorMode],
+    [currentProjectId, loadData, t, tree, uploadErrorMode],
   );
 
   return {
