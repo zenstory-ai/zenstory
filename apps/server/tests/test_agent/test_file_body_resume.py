@@ -1515,3 +1515,64 @@ async def test_leaked_tool_call_early_stop_preserves_original_author_message_whe
     assert outcome.of("error") == [] and len(outcome.of("done")) == 1
 
 
+
+
+def _create_outline(title: str) -> Reply:
+    return Reply(tools=(("create_file", {"title": title, "file_type": "outline"}),))
+
+
+def _empty_file_cards(outcome):
+    return [e.data for e in outcome.of("iteration_exhausted") if e.data.get("layer") == "empty_file_correction"]
+
+
+_BODY_ONLY = Reply(text=f"<file>\n{BODY}\n</file>")
+
+
+async def test_each_recovered_file_leaves_the_next_file_its_own_corrections(workspace):
+    """一轮写多份文件、每份都漏写一次又补成：前面用掉的纠偏次数不能让后面的文件第一次漏写就被撤掉。"""
+    titles = ["甲", "乙", "丙", "丁"]
+    runs = []
+    for title in titles:
+        runs += [[_create_outline(title), _create_outline(f"{title}之后")], [_BODY_ONLY]]
+    outcome = await _run(workspace, ScriptedModel(runs=[*runs, [Reply(text="都写好了。")]]))
+
+    alive = [file for file in _drafts(workspace) if not file.is_deleted]
+    assert _empty_file_cards(outcome) == []
+    assert sorted(file.title for file in alive) == sorted(titles)
+    assert all(file.content.strip() == BODY for file in alive)
+
+
+async def test_a_file_that_keeps_failing_still_stops_after_two_corrections(workspace):
+    model = ScriptedModel(runs=[
+        [_create_outline("甲"), _create_outline("甲之后")],
+        [_BODY_ONLY],
+        [_create_outline("乙"), _create_outline("丙")],
+        [_create_outline("丙")],
+        [_create_outline("丙")],
+        [_BODY_ONLY],
+    ])
+    outcome = await _run(workspace, model)
+
+    assert len(model.run_inputs) == 5
+    [card] = _empty_file_cards(outcome)
+    assert len(card["rolled_back_files"]) == 1
+
+
+async def test_recreating_a_file_without_saving_anything_does_not_restore_corrections(workspace):
+    model = ScriptedModel(runs=[])
+
+    def delete_last_created():
+        created = [c for c in model.tool_calls if c.name == "create_file" and c.output.get("status") == "success"]
+        delete.tools = (("delete_file", {"id": created[-1].output["data"]["id"]}),)
+
+    delete = Reply(before=delete_last_created)
+    model.runs = [
+        [_create_outline("甲"), _create_outline("乙")],
+        [delete, _create_outline("甲二"), _create_outline("乙")],
+        [delete, _create_outline("甲三"), _create_outline("乙")],
+        [_BODY_ONLY],
+    ]
+    outcome = await _run(workspace, model)
+
+    assert len(model.run_inputs) == 3
+    assert len(_empty_file_cards(outcome)) == 1
