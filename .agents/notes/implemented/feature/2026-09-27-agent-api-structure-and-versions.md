@@ -2,6 +2,8 @@
 
 Status: implemented
 
+后续：「额度满就不建版本」已改为由最旧的手动版本腾位，见 [历史版本滚动保留](2026-12-28-rolling-file-versions.md)。
+
 ## Problem
 
 外部 agent 通过 `zenstory` CLI / Agent API 操作项目时，有四处和网页端不一致，导致 skill 只能教 agent 绕路：

@@ -51,9 +51,11 @@
     "aiEditCount_other": "AI 修改了 {{count}} 處"
   },
   "quota": {
+    "keepsLatest": "每個檔案保留 {{limit}} 個手動版本，存滿後，新版本會取代最早的一個。",
+    "keepMore": "保留更多版本",
     "limitTitle": "此檔案的版本紀錄已達上限",
-    "limitDescription": "正文照常儲存，但不再建立新版本。升級 Pro 可保留更多版本。",
-    "paidLimitDescription": "正文照常儲存，但此檔案不再建立新版本。",
+    "limitDescription": "正文照常儲存，只是這次沒有建立新版本。升級 Pro 可保留更多版本。",
+    "paidLimitDescription": "正文照常儲存，只是這次沒有建立新版本。",
     "upgradePrimary": "升級 Pro",
     "upgradeSecondary": "比較方案"
   }

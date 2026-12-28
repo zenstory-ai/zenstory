@@ -33,7 +33,7 @@ from models import File, FileVersion, Project
 from models.file_model import MAX_FILE_TITLE_LENGTH
 from models.file_version import CHANGE_SOURCE_USER, CHANGE_TYPE_AI_EDIT, CHANGE_TYPE_CREATE
 from services.agent_auth_service import verify_project_access
-from services.features.file_version_service import get_file_version_service
+from services.features.file_version_service import get_file_version_service, is_version_quota_exceeded
 from services.file_tree_rules import (
     MAX_FILE_ORDER,
     ParentNotFoundError,
@@ -785,12 +785,13 @@ def _snapshot_agent_file_content(
 
     Same contract as api/files.py update_file: the version is attributed to the user
     (quota_source=user, so an API key cannot bypass the per-file version quota), it is
-    flushed inside a savepoint of the caller's transaction. Only an expected version
-    quota overflow permits an unsnapshotted content save; unexpected failure aborts it.
+    flushed inside a savepoint of the caller's transaction. On a full file create_version
+    drops one old user version to make room. Only a full history with nothing to drop
+    permits an unsnapshotted content save; unexpected failure aborts it.
 
     Returns:
         True when no version was recorded because the per-file version quota is full
-        (reported to the caller as `version_quota_exceeded`).
+        and no old version could make room (reported as `version_quota_exceeded`).
     """
     try:
         with session.begin_nested():
@@ -806,7 +807,7 @@ def _snapshot_agent_file_content(
                 commit=False,
             )
     except Exception as e:
-        if isinstance(e, APIException) and e.error_code == ErrorCode.QUOTA_FILE_VERSIONS_EXCEEDED:
+        if is_version_quota_exceeded(e):
             log_with_context(
                 logger,
                 logging.INFO,
@@ -1131,9 +1132,9 @@ def rollback_file_version(
     Requires scope: write
     Requires project access (via file ownership)
 
-    Same semantics as the web rollback: history is kept, the restored content becomes a new
-    version (change_type=restore) when the per-file version quota allows it; the content is
-    restored even when the quota is full (version_quota_exceeded=true, new_version_number=null).
+    Same semantics as the web rollback: the restored content becomes a new version
+    (change_type=restore). On a full file the oldest user version makes room for it; if none
+    can, the content is still restored (version_quota_exceeded=true, new_version_number=null).
     """
     session, user_id, api_key = context
 

@@ -54,9 +54,11 @@
     "aiEditCount_other": "La IA modificó {{count}} fragmentos"
   },
   "quota": {
+    "keepsLatest": "Cada archivo conserva {{limit}} versiones manuales. Cuando se llena, una versión nueva reemplaza a la más antigua.",
+    "keepMore": "Conservar más versiones",
     "limitTitle": "El historial de versiones de este archivo está lleno",
-    "limitDescription": "Tu texto sigue guardándose; simplemente no se crearán nuevas versiones. Pro conserva más versiones por archivo.",
-    "paidLimitDescription": "Tu texto sigue guardándose; este archivo simplemente no recibirá nuevas versiones.",
+    "limitDescription": "Tu texto se guardó; esta vez no se creó una nueva versión. Pro conserva más versiones por archivo.",
+    "paidLimitDescription": "Tu texto se guardó; esta vez no se creó una nueva versión.",
     "upgradePrimary": "Obtener Pro",
     "upgradeSecondary": "Comparar planes"
   }

@@ -28,6 +28,9 @@ from models.llm_usage import (
     LLMUsageEvent,
 )
 from services.usage.admin_ux_metrics_service import (
+    UxPeriod,
+    _query_output_metrics,
+    _query_output_metrics_pair,
     get_ux_health_dashboard,
     list_chat_feedback_votes,
 )
@@ -1361,3 +1364,25 @@ def test_feedback_window_skips_large_fields_until_there_are_candidate_ids(
     assert [row["message_id"] for row in wider["items"]] == ["legacy-cold"]
     monkeypatch.setattr(ux, "has_chat_message_ux_summary_table", lambda _: False)
     assert list_chat_feedback_votes(db_session, days=7, now=NOW) == both
+
+
+def test_net_words_do_not_count_existing_text_when_the_baseline_version_made_room(db_session: Session):
+    """A full file drops its oldest user versions, including the last one before the period."""
+    start = datetime(2026, 9, 1, tzinfo=UTC)
+    period = UxPeriod(start, start + timedelta(days=7))
+    previous = UxPeriod(start - timedelta(days=7), start)
+    user = _user(db_session, "ux_rolling_baseline", start - timedelta(days=40))
+    project, _ = _project_and_session(db_session, user, "Rolling", start - timedelta(days=40))
+    before, inside = start - timedelta(days=20), start + timedelta(days=2)
+    # Baseline kept: 5,000 -> 5,300.
+    _file_with_versions(db_session, project, "intact", "draft", [(1, 5000, before), (2, 5200, inside), (3, 5300, inside)])
+    # Baseline gone, nothing older left: measured from the period's first remaining version.
+    _file_with_versions(db_session, project, "rolled", "draft", [(5, 5010, inside), (6, 5060, inside)])
+    # Only a much older version is left before the gap: not a baseline either.
+    _file_with_versions(db_session, project, "old base", "draft", [(1, 10, before), (7, 4000, inside), (8, 4025, inside)])
+    # A file started inside the period still counts in full.
+    _file_with_versions(db_session, project, "new", "draft", [(1, 100, inside), (2, 700, inside)])
+
+    expected = (4, 300 + 50 + 25 + 700)
+    assert _query_output_metrics(db_session, period) == expected
+    assert _query_output_metrics_pair(db_session, period, previous) == (expected, (0, 0))

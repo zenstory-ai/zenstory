@@ -5,7 +5,7 @@ Click **History** in the editor's bottom status bar to read older versions of th
 ## How file versions are recorded
 
 - **Scoped to each file**: Version history is tracked per file. Restoring a version updates only the currently open file—it does not change other files in the project or bring back deleted files or folders.
-- **Coalescing and plan limits**: Saved body changes are recorded in history, and consecutive manual saves within a short window (including small edits) are merged into the same version automatically. Your plan's version allowance counts manual versions (**10 per file** on Free, **100 per file** on Pro), while AI edits and system backups do not consume that allowance. When a file's manual version allowance is full, consecutive saves that can coalesce into the latest manual version still merge; if merging is unavailable, your text saves normally without adding a new version.
+- **Coalescing and plan limits**: Saved body changes are recorded in history, and consecutive manual saves within a short window (including small edits) are merged into the same version automatically. Your plan's version allowance counts manual versions (**10 per file** on Free, **100 per file** on Pro), while AI edits and system backups do not consume that allowance. History keeps recording when a file is full: each new manual version replaces the oldest manual one. To keep an early version for good, export it or copy it into another file.
 - **Version badges and counts**: Each row shows its version number, timestamp, source badge (**Created**, **Edited**, **AI edit**, **Reviewed**, or **Restored**, plus **Current text** on the latest entry), along with that version's total word/character count and added/removed line counts.
 
 ## View and compare file versions

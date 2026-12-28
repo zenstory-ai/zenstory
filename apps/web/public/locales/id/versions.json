@@ -51,9 +51,11 @@
     "aiEditCount_other": "AI mengubah {{count}} bagian"
   },
   "quota": {
+    "keepsLatest": "Setiap file menyimpan {{limit}} versi manual. Saat penuh, versi baru menggantikan versi yang paling lama.",
+    "keepMore": "Simpan lebih banyak versi",
     "limitTitle": "Riwayat versi file ini sudah penuh",
-    "limitDescription": "Teks Anda tetap tersimpan; hanya saja versi baru tidak akan dibuat. Pro menyimpan lebih banyak versi per file.",
-    "paidLimitDescription": "Teks Anda tetap tersimpan; file ini hanya tidak akan membuat versi baru.",
+    "limitDescription": "Teks Anda tetap tersimpan; hanya saja kali ini versi baru tidak dibuat. Pro menyimpan lebih banyak versi per file.",
+    "paidLimitDescription": "Teks Anda tetap tersimpan; hanya saja kali ini versi baru tidak dibuat.",
     "upgradePrimary": "Dapatkan Pro",
     "upgradeSecondary": "Bandingkan paket"
   }

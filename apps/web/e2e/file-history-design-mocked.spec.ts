@@ -10,6 +10,7 @@ async function openHistory(page: Page, language: 'zh' | 'en', theme: 'light' | '
   await page.route('**/api/v1/files/draft-0/versions*', route => route.fulfill({ json: {
     total: count,
     current_version_number: count,
+    user_version_limit: 10,
     versions: Array.from({ length: count }, (_, i) => ({ id: `version-${count - i}`, version_number: count - i, change_type: 'ai_edit', change_source: 'ai', created_at: file.created_at, word_count: 2638, lines_added: 189, lines_removed: 0 })),
   } }));
   await page.route('**/api/v1/files/draft-0/versions/*/content', route => route.fulfill({ json: { content: '雨水沿着屋檐落下来。'.repeat(60) } }));
@@ -30,6 +31,8 @@ for (const { width, language, theme } of [
     await page.setViewportSize({ width, height: 900 });
     const dialog = await openHistory(page, language, theme);
     await expect(dialog.getByText(/共 \d+ 个版本|\d+ versions? total/)).toHaveCount(0);
+    await expect(dialog.getByTestId('version-limit-note')).toContainText('10');
+    await expect(dialog.getByRole('button', { name: language === 'zh' ? '保留更多版本' : 'Keep more versions' })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('history.png') });
     const current = dialog.getByText(language === 'zh' ? '当前内容' : 'Current text', { exact: true });
     await expect(current).toHaveCSS('font-size', '12px');

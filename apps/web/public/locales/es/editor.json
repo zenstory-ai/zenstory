@@ -249,12 +249,12 @@
     "resetZoom": "Restablecer zoom"
   },
   "versionHistory": {
-    "confirmUndoAIEdit": "¿Deshacer esta edición de la IA? Tu texto volverá a como estaba antes de la edición; todas las versiones existentes se conservan.",
+    "confirmUndoAIEdit": "¿Deshacer esta edición de la IA? Tu texto volverá a como estaba antes de la edición; el texto actual seguirá en el historial de versiones.",
     "rollbackFailed": "Error al restaurar. Inténtalo de nuevo.",
     "versionPrefix": "Versión",
     "fileVersionLimitTitle": "El historial de versiones de este archivo está lleno",
-    "fileVersionLimitUpgrade": "Tu texto sigue guardándose; simplemente no se crearán nuevas versiones. Pro conserva más versiones por archivo.",
-    "fileVersionLimitPaid": "Tu texto sigue guardándose; este archivo simplemente no recibirá nuevas versiones."
+    "fileVersionLimitUpgrade": "Tu texto se guardó; esta vez no se creó una nueva versión. Pro conserva más versiones por archivo.",
+    "fileVersionLimitPaid": "Tu texto se guardó; esta vez no se creó una nueva versión."
   },
   "bottomTabs": {
     "files": "Archivos",

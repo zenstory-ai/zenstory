@@ -1,10 +1,13 @@
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest'
-const { getVersions, getVersionContent, rollback, compare, toastError, upgradeModal, translator, viewport } = vi.hoisted(() => ({
+const { getVersions, getVersionContent, rollback, compare, toastError, upgradeModal, translator, viewport, plan, trackUpgradeClick, trackUpgradeExpose } = vi.hoisted(() => ({
   getVersions: vi.fn(), getVersionContent: vi.fn(), rollback: vi.fn(), compare: vi.fn(),
   toastError: vi.fn(), upgradeModal: vi.fn(), translator: { current: (key: string) => key },
   viewport: { isMobile: true },
+  plan: { isPaid: false, resolved: true }, trackUpgradeClick: vi.fn(), trackUpgradeExpose: vi.fn(),
 }))
+vi.mock('../../hooks/usePaidPlanWhenOpen', () => ({ usePaidPlanWhenOpen: () => ({ ...plan }) }))
+vi.mock('../../lib/upgradeAnalytics', () => ({ trackUpgradeClick, trackUpgradeExpose }))
 vi.mock('../../hooks/useMediaQuery', () => ({ useIsMobile: () => viewport.isMobile }))
 vi.mock('../../lib/api', () => ({ fileVersionApi: { getVersions, getVersionContent, rollback, compare } }))
 vi.mock('../../lib/toast', () => ({ toast: { error: toastError, success: vi.fn(), info: vi.fn() } }))
@@ -334,6 +337,54 @@ describe('FileVersionHistory saved-state boundary', () => {
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'compare' })).not.toBeDisabled()
     })
+  })
+  describe('how many versions a file keeps', () => {
+    beforeEach(() => {
+      Object.assign(plan, { isPaid: false, resolved: true })
+      translator.current = (key: string, options?: Record<string, unknown>) => {
+        const value = key === 'quota.keepsLatest' ? versionsZh.quota.keepsLatest : key
+        return value.replace('{{limit}}', String(options?.limit ?? ''))
+      }
+    })
+
+    it('states the limit and offers a free author the upgrade entry without a dialog', async () => {
+      const assign = vi.fn()
+      vi.stubGlobal('location', { ...window.location, assign })
+      vi.stubGlobal('IntersectionObserver', undefined)
+      getVersions.mockResolvedValue({ total: 1, versions: [version(3)], user_version_limit: 10 })
+      render(<FileVersionHistory fileId="file-1" fileTitle="Draft" onClose={vi.fn()} />)
+
+      const note = await screen.findByTestId('version-limit-note')
+      expect(note).toHaveTextContent('每个文件保留 10 个手动版本，存满后，新版本会替换最早的一个。')
+      await waitFor(() => expect(trackUpgradeExpose).toHaveBeenCalledWith('file_version_quota_blocked', 'card', { placement: 'version-history' }))
+      expect(screen.queryByTestId('upgrade-modal')).not.toBeInTheDocument()
+
+      fireEvent.click(within(note).getByRole('button', { name: 'quota.keepMore' }))
+      expect(trackUpgradeClick).toHaveBeenCalledWith('file_version_quota_blocked', 'primary', 'billing', 'card')
+      expect(assign).toHaveBeenCalledWith('/dashboard/billing?source=file_version_quota_blocked')
+    })
+
+    it.each([
+      ['already on a paid plan', { isPaid: true, resolved: true }],
+      ['not known yet', { isPaid: false, resolved: false }],
+    ])('states the limit without an upgrade entry when the plan is %s', async (_case, state) => {
+      Object.assign(plan, state)
+      getVersions.mockResolvedValue({ total: 1, versions: [version(3)], user_version_limit: 100 })
+      render(<FileVersionHistory fileId="file-1" fileTitle="Draft" onClose={vi.fn()} />)
+
+      const note = await screen.findByTestId('version-limit-note')
+      expect(note).toHaveTextContent('每个文件保留 100 个手动版本')
+      expect(within(note).queryByRole('button')).not.toBeInTheDocument()
+      expect(trackUpgradeExpose).not.toHaveBeenCalled()
+    })
+
+    it.each([['unlimited', { user_version_limit: -1 }], ['missing (older server)', {}]])(
+      'shows no limit when it is %s', async (_case, extra) => {
+        getVersions.mockResolvedValue({ total: 1, versions: [version(3)], ...extra })
+        render(<FileVersionHistory fileId="file-1" fileTitle="Draft" onClose={vi.fn()} />)
+        expect(await screen.findByText('v3')).toBeInTheDocument()
+        expect(screen.queryByTestId('version-limit-note')).not.toBeInTheDocument()
+      })
   })
   describe('version summaries', () => {
     const localeTranslator = (resources: Record<string, unknown>) => (key: string, options?: Record<string, unknown>) => {

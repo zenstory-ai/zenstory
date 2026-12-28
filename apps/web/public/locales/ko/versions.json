@@ -51,9 +51,11 @@
     "aiEditCount_other": "AI가 {{count}}곳 수정"
   },
   "quota": {
+    "keepsLatest": "파일마다 수동 버전을 {{limit}}개까지 보관해요. 가득 차면 새 버전이 가장 오래된 버전을 대신해요.",
+    "keepMore": "더 많이 보관하기",
     "limitTitle": "이 파일의 버전 기록이 가득 찼어요",
-    "limitDescription": "본문은 그대로 저장되지만 새 버전은 더 이상 생성되지 않아요. Pro 요금제에서는 파일당 더 많은 버전을 보관할 수 있어요.",
-    "paidLimitDescription": "본문은 그대로 저장되지만 이 파일에는 새 버전이 더 이상 생성되지 않아요.",
+    "limitDescription": "본문은 그대로 저장되었지만 이번에는 새 버전이 생성되지 않았어요. Pro 요금제에서는 파일당 더 많은 버전을 보관할 수 있어요.",
+    "paidLimitDescription": "본문은 그대로 저장되었지만 이번에는 새 버전이 생성되지 않았어요.",
     "upgradePrimary": "Pro 시작하기",
     "upgradeSecondary": "요금제 비교"
   }

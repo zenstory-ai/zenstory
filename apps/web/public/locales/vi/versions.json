@@ -51,9 +51,11 @@
     "aiEditCount_other": "AI đã sửa {{count}} chỗ"
   },
   "quota": {
+    "keepsLatest": "Mỗi tệp giữ {{limit}} phiên bản thủ công. Khi đã đầy, phiên bản mới sẽ thay thế phiên bản cũ nhất.",
+    "keepMore": "Giữ nhiều phiên bản hơn",
     "limitTitle": "Lịch sử phiên bản của tệp này đã đầy",
-    "limitDescription": "Nội dung của bạn vẫn được lưu bình thường, chỉ là sẽ không tạo thêm phiên bản mới. Gói Pro lưu được nhiều phiên bản hơn cho mỗi tệp.",
-    "paidLimitDescription": "Nội dung của bạn vẫn được lưu bình thường, chỉ là tệp này sẽ không tạo thêm phiên bản mới.",
+    "limitDescription": "Nội dung của bạn vẫn được lưu bình thường, chỉ là lần này không tạo phiên bản mới. Gói Pro lưu được nhiều phiên bản hơn cho mỗi tệp.",
+    "paidLimitDescription": "Nội dung của bạn vẫn được lưu bình thường, chỉ là lần này không tạo phiên bản mới.",
     "upgradePrimary": "Nâng cấp Pro",
     "upgradeSecondary": "So sánh các gói"
   }

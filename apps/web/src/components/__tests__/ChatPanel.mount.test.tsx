@@ -3255,7 +3255,7 @@ describe('ChatPanel new-author flow', () => {
 
     act(() => lastMessageListProps().onUndo?.(target))
     const dialog = await screen.findByRole('dialog')
-    expect(dialog).toHaveTextContent('撤销这次 AI 修改？正文会换回修改前的内容，已有的历史版本都会保留。')
+    expect(dialog).toHaveTextContent('撤销这次 AI 修改？正文会换回修改前的内容，现在的内容仍可在历史版本里找到。')
     expect(nativeConfirm).not.toHaveBeenCalled()
 
     // Cancelling leaves the text alone.

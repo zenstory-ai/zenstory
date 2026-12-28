@@ -51,9 +51,11 @@
     "aiEditCount_other": "AI 改了 {{count}} 处"
   },
   "quota": {
+    "keepsLatest": "每个文件保留 {{limit}} 个手动版本，存满后，新版本会替换最早的一个。",
+    "keepMore": "保留更多版本",
     "limitTitle": "这个文件的历史版本存满了",
-    "limitDescription": "正文照常保存，只是不再生成新版本。开通 Pro 可以保留更多版本。",
-    "paidLimitDescription": "正文照常保存，只是这个文件不再生成新版本。",
+    "limitDescription": "正文照常保存，只是这次没有生成新版本。开通 Pro 可以保留更多版本。",
+    "paidLimitDescription": "正文照常保存，只是这次没有生成新版本。",
     "upgradePrimary": "开通 Pro",
     "upgradeSecondary": "对比套餐"
   }

@@ -917,12 +917,30 @@ def _query_w1_retention_pair(
     )
 
 
+def _baseline_version_number(in_window: Any, prior_ver: Any) -> Any:
+    """The version a period's net words are measured from.
+
+    Normally the last one before the period. A full file drops its oldest user versions,
+    so that one may be gone; the numbers then skip right before the period's first version,
+    and that first version is the closest baseline left. Counting from zero (or from a much
+    older AI/system version) would report text that already existed as newly written.
+    """
+    return case(
+        (
+            in_window.c.first_ver > func.coalesce(prior_ver.c.baseline_ver, 0) + 1,
+            in_window.c.first_ver,
+        ),
+        else_=prior_ver.c.baseline_ver,
+    )
+
+
 def _query_output_metrics(session: Session, period: UxPeriod) -> tuple[int, int]:
     """Compute (chapters_written, net_words_written) in one SQL CTE query."""
     start, end = period.naive_bounds
     in_window = (
         select(
             FileVersion.file_id.label("file_id"),
+            func.min(FileVersion.version_number).label("first_ver"),
             func.max(FileVersion.version_number).label("latest_ver"),
             func.max(func.coalesce(FileVersion.word_count, 0)).label("max_words"),
         )
@@ -977,8 +995,8 @@ def _query_output_metrics(session: Session, period: UxPeriod) -> tuple[int, int]
         .outerjoin(
             base_fv,
             and_(
-                base_fv.c.file_id == prior_ver.c.file_id,
-                base_fv.c.version_number == prior_ver.c.baseline_ver,
+                base_fv.c.file_id == in_window.c.file_id,
+                base_fv.c.version_number == _baseline_version_number(in_window, prior_ver),
             ),
         )
     ).one()
@@ -1002,6 +1020,7 @@ def _query_output_metrics_pair(
         select(
             period_expr.label("period_key"),
             FileVersion.file_id.label("file_id"),
+            func.min(FileVersion.version_number).label("first_ver"),
             func.max(FileVersion.version_number).label("latest_ver"),
             func.max(func.coalesce(FileVersion.word_count, 0)).label("max_words"),
         )
@@ -1068,8 +1087,8 @@ def _query_output_metrics_pair(
         .outerjoin(
             base_fv,
             and_(
-                base_fv.c.file_id == prior_ver.c.file_id,
-                base_fv.c.version_number == prior_ver.c.baseline_ver,
+                base_fv.c.file_id == in_window.c.file_id,
+                base_fv.c.version_number == _baseline_version_number(in_window, prior_ver),
             ),
         )
         .group_by(in_window.c.period_key)
