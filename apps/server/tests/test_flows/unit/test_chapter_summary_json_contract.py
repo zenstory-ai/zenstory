@@ -17,7 +17,7 @@ from core.error_codes import ErrorCode
 from flows.atomic_tasks.summaries import chapter_summary_tasks as chapter_mod
 from flows.utils.clients import llm as llm_mod
 from flows.utils.decorators import prefect as prefect_decorators
-from flows.utils.helpers.exceptions import LLMNonRetryableError
+from flows.utils.helpers.exceptions import LLMNonRetryableError, LLMOutputError, ValidationError
 
 
 def _ok(content: str = '{"summary": "synthetic summary long enough for validation"}', *, model: str = "wire-model"):
@@ -441,8 +441,6 @@ def test_chapter_summary_rejects_truncated_malformed_or_short_plain_text(
     raw_content,
     finish_reason,
 ):
-    from flows.utils.helpers.exceptions import LLMOutputError
-
     logger = MagicMock()
     response = llm_mod.LLMResponse(
         content=raw_content,
@@ -468,3 +466,78 @@ def test_chapter_summary_rejects_truncated_malformed_or_short_plain_text(
 
     with pytest.raises(LLMOutputError):
         chapter_mod.generate_chapter_summary_task.fn(42)
+
+
+def _summary_task_returning(
+    monkeypatch, raw_content: str, *, finish_reason: str = "stop", chapter: str = "章" * 3000
+) -> MagicMock:
+    logger = MagicMock()
+    response = llm_mod.LLMResponse(
+        content=raw_content, usage={}, model="MiniMax-M3.1-Flash", finish_reason=finish_reason
+    )
+    monkeypatch.setattr(prefect_decorators, "get_run_logger", lambda: logger)
+    monkeypatch.setattr(chapter_mod, "get_run_logger", lambda: logger)
+    monkeypatch.setattr(chapter_mod, "get_db_session", _fake_session)
+    monkeypatch.setattr(chapter_mod, "create_chapter_summary_prompt", lambda: "return JSON")
+    monkeypatch.setattr(
+        chapter_mod.ChaptersService,
+        "get_chapter_core_fields",
+        lambda *_args: {"content": chapter, "title": "title", "number": 1},
+    )
+    monkeypatch.setattr(chapter_mod, "call_material_llm", lambda **_kwargs: response)
+    monkeypatch.setattr(
+        chapter_mod,
+        "get_material_llm_client",
+        lambda: llm_mod.MaterialLLMClient.__new__(llm_mod.MaterialLLMClient),
+    )
+    return logger
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(("length", "warned"), [(500, False), (501, True), (2000, True)])
+def test_chapter_summary_keeps_an_overlong_json_summary(monkeypatch, length, warned):
+    summary = "摘" * length
+    logger = _summary_task_returning(monkeypatch, json.dumps({"summary": summary}, ensure_ascii=False))
+
+    result = chapter_mod.generate_chapter_summary_task.fn(43)
+
+    assert result["summary"] == summary
+    logged = " ".join(str(call) for call in logger.warning.call_args_list)
+    assert (f"summary_length={length}" in logged) is warned
+    assert "摘摘" not in logged
+
+
+@pytest.mark.unit
+def test_chapter_summary_rejects_a_runaway_json_summary(monkeypatch):
+    _summary_task_returning(monkeypatch, json.dumps({"summary": "摘" * 2001}, ensure_ascii=False))
+
+    with pytest.raises(ValidationError):
+        chapter_mod.generate_chapter_summary_task.fn(44)
+
+
+@pytest.mark.unit
+def test_chapter_summary_keeps_the_stricter_limit_for_plain_text(monkeypatch):
+    _summary_task_returning(monkeypatch, "摘" * 501)
+
+    with pytest.raises(LLMOutputError):
+        chapter_mod.generate_chapter_summary_task.fn(45)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("finish_reason", "chapter_length"),
+    [("content_filter", 3000), ("stop", 800)],
+    ids=["cut-off-reply", "echoed-chapter"],
+)
+def test_chapter_summary_over_the_soft_limit_must_be_complete_and_shorter_than_the_chapter(
+    monkeypatch, finish_reason, chapter_length
+):
+    _summary_task_returning(
+        monkeypatch,
+        json.dumps({"summary": "摘" * 800}, ensure_ascii=False),
+        finish_reason=finish_reason,
+        chapter="章" * chapter_length,
+    )
+
+    with pytest.raises(ValidationError):
+        chapter_mod.generate_chapter_summary_task.fn(46)

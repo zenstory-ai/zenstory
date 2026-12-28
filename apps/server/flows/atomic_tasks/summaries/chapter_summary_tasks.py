@@ -99,7 +99,11 @@ def generate_chapter_summary_task(
 
     # 提取 JSON，并对完整结束（finish_reason=stop）的纯文本摘要做零成本校验兜底
     client = get_material_llm_client()
-    from flows.utils.validators import validate_chapter_summary_data
+    from flows.utils.validators.data import (
+        CHAPTER_SUMMARY_HARD_MAX,
+        CHAPTER_SUMMARY_SOFT_MAX,
+        validate_chapter_summary_data,
+    )
 
     logger.debug(f"[章节摘要] 开始解析 LLM 响应: chapter_id={chapter_id}")
 
@@ -116,7 +120,8 @@ def generate_chapter_summary_task(
         if plain_summary is not None:
             candidate = {"summary": plain_summary}
             try:
-                validate_chapter_summary_data(candidate)
+                # 没有 JSON 结构可证明这是摘要，仍按较严的篇幅接收。
+                validate_chapter_summary_data(candidate, max_length=CHAPTER_SUMMARY_SOFT_MAX)
             except ValidationError:
                 recovered = None
             else:
@@ -139,9 +144,14 @@ def generate_chapter_summary_task(
         )
         raise
 
-    # 验证数据
+    # 验证数据：只有正常结束的回复才放宽篇幅，被截断后修复出来的 JSON 不算完整摘要
+    max_length = (
+        CHAPTER_SUMMARY_HARD_MAX if response.finish_reason == "stop" else CHAPTER_SUMMARY_SOFT_MAX
+    )
     try:
-        validate_chapter_summary_data(data)
+        validate_chapter_summary_data(data, max_length=max_length)
+        if len(data["summary"]) > CHAPTER_SUMMARY_SOFT_MAX and len(data["summary"]) >= len(chapter_content):
+            raise ValidationError("章节摘要不短于原文，疑似复述正文")
     except Exception as error:
         logger.error(
             f"[章节摘要] 验证失败: chapter_id={chapter_id}, "
@@ -150,6 +160,11 @@ def generate_chapter_summary_task(
         raise
 
     summary_text = data["summary"]
+    if len(summary_text) > CHAPTER_SUMMARY_SOFT_MAX:
+        logger.warning(
+            f"[章节摘要] 摘要超过建议篇幅，已保留: chapter_id={chapter_id}, "
+            f"summary_length={len(summary_text)}"
+        )
 
     logger.info(
         f"[章节摘要] 完成: chapter_id={chapter_id}, "

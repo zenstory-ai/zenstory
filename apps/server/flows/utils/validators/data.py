@@ -7,13 +7,21 @@ from typing import Any
 
 from flows.utils.helpers.exceptions import ValidationError
 
+# 提示词要求的篇幅上限（留有弹性）；正常结束的 JSON 摘要超过它仍可用。
+CHAPTER_SUMMARY_SOFT_MAX = 500
+# 超过它视为输出失控（例如把正文抄了回来）。
+CHAPTER_SUMMARY_HARD_MAX = 2000
 
-def validate_chapter_summary_data(data: dict[str, Any]) -> bool:
+
+def validate_chapter_summary_data(
+    data: dict[str, Any], *, max_length: int = CHAPTER_SUMMARY_HARD_MAX
+) -> bool:
     """
     验证章节摘要数据格式
 
     Args:
         data: 章节摘要数据字典
+        max_length: 允许的最大字数
 
     Returns:
         是否有效
@@ -29,12 +37,12 @@ def validate_chapter_summary_data(data: dict[str, Any]) -> bool:
     if not isinstance(data["summary"], str) or not data["summary"].strip():
         raise ValidationError("章节摘要必须是非空字符串")
 
-    # 验证长度（100-300字，允许一定弹性）
+    # 验证长度：提示词要求 100-300 字，略长的完整摘要不丢弃
     summary_length = len(data["summary"])
     if summary_length < 50:
         raise ValidationError(f"章节摘要过短（{summary_length}字），建议至少100字")
 
-    if summary_length > 500:
+    if summary_length > max_length:
         raise ValidationError(f"章节摘要过长（{summary_length}字），建议不超过300字")
 
     return True
