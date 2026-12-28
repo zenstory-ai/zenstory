@@ -67,7 +67,7 @@ _MARKER_AMBIGUOUS = "ambiguous"
 # 正文末尾的协议残留：整段只由多写的 <file>、或带 MiniMax 分隔符的参数结束标签（后面可再跟别的结束标签）
 # 组成，直到真正的 </file> 或流结束。不带分隔符的 </text> 等可能是作者写的，不算。
 _DELIM_PATTERN = re.compile(re.escape(_MINIMAX_DELIM), re.IGNORECASE)
-_CLOSE_NAME = r"/\s*(?!file\s*>)[a-z_][\w-]*\s*>"
+_CLOSE_NAME = r"/\s*(?!file\s*>)[a-z_][a-z0-9_-]*\s*>"
 _LEAKED_CLOSE_RUN = re.compile(
     rf"{re.escape(_MINIMAX_DELIM)}\s*<?\s*{_CLOSE_NAME}(?:\s*{_TAG_OPEN_PREFIX}{_CLOSE_NAME})*\s*",
     re.IGNORECASE,
@@ -76,7 +76,7 @@ _EXTRA_START_RUN = re.compile(rf"(?:{FILE_START_PATTERN.pattern}\s*)+", re.IGNOR
 # 还没写完的一个结束标签（分隔符本身也可能只到一半）
 _PARTIAL_CLOSE = re.compile(
     "|".join(re.escape(_MINIMAX_DELIM[:n]) for n in range(1, len(_MINIMAX_DELIM)))
-    + rf"|(?:{re.escape(_MINIMAX_DELIM)}\s*<?|<)\s*(?:/\s*(?:[a-z_][\w-]*\s*)?)?",
+    + rf"|(?:{re.escape(_MINIMAX_DELIM)}\s*<?|<)\s*(?:/\s*(?:[a-z_][a-z0-9_-]*\s*)?)?",
     re.IGNORECASE,
 )
 _RESIDUE_PENDING = -1

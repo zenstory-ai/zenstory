@@ -88,6 +88,14 @@ def test_other_text_with_tags_is_kept(body):
     assert content == body
 
 
+def test_prose_after_an_unclosed_tag_at_the_end_of_the_stream_is_kept():
+    """标签名只认 ASCII：没写完的 </p 后面直接跟着的中文是正文，不是标签名。"""
+    body = f"{BODY}{D}</text>\n</p他没有回头"
+    content, _auto_completed, _chat = _run_all_splits(f"<file>{body}")
+
+    assert content == body
+
+
 def test_file_tag_in_the_middle_keeps_the_existing_escape():
     content, _auto_completed, _chat = _run_all_splits(f"<file>{BODY}\n<file>\n{BODY}</file>")
 
