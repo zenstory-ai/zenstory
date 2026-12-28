@@ -79,9 +79,9 @@ class FileCreate(BaseModel):
         ge=0,
         le=MAX_FILE_ORDER,
         description=(
-            "Sort order among siblings. Omitted: taken from a chapter number in the title/metadata, "
-            "else appended after the last sibling. draft/outline/script files with chapter-like titles "
-            "(第N章 / Chapter N) always sort by N."
+            "Sort order among siblings. Omit it for numbered chapters: a file with a number in its "
+            "title/metadata is placed among its numbered siblings, any other file after the last "
+            "sibling. A nonzero value is stored as given, even when the title has a chapter number."
         ),
     )
     metadata: dict | None = Field(default=None, description="Additional metadata")

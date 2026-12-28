@@ -89,7 +89,8 @@ File behavior:
   content). Add `content` to the list to fetch bodies. Valid fields: `id,
   project_id, title, content, file_type, parent_id, order, file_metadata, created_at,
   updated_at`. `--parent` returns only direct children. Results are ordered by `order`
-  ascending, then newest first, then id. JSON shape: `{ "files": [...], "total", "limit", "offset" }`.
+  ascending, then newest first, then id; chapters that share an `order` are therefore not
+  listed by chapter number. JSON shape: `{ "files": [...], "total", "limit", "offset" }`.
   `--all` pages through everything (it cannot be combined with `--limit`/`--offset`) and
   drops rows repeated across pages.
 - `files tree --json` returns `{ "tree": [ {id, title, file_type, parent_id, order,
@@ -104,10 +105,11 @@ File behavior:
 - `files create`: `--type` defaults to `draft`; content defaults to empty. `--parent`
   must be a folder in the same project (otherwise HTTP 400, exit 2). `--metadata` must be
   a JSON object; it is stored as `file_metadata`. Request body: `{title, file_type,
-  content, parent_id?, order?, metadata?}`. `--order` is an integer 0–2147483647; without it the
-  file takes the chapter number found in its title/metadata, or goes after its last
-  sibling. `draft`/`outline`/`script` files titled like `第N章` / `Chapter N` always get
-  `order` N (same rule as the web app). Non-empty content is recorded as version 1 unless
+  content, parent_id?, order?, metadata?}`. `--order` is an integer 0–2147483647; omit it for
+  numbered chapters. Without it, a file with a number in its title/metadata (`第N章`,
+  `Chapter N`) is placed among its numbered siblings (same rule as the web app), and any
+  other file goes after its last sibling. A nonzero `--order` is stored as given, even when
+  it differs from the position the chapter number would get. Non-empty content is recorded as version 1 unless
   the per-file version quota is full (then `version_quota_exceeded: true` and a warning).
   An empty `parent_id` is rejected (HTTP 400); omit `--parent` for the project root.
 - `files put` replaces the whole content when content is provided; title/order-only

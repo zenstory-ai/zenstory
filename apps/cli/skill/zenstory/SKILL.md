@@ -102,15 +102,16 @@ It refuses content shorter than half of the current text unless you pass `--allo
 zenstory context <projectId> --query "chapter 13: the duel at the pass" --json
 # write the chapter to "$dir/ch13.md" (dir=$(mktemp -d)), then:
 zenstory files create <projectId> --type draft --title "第十三章 关山对决" \
-  --parent <projectId>-draft-folder --order 13 --content-file "$dir/ch13.md" --json
+  --parent <projectId>-draft-folder --content-file "$dir/ch13.md" --json
 ```
 
-Match the title pattern of existing chapters (look at `files list --type draft`) and pass
-`--order <chapter number>` so chapters sort in reading order. Without it, the server uses a chapter number
-from the title or metadata, then falls back to placing the file after its last sibling.
-Chapter titles like `第N章` / `Chapter N` take priority over explicit order. For a chapter
-outline use `--type outline` under the outline folder. Fix the order of an existing file
-with `files put <fileId> --order <n>`.
+Match the title pattern of existing chapters (look at `files list --type draft`) and leave
+out `--order`: the server reads the chapter number from the title or metadata and places the
+file among its numbered siblings. Stored orders do not have to equal chapter numbers, and a
+nonzero `--order` is kept as given, so passing the chapter number can put the chapter in the
+wrong place. A file without a number goes after its last sibling. For a chapter
+outline use `--type outline` under the outline folder. To move an existing file, look at the
+`order` of its neighbours in `files list`, then use `files put <fileId> --order <n>`.
 
 ## Workflow: characters, lore and materials
 

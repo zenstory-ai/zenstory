@@ -33,6 +33,26 @@ def _owned_project(db_session, suffix: str) -> tuple[User, Project]:
     return user, project
 
 
+def _chapter_folder(db_session, project: Project, chapters: list[tuple[int, int]]) -> File:
+    """A folder holding existing chapters given as (number, stored order)."""
+    folder = File(project_id=project.id, title="Drafts", file_type="folder")
+    db_session.add(folder)
+    db_session.flush()
+    for number, order in chapters:
+        db_session.add(
+            File(
+                project_id=project.id,
+                parent_id=folder.id,
+                title=f"Chapter {number}",
+                file_type="draft",
+                content="existing",
+                order=order,
+            )
+        )
+    db_session.commit()
+    return folder
+
+
 @pytest.mark.parametrize("overflow_source", ["filename", "second-chapter"])
 def test_oversized_inferred_order_rejects_whole_input_without_consuming_append_slot(
     db_session,
@@ -172,21 +192,7 @@ def test_nonchapter_ordinals_sort_without_claiming_chapter_evidence(
 
 def test_upload_into_a_shifted_folder_follows_the_existing_chapters(db_session):
     user, project = _owned_project(db_session, "shifted")
-    folder = File(project_id=project.id, title="Drafts", file_type="folder")
-    db_session.add(folder)
-    db_session.flush()
-    for number in (92, 93, 94):
-        db_session.add(
-            File(
-                project_id=project.id,
-                parent_id=folder.id,
-                title=f"Chapter {number}",
-                file_type="draft",
-                content="existing",
-                order=number + 4,
-            )
-        )
-    db_session.commit()
+    folder = _chapter_folder(db_session, project, [(92, 96), (93, 97), (94, 98)])
 
     result = files_api.upload_drafts(
         project.id,
@@ -198,3 +204,49 @@ def test_upload_into_a_shifted_folder_follows_the_existing_chapters(db_session):
 
     assert result.errors == []
     assert [row.order for row in result.files] == [99, 100, 101, 102, 103, 104]
+
+
+@pytest.mark.parametrize("split_into_files", [False, True], ids=["one-file", "one-file-per-chapter"])
+def test_uploaded_chapters_stay_in_order_when_an_existing_chapter_is_misplaced(
+    db_session, split_into_files
+):
+    user, project = _owned_project(db_session, f"misplaced-{split_into_files}")
+    folder = _chapter_folder(
+        db_session, project, [(90, 94), (91, 95), (95, 95), (92, 96), (93, 97), (94, 98)]
+    )
+    numbers = list(range(96, 103))
+    uploads = (
+        [_upload(f"Chapter {n}.txt", f"body {n}") for n in numbers]
+        if split_into_files
+        else [_upload("novel.txt", "".join(f"Chapter {n} Part\nbody {n}\n\n" for n in numbers))]
+    )
+
+    result = files_api.upload_drafts(
+        project.id, uploads, parent_id=folder.id, current_user=user, session=db_session,
+    )
+
+    assert result.errors == []
+    assert [row.order for row in result.files] == list(range(100, 107))
+    tree, _ = files_api._build_project_file_tree_with_etag(db_session, project.id)
+    shown = next(node for node in tree if node["id"] == folder.id)["children"]
+    assert [node["id"] for node in shown[-len(numbers):]] == [row.id for row in result.files]
+
+
+def test_rejected_input_does_not_influence_where_later_chapters_go(db_session):
+    user, project = _owned_project(db_session, "rejected-trace")
+    folder = _chapter_folder(db_session, project, [(10, 10), (20, 12)])
+
+    result = files_api.upload_drafts(
+        project.id,
+        [
+            _upload("rejected.txt", f"Chapter 15 Valid\nbody\n\nChapter {MAX_ORDER + 1} Invalid\nbody"),
+            _upload("Chapter 16.txt", "accepted"),
+        ],
+        parent_id=folder.id,
+        current_user=user,
+        session=db_session,
+    )
+
+    assert len(result.errors) == 1
+    # The only free slot between chapters 10 and 20 is still available.
+    assert [(row.content, row.order) for row in result.files] == [("accepted", 11)]

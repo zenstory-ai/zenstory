@@ -70,12 +70,18 @@ Working with folders:
 
 `order` controls position among siblings (lower first); the API lists by `order`, then
 newest first. Set it with `files create --order <n>`, `files put <fileId> --order <n>` or
-`files move ... --order <n>`. Without `--order`, a new file takes the chapter number found
-in its title or metadata (`chapter_number`, `episode_number`, ...), else it goes after its
-last sibling. For `draft`, `outline` and `script` files a chapter-like title (`第N章`,
-`第N集`, `Chapter N`) always sorts by N — the title wins over an explicit `--order`,
-exactly as in the web app. The writing-context
-assembler uses `order` to find the previous chapter; use chapter numbers for this field.
+`files move ... --order <n>`. Omit `--order` when creating a numbered chapter: a new file with
+a number in its metadata (`chapter_number`, `episode_number`, ...) or title (`第N章`, `第N集`,
+`Chapter N`) is placed among its numbered siblings, and any other file goes after its last
+sibling, exactly as in the web app. A nonzero `--order` is stored as given and wins over the
+number.
+
+Stored orders may differ from chapter numbers (for example after a prologue was inserted), so
+do not derive one from the other. When there is no free position between two chapters, the new
+one shares the later chapter's `order`; the web app then sorts them by chapter number, but the
+API list does not, so read the chapter numbers when orders are equal. The writing-context
+assembler uses `order` to find the previous chapter and skips chapters that share the current
+file's `order`.
 
 ## Version history
 
