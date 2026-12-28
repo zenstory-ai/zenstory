@@ -12,6 +12,7 @@
   "versionPreview": "Xem trước phiên bản {{version}}",
   "closePreview": "Đóng xem trước",
   "viewContentFailed": "Không thể tải phiên bản này. Vui lòng thử lại.",
+  "versionGone": "Phiên bản bạn chọn đã được thay bằng các phiên bản mới hơn nên không thể xem, so sánh hoặc khôi phục nữa. Nội dung của bạn không thay đổi.",
   "rollbackHistoryNotSaved": "Nội dung đã được khôi phục, nhưng lần khôi phục này không được ghi vào lịch sử phiên bản.",
   "undoStaleWrite": "Tệp này đã thay đổi sau lần sửa đó nên không thể hoàn tác trực tiếp vì sẽ ghi đè nội dung mới hơn. Để quay lại, hãy mở tệp và khôi phục từ mục \"Phiên bản\" bên dưới trình soạn thảo.",
   "undoVersionGone": "Phiên bản trước lần sửa này đã được thay bằng các phiên bản mới hơn nên không thể hoàn tác nữa. Nội dung của bạn không thay đổi. Hãy mở tệp và xem các phiên bản còn được giữ trong mục \"Phiên bản\" bên dưới trình soạn thảo.",

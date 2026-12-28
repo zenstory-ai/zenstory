@@ -12,6 +12,7 @@
   "versionPreview": "Pratinjau Versi {{version}}",
   "closePreview": "Tutup pratinjau",
   "viewContentFailed": "Gagal memuat versi ini. Silakan coba lagi.",
+  "versionGone": "Versi yang Anda pilih sudah digantikan oleh versi yang lebih baru, jadi tidak bisa dilihat, dibandingkan, atau dipulihkan lagi. Teks Anda tidak berubah.",
   "rollbackHistoryNotSaved": "Isi telah dipulihkan, namun pemulihan ini tidak tercatat ke riwayat versi.",
   "undoStaleWrite": "File ini berubah setelah editan tersebut, jadi tidak bisa langsung diurungkan tanpa menimpa teks terbaru. Untuk kembali, buka file lalu pulihkan versi dari \"Versi\" di bawah editor.",
   "undoVersionGone": "Versi sebelum editan ini sudah digantikan oleh versi yang lebih baru, jadi editan ini tidak bisa diurungkan lagi. Teks Anda tidak berubah. Buka file lalu lihat versi yang masih tersimpan di \"Versi\" di bawah editor.",

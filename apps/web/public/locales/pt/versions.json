@@ -12,6 +12,7 @@
   "versionPreview": "Prévia da versão {{version}}",
   "closePreview": "Fechar prévia",
   "viewContentFailed": "Não foi possível carregar esta versão. Tente novamente.",
+  "versionGone": "Uma versão que você selecionou foi substituída por outras mais recentes e não pode mais ser vista, comparada nem restaurada. Seu texto não mudou.",
   "rollbackHistoryNotSaved": "O conteúdo foi restaurado, mas esta restauração não foi adicionada ao histórico de versões.",
   "undoStaleWrite": "Este arquivo foi alterado depois daquela edição, então não pode ser desfeito diretamente sem sobrescrever o texto mais recente. Para voltar atrás, abra o arquivo e restaure uma versão em \"Versões\" abaixo do editor.",
   "undoVersionGone": "A versão anterior a esta edição foi substituída por outras mais recentes, então não é mais possível desfazê-la. Seu texto não mudou. Abra o arquivo e confira em \"Versões\", abaixo do editor, as que ainda estão guardadas.",

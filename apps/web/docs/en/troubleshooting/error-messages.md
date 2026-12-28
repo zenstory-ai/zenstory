@@ -9,7 +9,7 @@ When ZenStory shows an error banner or dialog, read the specific message before 
 | Cloud file changed elsewhere (save conflict) | Copy your local draft just in case, compare it with the newer cloud text, merge what you want to keep, and save |
 | File saved, without adding a new manual history version | Your latest text is safely saved in the cloud, but this save was not added to history. A full history normally replaces its oldest manual version; this appears only when none can be replaced. Export milestone `.txt` backups locally |
 | Browser could not cache the local draft | Copy unsaved text to a local file right away; do not rely on browser refresh recovery in this window |
-| Selected history version no longer exists | Reopen **History** to refresh the list and confirm you have the intended file and snapshot open. In a full history, new versions replace the oldest manual ones |
+| Selected history version no longer exists | In a full history, new versions replace the oldest manual ones. **History** refreshes its list by itself, so choose from the versions still kept; your text is not affected |
 | Pre-restore backup could not be created | The restore was safely aborted so your current text stays untouched; copy your current draft locally and resolve the save error before retrying |
 
 See [Using the editor](../user-guide/editor.md) and [Version history](../user-guide/version-history.md).

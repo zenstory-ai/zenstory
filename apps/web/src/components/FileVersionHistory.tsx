@@ -36,6 +36,10 @@ import { buildUpgradeUrl, getUpgradePromptDefinition } from "../config/upgradeEx
 
 const VERSION_PAGE_SIZE = 50;
 
+/** A full history makes room for new versions, so a listed version can be gone. */
+const isVersionGone = (err: unknown) =>
+  err instanceof ApiError && err.errorCode === "ERR_VERSION_NOT_FOUND";
+
 interface FileVersionHistoryProps {
   open?: boolean;
   fileId: string;
@@ -271,6 +275,18 @@ export const FileVersionHistory: React.FC<FileVersionHistoryProps> = ({
         const limit = response.user_version_limit ?? -1;
         setCurrentVersionNumber(response.current_version_number ?? null);
         setUserVersionLimit(limit > 0 ? limit : null);
+        // Deselect rows that are no longer listed. A preview closes only when its
+        // version is certainly gone, not when it may sit on a later page.
+        const listed = response.versions.map((version) => version.version_number);
+        const isComplete = listed.length >= response.total;
+        setSelectedVersions((current) => current.filter((number) => listed.includes(number)));
+        setPreview((current) =>
+          current &&
+          !listed.includes(current.versionNumber) &&
+          (isComplete || current.versionNumber > Math.min(...listed))
+            ? null
+            : current,
+        );
       }
       setVersions((current) => {
         if (!append) return response.versions;
@@ -330,6 +346,16 @@ export const FileVersionHistory: React.FC<FileVersionHistoryProps> = ({
     if (listRef.current) listRef.current.scrollTop = listScrollRef.current;
   }, [listHidden]);
 
+  // Retrying cannot bring a replaced version back: say so and show what is left.
+  const handleVersionGone = async (versionNumber?: number) => {
+    toast.error(translateRef.current('versionGone'));
+    if (versionNumber !== undefined) {
+      setSelectedVersions((current) => current.filter((number) => number !== versionNumber));
+      setPreview((current) => (current?.versionNumber === versionNumber ? null : current));
+    }
+    await loadVersions(0, false);
+  };
+
   const handleSelectVersion = (versionNumber: number) => {
     if (selectedVersions.includes(versionNumber)) {
       setSelectedVersions(selectedVersions.filter((v) => v !== versionNumber));
@@ -355,6 +381,11 @@ export const FileVersionHistory: React.FC<FileVersionHistoryProps> = ({
       setShowComparison(true);
     } catch (err) {
       if (fileContextGeneration !== fileContextGenerationRef.current) return;
+      if (isVersionGone(err)) {
+        // Either side may be the missing one; the reloaded list settles which.
+        await handleVersionGone();
+        return;
+      }
       logger.error("Failed to compare versions:", err);
       toast.error(translateRef.current('compareFailed'));
     } finally {
@@ -416,6 +447,10 @@ export const FileVersionHistory: React.FC<FileVersionHistoryProps> = ({
         }
         return;
       }
+      if (isVersionGone(err)) {
+        await handleVersionGone(versionNumber);
+        return;
+      }
       logger.error("Failed to rollback:", err);
       toast.error(translateRef.current('rollbackFailed'));
     } finally {
@@ -449,6 +484,10 @@ export const FileVersionHistory: React.FC<FileVersionHistoryProps> = ({
       }
     } catch (err) {
       if (fileContextGeneration !== fileContextGenerationRef.current) return;
+      if (isVersionGone(err)) {
+        await handleVersionGone(versionNumber);
+        return;
+      }
       logger.error("Failed to get version content:", err);
       toast.error(translateRef.current('viewContentFailed', {
         defaultValue: '加载该版本失败，请重试',

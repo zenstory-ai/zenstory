@@ -12,6 +12,7 @@
   "versionPreview": "Version {{version}} preview",
   "closePreview": "Close preview",
   "viewContentFailed": "Could not load this version. Please try again.",
+  "versionGone": "A version you selected has been replaced by newer ones and can no longer be viewed, compared or restored. Your text hasn’t changed.",
   "rollbackHistoryNotSaved": "The content was restored, but this restore was not added to version history.",
   "undoStaleWrite": "This file changed after that edit, so it can’t be undone directly without overwriting the newer text. To go back, open the file and restore a version from \"Versions\" below the editor.",
   "undoVersionGone": "The version from before this edit has been replaced by newer ones, so this edit can no longer be undone. Your text hasn’t changed. Open the file and check \"Versions\" below the editor for the versions still kept.",
