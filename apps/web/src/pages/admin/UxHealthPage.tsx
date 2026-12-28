@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 
 import { adminApi } from "../../lib/adminApi";
+import type { UxAbnormalStop } from "../../types/admin";
 import { AdminPageState } from "../../components/admin";
 import { StatsCard } from "../../components/admin/StatsCard";
 import { AdminSegmented } from "../../components/admin/AdminSegmented";
@@ -89,6 +90,48 @@ function formatCompactTokens(tokens: number): string {
   return String(tokens);
 }
 
+function StopReasonList({
+  title,
+  summary,
+  emptyText,
+  items,
+  reasonLabel,
+}: {
+  title: string;
+  summary: string;
+  emptyText: string;
+  items: UxAbnormalStop[];
+  reasonLabel: (reason: string) => string;
+}) {
+  return (
+    <div>
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h2 className="text-base font-semibold text-[hsl(var(--text-primary))]">{title}</h2>
+        <span className="text-xs tabular-nums text-[hsl(var(--text-secondary))]">{summary}</span>
+      </div>
+      {items.length === 0 ? (
+        <p className="text-sm text-[hsl(var(--text-secondary))]">{emptyText}</p>
+      ) : (
+        <div className="space-y-2">
+          {items.map((item) => (
+            <div
+              key={item.reason}
+              className="flex items-center justify-between gap-3 border-b border-[hsl(var(--separator-color)/0.45)] py-2 text-sm last:border-0"
+            >
+              <span className="break-words text-[hsl(var(--text-primary))]">
+                {reasonLabel(item.reason)}
+              </span>
+              <span className="shrink-0 tabular-nums text-[hsl(var(--text-secondary))]">
+                {item.count} ({formatPercent(item.rate)})
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function UxHealthPage() {
   const { t } = useTranslation(["admin", "common"]);
   const [days, setDays] = useState<(typeof WINDOW_OPTIONS)[number]>(7);
@@ -117,6 +160,12 @@ export default function UxHealthPage() {
 
   const reasonLabel = (reason: string) =>
     t(`uxHealth.stopReasons.${reason}`, { defaultValue: reason });
+
+  const roundsSummary = (count: number, rate: number | null) =>
+    t("uxHealth.abnormalStops.summary", "共 {{count}} 轮（{{rate}}）", {
+      count,
+      rate: formatPercent(rate),
+    });
 
   const presetLabel = (preset: string) =>
     t(`feedback.chatVotes.presets.${preset}`, { defaultValue: preset });
@@ -237,8 +286,13 @@ export default function UxHealthPage() {
                 )}
                 description={t(
                   "uxHealth.cards.healthyDetail",
-                  "健康 {{healthy}} / 总轮次 {{total}}",
-                  { healthy: metrics.healthy_rounds, total: metrics.total_rounds },
+                  "健康 {{healthy}} / 总轮次 {{total}} · 暂停 {{paused}} · 异常 {{abnormal}}",
+                  {
+                    healthy: metrics.healthy_rounds,
+                    total: metrics.total_rounds,
+                    paused: metrics.paused_rounds ?? 0,
+                    abnormal: metrics.abnormal_stop_rounds,
+                  },
                 )}
               />
 
@@ -359,40 +413,22 @@ export default function UxHealthPage() {
 
             {/* Abnormal stops + Top dislike presets */}
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              <section className="admin-surface p-4">
-                <div className="mb-3 flex items-center justify-between gap-2">
-                  <h2 className="text-base font-semibold text-[hsl(var(--text-primary))]">
-                    {t("uxHealth.abnormalStops.title", "异常终止分布")}
-                  </h2>
-                  <span className="text-xs tabular-nums text-[hsl(var(--text-secondary))]">
-                    {t("uxHealth.abnormalStops.summary", "共 {{count}} 轮（{{rate}}）", {
-                      count: metrics.abnormal_stop_rounds,
-                      rate: formatPercent(metrics.abnormal_stop_rate),
-                    })}
-                  </span>
-                </div>
-
-                {metrics.abnormal_stops.length === 0 ? (
-                  <p className="text-sm text-[hsl(var(--text-secondary))]">
-                    {t("uxHealth.abnormalStops.empty", "本期无异常终止轮次")}
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    {metrics.abnormal_stops.map((item) => (
-                      <div
-                        key={item.reason}
-                        className="flex items-center justify-between gap-3 border-b border-[hsl(var(--separator-color)/0.45)] py-2 text-sm last:border-0"
-                      >
-                        <span className="break-words text-[hsl(var(--text-primary))]">
-                          {reasonLabel(item.reason)}
-                        </span>
-                        <span className="shrink-0 tabular-nums text-[hsl(var(--text-secondary))]">
-                          {item.count} ({formatPercent(item.rate)})
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
+              <section className="admin-surface space-y-6 p-4">
+                <StopReasonList
+                  title={t("uxHealth.abnormalStops.title", "异常终止分布")}
+                  summary={roundsSummary(metrics.abnormal_stop_rounds, metrics.abnormal_stop_rate)}
+                  emptyText={t("uxHealth.abnormalStops.empty", "本期无异常终止轮次")}
+                  items={metrics.abnormal_stops}
+                  reasonLabel={reasonLabel}
+                />
+                <StopReasonList
+                  title={t("uxHealth.pauses.title", "正常暂停分布")}
+                  summary={roundsSummary(metrics.paused_rounds ?? 0, metrics.paused_rate)}
+                  emptyText={t("uxHealth.pauses.empty", "本期无暂停轮次")}
+                  // The page can go live a few minutes before the API that sends this field.
+                  items={metrics.pauses ?? []}
+                  reasonLabel={reasonLabel}
+                />
               </section>
 
               <section className="admin-surface p-4">
@@ -511,6 +547,7 @@ export default function UxHealthPage() {
                 <li>{t("uxHealth.methodology.scope", "仅统计非管理员客户，排除历史回填记录；时间窗口按北京时间自然日划分，与上一等长时段（含同等当日进度）比较。")}</li>
                 <li>{t("uxHealth.methodology.speed", "供应商首字延迟（TTFT）与 ≥10s 慢尾率按成功流式调用计算，总耗时 ≥10s 慢尾按全部成功调用计算；Prompt 缓存命中率按输入 tokens 加权。")}</li>
                 <li>{t("uxHealth.methodology.quality", "健康轮次指 stop_reason 为 end_turn 且无未执行工具文本、未落盘空文件或失控截停；主动停止（user_stopped）与客户端断线（client_disconnected）分开统计。")}</li>
+                <li>{t("uxHealth.methodology.pauses", "正常暂停指单轮的时间、写作次数、步数或模型调用次数用完：已写内容照常保存，作者可以继续，不计入异常终止。历史数据按同一口径重新计算。")}</li>
                 <li>{t("uxHealth.methodology.undo", "修改撤销率与删除恢复率来自助手消息工具卡的实际回写状态，对话好评率按消息产生时间窗口统计。")}</li>
                 <li>{t("uxHealth.methodology.value", "TTFV 为本期新注册用户到首次 AI 写稿或首次保存文件的中位分钟数；次周写作留存比较前 7 天与近 7 天活跃写作者；成稿产出统计未删除草稿与剧本相对期前版本的净增字数；设备占比取自激活事件中的 is_mobile 字段。")}</li>
               </ul>

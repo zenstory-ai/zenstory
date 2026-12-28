@@ -831,7 +831,7 @@
       "cacheHit": "Prompt cache hit rate",
       "cacheDetail": "Hit {{hit}} / Input {{total}}",
       "healthyRounds": "Healthy round completion",
-      "healthyDetail": "Healthy {{healthy}} / {{total}} rounds",
+      "healthyDetail": "Healthy {{healthy}} / {{total}} rounds · Paused {{paused}} · Abnormal {{abnormal}}",
       "userStopped": "Mid-stream user stop",
       "stopDetail": "Stopped {{stopped}} · Disconnected {{disconnected}} ({{disconnectedRate}})",
       "editUndo": "AI edit undo rate",
@@ -847,6 +847,10 @@
       "title": "Abnormal stop breakdown",
       "summary": "{{count}} rounds ({{rate}})",
       "empty": "No abnormal stops in this period"
+    },
+    "pauses": {
+      "title": "Normal pause breakdown",
+      "empty": "No paused rounds in this period"
     },
     "dislikePresets": {
       "title": "Top dislike reasons",
@@ -873,12 +877,20 @@
       "unexecuted_tool_text": "Unexecuted tool text",
       "unwritten_files": "Unwritten files",
       "cancelled": "Cancelled",
-      "unknown": "Unknown reason"
+      "unknown": "Unknown reason",
+      "iteration_exhausted": "Writing pass limit reached",
+      "model_call_budget_exhausted": "Model call limit reached",
+      "empty_file_correction": "Empty file not filled in",
+      "incomplete": "Incomplete",
+      "error": "Run error",
+      "leaked_tool_call_early_stop": "Leaked tool protocol stopped",
+      "output_truncated": "Output truncated"
     },
     "methodology": {
       "scope": "Customer accounts only (superusers and backfilled usage rows excluded). Windows use Beijing calendar days compared with the prior equal-duration period.",
       "speed": "Provider TTFT and ≥10s TTFT slow-tail cover successful streaming calls; ≥10s duration slow-tail covers all successful calls. Prompt cache hit rate is token-weighted.",
       "quality": "Healthy rounds ended with end_turn and no unexecuted tool text, unwritten files, or runaway stop flags. User stops are separated from client disconnects.",
+      "pauses": "Normal pauses used up a per-round budget (time, writing passes, tool turns or model calls). Written content is saved, the author can continue, and they are not counted as abnormal stops. Past periods are recalculated the same way.",
       "undo": "AI edit undo and delete restore rates come from live chat tool-card states; chat thumbs-up rate is attributed to message creation date.",
       "value": "TTFV is median minutes from signup to earliest first AI write or file save; W1 retention compares prior-7d vs trailing-7d active writers; output counts active draft/script chapters and net words vs pre-window baseline; device share reads activation event is_mobile."
     }

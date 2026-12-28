@@ -375,6 +375,9 @@ export interface UxHealthMetrics {
   user_stopped_rate: number | null;
   client_disconnected_rounds: number;
   client_disconnected_rate: number | null;
+  paused_rounds: number;
+  paused_rate: number | null;
+  pauses: UxAbnormalStop[];
   abnormal_stop_rounds: number;
   abnormal_stop_rate: number | null;
   abnormal_stops: UxAbnormalStop[];
@@ -410,6 +413,7 @@ export interface UxHealthDelta {
   healthy_round_rate: number | null;
   user_stopped_rate: number | null;
   client_disconnected_rate: number | null;
+  paused_rate: number | null;
   abnormal_stop_rate: number | null;
   ai_edit_undo_rate: number | null;
   ai_delete_restore_rate: number | null;

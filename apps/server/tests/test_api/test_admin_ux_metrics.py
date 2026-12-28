@@ -446,7 +446,7 @@ async def test_ux_health_metrics_prior_period_delta_and_daily_trend(
     # Cache: hit = 800+600+900+700 = 3000, miss = 200+400+100+300 = 1000 -> 3000/4000 = 0.75
     assert m["prompt_cache_hit_rate"] == 0.75
 
-    # Rounds: 8 total -> 3 healthy, 1 user_stopped, 1 client_disconnected, 3 abnormal
+    # Rounds: 8 total -> 3 healthy, 1 user_stopped, 1 client_disconnected, 1 paused, 2 abnormal
     assert m["total_rounds"] == 8
     assert m["healthy_rounds"] == 3
     assert m["healthy_round_rate"] == 0.375
@@ -454,10 +454,13 @@ async def test_ux_health_metrics_prior_period_delta_and_daily_trend(
     assert m["user_stopped_rate"] == 0.125
     assert m["client_disconnected_rounds"] == 1
     assert m["client_disconnected_rate"] == 0.125
-    assert m["abnormal_stop_rounds"] == 3
-    assert m["abnormal_stop_rate"] == 0.375
+    assert m["paused_rounds"] == 1
+    assert m["paused_rate"] == 0.125
+    assert m["pauses"] == [{"reason": "run_deadline_exceeded", "count": 1, "rate": 0.125}]
+    assert payload["delta"]["paused_rate"] == 0.125
+    assert m["abnormal_stop_rounds"] == 2
+    assert m["abnormal_stop_rate"] == 0.25
     assert {item["reason"]: item["count"] for item in m["abnormal_stops"]} == {
-        "run_deadline_exceeded": 1,
         "unexecuted_tool_text": 1,
         "tool_failure_circuit_open": 1,
     }
@@ -1115,9 +1118,11 @@ def test_ux_health_dashboard_and_fallback_classify_iteration_exhausted_as_abnorm
     m = fast_payload["current"]["metrics"]
     assert m["total_rounds"] == 3
     assert m["healthy_rounds"] == 1
-    assert m["abnormal_stop_rounds"] == 2
-    reasons = {item["reason"]: item["count"] for item in m["abnormal_stops"]}
-    assert reasons == {"iteration_exhausted": 1, "empty_file_correction": 1}
+    # The writing-pass limit is a pause the author can continue; the rolled back empty file is a failure.
+    assert m["paused_rounds"] == 1
+    assert {item["reason"]: item["count"] for item in m["pauses"]} == {"iteration_exhausted": 1}
+    assert m["abnormal_stop_rounds"] == 1
+    assert {item["reason"]: item["count"] for item in m["abnormal_stops"]} == {"empty_file_correction": 1}
 
     # Clear summary table -> un-backfilled fallback path must produce identical metrics
     db_session.exec(sa_delete(ChatMessageUxSummary))

@@ -55,12 +55,12 @@ const sampleDashboard = {
       user_stopped_rate: 0.04,
       client_disconnected_rounds: 1,
       client_disconnected_rate: 0.02,
-      abnormal_stop_rounds: 3,
-      abnormal_stop_rate: 0.06,
-      abnormal_stops: [
-        { reason: "run_deadline_exceeded", count: 2, rate: 0.04 },
-        { reason: "tool_failure_circuit_open", count: 1, rate: 0.02 },
-      ],
+      paused_rounds: 2,
+      paused_rate: 0.04,
+      pauses: [{ reason: "run_deadline_exceeded", count: 2, rate: 0.04 }],
+      abnormal_stop_rounds: 1,
+      abnormal_stop_rate: 0.02,
+      abnormal_stops: [{ reason: "tool_failure_circuit_open", count: 1, rate: 0.02 }],
       ai_edit_cards: 20,
       ai_edit_undone: 2,
       ai_edit_undo_rate: 0.1,
@@ -106,8 +106,11 @@ const sampleDashboard = {
       user_stopped_rate: 0.05,
       client_disconnected_rounds: 1,
       client_disconnected_rate: 0.025,
-      abnormal_stop_rounds: 3,
-      abnormal_stop_rate: 0.075,
+      paused_rounds: 2,
+      paused_rate: 0.05,
+      pauses: [],
+      abnormal_stop_rounds: 1,
+      abnormal_stop_rate: 0.025,
       abnormal_stops: [],
       ai_edit_cards: 10,
       ai_edit_undone: 2,
@@ -141,7 +144,8 @@ const sampleDashboard = {
     healthy_round_rate: 0.03,
     user_stopped_rate: -0.01,
     client_disconnected_rate: -0.005,
-    abnormal_stop_rate: -0.015,
+    paused_rate: -0.01,
+    abnormal_stop_rate: -0.005,
     ai_edit_undo_rate: -0.1,
     ai_delete_restore_rate: 0.25,
     thumbs_up_rate: 0.1,
@@ -188,7 +192,14 @@ describe("UxHealthPage", () => {
     expect(screen.getByText("88.0%")).toBeInTheDocument();
     expect(screen.getByText("18 章")).toBeInTheDocument();
     expect(screen.getByText("8.5 分钟")).toBeInTheDocument();
-    expect(screen.getByText("run_deadline_exceeded")).toBeInTheDocument();
+    const abnormal = screen.getByRole("heading", { name: "异常终止分布" }).parentElement!.parentElement!;
+    expect(within(abnormal).getByText("tool_failure_circuit_open")).toBeInTheDocument();
+    expect(within(abnormal).getByText("共 1 轮（2.0%）")).toBeInTheDocument();
+    expect(within(abnormal).queryByText("run_deadline_exceeded")).toBeNull();
+    const pauses = screen.getByRole("heading", { name: "正常暂停分布" }).parentElement!.parentElement!;
+    expect(within(pauses).getByText("run_deadline_exceeded")).toBeInTheDocument();
+    expect(within(pauses).getByText("共 2 轮（4.0%）")).toBeInTheDocument();
+    expect(screen.getByText("健康 44 / 总轮次 50 · 暂停 2 · 异常 1")).toBeInTheDocument();
     expect(screen.getByText("too_slow")).toBeInTheDocument();
 
     const region = screen.getByRole("region", { name: "每日趋势" });
@@ -200,6 +211,16 @@ describe("UxHealthPage", () => {
 
     expect(screen.getByText("统计口径")).toBeInTheDocument();
     expect(getUxHealthDashboard).toHaveBeenCalledWith(7);
+  });
+
+  it("still renders when the API does not send pauses yet", async () => {
+    const { paused_rounds: _rounds, paused_rate: _rate, pauses: _pauses, ...older } = sampleDashboard.current.metrics;
+    getUxHealthDashboard.mockResolvedValue({
+      ...sampleDashboard,
+      current: { ...sampleDashboard.current, metrics: older },
+    });
+    renderPage();
+    expect(await screen.findByText("本期无暂停轮次")).toBeInTheDocument();
   });
 
   it("switches time window via AdminSegmented", async () => {

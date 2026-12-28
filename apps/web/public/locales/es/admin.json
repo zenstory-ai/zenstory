@@ -831,7 +831,7 @@
       "cacheHit": "Tasa de acierto de caché de prompt",
       "cacheDetail": "Acierto {{hit}} / Entrada {{total}}",
       "healthyRounds": "Finalización saludable de rondas",
-      "healthyDetail": "Saludables {{healthy}} / {{total}} rondas",
+      "healthyDetail": "Saludables {{healthy}} / {{total}} rondas · En pausa {{paused}} · Anómalas {{abnormal}}",
       "userStopped": "Detención del usuario en medio del stream",
       "stopDetail": "Detenidas {{stopped}} · Desconectadas {{disconnected}} ({{disconnectedRate}})",
       "editUndo": "Tasa de deshacer ediciones de IA",
@@ -847,6 +847,10 @@
       "title": "Desglose de detenciones anómalas",
       "summary": "{{count}} rondas ({{rate}})",
       "empty": "Sin detenciones anómalas en este período"
+    },
+    "pauses": {
+      "title": "Desglose de pausas normales",
+      "empty": "Sin rondas en pausa en este período"
     },
     "dislikePresets": {
       "title": "Principales motivos negativos",
@@ -873,12 +877,20 @@
       "unexecuted_tool_text": "Texto de herramienta no ejecutado",
       "unwritten_files": "Archivos no guardados",
       "cancelled": "Cancelada",
-      "unknown": "Motivo desconocido"
+      "unknown": "Motivo desconocido",
+      "iteration_exhausted": "Límite de pasadas de escritura alcanzado",
+      "model_call_budget_exhausted": "Límite de llamadas al modelo alcanzado",
+      "empty_file_correction": "Archivo vacío sin completar",
+      "incomplete": "Incompleta",
+      "error": "Error de ejecución",
+      "leaked_tool_call_early_stop": "Detenida por fuga de protocolo de herramienta",
+      "output_truncated": "Salida truncada"
     },
     "methodology": {
       "scope": "Solo cuentas de clientes (se excluyen superusuarios y filas de uso rellenadas retroactivamente). Las ventanas usan días calendario de Pekín comparados con el período anterior de igual duración.",
       "speed": "El TTFT del proveedor y la cola lenta TTFT ≥10s cubren llamadas en streaming exitosas; la cola lenta de duración ≥10s cubre todas las llamadas exitosas. La tasa de acierto de caché de prompt está ponderada por tokens.",
       "quality": "Las rondas saludables terminaron con end_turn y sin texto de herramienta no ejecutado, archivos no guardados ni marcas de parada de contención. Las detenciones del usuario se separan de las desconexiones del cliente.",
+      "pauses": "Las pausas normales agotaron un límite de la ronda (tiempo, pasadas de escritura, turnos de herramienta o llamadas al modelo). El contenido escrito se guarda, el autor puede continuar y no cuentan como detenciones anómalas. Los períodos anteriores se recalculan igual.",
       "undo": "Las tasas de deshacer edición de IA y restaurar eliminación provienen del estado en vivo de las tarjetas de herramientas en el chat; la tasa de votos positivos del chat se atribuye a la fecha de creación del mensaje.",
       "value": "TTFV es la mediana en minutos desde el registro hasta la primera escritura de la IA o el primer guardado de archivo; la retención W1 compara escritores activos de los 7 días anteriores frente a los últimos 7 días; la producción cuenta capítulos activos de manuscrito/guion y palabras netas frente a la línea base previa a la ventana; el reparto por dispositivo lee el evento de activación is_mobile."
     }

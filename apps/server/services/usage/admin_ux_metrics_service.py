@@ -48,6 +48,7 @@ from models.activation_event import (
 )
 from models.chat_message_archive import ChatMessageArchive, has_chat_message_archive_table
 from models.chat_message_ux_summary import (
+    PAUSE_REASONS,
     ChatMessageUxSummary,
     classify_round,
     count_tool_cards,
@@ -1130,8 +1131,7 @@ def _assemble_period_metrics(
     healthy_rounds = rounds["healthy_rounds"]
     user_stopped_rounds = rounds["user_stopped_rounds"]
     client_disconnected_rounds = rounds["client_disconnected_rounds"]
-    abnormal_stop_rounds = rounds["abnormal_stop_rounds"]
-    abnormal_stops = [
+    early_ends = [
         {
             "reason": reason,
             "count": count,
@@ -1139,6 +1139,10 @@ def _assemble_period_metrics(
         }
         for reason, count in sorted(rounds["abnormal_reasons"].items(), key=lambda item: (-item[1], item[0]))
     ]
+    pauses = [item for item in early_ends if item["reason"] in PAUSE_REASONS]
+    abnormal_stops = [item for item in early_ends if item["reason"] not in PAUSE_REASONS]
+    paused_rounds = sum(item["count"] for item in pauses)
+    abnormal_stop_rounds = rounds["abnormal_stop_rounds"] - paused_rounds
     top_dislike_presets = [
         {"preset": preset, "count": count}
         for preset, count in sorted(rounds["dislike_presets"].items(), key=lambda item: (-item[1], item[0]))[
@@ -1169,6 +1173,9 @@ def _assemble_period_metrics(
         "user_stopped_rate": _rate(user_stopped_rounds, total_rounds),
         "client_disconnected_rounds": client_disconnected_rounds,
         "client_disconnected_rate": _rate(client_disconnected_rounds, total_rounds),
+        "paused_rounds": paused_rounds,
+        "paused_rate": _rate(paused_rounds, total_rounds),
+        "pauses": pauses,
         "abnormal_stop_rounds": abnormal_stop_rounds,
         "abnormal_stop_rate": _rate(abnormal_stop_rounds, total_rounds),
         "abnormal_stops": abnormal_stops,
@@ -1204,6 +1211,7 @@ _DELTA_FLOAT_KEYS = (
     "healthy_round_rate",
     "user_stopped_rate",
     "client_disconnected_rate",
+    "paused_rate",
     "abnormal_stop_rate",
     "ai_edit_undo_rate",
     "ai_delete_restore_rate",
@@ -1227,6 +1235,8 @@ UX_HEALTH_DEFINITIONS = {
     "provider_ttft": "Provider-side time to first token (ttft_ms) and >=10s slow-tail rates across successful non-backfilled LLM attempts.",
     "prompt_cache_hit_rate": "Weighted cache_hit_tokens / (cache_hit_tokens + cache_miss_tokens) over non-backfilled customer calls.",
     "healthy_round_rate": "Assistant rounds with stop_reason=end_turn and no unexecuted_tool_text, unwritten_files, or runaway_stop flags.",
+    "paused_rate": "Rounds that used up a per-round budget (time, files, tool turns or model calls) and can be continued; not failures.",
+    "abnormal_stop_rate": "Rounds that ended early for any other reason: errors, circuit breaks, rollbacks, leaked or unexecuted tool text.",
     "user_stop_vs_disconnect": "Mid-stream user_stopped separated from client_disconnected.",
     "ai_edit_undo_rate": "Undone edit_file/write_chapter cards (result.undo.undone=true) divided by undoable edit cards.",
     "ai_delete_restore_rate": "Restored delete_file cards (result.restored=true) divided by applied delete cards.",

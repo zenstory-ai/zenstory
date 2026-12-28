@@ -583,6 +583,9 @@ class UxHealthMetricsResponse(BaseModel):
     user_stopped_rate: float | None
     client_disconnected_rounds: int
     client_disconnected_rate: float | None
+    paused_rounds: int = 0
+    paused_rate: float | None = None
+    pauses: list[UxAbnormalStopResponse] = Field(default_factory=list)
     abnormal_stop_rounds: int
     abnormal_stop_rate: float | None
     abnormal_stops: list[UxAbnormalStopResponse] = Field(default_factory=list)
@@ -620,6 +623,7 @@ class UxHealthDeltaResponse(BaseModel):
     healthy_round_rate: float | None = None
     user_stopped_rate: float | None = None
     client_disconnected_rate: float | None = None
+    paused_rate: float | None = None
     abnormal_stop_rate: float | None = None
     ai_edit_undo_rate: float | None = None
     ai_delete_restore_rate: float | None = None

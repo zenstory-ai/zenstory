@@ -831,7 +831,7 @@
       "cacheHit": "Taxa de acerto do cache de prompt",
       "cacheDetail": "Acerto {{hit}} / Entrada {{total}}",
       "healthyRounds": "Conclusão saudável de rodadas",
-      "healthyDetail": "Saudáveis {{healthy}} / {{total}} rodadas",
+      "healthyDetail": "Saudáveis {{healthy}} / {{total}} rodadas · Pausadas {{paused}} · Anormais {{abnormal}}",
       "userStopped": "Parada do usuário durante o stream",
       "stopDetail": "Paradas {{stopped}} · Desconexões {{disconnected}} ({{disconnectedRate}})",
       "editUndo": "Taxa de desfazer edições da IA",
@@ -847,6 +847,10 @@
       "title": "Detalhamento de paradas anormais",
       "summary": "{{count}} rodadas ({{rate}})",
       "empty": "Nenhuma parada anormal neste período"
+    },
+    "pauses": {
+      "title": "Detalhamento de pausas normais",
+      "empty": "Nenhuma rodada pausada neste período"
     },
     "dislikePresets": {
       "title": "Principais motivos negativos",
@@ -873,12 +877,20 @@
       "unexecuted_tool_text": "Texto de ferramenta não executado",
       "unwritten_files": "Arquivos não gravados",
       "cancelled": "Cancelada",
-      "unknown": "Motivo desconhecido"
+      "unknown": "Motivo desconhecido",
+      "iteration_exhausted": "Limite de etapas de escrita atingido",
+      "model_call_budget_exhausted": "Limite de chamadas ao modelo atingido",
+      "empty_file_correction": "Arquivo vazio não preenchido",
+      "incomplete": "Incompleta",
+      "error": "Erro de execução",
+      "leaked_tool_call_early_stop": "Parada por vazamento de protocolo de ferramenta",
+      "output_truncated": "Saída truncada"
     },
     "methodology": {
       "scope": "Apenas contas de clientes (superusuários e linhas retroativas de uso excluídos). As janelas usam dias civis de Pequim comparados com o período anterior de igual duração.",
       "speed": "TTFT do provedor e cauda lenta de TTFT ≥10s cobrem chamadas em streaming bem-sucedidas; cauda lenta de duração ≥10s cobre todas as chamadas bem-sucedidas. A taxa de acerto de cache de prompt é ponderada por tokens.",
       "quality": "Rodadas saudáveis terminaram com end_turn e sem texto de ferramenta não executado, arquivos não gravados nem sinalizadores de parada de contenção. Paradas do usuário são separadas de desconexões do cliente.",
+      "pauses": "Pausas normais esgotaram um limite da rodada (tempo, etapas de escrita, turnos de ferramenta ou chamadas ao modelo). O conteúdo escrito é salvo, o autor pode continuar e elas não contam como paradas anormais. Períodos anteriores são recalculados da mesma forma.",
       "undo": "As taxas de desfazer edição da IA e restaurar exclusão vêm dos estados ao vivo dos cartões de ferramenta no chat; a taxa de aprovação do chat é atribuída à data de criação da mensagem.",
       "value": "TTFV é a mediana em minutos desde o cadastro até a primeira escrita da IA ou primeiro salvamento de arquivo; a retenção W1 compara escritores ativos dos 7 dias anteriores vs. últimos 7 dias; a produção conta capítulos ativos de manuscrito/roteiro e palavras líquidas em relação à base anterior à janela; a divisão por dispositivo lê o evento de ativação is_mobile."
     }
