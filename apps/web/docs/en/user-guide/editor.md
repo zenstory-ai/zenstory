@@ -29,7 +29,7 @@ When a file is open, the editor consists of three parts:
 
 - **Auto-save**: As soon as you edit the title or body, the bottom status bar shows **Unsaved**. Three seconds after you stop typing, the editor saves to the cloud and updates the indicator to **Saved just now** (or the elapsed time since the last save). Auto-save pauses automatically while the AI is editing the file, while Humanize is running, or while Diff Review is open.
 - **Manual save**: Press `Ctrl/Cmd + S` or click **Save** in the bottom-right corner at any time.
-- **When a file version is recorded**: Saved body changes are recorded in **History**, and consecutive saves within a short window may be merged into a single version; title-only edits save the new title without creating an extra version. If a file has reached your plan's manual version limit (10 versions per file on Free, 100 on Pro) and cannot merge into the latest version, your body text still saves normally without adding a new version.
+- **When a file version is recorded**: Saved body changes are recorded in **History**, and consecutive saves within a short window may be merged into a single version; title-only edits save the new title without creating an extra version. Once a file holds your plan's manual versions (10 per file on Free, 100 on Pro), a new version replaces the oldest manual one.
 
 ### 2. Local draft protection across reloads and disconnects
 

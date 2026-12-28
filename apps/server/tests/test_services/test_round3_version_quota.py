@@ -10,7 +10,6 @@ from datetime import datetime, timedelta
 import pytest
 from sqlmodel import Session, select
 
-from core.error_handler import APIException
 from models import File, FileVersion, User
 from models.file_version import (
     CHANGE_SOURCE_AI,
@@ -175,23 +174,29 @@ def test_ai_versions_do_not_consume_user_version_quota(db_session: Session):
     )
     assert (has_quota, used, limit) == (False, 2, 2)
 
-    # 第 3 个用户版本才应该被拒绝，且理由是用户自己写满了，与 AI 无关
-    with pytest.raises(APIException) as exc_info:
-        service.create_version(
-            session=db_session,
-            file_id=file.id,
-            new_content="用户手写 2",
-            change_source=CHANGE_SOURCE_USER,
-            user_id=user.id,
-        )
-    assert exc_info.value.status_code == 402
+    # 第 3 个用户版本只替换用户自己最旧的一个，AI 版本不受影响
+    service.create_version(
+        session=db_session,
+        file_id=file.id,
+        new_content="用户手写 2",
+        change_source=CHANGE_SOURCE_USER,
+        user_id=user.id,
+    )
+    versions = db_session.exec(
+        select(FileVersion).where(FileVersion.file_id == file.id).order_by(FileVersion.version_number)
+    ).all()
+    assert [(v.version_number, v.change_source) for v in versions] == [
+        *((number, CHANGE_SOURCE_AI) for number in range(1, 6)),
+        (7, CHANGE_SOURCE_USER),
+        (8, CHANGE_SOURCE_USER),
+    ]
 
 
 @pytest.mark.integration
 def test_rollback_restores_content_without_bypassing_version_quota(
     db_session: Session,
 ):
-    """At full quota rollback succeeds but cannot create unlimited base rows."""
+    """At full quota rollback succeeds and replaces the oldest user version, never adds one."""
     user = _make_user(db_session, "r3q_rollback")
     _bind_plan(db_session, user, max_versions=1)
     file = _make_file(db_session, user, content="原始正文：好好的一章。")
@@ -223,15 +228,16 @@ def test_rollback_restores_content_without_bypassing_version_quota(
         db_session, file.id, 1, user_id=user.id
     )
     assert restored_file.content == "原始正文：好好的一章。"
-    assert new_version is None
-    assert version_quota_exceeded is True
+    assert new_version is not None and new_version.version_number == 5
+    assert version_quota_exceeded is False
 
     db_session.expire_all()
     assert db_session.get(File, file.id).content == "原始正文：好好的一章。"
     versions = db_session.exec(
-        select(FileVersion).where(FileVersion.file_id == file.id)
+        select(FileVersion).where(FileVersion.file_id == file.id).order_by(FileVersion.version_number)
     ).all()
-    assert len(versions) == 4
+    assert [v.version_number for v in versions] == [2, 3, 4, 5]
+    assert service.get_content_at_version(db_session, file.id, 5) == "原始正文：好好的一章。"
 
 
 @pytest.mark.integration

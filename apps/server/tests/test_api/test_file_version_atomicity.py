@@ -1,10 +1,7 @@
 """Lazy subscription expiry cannot commit an in-flight file save."""
 from datetime import UTC, datetime, timedelta
-from unittest.mock import Mock
 
-import pytest
-from fastapi import BackgroundTasks
-from sqlmodel import select
+from sqlmodel import Session, select
 
 from api import files
 from models import File, FileVersion, Project, User
@@ -28,16 +25,22 @@ def test_expired_subscription_precheck_keeps_content_and_snapshot_atomic(db_sess
     db_session.refresh(subscription)
 
     service = get_file_version_service()
-    count_versions = Mock(side_effect=RuntimeError("version quota query unavailable"))
-    monkeypatch.setattr(service, "get_version_count", count_versions)
-    with pytest.raises(RuntimeError, match="version quota query unavailable"):
-        files.update_file(file.id, files.FileUpdate(content="Changed before snapshot"),  current_user=user, session=db_session)
+    committed_at_count = []
 
-    # Match request-session cleanup after an unexpected precheck failure.
-    db_session.rollback()
-    count_versions.assert_called_once()
+    def fail_to_count(*_args, **_kwargs):
+        # The lapsed subscription was just marked expired; nothing may be committed yet.
+        with Session(db_session.get_bind()) as other:
+            committed_at_count.append((other.get(File, file.id).content, other.get(UserSubscription, subscription.id).status))
+        raise RuntimeError("version quota query unavailable")
+
+    monkeypatch.setattr(service, "get_version_count", fail_to_count)
+    saved = files.update_file(file.id, files.FileUpdate(content="Changed before snapshot"), current_user=user, session=db_session)
+
+    # A history failure never blocks the text; its savepoint takes the expiry back with it.
+    assert committed_at_count == [("Original", "active")]
+    assert saved.version_quota_exceeded is False
     db_session.refresh(file)
     db_session.refresh(subscription)
-    assert file.content == "Original"
+    assert file.content == "Changed before snapshot"
     assert subscription.status == "active"
     assert db_session.exec(select(FileVersion).where(FileVersion.file_id == file.id)).all() == []

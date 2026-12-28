@@ -89,6 +89,9 @@ class FileVersionListResponse(BaseModel):
     current_version_number: int | None = None
     """第一页（offset=0）才计算：最新一条列出的版本内容与当前正文完全一致时为
     该版本号；正文里还有没进历史的改动时为 null。翻页请求恒为 null。"""
+    user_version_limit: int | None = None
+    """第一页才返回：当前套餐为每个文件保留的手动版本数，-1 表示不限。存满后新版本
+    会替换最旧的一个。"""
 
 
 class CreateVersionRequest(BaseModel):
@@ -204,6 +207,11 @@ def get_file_versions(
         include_auto_save=include_auto_save,
     )
 
+    # commit=False: a read must not expire the rows already loaded for this response.
+    user_version_limit = (
+        service.get_user_version_limit(session, current_user.id, commit=False) if offset == 0 else None
+    )
+
     current_version_number: int | None = None
     if offset == 0 and versions:
         newest = versions[0]
@@ -246,6 +254,7 @@ def get_file_versions(
         file_id=file_id,
         file_title=file.title,
         current_version_number=current_version_number,
+        user_version_limit=user_version_limit,
     )
 
 
@@ -379,6 +388,9 @@ def get_version_content(
 
     try:
         content = service.get_content_at_version(session, file_id, version_number)
+    except VersionNotFoundError:
+        # A concurrent save may have dropped this version as the oldest one.
+        raise APIException(error_code=ErrorCode.VERSION_NOT_FOUND, status_code=404) from None
     except Exception as e:
         logger.exception(
             "Failed to reconstruct file version content",
@@ -442,7 +454,7 @@ def rollback_to_version(
     Rollback a file to a previous version.
 
     Restores content, conditionally when a post-edit token is supplied, and
-    records a new history snapshot when the user's version quota permits it.
+    records a new history snapshot (the oldest user version makes room when full).
     """
     # Check file exists and user has access
     verified_file = verify_file_ownership(session, file_id, current_user)

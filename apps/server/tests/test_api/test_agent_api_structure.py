@@ -566,15 +566,20 @@ async def test_rollback_with_version_quota_full(client: AsyncClient, db_session:
         f"/api/v1/agent/projects/{project.id}/files", headers=_h(key), json={"title": "Alpha", "content": "初稿。"}
     )
     file_id = created.json()["id"]
-    await client.put(f"/api/v1/agent/files/{file_id}", headers=_h(key), json={"content": "改坏了。"})
+    # The only user version is also the latest one, so nothing can make room for this save.
+    saved = await client.put(f"/api/v1/agent/files/{file_id}", headers=_h(key), json={"content": "改坏了。"})
+    assert saved.json()["version_quota_exceeded"] is True
 
     rollback = await client.post(f"/api/v1/agent/files/{file_id}/versions/1/rollback", headers=_h(key))
 
+    # The backup of "改坏了。" is now the latest version, so version 1 makes room for the restore.
     assert rollback.status_code == 200
     body = rollback.json()
-    assert body["version_quota_exceeded"] is True
-    assert body["new_version_number"] is None
-    assert body["snapshot_created"] is False
+    assert body["version_quota_exceeded"] is False
+    assert body["new_version_number"] == 3
+    assert body["snapshot_created"] is True
+    listed = (await client.get(f"/api/v1/agent/files/{file_id}/versions", headers=_h(key))).json()["versions"]
+    assert [(v["version_number"], v["change_source"]) for v in listed] == [(3, "user"), (2, "system")]
     current = await client.get(f"/api/v1/agent/files/{file_id}", headers=_h(key))
     assert current.json()["content"] == "初稿。"
 

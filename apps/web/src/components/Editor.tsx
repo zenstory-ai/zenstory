@@ -275,7 +275,7 @@ const EditorComponent: React.FC<EditorProps> = () => {
         title={t("editor:versionHistory.fileVersionLimitTitle")}
         description={t("editor:versionHistory.fileVersionLimitUpgrade")}
         paidDescription={t("editor:versionHistory.fileVersionLimitPaid", {
-          defaultValue: "正文照常保存，只是这个文件不再生成新版本。",
+          defaultValue: "正文照常保存，只是这次没有生成新版本。",
         })}
         primaryLabel={t("common:viewUpgrade")}
         secondaryLabel={t("common:viewPlans")}

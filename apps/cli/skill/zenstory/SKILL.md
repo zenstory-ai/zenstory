@@ -142,8 +142,9 @@ source with `files get <id>` before asserting a fact. Search reads the current f
 
 ## Undo a change
 
-Every content change made through the CLI is recorded as a version,
-unless the plan's per-file version quota is full: then the content is still saved, the CLI
+Every content change made through the CLI is recorded as a version. When the plan's per-file
+version quota is full, the oldest user version is removed to make room, so list versions
+before relying on an old number. If none can be removed, the content is still saved and the CLI
 prints a warning (`version_quota_exceeded: true` in `--json`). Keep the local
 `backupPath` for the previous non-empty content; do not assume the new content has a
 server version. Tell the user when that happens.
@@ -154,12 +155,12 @@ zenstory files version <fileId> <n> -o "$dir/<fileId>-v<n>.md"   # inspect versi
 zenstory files rollback <fileId> <n> --yes --json  # restore it; prints new_version_number
 ```
 
-A rollback keeps existing history and records the restored content as a new version
-when the quota permits. Current text not already in history is backed up as a system
+A rollback records the restored content as a new version (in a full history the oldest
+user version makes room for it). Current text not already in history is backed up as a system
 version before the restore; if that backup fails, the restore is rejected. Ask the user
 before rolling back. If `new_version_number` is `null`, the
 content was restored but no new version was recorded — because the per-file version quota
-is full when `version_quota_exceeded` is `true`, otherwise because the snapshot could not
+is full and nothing could make room when `version_quota_exceeded` is `true`, otherwise because the snapshot could not
 be saved. Files created with content
 through the CLI start at version 1; the local `backupPath` copies from `files put` remain a
 local fallback (e.g. for files whose history started before the CLI touched them).

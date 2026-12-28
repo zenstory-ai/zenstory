@@ -104,7 +104,7 @@ def _bind_plan(db_session: Session, user: User, max_versions: int) -> None:
 async def test_post_version_cannot_bypass_quota_via_change_source(
     client: AsyncClient, db_session: Session, spoofed_source: str
 ):
-    """伪造 change_source 不得绕过 per-file 版本额度：超额仍应 402。"""
+    """伪造 change_source 不得绕过 per-file 版本额度：总数不涨，最旧的一个腾位。"""
     user, file, headers = await _setup_user(
         client, db_session, f"r3p_quota_{spoofed_source}"
     )
@@ -120,18 +120,18 @@ async def test_post_version_cannot_bypass_quota_via_change_source(
         # 来源由服务端钉死成 user：否则闸门与计数会落在不同集合上
         assert resp.json()["change_source"] == CHANGE_SOURCE_USER
 
-    blocked = await client.post(
+    third = await client.post(
         f"/api/v1/files/{file.id}/versions",
         json={"content": "第 3 版", "change_source": spoofed_source},
         headers=headers,
     )
-    assert blocked.status_code == 402, blocked.text
+    assert third.status_code == 200, third.text
 
     db_session.expire_all()
     rows = db_session.exec(
         select(FileVersion).where(FileVersion.file_id == file.id)
     ).all()
-    assert len(rows) == 2
+    assert sorted(row.version_number for row in rows) == [2, 3]
     assert all(row.change_source == CHANGE_SOURCE_USER for row in rows)
 
 

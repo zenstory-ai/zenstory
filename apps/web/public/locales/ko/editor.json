@@ -245,12 +245,12 @@
     "resetZoom": "배율 초기화"
   },
   "versionHistory": {
-    "confirmUndoAIEdit": "이 AI 편집을 실행 취소할까요? 본문이 수정 전 상태로 돌아가며 기존 버전 기록은 모두 유지돼요.",
+    "confirmUndoAIEdit": "이 AI 편집을 실행 취소할까요? 본문이 수정 전 상태로 돌아가며, 현재 내용은 버전 기록에 남아요.",
     "rollbackFailed": "복원하지 못했어요. 다시 시도해 주세요.",
     "versionPrefix": "버전",
     "fileVersionLimitTitle": "이 파일의 버전 기록이 가득 찼어요",
-    "fileVersionLimitUpgrade": "본문은 그대로 저장되지만 새 버전은 더 이상 생성되지 않아요. Pro 요금제에서는 파일당 더 많은 버전을 보관할 수 있어요.",
-    "fileVersionLimitPaid": "본문은 그대로 저장되지만 이 파일에는 새 버전이 더 이상 생성되지 않아요."
+    "fileVersionLimitUpgrade": "본문은 그대로 저장되었지만 이번에는 새 버전이 생성되지 않았어요. Pro 요금제에서는 파일당 더 많은 버전을 보관할 수 있어요.",
+    "fileVersionLimitPaid": "본문은 그대로 저장되었지만 이번에는 새 버전이 생성되지 않았어요."
   },
   "bottomTabs": {
     "files": "파일",
