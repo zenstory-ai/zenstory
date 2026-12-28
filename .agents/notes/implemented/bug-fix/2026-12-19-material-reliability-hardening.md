@@ -17,7 +17,7 @@ Status: implemented
 1. **章节摘要零成本格式加固与纯文本兜底**（`flows/atomic_tasks/summaries/chapter_summary_tasks.py`、`flows/utils/clients/llm.py`）：
    - `generate_chapter_summary_task` 的用户提示词末尾显式要求只输出 `{"summary": "本章摘要"}`，源头降低无包装概率。
    - `MaterialLLMClient.extract_json_from_response` 在非截断（`finish_reason != "length"`）且存在开括号 `{` 但缺失闭括号 `}` 时，剥离尾部围栏后交由 `json_repair` 修复一次；截断输出（`finish_reason == "length"`）与纯非 JSON 仍严格抛 `LLMOutputError`。
-   - `generate_chapter_summary_task` 仅在 `extract_json_from_response` 抛 `LLMOutputError` 且 `finish_reason == "stop"` 时，对不含 `{`/`}`/残留围栏的纯文本内容执行既有 `validate_chapter_summary_data`（50–500 字）校验；校验通过则零额外调用接收并记录脱敏 warning（仅含 `chapter_id` 与 `response_length`），否则照常失败。不增加任何自动付费重试，也不引入自然语言关键词启发式。
+   - `generate_chapter_summary_task` 仅在 `extract_json_from_response` 抛 `LLMOutputError` 且 `finish_reason == "stop"` 时，对不含 `{`/`}`/残留围栏的纯文本内容执行既有 `validate_chapter_summary_data`（50–500 字；结构完整的 JSON 摘要自 2026-12-28 起放宽，见[说明](2026-12-28-keep-overlong-chapter-summaries.md)）校验；校验通过则零额外调用接收并记录脱敏 warning（仅含 `chapter_id` 与 `response_length`），否则照常失败。不增加任何自动付费重试，也不引入自然语言关键词启发式。
 2. **素材调用内容审查单次切备，不计熔断、不钉死会话**（`services/material/job_errors.py`、`agent/core/llm_failover.py`、`flows/utils/clients/llm.py`）：
    - 从 `job_errors` 暴露 `is_content_filter_exception(exc)`，复现既有的结构化协议信号判定（HTTP 400/422 + MiniMax 1026/1027 或显式 content-policy 协议字段，绝不匹配参数错误 2013 或上下文超长 1039）。
    - `llm_failover.create_chat_completion` 新增显式开关 `fail_over_on_content_filter: bool = False`，仅由 `MaterialLLMClient._call_model` 开启。主源命中内容审查且存在备源时，仅对本次请求切到备源，**不调用 `record_failure`（不计熔断、不冷却 Key）且不调用 `record_success`（不把同书后续章节钉死在备源）**。无备源或备源也拒绝时，沿用既有不可重试的 `content_filtered` 脱敏错误分类。
