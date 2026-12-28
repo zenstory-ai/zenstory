@@ -13,6 +13,7 @@ from uuid import uuid4
 import pytest
 from sqlmodel import Session
 
+from agent.core.output_truncation import INTERRUPTED_ROUND_NOTES, SYSTEM_NOTE_PREFIX
 from agent.core.workflow_events import StreamEvent, StreamEventType
 from models import ChatMessage, ChatSession, File, Project, User
 
@@ -219,7 +220,7 @@ def test_loop_history_marks_rounds_that_stopped_before_finishing(db_session):
     history = load_loop_history(db_session, project_id=project.id, user_id=user.id, chat_session_id=chat.id)
     assert history.items[-2:] == [
         {"role": "assistant", "content": "写到一半"},
-        {"role": "assistant", "content": "（这一轮没做完：作者停止了生成。）"},
+        {"role": "user", "content": INTERRUPTED_ROUND_NOTES["user_stopped"]},
     ]
 
 
@@ -1340,9 +1341,12 @@ def test_loop_history_keeps_unfinished_status_cards_next_to_prose(db_session, ca
 
     history = load_loop_history(db_session, project_id=project.id, user_id=user.id, chat_session_id=chat.id)
 
-    contents = [item.get("content") for item in history.items if item.get("role") == "assistant"]
-    assert contents[0] == "还在处理。"
-    assert any("[iteration_exhausted]" in str(c) and f"layer: {card['layer']}" in str(c) for c in contents)
+    # 状态记录是系统写的，不能挂在 assistant 名下：模型会把它当成自己的话照着说。
+    assert [item["content"] for item in history.items if item.get("role") == "assistant"] == ["还在处理。"]
+    record = history.items[-1]
+    assert record["role"] == "user"
+    assert record["content"].startswith(SYSTEM_NOTE_PREFIX) and "不是作者的新消息" in record["content"]
+    assert "[iteration_exhausted]" in record["content"] and f"layer: {card['layer']}" in record["content"]
 
 
 @pytest.mark.unit
@@ -1366,5 +1370,5 @@ def test_loop_history_does_not_double_a_tool_call_limit_that_already_has_a_note(
 
     assert history.items[1:] == [
         {"role": "assistant", "content": "写到第三章。"},
-        {"role": "assistant", "content": "（这一轮没做完：工具调用轮数到了上限。）"},
+        {"role": "user", "content": INTERRUPTED_ROUND_NOTES["max_turns_exceeded"]},
     ]

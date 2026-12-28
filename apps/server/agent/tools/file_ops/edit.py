@@ -52,6 +52,7 @@ from utils.file_write_lock import (
 from utils.logger import get_logger, log_with_context
 from utils.text_metrics import count_words, has_cjk_or_kana
 
+from .closing_tags import closing_tag_context, closing_tag_only_message, strip_stray_closing_tag
 from .content_range import PARAGRAPH_OUT_OF_RANGE_ERROR_TYPE, format_match_snippets
 from .paragraph_layout import (
     NOTE_INDENT_FOLLOWS_FILE,
@@ -1561,6 +1562,21 @@ class FileEditor:
                 order=file.order,
             )
 
+        tag_context = closing_tag_context(old_content, edits)
+
+        def strip_closing_tag(value: str, *, op: str, **kwargs: Any) -> tuple[str, str | None]:
+            cleaned, tag = strip_stray_closing_tag(value, op=op, context=tag_context, **kwargs)
+            if tag is not None:
+                log_with_context(
+                    logger,
+                    30,  # WARNING
+                    "Stripped a stray closing tag from the end of an edit_file value",
+                    file_id=id,
+                    op=op,
+                    tag=tag,
+                )
+            return cleaned, tag
+
         # 按段落号定位（#584）：按调用前的正文把同一段上的修改合成一条精确 replace，仍按数组顺序执行；
         # continue_on_error=False 时任一解析/定位失败整批不执行；continue_on_error=True 时仅跳过失败段落
         # 及其同段兄弟修改，其余合法修改继续执行并返回 partial_success。
@@ -1582,6 +1598,7 @@ class FileEditor:
                 ),
                 is_seen=(lambda s, e: _span_within_seen(s, e, active_spans or [])) if exact_only else None,
                 continue_on_error=continue_on_error,
+                strip_closing_tag=strip_closing_tag,
             )
             if paragraph_failures:
                 for item in paragraph_failures:
@@ -1707,6 +1724,11 @@ class FileEditor:
                     and self._strip_write_input_paragraph_stats_markers(edit, op, i)
                 )
 
+                # 段落合成修改在解析时已处理；它的 new 是整段原文，不能再当成模型写的值。
+                closing_tag_stripped = paragraph_target is None and self._strip_written_closing_tag(
+                    edit, op, i, strip_closing_tag
+                )
+
                 content_before_edit = content
                 applied_before_edit = len(applied_edits)
                 warnings_before_edit = len(warnings)
@@ -1769,6 +1791,9 @@ class FileEditor:
                     for detail in applied_edits[applied_before_edit:]:
                         if isinstance(detail, dict):
                             detail["paragraph_prefixes_stripped"] = True
+                if closing_tag_stripped:
+                    for detail in applied_edits[applied_before_edit:]:
+                        detail["protocol_tag_stripped"] = True
                 if is_noop:
                     continue
 
@@ -2927,6 +2952,40 @@ class FileEditor:
                         edit[key] = cleaned
                         stripped = True
         return stripped
+
+    @classmethod
+    def _strip_written_closing_tag(
+        cls,
+        edit: dict[str, Any],
+        op: str,
+        edit_index: int,
+        strip_closing_tag: Callable[..., tuple[str, str | None]],
+    ) -> bool:
+        """就地去掉写入值末尾多出来的字段结束标签（见 ``closing_tags``）；只剩标签时拒绝这一处。"""
+        if op == "replace":
+            field, target_key = "new", "old"
+            keys: tuple[str, ...] = ("new", *cls._REPLACE_NEW_ALIASES)
+        elif op in ("append", "prepend", "insert_after", "insert_before"):
+            field, target_key = "text", "anchor"
+            keys = ("text",)
+        else:
+            return False
+        key = next((k for k in keys if edit.get(k) is not None), None)
+        value = edit.get(key) if key else None
+        if not isinstance(value, str):
+            return False
+        target = edit.get(target_key) if op not in ("append", "prepend") else None
+        cleaned, tag = strip_closing_tag(
+            value, edit=edit, field=field, op=op, target=target if isinstance(target, str) else ""
+        )
+        if tag is None:
+            return False
+        if not cleaned.strip():
+            raise EditFileError(
+                f"Edit {edit_index}: {closing_tag_only_message(op, tag)}", error_type=EDIT_ERROR_INVALID_EDIT
+            )
+        edit[key] = cleaned
+        return True
 
     @classmethod
     def _strip_edit_marker_prefixes(cls, edit: dict[str, Any], op: str) -> dict[str, Any] | None:

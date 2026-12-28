@@ -101,7 +101,8 @@ class _PendingEmptyFileState:
         self._closed = False
         # 本请求里 write_chapter 定过的整章替换：file_id -> 最近一次定位之后新正文是否已经落库
         # （StreamAdapter 提交 replace_body 成功后置 True）。条目在待写守卫清掉之后仍留着，
-        # loop 引擎据此判断续跑说明能不能说「已保存」。
+        # loop 引擎据此判断续跑说明能不能说「已保存」。定位作废后这一章又被确认改过正文时去掉条目
+        # （note_body_edited）：「原文保持不变」不再成立。
         self._replacement_saved: dict[str, bool] = {}
         # 本请求里 write_chapter 已经把正文写完并落库的章节（新建或整章替换，StreamAdapter 确认保存后记下）。
         # 待写条目清掉之后仍留着：同一请求里再对这一章 write_chapter 时拒绝整章重写（见 _write_chapter_replace）。
@@ -351,6 +352,15 @@ class _PendingEmptyFileState:
         with self._lock:
             if file_id in self._replacement_saved:
                 self._replacement_saved[file_id] = True
+
+    def note_body_edited(self, file_id: str) -> None:
+        """编辑工具点名改了这一章的正文：之前作废的整章替换不再算「没保存、原文不变」。
+
+        还在等正文的定位不受影响；之后再次定位会重新记一次。
+        """
+        with self._lock:
+            if file_id not in self._replacements:
+                self._replacement_saved.pop(file_id, None)
 
     def unsaved_replacement_ids(self) -> set[str]:
         with self._lock:
@@ -1363,6 +1373,9 @@ class AgentRequestContext:
 
     def mark_chapter_replacement_saved(self, file_id: str) -> None:
         self.pending_empty_file_state.mark_replacement_saved(file_id)
+
+    def note_body_edited(self, file_id: str) -> None:
+        self.pending_empty_file_state.note_body_edited(file_id)
 
     def mark_chapter_body_saved(
         self, file_id: str, title: str = "", file_type: str = ""

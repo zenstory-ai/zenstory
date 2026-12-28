@@ -26,6 +26,7 @@ def test_all_9_locales_produce_distinct_native_deterministic_copy(lang: str):
     body_cut = author_facing_text.body_cut_at_output_cap_notice(lang, '"Chapter 1"')
     empty_reply_named = author_facing_text.saved_files_empty_reply_fallback_text(lang, titles)
     empty_reply_generic = author_facing_text.saved_files_empty_reply_fallback_text(lang, [])
+    surplus_body = author_facing_text.surplus_body_not_saved_notice(lang)
     untitled = author_facing_text.untitled_label(lang)
     compacting = author_facing_text.compaction_status_text(lang, "compacting")
     archived = author_facing_text.compaction_status_text(lang, "archived")
@@ -71,6 +72,7 @@ def test_all_9_locales_produce_distinct_native_deterministic_copy(lang: str):
         body_cut,
         empty_reply_named,
         empty_reply_generic,
+        surplus_body,
         untitled,
         compacting,
         archived,
@@ -94,6 +96,7 @@ def test_all_9_locales_produce_distinct_native_deterministic_copy(lang: str):
 
     # Non-English locales must NOT silently fall back to the English string.
     if lang != "en":
+        assert surplus_body != author_facing_text.surplus_body_not_saved_notice("en")
         assert rewrite != author_facing_text.rewrite_not_saved_notice("en")
         assert refused != author_facing_text.chapter_rewrite_refused_notice("en")
         assert skipped_named != run_support.wrap_up_self_check_skipped_text("en", titles)
@@ -537,6 +540,7 @@ async def test_native_copy_polish_invariants_across_all_locales():
             author_facing_text.this_chapter_fallback_label(lang),
             author_facing_text.saved_files_empty_reply_fallback_text(lang, titles),
             author_facing_text.saved_files_empty_reply_fallback_text(lang, []),
+            author_facing_text.surplus_body_not_saved_notice(lang),
             author_facing_text.compaction_status_text(lang, "compacting"),
             author_facing_text.compaction_status_text(lang, "archived"),
             author_facing_text.compaction_status_text(lang, "skipped"),

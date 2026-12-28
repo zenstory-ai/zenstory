@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from agent.core.message_manager import MessageManager
+from agent.core.output_truncation import OUTPUT_TRUNCATED_HISTORY
 from agent.core.session_loader import SessionLoader
 from agent.core.workflow_events import StreamEventType
 from agent.loop.history import LOOP_ENGINE_METADATA_VALUE, _row_items, load_loop_history
@@ -32,7 +33,7 @@ def test_persisted_stop_metadata_survives_thinking_free_model_replay():
     loader = SessionLoader(project_id="p", user_id="u")
     replay = _row_items(loader, row)
     assert len(replay) == 1
-    assert replay[0]["role"] == "assistant"
+    assert replay == [{"role": "user", "content": OUTPUT_TRUNCATED_HISTORY}]
     assert "输出上限" in replay[0]["content"]
     assert "private reasoning" not in str(replay)
 
@@ -118,5 +119,6 @@ def test_stop_metadata_persists_and_reloads_without_changing_assistant_body(db_s
     assert json.loads(saved.message_metadata)["stop_reason"] == "output_truncated"
     loaded = load_loop_history(db_session, project_id=project.id, user_id=user.id, chat_session_id=chat.id)
     assert loaded.trailing_output_truncations == 1
-    assert any(item.get("role") == "assistant" and "输出上限" in str(item.get("content")) for item in loaded.items)
+    assert loaded.items[-1] == {"role": "user", "content": OUTPUT_TRUNCATED_HISTORY}
+    assert not [item for item in loaded.items if item.get("role") == "assistant"]
     assert "private reasoning" not in str(loaded.items)

@@ -64,6 +64,26 @@ _MARKER_PROTECTED = "protected"
 _MARKER_AMBIGUOUS = "ambiguous"
 
 
+# 正文末尾的协议残留：整段只由多写的 <file>、或带 MiniMax 分隔符的参数结束标签（后面可再跟别的结束标签）
+# 组成，直到真正的 </file> 或流结束。不带分隔符的 </text> 等可能是作者写的，不算。
+_DELIM_PATTERN = re.compile(re.escape(_MINIMAX_DELIM), re.IGNORECASE)
+_CLOSE_NAME = r"/\s*(?!file\s*>)[a-z_][a-z0-9_-]*\s*>"
+_LEAKED_CLOSE_RUN = re.compile(
+    rf"{re.escape(_MINIMAX_DELIM)}\s*<?\s*{_CLOSE_NAME}(?:\s*{_TAG_OPEN_PREFIX}{_CLOSE_NAME})*\s*",
+    re.IGNORECASE,
+)
+_EXTRA_START_RUN = re.compile(rf"(?:{FILE_START_PATTERN.pattern}\s*)+", re.IGNORECASE)
+# 还没写完的一个结束标签（分隔符本身也可能只到一半）
+_PARTIAL_CLOSE = re.compile(
+    "|".join(re.escape(_MINIMAX_DELIM[:n]) for n in range(1, len(_MINIMAX_DELIM)))
+    + rf"|(?:{re.escape(_MINIMAX_DELIM)}\s*<?|<)\s*(?:/\s*(?:[a-z_][a-z0-9_-]*\s*)?)?",
+    re.IGNORECASE,
+)
+_RESIDUE_PENDING = -1
+# 残留的长度上限：等待判定期间扣在缓冲里的文字不会超过它（加一个标记的长度）。
+_RESIDUE_MAX_LEN = 256
+
+
 def _classify_marker(
     buffer: str,
     match: "re.Match[str]",
@@ -367,6 +387,9 @@ class StreamProcessor:
     # 行尾，不是正文（live run 2 场景 A：每个流式写入的文件都以空行开头）。只去掉这一个。
     at_body_start: bool = False
 
+    # 流结束时去掉过一段协议残留：残留前面的文字可能已经发给编辑器，不能再当成没写完的 </file> 往回截。
+    residue_at_end: bool = False
+
     # 刚以真实 </file> 收尾的窗口（见 _EMPTY_FILE_PAIR_PATTERN）及其中暂扣的
     # "可能是空标签对"的前缀
     after_close: bool = False
@@ -402,6 +425,7 @@ class StreamProcessor:
         self.prev_char = ""
         self.fence_open = False
         self.at_body_start = False
+        self.residue_at_end = False
         self.after_close = False
         self.idle_hold = ""
         self._reset_idle_lines()
@@ -431,6 +455,7 @@ class StreamProcessor:
         self.prev_char = ""
         self.fence_open = False
         self.at_body_start = False
+        self.residue_at_end = False
         self.after_close = False
         self.idle_hold = ""
         self._reset_idle_lines()
@@ -858,6 +883,49 @@ class StreamProcessor:
             return
         self.at_body_start = False
 
+    def _log_dropped_residue(self) -> None:
+        log_with_context(
+            logger,
+            30,  # WARNING
+            "Dropping leftover protocol tags from a streamed file body",
+            project_id=self.project_id,
+            user_id=self.user_id,
+            file_id=self.file_id,
+        )
+
+    def _residue_end(
+        self, buffer: str, start: int, run: "re.Pattern[str]", fence_open: bool, at_eof: bool
+    ) -> int | None:
+        """buffer[start:] 开头是不是一直延伸到 </file> 或流结束的协议残留（见 _LEAKED_CLOSE_RUN）。
+
+        返回残留的结束位置；还要等后续 chunk 才能判定时返回 _RESIDUE_PENDING；后面有别的文字、
+        在代码里或超过长度上限时返回 None，按原样处理。
+        """
+        if fence_open or (buffer[start - 1] if start > 0 else self.prev_char) == "`":
+            return None
+        within_wait = len(buffer) - start <= _RESIDUE_MAX_LEN + MAX_MARKER_LEN
+        match = run.match(buffer, start)
+        if match is None:
+            waiting = not at_eof and within_wait and _PARTIAL_CLOSE.fullmatch(buffer, start)
+            return _RESIDUE_PENDING if waiting else None
+        end = match.end()
+        if FILE_END_PATTERN.match(buffer, end):
+            if end - start > _RESIDUE_MAX_LEN:
+                return None
+        else:
+            rest = buffer[end:]
+            unfinished = self._could_be_lone_tag(rest) or (
+                run is _LEAKED_CLOSE_RUN and _PARTIAL_CLOSE.fullmatch(rest) is not None
+            )
+            if not unfinished or not within_wait:
+                return None
+            if not at_eof:
+                return _RESIDUE_PENDING
+            end = len(buffer)
+            self.residue_at_end = True
+        self._log_dropped_residue()
+        return end
+
     def _scan_writing_buffer(self, at_eof: bool) -> StreamResult:
         """扫描 WRITING 缓冲：跳过代码上下文中的字面量标记，转义真实的
         嵌套 <file>，在真实 </file> 处完成文件。"""
@@ -869,6 +937,23 @@ class StreamProcessor:
         while True:
             start_match = FILE_START_PATTERN.search(buffer, pos)
             end_match = FILE_END_PATTERN.search(buffer, pos)
+            first_file = min((m.start() for m in (start_match, end_match) if m is not None), default=len(buffer))
+            delim_match = _DELIM_PATTERN.search(buffer, pos, first_file)
+            if delim_match is not None:
+                start = delim_match.start()
+                if buffer.count(FENCE, counted, start) % 2 == 1:
+                    fence_open = not fence_open
+                counted = start
+                residue_end = self._residue_end(buffer, start, _LEAKED_CLOSE_RUN, fence_open, at_eof)
+                if residue_end == _RESIDUE_PENDING:
+                    self.temp_buffer = buffer
+                    return self._flush_file_content(start)
+                if residue_end is None:
+                    pos = delim_match.end()
+                else:
+                    buffer = buffer[:start] + buffer[residue_end:]
+                    pos = start
+                continue
             if start_match is None and end_match is None:
                 break
             if end_match is None or (
@@ -917,6 +1002,24 @@ class StreamProcessor:
             if kind == "end":
                 self.temp_buffer = buffer
                 return self._handle_end_marker(match)
+            if not (self.content_buffer + buffer[: match.start()]).strip():
+                # 正文还没开始就又写了一遍 <file>：重复的开始标记，连同它的行尾一起丢弃。
+                self._log_dropped_residue()
+                self.temp_buffer = buffer[match.end():]
+                self.at_body_start = True
+                self._drop_marker_line_break(at_eof)
+                buffer = self.temp_buffer
+                pos = counted = 0
+                fence_open = self.fence_open
+                continue
+            residue_end = self._residue_end(buffer, match.start(), _EXTRA_START_RUN, fence_open, at_eof)
+            if residue_end == _RESIDUE_PENDING:
+                self.temp_buffer = buffer
+                return self._flush_file_content(match.start())
+            if residue_end is not None:
+                buffer = buffer[: match.start()] + buffer[residue_end:]
+                pos = match.start()
+                continue
             # 真实的嵌套 <file> 标记（异常情况），容忍大小写/空白变体
             # 这可能是 LLM 幻觉或用户在内容中讨论 XML 标签
             log_with_context(
@@ -1196,7 +1299,7 @@ class StreamProcessor:
                 self.content_buffer += trailing
             # fence_open 只算到已移进 content_buffer 的部分；补上尾缓冲里的围栏。
             fence_open_at_end = self.fence_open != (trailing.count(FENCE) % 2 == 1)
-            if not fence_open_at_end:
+            if not fence_open_at_end and not self.residue_at_end:
                 cut = _trailing_end_tag_fragment_length(self.content_buffer)
                 if cut:
                     # 断在 </file> 中间：这几个字符是协议残片，不是正文。

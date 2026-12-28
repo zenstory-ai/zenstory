@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countCharacters, SINGLE_PIECE_MAX_CHARACTERS, truncateNovelText } from "../novelChapterSplit";
+import { chineseNumber, countCharacters, SINGLE_PIECE_MAX_CHARACTERS, truncateNovelText } from "../novelChapterSplit";
 
 // Same fixtures as apps/server/tests/test_services/test_novel_text.py: the
 // browser must cut a book where the server's splitter would.
@@ -55,6 +55,70 @@ describe("truncateNovelText", () => {
     expect(kept).toMatchObject({ totalChapters: total, keptChapters: keptCount, truncated: firstCut !== null });
     expect(kept.text).toBe(firstCut === null ? text : text.slice(0, text.lastIndexOf(firstCut)).trimEnd());
     expect(chapterCount(kept.text)).toBe(keptCount);
+  });
+
+  // Same cases as EPISODE_CASES in the server's test_novel_text.py.
+  const cast = "人物小传：林晚，二十五岁，外冷内热，回城只为查清当年的真相。".repeat(5);
+  const episodes = `第1集 重逢\n${BODY}\n第2集 真相\n${BODY}\n第3集 远行\n${BODY}\n第4集 归来\n${BODY}`;
+  const contents = "第1集 重逢\n第2集 真相\n第3集 远行\n第4集 归来";
+  it.each<[string, string, number, string | null]>([
+    ["titled", episodes, 4, "第4集"],
+    ["spaced and decorated", `第 1 集\n${BODY}\n第\u3000二\u3000集：真相\n${BODY}\n【第3集】\n${BODY}\n### 第４集（上）\n${BODY}`, 4, "### 第４集"],
+    ["title starting with an ordinal", `第1集 第一次见面\n${BODY}\n第2集 第二天\n${BODY}`, 2, null],
+    ["front matter", `${cast}\n${episodes}`, 4, "第4集"],
+    ["short episode merges", `第1集 重逢\n${BODY}\n第2集 预告\n下集更精彩\n第3集 远行\n${BODY}`, 2, null],
+    ["end marks", `第1集 重逢\n${BODY}\n第1集 完\n第2集 真相\n${BODY}\n第2集完\n第3集 远行\n${BODY}`, 3, null],
+    ["parts stay volumes", `第一部 旧城\n第1集 重逢\n${BODY}\n第一卷\n第2集 真相\n${BODY}\n第二部 第3集 远行\n${BODY}`, 3, null],
+    ["repeated number", `第1集 重逢\n${BODY}\n第1集 重逢\n${BODY}\n第2集 真相\n${BODY}`, 3, null],
+    ["contents", `目录\n${contents}\n\n${episodes}`, 4, "第4集"],
+    ["contents then cast", `${contents}\n${cast}\n${episodes}`, 4, "第4集"],
+    ["contents with other numerals", `第一集 重逢\n第０２集 真相\n第３集 远行\n第四集 归来\n${cast}\n${episodes}`, 4, "第4集"],
+    ["comma titles", `第1集 重逢\n${BODY}\n第二集 风起，云涌\n${BODY}\n第3集：她走了。\n${BODY}\n第4集 归来\n${BODY}`, 4, "第4集"],
+    ["comma in the first title", `第1集 雾港，旧信\n${BODY}\n第2集 真相\n${BODY}`, 2, null],
+    ["comma in the last title, like another", `第1集 雾港，旧信\n${BODY}\n第2集 真相\n${BODY}\n第3集 远行，归来\n${BODY}`, 3, null],
+    ["comma titles with contents", `第1集 雾港，旧信\n第2集 真相\n第3集 远行，归来\n\n第1集 雾港，旧信\n${BODY}\n第2集 真相\n${BODY}\n第3集 远行，归来\n${BODY}`, 3, null],
+    ["comma in the last title, named by the contents", `第1集 重逢\n第2集 真相\n第3集 远行，归来\n\n第1集 重逢\n${BODY}\n第2集 真相\n${BODY}\n第3集 远行，归来\n${BODY}`, 3, null],
+    ["comma title with end mark", `第1集 重逢\n${BODY}\n第2集 风起，云涌\n${BODY}\n第2集 完\n第3集 远行\n${BODY}`, 3, null],
+    ...["第一集 他看完了，没有说话", "第2集 他看完了，没有说话", "第3集 他看完了，没有说话。"].map(
+      (line): [string, string, number, null] => [
+        `between episodes: ${line}`, `第1集 重逢\n${BODY}\n${line}\n${BODY}\n第2集 真相\n${BODY}\n第4集 归来\n${BODY}`, 3, null,
+      ],
+    ),
+    ["two lines for one gap", `第1集 重逢\n${BODY}\n第2集 他看完了，没有说话\n${BODY}\n第2集 风起，云涌\n${BODY}\n第3集 远行\n${BODY}`, 2, null],
+    ["nothing proves the last one", `第1集 重逢\n${BODY}\n第2集 真相\n${BODY}\n第3集 他看完了，没有说话\n${BODY}`, 2, null],
+    ["only comma titles", `第1集 雾港，旧信\n${BODY}\n第2集 风起，云涌\n${BODY}`, 1, null],
+    ["chapters win", `第1集 旧城\n第一章 重逢\n${BODY}\n第二章 真相\n${BODY}\n第2集 新城\n第三章 远行\n${BODY}`, 3, null],
+    ["bare numeric wins", `第1集\n1\n${BODY}\n2\n${BODY}\n第2集\n3\n${BODY}`, 3, null],
+    ["volumes only", `第一卷 旧城\n${BODY}\n第二部 新城\n${BODY}`, 1, null],
+    ...[
+      "第三集团军连夜出发", "第一集里他始终没有露面", "第一集、第二集他都看过", "第1集-第3集 剧情梗概",
+      "第一集 他看完了，没有说话", "“第一集”", "第一集？",
+    ].map((line): [string, string, number, null] => [line, `${BODY}\n${line}\n${BODY}`, 1, null]),
+  ])("counts episode lines as chapters only without other headings: %s", (_name, text, total, firstCut) => {
+    const kept = truncateNovelText(text, 3);
+
+    expect(kept).toMatchObject({ totalChapters: total, keptChapters: Math.min(total, 3) });
+    expect(kept.text).toBe(firstCut === null ? text : text.slice(0, text.lastIndexOf(firstCut)).trimEnd());
+  });
+
+  // The first three episodes alone would pass for scenes 1, 2, 3; the server
+  // hands the headings chosen here to the worker with the kept text.
+  it("counts episodes when the scene numbers restart in each of them", () => {
+    const scenes = [3, 1, 1, 1, 1].map(
+      (count, index) =>
+        `第${index + 1}集\n${Array.from({ length: count }, (_unused, scene) => `${scene + 1}\n${BODY}`).join("\n")}`,
+    );
+
+    expect(truncateNovelText(scenes.join("\n"), 3)).toEqual({
+      text: scenes.slice(0, 3).join("\n"), totalChapters: 5, keptChapters: 3, truncated: true,
+    });
+  });
+
+  it.each<[string, number | null]>([
+    ["0１", 1], ["〇", 0], ["十", 10], ["十二", 12], ["二十", 20], ["一百零五", 105], ["一百二", 120], ["两千三百", 2300],
+    ["三萬零一十", 30010], ["二〇一", 201], ["1十2", 12], ["一百05", 105], ["十百", null], ["百二", null],
+  ])("reads the numeral %s like the server", (token, value) => {
+    expect(chineseNumber(token)).toBe(value);
   });
 
   it("leaves books within the limit untouched", () => {

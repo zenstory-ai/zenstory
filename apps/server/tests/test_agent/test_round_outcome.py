@@ -427,7 +427,7 @@ def test_empty_file_correction_remains_known_incomplete_after_all_placeholders_r
     assert files.known_incomplete is True
 
 
-@pytest.mark.parametrize("layer", ["tool_call", "collaboration"])
+@pytest.mark.parametrize("layer", ["tool_call", "collaboration", "chapter_replacement_unsaved"])
 def test_terminal_run_iteration_limits_mark_delivery_incomplete(layer):
     files = RoundWrittenFiles()
     files.observe(_frame("iteration_exhausted", {"layer": layer, "limit": "wall_clock"}))

@@ -46,7 +46,7 @@
   "ERR_FILE_TOO_LARGE": "文件太大，请换一个更小的文件再上传",
   "ERR_FILE_CONTENT_TOO_LONG": "文件字数过多，请拆分后再上传",
   "ERR_FILE_ENCODING_UNSUPPORTED": "无法识别文件编码，请另存为 UTF-8 或 GBK 编码后再上传",
-  "ERR_MATERIAL_NO_CHAPTERS": "没有识别到章节标题。请确认正文里有“第一章”“第一回”或“Chapter 1”这样的标题后再上传，本次未扣拆解次数",
+  "ERR_MATERIAL_NO_CHAPTERS": "没有识别到章节标题。请确认正文里有“第一章”“第一回”“第1集”或“Chapter 1”这样的标题后再上传，本次未扣拆解次数",
   "ERR_MATERIAL_TEXT_TOO_SHORT": "除分卷、分集和章节标题外，文件里的正文不足 100 字，没法拆解。请换一份内容更完整的文件再上传，本次未扣拆解次数",
   "ERR_MATERIAL_TOO_MANY_CHAPTERS": "章节数超过单次拆解上限，请拆分后再上传，本次未扣拆解次数",
   "ERR_MATERIAL_FILE_UNREADABLE": "原始文件无法读取，请重新上传",

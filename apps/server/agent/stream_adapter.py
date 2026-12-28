@@ -24,6 +24,7 @@ from .core.author_facing_text import (
     chapter_rewrite_refused_notice,
     rewrite_not_saved_notice,
     self_check_saved_fallback_text,
+    surplus_body_not_saved_notice,
 )
 from .core.chat_storage import slim_query_files_result_for_persistence
 from .core.events import (
@@ -204,6 +205,10 @@ class StreamAdapter:
         self._saw_message_start = False
         self._run_in_self_check = False
         self._emitted_chat_in_current_run = False
+        # 这次 run 最后一次动作（工具、写进文件的正文）之后有没有真的发出过回复文字；run 结束时定下来，
+        # 引擎之后补的固定说明不算。时限暂停卡的 closing_reply 以它为准。
+        self._chat_since_last_action = False
+        self._closing_reply_sent = False
         self._mutated_in_current_run = False
         self._suppressed_prebody_in_run = False
         self._suppressed_prebody_fallback_emitted_in_run = False
@@ -515,6 +520,8 @@ class StreamAdapter:
                 self.config.request_context is not None and getattr(self.config.request_context, "in_self_check", False)
             )
             self._emitted_chat_in_current_run = False
+            self._chat_since_last_action = False
+            self._closing_reply_sent = False
             self._mutated_in_current_run = False
             self._suppressed_prebody_in_run = False
             self._suppressed_prebody_fallback_emitted_in_run = False
@@ -529,6 +536,7 @@ class StreamAdapter:
                 # 新的一条回复开始了：上一条回复里没被认领的正文按原顺序放出
                 for sse_event in self._release_held_reply():
                     yield sse_event
+                self._chat_since_last_action = False
             async for sse_event in self._handle_text_content(data.get("text", "")):
                 yield sse_event
 
@@ -546,6 +554,7 @@ class StreamAdapter:
                 yield thinking_content_event(thinking_text, is_complete=False)
 
         elif event_type == StreamEventType.TOOL_USE:
+            self._chat_since_last_action = False
             if data.get("status") == "complete":
                 tool_id = data.get("id", "")
                 tool_name = data.get("name", "")
@@ -560,6 +569,7 @@ class StreamAdapter:
             # Tool result from workflow nodes
             async for sse_event in self._handle_workflow_tool_result(data):
                 yield sse_event
+            self._chat_since_last_action = False
 
         elif event_type == StreamEventType.MESSAGE_END:
             # Message completed - capture metadata for downstream persistence
@@ -627,6 +637,7 @@ class StreamAdapter:
                     yield sse_event
             for sse_event in self._release_held_reply():
                 yield sse_event
+            self._closing_reply_sent = self._chat_since_last_action
             for sse_event in self._emit_suppressed_prebody_fallback():
                 yield sse_event
                 # NOTE: deliberately keep self._pending_file_write and the
@@ -679,6 +690,7 @@ class StreamAdapter:
                 and not self._run_leak_stripped
             ):
                 self.config.run_meter.record_leaked_tool_call()
+            closing_reply = data.get("closing_reply")
             yield iteration_exhausted_event(
                 layer=data.get("layer", ""),
                 iterations_used=data.get("iterations_used", 0),
@@ -688,6 +700,8 @@ class StreamAdapter:
                 unfinished_files=_card_files(data.get("unfinished_files")),
                 rolled_back_files=_card_files(data.get("rolled_back_files")),
                 saved_files=data.get("saved_files") if isinstance(data.get("saved_files"), bool) else None,
+                unsaved_files=_card_files(data.get("unsaved_files")),
+                closing_reply=closing_reply and self._closing_reply_sent if isinstance(closing_reply, bool) else None,
             )
 
         elif event_type_value == StreamEventType.STEERING_RECEIVED.value:
@@ -1285,16 +1299,16 @@ class StreamAdapter:
             yield sse_event
         pending = self._pending_file_write
         if not self._fatal_stream_error and pending is not None and pending.replace_card:
-            for sse_event in self._rewrite_not_saved_events():
+            for sse_event in self._unsaved_body_events(rewrite_not_saved_notice):
                 yield sse_event
 
-    def _rewrite_not_saved_events(self) -> list[SSEEvent]:
-        """「改写没有保存、原文不变」的固定说明（与引擎作废整章替换时同一份文字）。"""
+    def _unsaved_body_events(self, notice: Callable[[str | None], str]) -> list[SSEEvent]:
+        """一段正文没有写入文件的固定说明：整章改写没保存，或已保存之后多写出的一段没写入。"""
         events: list[SSEEvent] = []
         if not self._content_started:
             events.append(content_start_event())
             self._content_started = True
-        events.append(content_event("\n\n" + rewrite_not_saved_notice(self.config.language)))
+        events.append(content_event("\n\n" + notice(self.config.language)))
         return events
 
     async def _complete_chapter_replace(self, result: StreamResult, pending: PendingFileWrite) -> AsyncIterator[SSEEvent]:
@@ -1792,6 +1806,7 @@ class StreamAdapter:
             if text:
                 if text.strip():
                     self._emitted_chat_in_current_run = True
+                    self._chat_since_last_action = True
                 yield content_event(text)
             return
 
@@ -1831,13 +1846,13 @@ class StreamAdapter:
         if not self._suppressed_prebody_in_run or self._suppressed_prebody_fallback_emitted_in_run:
             return []
         self._suppressed_prebody_fallback_emitted_in_run = True
+        if self._emitted_chat_in_current_run:
+            # 自查只在正文确认保存之后才有：没写入的是自查里多写出的一段，不是这一章。
+            return self._unsaved_body_events(surplus_body_not_saved_notice)
         events: list[SSEEvent] = []
         if not self._content_started:
             events.append(content_start_event())
             self._content_started = True
-        if self._emitted_chat_in_current_run:
-            events.append(content_event("\n\n" + rewrite_not_saved_notice(self.config.language)))
-            return events
         titles: list[str] = []
         req_ctx = self.config.request_context
         if req_ctx is not None:
@@ -1865,6 +1880,7 @@ class StreamAdapter:
             return []
         if text.strip():
             self._emitted_chat_in_current_run = True
+            self._chat_since_last_action = True
         return [content_event(text)]
 
     async def _emit_stream_result(
@@ -1886,6 +1902,8 @@ class StreamAdapter:
 
         # Emit file content chunk
         if result.file_content and result.file_id:
+            if result.file_content.strip():
+                self._chat_since_last_action = False
             if result.file_content.strip() and self.config.run_meter is not None:
                 self.config.run_meter.mark_first_file_prose_chunk(result.file_id)
             yield file_content_event(result.file_id, result.file_content)
@@ -2044,7 +2062,16 @@ class StreamAdapter:
                 # 那时由引擎发「未保存」的说明；这里不先说，重试成功时作者不会看到矛盾的两句话。
                 yield file_content_end_event(result.file_id)
                 return
-            for sse_event in self._rewrite_not_saved_events():
+            request_context = self.config.request_context
+            saved_earlier = bool(
+                result.file_id
+                and request_context is not None
+                and request_context.chapter_body_saved_this_request(result.file_id)
+            )
+            # 这个文件的正文本轮已经保存过：没写入的只是多出来的这一段，不能说成这一章没保存。
+            for sse_event in self._unsaved_body_events(
+                surplus_body_not_saved_notice if saved_earlier else rewrite_not_saved_notice
+            ):
                 yield sse_event
             yield file_content_end_event(result.file_id)
             self._pending_file_write = None

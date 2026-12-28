@@ -102,7 +102,9 @@ def test_load_loop_history_replays_status_only_turn_with_reasoning(
     loaded = load_loop_history(
         db_session, project_id=project.id, user_id=round3_user.id, chat_session_id=chat_session.id
     )
-    assert [m["role"] for m in loaded.items] == ["user", "assistant"]
+    # 状态卡是系统记录，不冒充 assistant 说过的话。
+    assert [m["role"] for m in loaded.items] == ["user", "user"]
+    assert loaded.items[-1]["content"].startswith("[系统提醒]")
     assert "主角视角用第一人称还是第三人称？" in loaded.items[-1]["content"]
     assert "用户没说视角" not in str(loaded.items)
 

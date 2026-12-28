@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from agent.core.message_manager import AGENT_DIRECTIVE_HEADER, AGENT_DIRECTIVE_HEADER_EN
+from agent.core.output_truncation import SYSTEM_NOTE_PREFIX, SYSTEM_NOTE_PREFIX_EN
 from agent.core.usage import agent_usage_attribution, extract_response_usage, merge_usage_dicts
 from config import agent_runtime
 from config.agent_runtime import (
@@ -113,8 +114,8 @@ class CompactionOutcome:
 _SYNTHETIC_USER_PREFIXES: tuple[str, ...] = (
     AGENT_DIRECTIVE_HEADER,
     AGENT_DIRECTIVE_HEADER_EN,
-    "[系统提醒]",
-    "[System note]",
+    SYSTEM_NOTE_PREFIX,
+    SYSTEM_NOTE_PREFIX_EN,
 )
 
 

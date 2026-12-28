@@ -91,6 +91,21 @@ describe('persisted chat display sequence', () => {
     expect(items[0]).toMatchObject({ type: 'iteration_exhausted', layer: 'empty_file_correction', unfinishedFiles: ['第一章'], rolledBackFiles: ['第二章'] });
   });
 
+  it('keeps the chapters whose rewrite was not saved after a reload', () => {
+    const events = [{ type: 'iteration_exhausted', data: { layer: 'chapter_replacement_unsaved', iterations_used: 2, max_iterations: 12,
+      reason: 'internal', unsaved_files: [{ id: 'kept', title: '第三章' }] } }];
+    const items = parseChatDisplayEvents(JSON.stringify({ display_events: events }), [], timestamp, t)!;
+    expect(items[0]).toMatchObject({ type: 'iteration_exhausted', layer: 'chapter_replacement_unsaved', unsavedFiles: ['第三章'] });
+  });
+
+  it.each([[true, { closingReply: true }], [false, { closingReply: false }], [undefined, {}]])(
+    'keeps whether a closing reply was delivered after a reload (%s)', (closing_reply, expected) => {
+      const events = [{ type: 'iteration_exhausted', data: { layer: 'tool_call', limit: 'wall_clock', saved_files: true, closing_reply } }];
+      const [item] = parseChatDisplayEvents(JSON.stringify({ display_events: events }), [], timestamp, t)!;
+      expect('closingReply' in item).toBe('closingReply' in expected);
+      expect(item).toMatchObject({ savedFiles: true, ...expected });
+    });
+
   it('replays the time pause the server appends after the reply (graph wrap-up or hard timeout after writes)', () => {
     const events = [
       { type: 'content', content: '第3章写好了。' },

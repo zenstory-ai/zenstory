@@ -1,8 +1,10 @@
 """素材拆书免费试用：一个账号永久一次、前 3 章且不超过 1.5 万字；提交后不退还。"""
 
+import contextlib
 import io
 import json
 from datetime import datetime, timedelta
+from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
@@ -13,12 +15,17 @@ import api.materials.upload as materials_upload_api
 from api.materials.constants import MAX_TEXT_CHARACTERS
 from config.material_settings import material_settings
 from core.error_codes import ErrorCode
+from flows.pipelines import novel_ingestion_v3_flow as flow_mod
 from models import User
 from models.material_models import Chapter, IngestionJob, Novel
 from models.subscription import SubscriptionPlan, UsageQuota, UserSubscription
 from services.infra.upload_storage import StoredObject
 from services.material.ingestion_jobs_service import IngestionJobsService
-from services.material.novel_text import decode_novel_bytes, split_novel_text
+from services.material.novel_text import (
+    SINGLE_PIECE_MAX_CHARACTERS,
+    decode_novel_bytes,
+    split_novel_text,
+)
 from tests._factories import make_user
 
 
@@ -332,6 +339,81 @@ async def test_trial_front_matter_does_not_use_up_one_of_the_chapters(
     db_session.commit()
     card = (await client.get("/api/v1/materials/list", headers=headers)).json()[0]
     assert (card["chapters_count"], card["trial_chapter_limit"], card["source_chapter_count"]) == (3, 3, 10)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("pro", [False, True], ids=["trial", "paid"])
+async def test_a_long_screenplay_with_only_episode_headings_is_accepted(
+    client: AsyncClient, db_session, monkeypatch, capturing_storage, pro
+):
+    """全文只有「第N集」标题的剧本：每集算一章，试拆存前 3 集，付费存整本。"""
+    monkeypatch.setattr(material_settings, "TRIAL_ENABLED", True)
+    user, headers = await _free_author(client, db_session)
+    if pro:
+        _grant_pro(db_session, user)
+    script = _long_novel(20, 2_000).replace("章 雾港", "集 雾港")
+    assert len(script) > SINGLE_PIECE_MAX_CHARACTERS
+
+    response = await _upload_text(client, headers, script)
+
+    assert response.status_code == 200, response.text
+    stored_text, _encoding = decode_novel_bytes(capturing_storage.stored[0])
+    expected = 20 if pro else 3
+    assert split_novel_text(stored_text) == split_novel_text(script)[:expected]
+    meta = json.loads(db_session.get(Novel, response.json()["novel_id"]).source_meta)
+    assert meta["chapter_count"] == expected
+    assert meta.get("source_chapter_count") == (None if pro else 20)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("recorded", "expected"),
+    [
+        ("kept", ["第1集", "第2集", "第3集"]),
+        # Books uploaded before the lines were recorded are still split from their own text.
+        ("missing", ["第1节", "第2节", "第3节"]),
+        ("malformed", ["第1节", "第2节", "第3节"]),
+    ],
+)
+async def test_the_worker_splits_a_cut_script_like_the_whole_one(
+    client: AsyncClient, db_session, monkeypatch, capturing_storage, tmp_path, recorded, expected
+):
+    """场次编号每集重新开始：整本按集分章，worker 也按集拆前 3 集，而不是第 1 集的 3 场。"""
+    monkeypatch.setattr(material_settings, "TRIAL_ENABLED", True)
+    user, headers = await _free_author(client, db_session)
+    scene = "雾港的灯一盏盏亮起来，他把旧信折好放回怀里。" * 8
+    script = "\n".join(
+        f"第{episode}集\n" + "\n".join(f"{number}\n{scene}" for number in range(1, scenes + 1))
+        for episode, scenes in enumerate((3, 1, 1, 1, 1), start=1)
+    )
+    response = await _upload_text(client, headers, script)
+    assert response.status_code == 200, response.text
+    novel_id, job_id = response.json()["novel_id"], response.json()["job_id"]
+    novel = db_session.get(Novel, novel_id)
+    meta = json.loads(novel.source_meta)
+    assert (meta["chapter_count"], meta["source_chapter_count"]) == (3, 5)
+    if recorded != "kept":
+        meta.pop("heading_lines", None)
+        if recorded == "malformed":
+            meta["heading_lines"] = {"0": "第1集"}
+        novel.source_meta = json.dumps(meta)
+        db_session.add(novel)
+        db_session.commit()
+
+    stored = tmp_path / "stored.txt"
+    stored.write_bytes(capturing_storage.stored[0])
+    monkeypatch.setattr(flow_mod, "get_prefect_db_session", lambda: contextlib.nullcontext(db_session))
+    monkeypatch.setattr(flow_mod, "get_run_logger", MagicMock())
+    monkeypatch.setattr(flow_mod, "ProgressPublisher", MagicMock())
+    monkeypatch.setattr(flow_mod, "_ensure_file_local", lambda *_args: str(stored))
+    monkeypatch.setattr(flow_mod, "create_checkpoint_manager", MagicMock())
+    monkeypatch.setattr(flow_mod, "StageExecutor", MagicMock())
+    flow_mod.novel_ingestion_v3.fn(
+        file_path=str(stored), user_id=str(user.id), novel_id=novel_id, job_id=job_id
+    )
+
+    rows = db_session.exec(select(Chapter).where(Chapter.novel_id == novel_id).order_by(Chapter.id)).all()
+    assert [row.title for row in rows] == expected
 
 
 @pytest.mark.integration

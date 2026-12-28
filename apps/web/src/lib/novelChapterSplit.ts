@@ -80,6 +80,19 @@ const VOLUME_ONLY_RE = new RegExp(
   `^${VOLUME_PREFIX}(?:${WS}*[:：·\\-—]?${WS}*[^第。，,]{0,30})?$`,
   "u",
 );
+// Episode lines of a screenplay: volumes, unless the text has no other heading.
+// A title with a comma or full stop needs proof, see provenEpisodes.
+const PART_PREFIX = `(?:第${NUM}[卷部篇]|卷${NUM})`;
+const PART_ONLY_RE = new RegExp(
+  `^${PART_PREFIX}(?:${WS}*[:：·\\-—]?${WS}*[^第。，,]{0,30})?$`,
+  "u",
+);
+const EPISODE_RE = new RegExp(
+  `^(?:${PART_PREFIX}[^第]{0,20}?${WS}*)?第${WS}*(${NUM})${WS}*集` +
+    `(?=$|[${PY_WS_CHARS}:：、.．·\\-—（(【《「『\\[])(?!${ANY}*第${WS}*${NUM}${WS}*[集场場])` +
+    `[${PY_WS_CHARS}:：、.．·\\-—]*(${ANY}{0,30})$`,
+  "u",
+);
 const ENGLISH_NUMBER_WORDS = [
   "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
   "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen",
@@ -259,7 +272,7 @@ function finalizeStartLines(rawChapters: RawChapter[], preamble: string[]): Chap
 }
 
 function bareNumericStartLines(lines: string[]): ChapterStarts | null {
-  const candidates: Array<{ index: number; num: number; rawTitle: string }> = [];
+  const candidates: Array<{ index: number; num: number }> = [];
   lines.forEach((rawLine, index) => {
     const line = pyStrip(rawLine);
     if (!line) return;
@@ -267,12 +280,206 @@ function bareNumericStartLines(lines: string[]): ChapterStarts | null {
     if (candidate === null) return;
     const match = BARE_NUMERIC_RE.exec(candidate);
     if (match) {
-      candidates.push({ index, num: Number(match[1]), rawTitle: line });
+      candidates.push({ index, num: Number(match[1]) });
     }
   });
   if (!isSequentialNumeric(candidates.map((c) => c.num))) return null;
 
-  const headingByLine = new Map(candidates.map((c) => [c.index, c.rawTitle]));
+  return startLinesAtHeadings(lines, new Set(candidates.map((c) => c.index)));
+}
+
+const CN_DIGITS = "零一二三四五六七八九";
+const CN_UNITS: Record<string, number> = { 十: 10, 百: 100, 千: 1000, 万: 10000 };
+const CN_INTEGER_RE = (() => {
+  const digit = "[一二三四五六七八九]";
+  const tens = `${digit}十${digit}?`;
+  const to99 = `(?:${digit}?十${digit}?|${digit})`;
+  const hundreds = `${digit}百(?:零${digit}|${tens})?`;
+  const to999 = `(?:${hundreds}|${to99})`;
+  const thousands = `${digit}千(?:零${to99}|${hundreds})?`;
+  const to9999 = `(?:${thousands}|${to999})`;
+  return new RegExp(`^(?:零|${to9999}万(?:零${to999}|${thousands})?|${to9999})$`, "u");
+})();
+// "一百二" is 120: the last digit counts in the unit below the one before it.
+const CN_SPOKEN_RE = /^(?:[零一二三四五六七八九]{0,2}[十百千万])+[零一二三四五六七八九]$/u;
+
+/**
+ * Mirrors the server's chinese_num_to_int (cn2an). Only malformed mixtures of
+ * several Arabic digits with Chinese units ("10万12") may come out differently.
+ */
+export function chineseNumber(token: string): number | null {
+  const text = token
+    .replace(/[０-９]/g, (digit) => String(digit.charCodeAt(0) - 0xff10))
+    .replace(/[两兩]/g, "二")
+    .replace(/〇/g, "零")
+    .replace(/萬/g, "万");
+  const arabic = /^(\d+)([十百千万]?)$/u.exec(text);
+  if (arabic) return Number(arabic[1]) * (CN_UNITS[arabic[2]] ?? 1);
+
+  let chinese = text
+    .replace(/零(?=[十百])/g, "零一")
+    .replace(/\d+/g, arabicToChinese)
+    .replace(/万零(?=[零一二三四五六七八九]千)/g, "万")
+    .replace(/万(?=[零一二三四五六七八九][十百])/g, "万零")
+    .replace(/千(?=[零一二三四五六七八九]?十)/g, "千零")
+    .replace(/百十/g, "百一十")
+    .replace(/零十/g, "零一十");
+  if (!CN_INTEGER_RE.test(chinese)) {
+    if (/^[零一二三四五六七八九]+$/u.test(chinese)) {
+      return Number([...chinese].map((char) => CN_DIGITS.indexOf(char)).join(""));
+    }
+    if (chinese.length < 3 || !CN_SPOKEN_RE.test(chinese)) return null;
+    const unitBelow = { 百: "十", 千: "百", 万: "千" }[chinese[chinese.length - 2]];
+    if (!unitBelow) return null;
+    chinese += unitBelow;
+  }
+
+  let total = 0;
+  let unit = 1;
+  let myriad = 1;
+  [...chinese].reverse().forEach((char, index) => {
+    const digit = CN_DIGITS.indexOf(char);
+    if (digit >= 0) {
+      total += digit * unit;
+      return;
+    }
+    unit = CN_UNITS[char];
+    if (unit === 10000) {
+      myriad *= unit;
+      unit = myriad;
+    }
+    if (unit < myriad) unit *= myriad;
+    if (index === chinese.length - 1) total += unit;
+  });
+  return total;
+}
+
+function arabicToChinese(digits: string): string {
+  const chars = [...digits].map((digit) => CN_DIGITS[Number(digit)]);
+  if (chars.length === 1 || chars[0] === "零") return chars.join("");
+  if (chars.length > 4) return digits; // no numeral mixes five Arabic digits with Chinese ones
+  return chars
+    .map((char, index) => (char === "零" ? char : char + ["", "十", "百", "千"][chars.length - 1 - index]))
+    .join("")
+    .replace(/零+/g, "零")
+    .replace(/零$/, "");
+}
+
+/** A "第N集" line; `proven` ones are episode lines, the others may be sentences. */
+interface EpisodeLine {
+  index: number;
+  number: number | null;
+  /** The episode named, however its number is written (1 / 01 / １ / 一). */
+  key: number | string;
+  title: string;
+  proven: boolean;
+  hasText: boolean;
+}
+
+function episodeLine(index: number, line: string): EpisodeLine | null {
+  if (!line.includes("集") || countCharacters(line) > MAX_RAW_HEADING_LENGTH) return null;
+  const normalized = normalizeHeadingLine(line);
+  const match = countCharacters(normalized) <= MAX_HEADING_LENGTH ? EPISODE_RE.exec(normalized) : null;
+  if (!match) return null;
+  const number = chineseNumber(match[1]);
+  const title = pyStrip(match[2]);
+  const proven = headingCandidate(line) !== null && !/[。，,]/.test(title);
+  return { index, number, key: number ?? match[1], title, proven, hasText: false };
+}
+
+function countsUp(lines: EpisodeLine[], first: number): boolean {
+  return lines.every((line, offset) => line.number === first + offset);
+}
+
+/**
+ * Mirrors the server's _proven_episodes: drops the lines with a comma or full
+ * stop that may just as well be sentences. They are episodes when they supply
+ * exactly the numbers missing between two episodes or before the first one;
+ * after the last one only with another such title, or the same one earlier.
+ */
+function provenEpisodes(episodes: EpisodeLine[]): EpisodeLine[] {
+  if (!episodes.some((episode) => episode.proven)) return [];
+  let previous: number | null = 0;
+  let inList = false; // The previous proven line has no text of its own.
+  let unproven: EpisodeLine[] = [];
+  let filled = false;
+  for (const episode of episodes) {
+    if (!episode.proven) {
+      unproven.push(episode);
+      continue;
+    }
+    const { number } = episode;
+    if (number !== null && previous !== null && (number !== previous || inList)) {
+      const first: number = number > previous ? previous + 1 : 1;
+      // "第2集 完" with no text of its own may close the episode it names.
+      for (const last of episode.hasText ? [number - 1] : [number, number - 1]) {
+        const gap = unproven.filter((line) => line.number !== null && line.number >= first && line.number <= last);
+        if (gap.length > 0 && gap.length === last - first + 1 && countsUp(gap, first)) {
+          gap.forEach((line) => { line.proven = true; });
+          filled = true;
+          break;
+        }
+      }
+    }
+    previous = number;
+    inList = !episode.hasText;
+    unproven = [];
+  }
+
+  if (unproven.length > 0 && previous !== null && countsUp(unproven, previous + 1)) {
+    const earlier = episodes.slice(0, -unproven.length);
+    const named = unproven.some((line) => earlier.some((other) => other.key === line.key && other.title === line.title));
+    if (filled || named) unproven.forEach((line) => { line.proven = true; });
+  }
+
+  const kept: EpisodeLine[] = [];
+  for (const episode of episodes) {
+    if (episode.proven) kept.push(episode);
+    else if (kept.length > 0) kept[kept.length - 1].hasText = true;
+  }
+  return kept;
+}
+
+/** Mirrors the server's _episode_headings: screenplays whose only headings are episode lines. */
+function episodeStartLines(lines: string[]): ChapterStarts | null {
+  const candidates: EpisodeLine[] = [];
+  const partLines = new Set<number>();
+  lines.forEach((rawLine, index) => {
+    const line = pyStrip(rawLine);
+    if (!line) return;
+    const episode = episodeLine(index, line);
+    if (episode) {
+      candidates.push(episode);
+    } else if (PART_ONLY_RE.test(headingCandidate(line) ?? "")) {
+      partLines.add(index);
+    } else if (candidates.length > 0) {
+      candidates[candidates.length - 1].hasText = true;
+    }
+  });
+  const episodes = provenEpisodes(candidates);
+
+  const headings = new Set<number>();
+  let listed: Array<number | string> = [];
+  episodes.forEach((episode, position) => {
+    if (!episode.hasText) {
+      listed.push(episode.key);
+      return;
+    }
+    const following = episodes[position + 1]?.key;
+    if (listed.includes(episode.key) || following === undefined || !listed.includes(following)) {
+      headings.add(episode.index);
+    }
+    listed = [];
+  });
+
+  return headings.size > 0 ? startLinesAtHeadings(lines, headings, partLines) : null;
+}
+
+function startLinesAtHeadings(
+  lines: string[],
+  headings: ReadonlySet<number>,
+  separators: ReadonlySet<number> = new Set(),
+): ChapterStarts {
   const preamble: string[] = [];
   const rawChapters: RawChapter[] = [];
   let current: RawChapter | null = null;
@@ -284,9 +491,9 @@ function bareNumericStartLines(lines: string[]): ChapterStarts | null {
       if (target.length > 0) target.push("");
       return;
     }
-    const rawTitle = headingByLine.get(index);
-    if (rawTitle !== undefined) {
-      current = { titleLine: rawTitle, lines: [], startLine: index };
+    if (separators.has(index)) return;
+    if (headings.has(index)) {
+      current = { titleLine: line, lines: [], startLine: index };
       rawChapters.push(current);
       return;
     }
@@ -340,6 +547,8 @@ function chapterStartLines(lines: string[]): ChapterStarts {
   if (rawChapters.length === 0) {
     const bareStarts = bareNumericStartLines(lines);
     if (bareStarts && bareStarts.starts.length > 0) return bareStarts;
+    const episodeStarts = episodeStartLines(lines);
+    if (episodeStarts && episodeStarts.starts.length > 0) return episodeStarts;
     const wholeText = pyStrip(preamble.join("\n"));
     const wholeLen = countCharacters(wholeText);
     if (wholeLen >= MIN_CHAPTER_LENGTH && wholeLen <= SINGLE_PIECE_MAX_CHARACTERS) {
@@ -364,8 +573,9 @@ export interface NovelTruncation {
 
 /**
  * Keep only the first `maxChapters` chapters, cut on the line where the next
- * chapter begins (same rule as the server, so the server splits the kept
- * text into exactly these chapters). Untitled front matter stays in the text
+ * chapter begins (same rule as the server, which also hands the headings it
+ * chose here to the worker, so the kept text splits into exactly these
+ * chapters). Untitled front matter stays in the text
  * and is left out of both counts.
  */
 export function truncateNovelText(text: string, maxChapters: number): NovelTruncation {

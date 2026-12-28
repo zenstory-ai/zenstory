@@ -28,6 +28,7 @@ from agent.stream_adapter import (
     StreamAdapterConfig,
     create_stream_adapter,
 )
+from agent.tools.tool_context import AgentRequestContext
 
 
 @pytest.mark.asyncio
@@ -617,6 +618,40 @@ class TestProcessEventIterationExhausted:
         assert events[0].data["layer"] == "tool_call"
         assert events[0].data["iterations_used"] == 10
         assert "last_agent" not in events[0].data
+
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("texts", "claimed", "expected"),
+        [
+            (["改好了。"], True, True),
+            (["改好了。"], False, False),
+            # 旧形状的卡没有这个字段，不补。
+            (["改好了。"], None, None),
+            # 自查里没认领的正文和它后面的话都被抑制，只剩程序补的固定说明。
+            (["<file>\n改写稿\n</file>\n已修订完毕。"], True, False),
+        ],
+    )
+    async def test_closing_reply_counts_only_reply_text_that_was_sent(self, texts, claimed, expected):
+        req_ctx = AgentRequestContext(project_id="p", user_id="u", session_id="s")
+        req_ctx.in_self_check = True
+        adapter = StreamAdapter(StreamAdapterConfig(project_id="p", user_id="u", request_context=req_ctx))
+
+        async def workflow():
+            yield WorkflowStreamEvent(type=StreamEventType.MESSAGE_START)
+            for text in texts:
+                yield WorkflowStreamEvent(type=StreamEventType.TEXT, data={"text": text})
+            yield WorkflowStreamEvent(type=StreamEventType.MESSAGE_END, data={"stop_reason": "end_turn"})
+            # 引擎在卡之前补的固定说明不是模型的回复。
+            yield WorkflowStreamEvent(type=StreamEventType.TEXT, data={"text": "先停在这里。"})
+            yield WorkflowStreamEvent(type=StreamEventType.ITERATION_EXHAUSTED, data={
+                "layer": "tool_call", "limit": "wall_clock",
+                **({} if claimed is None else {"closing_reply": claimed}),
+            })
+
+        events = [event async for event in adapter.process_workflow_events(workflow())]
+        [card] = [event.data for event in events if event.type == EventType.ITERATION_EXHAUSTED]
+        assert card.get("closing_reply") is expected
 
 
 class TestProcessEventPassthrough:
