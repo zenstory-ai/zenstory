@@ -266,7 +266,7 @@ for (const strict of [false, true]) {
         fireEvent.click(screen.getByRole('button', { name: 'editor:applyChanges' })); await settle();
         if (result === 'success') pending.resolve({ ...fileA, content: 'Reviewed A', updated_at: token2 });
         else pending.reject(new ApiError(409, 'ERR_CONFLICT', { reason: 'stale_write', current_content: 'Server A conflict', current_updated_at: token2 }));
-        await settle(); view.redraw(); await settle();
+        await settle(); await act(async () => { await vi.dynamicImportSettled(); }); await settle(); view.redraw(); await settle();
         if (result === 'success') {
           expect(mocks.exit).toHaveBeenCalledTimes(1); expect(textarea()).toHaveValue('Reviewed A');
           expect(mocks.refresh).toHaveBeenCalledTimes(1);

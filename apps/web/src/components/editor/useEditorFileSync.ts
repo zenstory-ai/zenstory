@@ -978,7 +978,7 @@ export function useEditorFileSync({
         reason: "stale_write",
       });
     };
-    // Adopting, reloading or comparing another copy moves the token, which retires older records.
+    // Adopting or reloading another copy, or finishing a comparison, moves the token and retires older records.
     const currentUnansweredSaves = () => {
       const saves = unansweredSavesRef.current;
       return saves?.fileId === targetFileId &&
