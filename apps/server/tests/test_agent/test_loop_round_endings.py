@@ -841,8 +841,8 @@ async def test_chapter_write_run_soft_landing_keeps_pause_card_when_not_clean_co
 
     [card] = [e.data for e in events if e.type == StreamEventType.ITERATION_EXHAUSTED]
     assert card["limit"] == "wall_clock"
-    # 停在 </file> 上、被截停、作者又插了话：都不算给作者写完了收尾回复。
-    assert card["closing_reply"] is (case == "summary_after_file")
+    # 停在 </file> 上、被截停：不算给作者写完了收尾回复；作者插话不改变回复已经写完的事实。
+    assert card["closing_reply"] is (case in {"summary_after_file", "steering_present"})
     if case == "outline_only":
         texts = "".join(str(e.data.get("text") or "") for e in events if e.type == StreamEventType.TEXT)
         assert run_support.WRAP_UP_TEXT in texts
@@ -900,9 +900,15 @@ _LANDED_REPLY = "第一章改好了，第二章还没写。"
         ("prose_before_blocked_tools", False),
         ("reasoning_cut", False),
         ("output_capped", False),
+        # 有文字、没撞输出上限，但供应商中途断开：停在半句上，不算写完。
+        ("content_filter", False),
+        ("incomplete_eof", False),
         ("prose_then_unexecuted_call", False),
         # 工具之后只有泄漏的协议残片：StreamAdapter 全部剥掉，作者什么也没看到。
         ("stripped_protocol", False),
+        # 插话在最后一次工具之后、或回复写完之后才到：回复照样完整送达，插话另记为没看到。
+        ("steering_before_reply", True),
+        ("steering_after_reply", True),
     ],
 )
 async def test_time_limit_card_says_whether_a_closing_reply_reached_the_author(case: str, expected: bool):
@@ -930,10 +936,22 @@ async def test_time_limit_card_says_whether_a_closing_reply_reached_the_author(c
         "prose_before_blocked_tools": [tool(f"b{i}", "我再看一眼。") for i in range(3)],
         "reasoning_cut": [[ReasoningDelta("还在想。"), *message("来不及了")]],
         "output_capped": [message(_LANDED_REPLY, output_capped=True, stop_basis="max_output_tokens")],
+        "content_filter": [message("第一章改好了，第二", stop_basis="content_filter")],
+        "incomplete_eof": [message("第一章改好了，第二", stop_basis="incomplete_eof")],
+        "steering_before_reply": [message(_LANDED_REPLY)],
+        "steering_after_reply": [message(_LANDED_REPLY)],
         "prose_then_unexecuted_call": [message("接着建第七章。\n" + _TEXTUAL_CALL)],
         "stripped_protocol": [message("</invoke></tool_call>")],
     }[case]
     turns = iter([tool("c1"), *replies])
+    # 取插话的边界依次是：run 开头、工具之后、run 结束后。
+    arrives_at = {"steering_before_reply": 2, "steering_after_reply": 3}.get(case)
+    polls = 0
+
+    async def get_steering():
+        nonlocal polls
+        polls += 1
+        return [{"id": "st-1", "content": "结局改成喜剧"}] if polls == arrives_at else []
 
     class _Client:
         served_model = "mock-model"
@@ -956,7 +974,12 @@ async def test_time_limit_card_says_whether_a_closing_reply_reached_the_author(c
         patch("agent.runtime.usage_metering.schedule_llm_usage_record"),
         patch.dict("agent.runtime.tool_executor.TOOL_FUNCTIONS", {"search_files": fake_search}),
     ):
-        sent = [sse async for sse in adapter.process_workflow_events(run_loop_agent_streaming(state))]
+        sent = [
+            sse
+            async for sse in adapter.process_workflow_events(
+                run_loop_agent_streaming(state, get_steering_messages=get_steering)
+            )
+        ]
 
     kinds = [sse.type.value for sse in sent]
     card = next(sse.data for sse in sent if sse.type.value == "iteration_exhausted" and sse.data.get("limit"))
@@ -968,19 +991,24 @@ async def test_time_limit_card_says_whether_a_closing_reply_reached_the_author(c
     after = "".join(sse.data["text"] for sse in sent[last_tool:] if sse.type.value == "content")
     if expected:
         assert after == _LANDED_REPLY
-    elif case not in {"output_capped", "prose_then_unexecuted_call"}:
+    elif case not in {"output_capped", "content_filter", "incomplete_eof", "prose_then_unexecuted_call"}:
         assert after.strip() == ""
+    # 上方回复没有回应的插话仍按「没交给模型」记账，由「AI 没有看到」的提示说明，卡片不替它作答。
+    assert state.get("pending_steering") == (["结局改成喜剧"] if arrives_at else None)
+    assert not state.get("steering_delivered")
 
 
-async def test_loop_top_time_limit_card_keeps_a_reply_already_delivered():
-    """回复写完之后才因为要续跑而撞上收尾时间：上一次 run 的回复作者已经看到，不能说没来得及写。"""
+@pytest.mark.parametrize("steered", [False, True])
+async def test_loop_top_time_limit_card_keeps_a_reply_already_delivered(steered: bool):
+    """回复写完之后才因为要续跑（核对正文，或作者刚插了话）而撞上收尾时间：回复作者已经看到，不能说没来得及写。"""
     from agent.loop.engine import run_loop_agent_streaming
     from agent.stream_adapter import StreamAdapter, StreamAdapterConfig
 
     async def runner(*, state, agent_type, system_prompt, get_steering_messages=None, run_policy=None, **_kwargs):
-        # 本次 run 里有一段按截断补全保存的正文：需要续跑核对，不能按正常完成收尾。
         state["request_context"].mark_chapter_body_saved("ch1", "第1章", "draft")
-        state["request_context"].mark_cut_body_saved("ch1", "第1章")
+        if not steered:
+            # 本次 run 里有一段按截断补全保存的正文：需要续跑核对，不能按正常完成收尾。
+            state["request_context"].mark_cut_body_saved("ch1", "第1章")
         yield StreamEvent(type=StreamEventType.MESSAGE_START, data={"agent_type": agent_type})
         for event in _create_events():
             yield event
@@ -989,13 +1017,21 @@ async def test_loop_top_time_limit_card_keeps_a_reply_already_delivered():
         state["run_items"] = [{"role": "user", "content": "x"}]
         yield StreamEvent(type=StreamEventType.MESSAGE_END, data={"stop_reason": "end_turn"})
 
+    async def get_steering():
+        return [{"id": "st-1", "content": "结局改成喜剧"}] if steered else []
+
     state = _state(user_message="写第1章", run_meter=AgentRunMeter(wrap_up_after_s=0))
     adapter = StreamAdapter(StreamAdapterConfig(request_context=state["request_context"]))
     with (
         patch("agent.loop.engine.run_native_streaming_agent", runner),
         patch("agent.loop.run_support._ai_messages_left_today", return_value=True),
     ):
-        sent = [sse async for sse in adapter.process_workflow_events(run_loop_agent_streaming(state))]
+        sent = [
+            sse
+            async for sse in adapter.process_workflow_events(
+                run_loop_agent_streaming(state, get_steering_messages=get_steering)
+            )
+        ]
 
     [card] = [sse.data for sse in sent if sse.type.value == "iteration_exhausted"]
     assert (card["layer"], card["limit"], card["closing_reply"]) == ("collaboration", "wall_clock", True)

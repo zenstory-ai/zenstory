@@ -437,7 +437,8 @@ def iteration_exhausted_event(
         data["unsaved_files"] = _exhausted_file_items(unsaved_files)
     if isinstance(saved_files, bool):
         data["saved_files"] = saved_files
-    # 时限暂停卡：最后一次动作（工具、写文件、插话）之后，作者有没有收到一段写完的回复。只说送达，不说做完。
+    # 时限暂停卡：最后一次动作（工具、写文件）之后，作者有没有收到一段写完的回复。只说送达，不说做完，
+    # 也不说回应了插话（没交给模型的插话见 unconsumed_steering）。
     if isinstance(closing_reply, bool):
         data["closing_reply"] = closing_reply
     return StreamEvent(type=EventType.ITERATION_EXHAUSTED, data=data)

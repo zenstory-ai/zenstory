@@ -1504,8 +1504,10 @@ async def run_native_streaming_agent(
         defer_wall_clock = (
             time_landed and run_policy is not None and run_policy.defer_wall_clock_soft_landing
         )
+        # A reply the provider cut off (content_filter, incomplete_eof) has text but is not finished.
+        reply_finished = natural_no_tool_exit and not output_at_cap and stop_basis == "completed"
         if run_policy is not None:
-            run_policy.last_reply_finished = natural_no_tool_exit
+            run_policy.last_reply_finished = reply_finished
         if turns_exhausted:
             has_saved_files = _has_saved_project_files(read_guard, req_ctx)
             exhausted_log, limit_fields, exhausted_data = _build_exhausted_payload(
@@ -1547,12 +1549,7 @@ async def run_native_streaming_agent(
             "end_turn" if (not turns_exhausted or defer_wall_clock) else exhausted_stop_reason
         )
         message_end: dict[str, Any] = {"stop_reason": run_stop_reason, "usage": usage}
-        if (
-            natural_no_tool_exit
-            and not turns_exhausted
-            and not output_at_cap
-            and stop_basis == "completed"
-        ):
+        if reply_finished and not turns_exhausted:
             message_end[NATURAL_TEXT_EOF_KEY] = True
         if (not turns_exhausted or time_landed) and output_at_cap:
             message_end[OUTPUT_CAPPED_KEY] = True

@@ -45,7 +45,8 @@ class RunExecutionPolicy:
     由外层循环核验结构化完成事实后决定正常收尾（含补发确定性已保存说明）或补发暂停卡。
     ``wall_clock_interrupted`` 标记本次墙钟软着陆是否由思考截停（``reasoning_deadline_cut``）
     或收尾拦截耗尽（``wall_clock_landing_exhausted``）强制中断，而非模型自然收束。
-    ``last_reply_finished`` 标记最后一次模型回复收完了、且没有调用工具（中途截停的不算）。
+    ``last_reply_finished`` 标记最后一次模型回复正常收完、且没有调用工具（思考截停、撞输出上限、
+    被供应商中途断开的不算）。
     """
 
     defer_wall_clock_soft_landing: bool = False

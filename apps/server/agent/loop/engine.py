@@ -617,18 +617,15 @@ def _has_author_prose_outside_files(text: str) -> bool:
     return bool(_FILE_BLOCK_STRIP_RE.sub("", text).strip())
 
 
-def _closing_reply_delivered(
-    run_policy: RunExecutionPolicy, *, tail_text: str, output_capped: bool, has_steering: bool
-) -> bool:
+def _closing_reply_delivered(run_policy: RunExecutionPolicy, *, tail_text: str) -> bool:
     """这次 run 最后一次动作之后，模型有没有给作者写完一段回复（只看有没有，不看内容，也不代表任务做完）。
 
-    ``tail_text`` 在每个工具事件处清零。停在 ``<file>`` 正文上、被截停或撞输出上限、后面跟着写成文字没执行的
-    工具调用、之后作者又插了话的都不算。文字有没有真的发出去由 StreamAdapter 再核对一次。
+    ``tail_text`` 在每个工具事件处清零。没有正常收完、停在 ``<file>`` 正文上、后面跟着写成文字没执行的工具调用
+    的都不算。作者插话不影响：回复确实送到了，没交给模型的插话由 ``unconsumed_steering`` 另行说明。
+    文字有没有真的发出去由 StreamAdapter 再核对一次。
     """
     return (
         run_policy.last_reply_finished
-        and not output_capped
-        and not has_steering
         and not ends_on_file_block(tail_text)
         and not ends_on_unclosed_file_block(tail_text)
         and _has_author_prose_outside_files(tail_text)
@@ -994,12 +991,7 @@ async def run_loop_agent_streaming(
                     type=StreamEventType.ITERATION_EXHAUSTED,
                     data={
                         **run_policy.deferred_wall_clock_exhausted,
-                        "closing_reply": _closing_reply_delivered(
-                            run_policy,
-                            tail_text=tail_text,
-                            output_capped=output_capped,
-                            has_steering=has_steering_after_landing,
-                        ),
+                        "closing_reply": _closing_reply_delivered(run_policy, tail_text=tail_text),
                     },
                 )
 
@@ -1216,12 +1208,7 @@ async def run_loop_agent_streaming(
                     yield unsaved_card
                 terminated = True
                 break
-            closing_reply = _closing_reply_delivered(
-                run_policy,
-                tail_text=tail_text,
-                output_capped=output_capped,
-                has_steering=bool(mid_run_steering or boundary_steering),
-            )
+            closing_reply = _closing_reply_delivered(run_policy, tail_text=tail_text)
             log_with_context(
                 logger,
                 20,  # INFO
