@@ -57,6 +57,8 @@
     "uploading": "Subiendo…",
     "uploadSuccess": "Se subió \"{{name}}\". Haz clic en \"Agregar al chat\" para que la IA lo use",
     "uploadFailed": "Error al subir. Inténtalo de nuevo.",
+    "uploadTooLong": "Este archivo tiene {{chars}} caracteres y supera el límite de {{limit}} para textos de referencia. Divídelo y súbelo de nuevo.",
+    "uploadTooLongUseImport": "Este archivo tiene {{chars}} caracteres y supera el límite de {{limit}} para textos de referencia. Divídelo y súbelo de nuevo. Si es tu propio manuscrito, usa el botón de importar junto a la carpeta \"{{folder}}\", que lo divide en capítulos automáticamente.",
     "errorFileTooLarge": "El archivo es demasiado grande",
     "errorFileTypeInvalid": "Solo se admiten archivos .txt y .md",
     "errorFileContentTooLong": "El archivo supera el límite de longitud",

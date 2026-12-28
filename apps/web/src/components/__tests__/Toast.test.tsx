@@ -51,6 +51,21 @@ describe('ToastContainer', () => {
     expect(screen.queryByText('Saved successfully')).not.toBeInTheDocument()
   })
 
+  it('keeps a long toast on screen after ordinary ones are gone', async () => {
+    render(<ToastContainer />)
+    act(() => {
+      toast.success('Saved')
+      toast.info('Open the site in another browser', { long: true })
+    })
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(9000) })
+    expect(screen.queryByText('Saved')).not.toBeInTheDocument()
+    expect(screen.getByText('Open the site in another browser')).toHaveAttribute('data-state', 'open')
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+    expect(screen.queryByText('Open the site in another browser')).not.toBeInTheDocument()
+  })
+
   it('deduplicates identical toasts and keeps only the latest three', () => {
     render(<ToastContainer />)
 

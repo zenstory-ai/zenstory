@@ -8,7 +8,7 @@
  * Features:
  * - Event-based toast display via module-scoped pub/sub channel
  * - Three toast types: error (red), success (green), info (blue)
- * - Auto-dismiss after 3 seconds (TOAST_DURATION)
+ * - Auto-dismiss after 3 seconds (TOAST_DURATION), or 10 for `long` toasts
  * - Stacked display with multiple simultaneous toasts
  * - Fixed positioning at bottom center of viewport
  * - Slide-in animation for new toasts
@@ -24,6 +24,8 @@ import { subscribeToast, type ToastEvent } from '../lib/toast';
  * @constant {number}
  */
 const TOAST_DURATION = 3000;
+/** For messages the reader has to act on (toast option `long`). */
+const LONG_TOAST_DURATION = 10_000;
 const TOAST_EXIT_DURATION = 160;
 const MAX_VISIBLE_TOASTS = 3;
 
@@ -102,11 +104,12 @@ export function ToastContainer() {
         if (deduped) return prev;
         return [...prev.slice(-(MAX_VISIBLE_TOASTS - 1)), toast];
       });
+      const duration = toast.long ? LONG_TOAST_DURATION : TOAST_DURATION;
       const exitTimeoutId = setTimeout(
         () => markExiting(toast.id),
-        Math.max(0, TOAST_DURATION - TOAST_EXIT_DURATION),
+        Math.max(0, duration - TOAST_EXIT_DURATION),
       );
-      const removeTimeoutId = setTimeout(() => remove(toast.id), TOAST_DURATION);
+      const removeTimeoutId = setTimeout(() => remove(toast.id), duration);
       timeoutIds.push(exitTimeoutId, removeTimeoutId);
     });
 

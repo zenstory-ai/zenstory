@@ -34,6 +34,7 @@
   "confirmDelete": "¿Seguro que deseas eliminar esto?",
   "operationFailed": "Error en la operación",
   "copyFailed": "No se pudo copiar. Cópialo manualmente.",
+  "exportInAppBrowserHint": "Se inició la exportación. Si no encuentras el archivo o se abre en blanco, abre este sitio en el navegador de tu dispositivo y exporta de nuevo.",
   "errors": {
     "network": "Error de red. Inténtalo de nuevo."
   },
