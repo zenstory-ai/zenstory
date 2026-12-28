@@ -43,8 +43,9 @@ export function useChatUndoAndRestore({
 
   const [pendingUndoTarget, setPendingUndoTarget] = useState<FileEditUndoTarget | null>(null);
   const [undoneEdits, setUndoneEdits] = useState<ReadonlySet<string>>(() => new Set());
-  // Cards whose undo the server refused as stale in this session (the file no longer holds that
-  // edit's text). They can never be undone, so they stop holding back an earlier card's undo.
+  // Cards whose undo the server refused for good in this session: the file no longer holds that
+  // edit's text, or the version before it made room for newer ones. They can never be undone, so
+  // they stop holding back an earlier card's undo.
   const [staleUndoEdits, setStaleUndoEdits] = useState<ReadonlySet<string>>(() => new Set());
   const [isUndoing, setIsUndoing] = useState(false);
   const [showFileVersionUpgradeModal, setShowFileVersionUpgradeModal] = useState(false);
@@ -105,6 +106,11 @@ export function useChatUndoAndRestore({
         err.details?.reason === "stale_write"
       ) {
         toast.error(t("versions:undoStaleWrite"));
+        setStaleUndoEdits((previous) => new Set(previous).add(undoneEditKey(target)));
+        return;
+      }
+      if (err instanceof ApiError && err.errorCode === "ERR_VERSION_NOT_FOUND") {
+        toast.error(t("versions:undoVersionGone"));
         setStaleUndoEdits((previous) => new Set(previous).add(undoneEditKey(target)));
         return;
       }

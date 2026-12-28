@@ -4,6 +4,8 @@ Status: implemented
 
 本 note 修改 `feature/2026-10-09-material-free-trial.md` 与 `feature/2026-10-09-material-trial-first-chapters-upload.md` 中「平台失败退还试用」「前 20 章、30 万字」「退还记录从列表隐藏」的规定。付费权益和付费退款不变。
 
+后续：第一个标题之前的无标题开头不再计入 3 章，见 `bug-fix/2026-12-28-material-trial-front-matter-not-a-chapter.md`。
+
 ## Problem
 
 旧试拆可以用 20 章装满 30 万字，单账号的模型调用次数和输出都没有独立上限，平台失败又会退还机会，用户可以反复获得新的试拆。多账号同一网络也没有试拆专属限制。入口示例只是字段占位（名字、类型、章节号），看不出拆解对写作的用处。

@@ -56,6 +56,14 @@ class FileLookupNotFoundError(ValueError):
     """Raised when the target file row is missing or soft-deleted."""
 
 
+def is_version_quota_exceeded(exc: Exception) -> bool:
+    """create_version 因额度已满且腾不出位置而没有建版本（正文应照常保存）。"""
+    from core.error_codes import ErrorCode
+    from core.error_handler import APIException
+
+    return isinstance(exc, APIException) and exc.error_code == ErrorCode.QUOTA_FILE_VERSIONS_EXCEEDED
+
+
 def before_restore_summary(version_number: int) -> str:
     return f"Before restoring version {version_number}"
 
@@ -129,9 +137,9 @@ class FileVersionService:
             change_source: Source of change (user/ai/system)
             change_summary: Optional description of changes
             force_base: Force this to be a base version (full content)
-            user_id: Optional user ID for quota checking
-            skip_quota: 跳过配额闸门（调用方已自行预检，或本次是不可被配额阻断的
-                恢复类操作，例如版本回滚）
+            user_id: Optional user ID for quota checking. On a full file one old
+                user version makes room for the new one (_make_room_for_user_version).
+            skip_quota: 跳过配额闸门（初始版本、系统备份等不占用户额度的内部写入）
             quota_source: 配额判定用的来源。缺省时沿用 change_source；
                 当 change_source 可能来自**客户端请求体**时，调用方必须显式传入
                 服务端自己判定的来源（见下方说明），否则配额可被绕过。
@@ -149,7 +157,7 @@ class FileVersionService:
         # 结果免费用户（每文件 10 版）在十来次 AI 编辑之后，自己的手动保存和版本
         # 回滚被 AI 自己耗尽的额度挡住，且没有任何回收路径。
         # 因此这里把「被计数的集合」和「被闸门约束的集合」对齐成同一个：
-        # 只有 user 来源的版本占用户额度，也只有它会被拒绝。
+        # 只有 user 来源的版本占用户额度，也只有它会触发腾位或被拒绝。
         #
         # 但「来源」绝不能直接取自请求体：POST /files/{id}/versions 的
         # change_source 是客户端可控字段，若拿它当闸门判据，任何登录用户发一个
@@ -162,45 +170,25 @@ class FileVersionService:
             and effective_quota_source == CHANGE_SOURCE_USER
         )
 
-        # The quota count and version insert must share one per-file transaction
-        # boundary. Otherwise two authenticated requests can both observe N slots
-        # used and then insert N+1/N+2, exceeding the plan limit. PostgreSQL's file
-        # row is the serialization point; SQLite REST callers use the same striped
-        # process lock around this service call.
-        if enforce_user_quota:
-            file = session.exec(
-                select(File)
-                .where(File.id == file_id)
-                .with_for_update(key_share=True)
-            ).first()
-        else:
-            file = session.get(File, file_id)
-
-        if not file or file.is_deleted:
-            raise ValueError(f"File {file_id} not found")
-
-        if enforce_user_quota:
-            assert user_id is not None
-            allowed, existing_count, max_versions = self.check_user_version_quota(
-                session,
-                file_id,
-                user_id,
-                # create_version owns (or participates in) the encompassing
-                # transaction. A lazy subscription expiry must be committed
-                # with the snapshot, never from this nested precheck.
-                commit=False,
-            )
-            if not allowed:
-                from core.error_codes import ErrorCode
-                from core.error_handler import APIException
-
-                raise APIException(
-                    error_code=ErrorCode.QUOTA_FILE_VERSIONS_EXCEEDED,
-                    status_code=402,
-                    detail=f"Version limit reached ({existing_count}/{max_versions}). Please upgrade your plan.",
-                )
-
         for attempt in range(1, MAX_CREATE_VERSION_RETRIES + 1):
+            # The quota count, eviction and version insert must share one per-file
+            # transaction boundary, so concurrent saves can neither exceed the plan
+            # limit nor remove two versions for one new one. PostgreSQL's file row
+            # is the serialization point. A retry runs in a new transaction (the
+            # rollback released the lock and undid the eviction): repeat all of it.
+            if enforce_user_quota:
+                session.exec(
+                    select(File.id).where(File.id == file_id).with_for_update(key_share=True)
+                ).first()
+
+            file = session.get(File, file_id)
+            if not file or file.is_deleted:
+                raise ValueError(f"File {file_id} not found")
+
+            if enforce_user_quota:
+                assert user_id is not None
+                self._make_room_for_user_version(session, file_id, user_id)
+
             # Get latest version
             latest = self.get_latest_version(session, file_id)
             version_number = (latest.version_number + 1) if latest else 1
@@ -280,6 +268,89 @@ class FileVersionService:
                 )
 
         raise ValueError("Failed to create file version")
+
+    def _make_room_for_user_version(self, session: Session, file_id: str, user_id: str) -> None:
+        """额度已满时删掉一个最旧的用户版本，给即将写入的新版本腾位。
+
+        一次只腾一个：Pro 到期后超出上限的历史不会被批量删除。没有可删的版本、
+        或删除失败（savepoint 已还原历史）时抛 QUOTA_FILE_VERSIONS_EXCEEDED，由调用方
+        照常保存正文。调用方必须已持有该文件的写锁。
+        """
+        allowed, existing_count, max_versions = self.check_user_version_quota(
+            session,
+            file_id,
+            user_id,
+            # create_version owns (or participates in) the encompassing transaction. A
+            # lazy subscription expiry must be committed with the snapshot, never here.
+            commit=False,
+        )
+        if allowed:
+            return
+
+        evicted = False
+        try:
+            with session.begin_nested():
+                evicted = self._evict_oldest_user_version(session, file_id)
+        except Exception:
+            logger.warning(
+                "Failed to evict the oldest user version",
+                exc_info=True,
+                extra={"file_id": file_id},
+            )
+        if evicted:
+            return
+
+        from core.error_codes import ErrorCode
+        from core.error_handler import APIException
+
+        raise APIException(
+            error_code=ErrorCode.QUOTA_FILE_VERSIONS_EXCEEDED,
+            status_code=402,
+            detail=f"Version limit reached ({existing_count}/{max_versions}). Please upgrade your plan.",
+        )
+
+    def _evict_oldest_user_version(self, session: Session, file_id: str) -> bool:
+        """删除最旧的一个用户版本，其余版本仍逐字可还原；没有可删的返回 False。
+
+        不删被项目快照引用的版本，也不删最新版本（它是新版本 diff 的基准，留着它
+        版本号就不会被复用）。增量版本相对「编号更小的上一个现存版本」还原，所以删除前
+        先把紧随其后的增量改存全文。
+        """
+        latest_number = (
+            select(func.max(FileVersion.version_number))
+            .where(FileVersion.file_id == file_id)
+            .scalar_subquery()
+        )
+        oldest = session.exec(
+            select(FileVersion)
+            .where(
+                FileVersion.file_id == file_id,
+                FileVersion.change_source == CHANGE_SOURCE_USER,
+                col(FileVersion.snapshot_id).is_(None),
+                col(FileVersion.version_number) < latest_number,
+            )
+            .order_by(col(FileVersion.version_number))
+            .limit(1)
+        ).first()
+        if oldest is None:
+            return False
+
+        following = session.exec(
+            select(FileVersion)
+            .where(
+                FileVersion.file_id == file_id,
+                col(FileVersion.version_number) > oldest.version_number,
+            )
+            .order_by(col(FileVersion.version_number))
+            .limit(1)
+        ).one()
+        if not following.is_base_version:
+            following.content = self._get_contents_for_versions(session, {file_id: following})[file_id]
+            following.is_base_version = True
+            session.add(following)
+        session.delete(oldest)
+        session.flush()
+        return True
 
     def get_versions(
         self,
@@ -379,7 +450,7 @@ class FileVersionService:
         """返回 ``(可合并的最新版本, 上一个版本正文)``；不可合并时返回 ``(None, None)``。
 
         对于 delta 版本，在校验最新内容的过程中只回放一次基准+增量链，同时捕获
-        ``version_number - 1`` 的正文，避免 ``amend_latest_user_version`` 重复查库与回放。
+        上一个现存版本的正文，避免 ``amend_latest_user_version`` 重复查库与回放。
         """
         window = user_version_coalesce_window_seconds()
         if window <= 0:
@@ -447,7 +518,8 @@ class FileVersionService:
     ) -> FileVersion:
         """把新正文改写进最新的用户版本（不新建版本、不占额度）。
 
-        base 版本直接存全文；delta 版本相对 version_number-1 的内容重新算 diff。
+        base 版本直接存全文；delta 版本相对上一个现存版本的内容重新算 diff
+        （最旧的版本会给新版本腾位，编号不保证连续）。
         word/char 计数和行增删统计一并按「上一个版本 -> 新正文」重算；
         created_at 保持窗口起点，所以连续保存不会无限续期同一个版本。
         只负责 flush，事务由调用方（持锁的 update_file）提交。
@@ -458,9 +530,18 @@ class FileVersionService:
                 raise ValueError("Only the latest file version can be amended")
 
         if previous_content is None:
+            previous = session.exec(
+                select(FileVersion)
+                .where(
+                    FileVersion.file_id == version.file_id,
+                    col(FileVersion.version_number) < version.version_number,
+                )
+                .order_by(col(FileVersion.version_number).desc())
+                .limit(1)
+            ).first()
             previous_content = (
-                self.get_content_at_version(session, version.file_id, version.version_number - 1)
-                if version.version_number > 1
+                self._get_contents_for_versions(session, {version.file_id: previous})[version.file_id]
+                if previous is not None
                 else ""
             )
 
@@ -483,7 +564,7 @@ class FileVersionService:
     def _reconstruct_version_and_prev(
         self, session: Session, target: FileVersion
     ) -> tuple[str, str | None]:
-        """Reconstruct ``target`` content and (when cheap) ``target.version_number - 1`` in 1 pass."""
+        """Reconstruct ``target`` and (when cheap) the version before it in 1 pass."""
         if target.is_base_version:
             prev = "" if target.version_number <= 1 else None
             return target.content, prev
@@ -553,8 +634,11 @@ class FileVersionService:
     ) -> dict[str, str]:
         """Replay already-selected targets, one per file, without per-file SQL.
 
-        Full bases need no query. Delta targets fetch only their nearest base and
-        bounded chains; chunking bounds query predicates, not the number of files.
+        Full bases need no query. A delta target reads its nearest base and the chain
+        after it in ONE statement, as plain columns: a concurrent save may evict the
+        oldest version and turn the next delta into a base, so separate statements (or
+        rows already loaded in this session) could pair a base with the wrong deltas.
+        Chunking bounds query predicates, not the number of files.
         """
         contents = {file_id: target.content for file_id, target in targets.items() if target.is_base_version}
         deltas = [(file_id, target) for file_id, target in targets.items() if not target.is_base_version]
@@ -570,27 +654,27 @@ class FileVersionService:
                 .group_by(col(FileVersion.file_id))
                 .subquery()
             )
-            bases = {version.file_id: version for version in session.exec(
-                select(FileVersion).join(base_numbers,
-                    (col(FileVersion.file_id) == base_numbers.c.file_id)
-                    & (col(FileVersion.version_number) == base_numbers.c.number))
-            ).all()}
-            chain_bounds = []
-            for file_id, target in chunk:
-                base = bases.get(file_id)
-                contents[file_id] = base.content if base else ""
-                chain_bounds.append(and_(
-                    col(FileVersion.file_id) == file_id,
-                    col(FileVersion.version_number) >= (base.version_number + 1 if base else 1),
-                    col(FileVersion.version_number) <= target.version_number,
-                ))
             chain = session.exec(
-                select(FileVersion)
-                .where(col(FileVersion.is_base_version).is_(False), or_(*chain_bounds))
+                select(
+                    FileVersion.file_id,
+                    FileVersion.version_number,
+                    FileVersion.is_base_version,
+                    FileVersion.content,
+                )
+                .outerjoin(base_numbers, col(FileVersion.file_id) == base_numbers.c.file_id)
+                .where(
+                    target_bounds,
+                    col(FileVersion.version_number) >= func.coalesce(base_numbers.c.number, 1),
+                )
                 .order_by(col(FileVersion.file_id), col(FileVersion.version_number))
             ).all()
-            for version in chain:
-                contents[version.file_id] = self._apply_diff(contents[version.file_id], version.content)
+            replayed: dict[str, int] = {}
+            for file_id, number, is_base, stored in chain:
+                contents[file_id] = stored if is_base else self._apply_diff(contents.get(file_id, ""), stored)
+                replayed[file_id] = number
+            for file_id, target in chunk:
+                if replayed.get(file_id) != target.version_number:
+                    raise VersionNotFoundError(f"Version {target.version_number} not found for file {file_id}")
         return contents
 
     def compare_versions(
@@ -699,8 +783,8 @@ class FileVersionService:
 
         Returns:
             Tuple of (updated File, optional new FileVersion,
-            version_quota_exceeded). When user version quota is full the content
-            is still restored, but no snapshot is added.
+            version_quota_exceeded). When user version quota is full and no old
+            version can make room, the content is still restored without a snapshot.
         """
         # 回滚同样是「读旧内容 -> 整篇覆盖 File.content」的用户侧写入，由 PostgreSQL
         # FOR NO KEY UPDATE 行锁与 agent 的 edit_file 走同一条串行化通道。
@@ -796,39 +880,30 @@ class FileVersionService:
             # Restoration itself is never blocked. The audit snapshot still
             # belongs to the user's quota, though; otherwise repeated rollbacks
             # can create unlimited full base rows.
-            has_quota, _used, _limit = self.check_user_version_quota(
-                session,
-                file_id,
-                user_id,
-                # rollback_to_version commits restored content and the optional
-                # snapshot once, after this precheck.
-                commit=False,
-            )
-            version_quota_exceeded = not has_quota
+            version_quota_exceeded = False
             new_version: FileVersion | None = None
-            if has_quota:
-                try:
-                    with session.begin_nested():
-                        new_version = self.create_version(
-                            session=session,
-                            file_id=file_id,
-                            new_content=content,
-                            change_type=CHANGE_TYPE_RESTORE,
-                            change_source=CHANGE_SOURCE_USER,
-                            change_summary=f"Restored to version {version_number}",
-                            force_base=True,
-                            user_id=user_id,
-                            # The check above ran under the file write lock.
-                            skip_quota=True,
-                            commit=False,
-                        )
-                except Exception:
+            try:
+                with session.begin_nested():
+                    new_version = self.create_version(
+                        session=session,
+                        file_id=file_id,
+                        new_content=content,
+                        change_type=CHANGE_TYPE_RESTORE,
+                        change_source=CHANGE_SOURCE_USER,
+                        change_summary=f"Restored to version {version_number}",
+                        force_base=True,
+                        user_id=user_id,
+                        commit=False,
+                    )
+            except Exception as exc:
+                new_version = None
+                version_quota_exceeded = is_version_quota_exceeded(exc)
+                if not version_quota_exceeded:
                     logger.warning(
                         "Failed to create rollback snapshot; restored content will persist",
                         exc_info=True,
                         extra={"file_id": file_id, "version_number": version_number},
                     )
-                    new_version = None
 
             session.commit()
             session.refresh(file)
@@ -946,6 +1021,12 @@ class FileVersionService:
         result = session.exec(query).one()
         return int(result or 0)
 
+    def get_user_version_limit(self, session: Session, user_id: str, *, commit: bool = True) -> int:
+        """该用户的套餐为每个文件保留多少个用户版本；-1 表示不限。"""
+        plan = quota_service.get_user_plan(session, user_id, commit=commit)
+        # 与 /plans、后台卡片同一个解析：缺键时用该套餐自己的默认值（Pro 为 100）。
+        return quota_service.get_plan_feature(plan, "file_versions_per_file", 10)
+
     def check_user_version_quota(
         self,
         session: Session,
@@ -955,10 +1036,8 @@ class FileVersionService:
         commit: bool = True,
     ) -> tuple[bool, int, int]:
         """
-        预检用户在该文件上的版本额度。
-
-        供调用方在「改动落库之前」判断本次保存能否附带版本快照，避免出现
-        「正文已 commit 却抛 402」的误导性失败（见 api/files.py 的 update_file）。
+        用户在该文件上的版本额度。用满时由 create_version 删掉一个旧版本腾位，
+        这里只负责计数。
 
         Returns:
             (是否还有额度, 已占用的用户版本数, 计划上限；-1 表示不限)
@@ -967,10 +1046,7 @@ class FileVersionService:
         caller's transaction. Standalone checks retain the historical
         service-owned behavior by default.
         """
-        plan = quota_service.get_user_plan(session, user_id, commit=commit)
-
-        # 与 /plans、后台卡片同一个解析：缺键时用该套餐自己的默认值（Pro 为 100）。
-        max_versions = quota_service.get_plan_feature(plan, "file_versions_per_file", 10)
+        max_versions = self.get_user_version_limit(session, user_id, commit=commit)
         if max_versions == -1:
             return True, 0, -1
 

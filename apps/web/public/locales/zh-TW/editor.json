@@ -55,6 +55,8 @@
     "uploading": "上傳中…",
     "uploadSuccess": "已上傳「{{name}}」，點選「加入對話」即可讓 AI 參考它",
     "uploadFailed": "上傳失敗，請重試",
+    "uploadTooLong": "這份檔案有 {{chars}} 字，超過參考文本 {{limit}} 字的上限，請拆分後再上傳。",
+    "uploadTooLongUseImport": "這份檔案有 {{chars}} 字，超過參考文本 {{limit}} 字的上限，請拆分後再上傳。如果是你自己的稿子，可以用「{{folder}}」資料夾旁的匯入按鈕，會自動依章節拆分。",
     "errorFileTooLarge": "檔案過大",
     "errorFileTypeInvalid": "僅支援 .txt 與 .md 檔案",
     "errorFileContentTooLong": "檔案字數超出上限",
@@ -243,12 +245,12 @@
     "resetZoom": "重設縮放"
   },
   "versionHistory": {
-    "confirmUndoAIEdit": "復原這次 AI 修改？正文將還原為修改前的內容，既有的版本紀錄都會保留。",
+    "confirmUndoAIEdit": "復原這次 AI 修改？正文將還原為修改前的內容，目前的內容仍可在版本紀錄中找到。",
     "rollbackFailed": "還原失敗，請重試",
     "versionPrefix": "版本",
     "fileVersionLimitTitle": "此檔案的版本紀錄已達上限",
-    "fileVersionLimitUpgrade": "正文照常儲存，但不再建立新版本。升級 Pro 可保留更多版本。",
-    "fileVersionLimitPaid": "正文照常儲存，但此檔案不再建立新版本。"
+    "fileVersionLimitUpgrade": "正文照常儲存，只是這次沒有建立新版本。升級 Pro 可保留更多版本。",
+    "fileVersionLimitPaid": "正文照常儲存，只是這次沒有建立新版本。"
   },
   "bottomTabs": {
     "files": "檔案",

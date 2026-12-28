@@ -55,6 +55,8 @@
     "uploading": "Đang tải lên…",
     "uploadSuccess": "Đã tải lên \"{{name}}\". Nhấn \"Thêm vào khung chat\" để AI sử dụng",
     "uploadFailed": "Tải lên thất bại. Vui lòng thử lại.",
+    "uploadTooLong": "Tệp này có {{chars}} ký tự, vượt quá giới hạn {{limit}} ký tự cho văn bản tham khảo. Hãy chia nhỏ rồi tải lên lại.",
+    "uploadTooLongUseImport": "Tệp này có {{chars}} ký tự, vượt quá giới hạn {{limit}} ký tự cho văn bản tham khảo. Hãy chia nhỏ rồi tải lên lại. Nếu đây là bản thảo của bạn, hãy dùng nút nhập bên cạnh thư mục \"{{folder}}\" để tự động tách chương.",
     "errorFileTooLarge": "Tệp quá lớn",
     "errorFileTypeInvalid": "Chỉ hỗ trợ tệp .txt và .md",
     "errorFileContentTooLong": "Nội dung tệp vượt quá giới hạn độ dài",
@@ -243,12 +245,12 @@
     "resetZoom": "Đặt lại thu phóng"
   },
   "versionHistory": {
-    "confirmUndoAIEdit": "Hoàn tác lần chỉnh sửa này của AI? Văn bản sẽ quay về trạng thái ngay trước khi sửa; mọi phiên bản hiện có vẫn được giữ nguyên.",
+    "confirmUndoAIEdit": "Hoàn tác lần chỉnh sửa này của AI? Văn bản sẽ quay về trạng thái ngay trước khi sửa; nội dung hiện tại vẫn có trong lịch sử phiên bản.",
     "rollbackFailed": "Khôi phục thất bại. Vui lòng thử lại.",
     "versionPrefix": "Phiên bản",
     "fileVersionLimitTitle": "Lịch sử phiên bản của tệp này đã đầy",
-    "fileVersionLimitUpgrade": "Nội dung của bạn vẫn được lưu bình thường, chỉ là sẽ không tạo thêm phiên bản mới. Gói Pro lưu được nhiều phiên bản hơn cho mỗi tệp.",
-    "fileVersionLimitPaid": "Nội dung của bạn vẫn được lưu bình thường, chỉ là tệp này sẽ không tạo thêm phiên bản mới."
+    "fileVersionLimitUpgrade": "Nội dung của bạn vẫn được lưu bình thường, chỉ là lần này không tạo phiên bản mới. Gói Pro lưu được nhiều phiên bản hơn cho mỗi tệp.",
+    "fileVersionLimitPaid": "Nội dung của bạn vẫn được lưu bình thường, chỉ là lần này không tạo phiên bản mới."
   },
   "bottomTabs": {
     "files": "Tệp",

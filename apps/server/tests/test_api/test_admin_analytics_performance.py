@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import create_engine, event, inspect, text
-from sqlmodel import Session, SQLModel
+from sqlmodel import Session, SQLModel, select
 
 import models  # noqa: F401
 from models import ChatMessage, File, FileVersion, User, UserFeedback
@@ -477,6 +477,15 @@ def test_stage_latency_ai_draft_survival_single_pass_cases(db_session: Session):
     _add_draft("AI Emptied", [("ai", "create", 500), ("user", "edit", 0)])
     # 6. User created initially -> NOT eligible
     _add_draft("User Created", [("user", "create", 500), ("ai", "ai_edit", 900)])
+    # 7. Same, but the user's version 1 has since made room for newer ones -> still NOT eligible
+    _add_draft("User Created, Rolled", [("user", "create", 500), ("ai", "ai_edit", 900), ("user", "edit", 950)])
+    db_session.flush()
+    rolled = db_session.exec(select(File).where(File.title == "User Created, Rolled")).one()
+    db_session.delete(
+        db_session.exec(
+            select(FileVersion).where(FileVersion.file_id == rolled.id, FileVersion.version_number == 1)
+        ).one()
+    )
     db_session.commit()
 
     stage = get_stage_latency_metrics(db_session, days=7, now=NOW)

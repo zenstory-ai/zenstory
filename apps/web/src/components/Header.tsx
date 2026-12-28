@@ -36,6 +36,7 @@ import { useExport } from "../hooks/useExport";
 import { ApiError } from "../lib/apiClient";
 import { handleApiError } from "../lib/errorHandler";
 import { toast } from "../lib/toast";
+import { notifyExportStarted } from "../lib/inAppBrowser";
 import { logger } from "../lib/logger";
 import { UpgradePromptModal } from "./subscription/UpgradePromptModal";
 import { getUpgradePromptDefinition } from "../config/upgradeExperience";
@@ -129,7 +130,7 @@ export const Header: React.FC<HeaderProps> = () => {
     if (!currentProjectId) return;
     try {
       await exportDrafts();
-      toast.success(isScreenplay
+      notifyExportStarted(t, isScreenplay
         ? t('editor:header.exportScriptSuccess')
         : t('editor:header.exportSuccess', '正文已导出为 TXT 文件'));
       if (closeMobileMenu) {

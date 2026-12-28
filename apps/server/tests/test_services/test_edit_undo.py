@@ -448,7 +448,7 @@ def test_undo_provenance_reuses_loaded_head_without_a_redundant_target_select(db
     end = next(index for index, statement in enumerate(statements) if statement.startswith("RELEASE SAVEPOINT "))
     provenance_reads = [statement for statement in statements[start + 1:end] if statement.startswith("SELECT ") and "file_version" in statement]
     print(f"Undo provenance delta={delta}: {len(provenance_reads)} SELECTs plus read-savepoint pair")
-    assert len(provenance_reads) == (3 if delta else 1)
+    assert len(provenance_reads) == (2 if delta else 1)
     assert result["undo"]["before_version_number"] == (2 if delta else 1)
 
 

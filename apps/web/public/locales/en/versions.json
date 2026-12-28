@@ -12,8 +12,10 @@
   "versionPreview": "Version {{version}} preview",
   "closePreview": "Close preview",
   "viewContentFailed": "Could not load this version. Please try again.",
+  "versionGone": "A version you selected has been replaced by newer ones and can no longer be viewed, compared or restored. Your text hasn’t changed.",
   "rollbackHistoryNotSaved": "The content was restored, but this restore was not added to version history.",
   "undoStaleWrite": "This file changed after that edit, so it can’t be undone directly without overwriting the newer text. To go back, open the file and restore a version from \"Versions\" below the editor.",
+  "undoVersionGone": "The version from before this edit has been replaced by newer ones, so this edit can no longer be undone. Your text hasn’t changed. Open the file and check \"Versions\" below the editor for the versions still kept.",
   "rollbackConfirm": "Restore version {{version}}? Your current text is saved as a version first, then replaced.",
   "rollbackConfirmButton": "Restore",
   "rollbackFailed": "Couldn't restore this version. Please try again.",
@@ -54,9 +56,11 @@
     "aiEditCount_other": "AI changed {{count}} places"
   },
   "quota": {
+    "keepsLatest": "Each file keeps {{limit}} manual versions. Once it's full, a new version replaces the oldest one.",
+    "keepMore": "Keep more versions",
     "limitTitle": "This file's version history is full",
-    "limitDescription": "Your text is still saved; we just won't create new versions. Pro keeps more versions per file.",
-    "paidLimitDescription": "Your text is still saved; this file just won't get new versions.",
+    "limitDescription": "Your text is still saved; no new version was created this time. Pro keeps more versions per file.",
+    "paidLimitDescription": "Your text is still saved; no new version was created this time.",
     "upgradePrimary": "Get Pro",
     "upgradeSecondary": "Compare plans"
   }

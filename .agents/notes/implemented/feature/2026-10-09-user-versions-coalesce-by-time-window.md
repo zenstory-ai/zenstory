@@ -2,6 +2,8 @@
 
 Status: implemented
 
+后续：「额度满就不建版本」已改为由最旧的手动版本腾位，见 [历史版本滚动保留](2026-12-28-rolling-file-versions.md)。
+
 ## Problem
 
 新用户审计 #23：编辑器（`SimpleEditor.tsx`）对长度变化 ≤10 字的保存发 `skip_version: true`，服务端 `update_file` 照做，这些改动永远不进历史。作者把「三秒」改成「两秒」、改一个错字、换一个人名，历史里都找不到；配合「恢复前不备份」（见 `2026-10-09-file-restore-backs-up-current-content.md`），一次恢复就把它们冲掉。

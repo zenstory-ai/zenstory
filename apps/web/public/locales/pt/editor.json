@@ -57,6 +57,8 @@
     "uploading": "Enviando…",
     "uploadSuccess": "\"{{name}}\" enviado. Clique em \"Adicionar ao chat\" para a IA usá-lo",
     "uploadFailed": "Falha no envio. Tente novamente.",
+    "uploadTooLong": "Este arquivo tem {{chars}} caracteres, acima do limite de {{limit}} para textos de referência. Divida-o e envie novamente.",
+    "uploadTooLongUseImport": "Este arquivo tem {{chars}} caracteres, acima do limite de {{limit}} para textos de referência. Divida-o e envie novamente. Se for o seu próprio manuscrito, use o botão de importar ao lado da pasta \"{{folder}}\", que o divide em capítulos automaticamente.",
     "errorFileTooLarge": "O arquivo é grande demais",
     "errorFileTypeInvalid": "Apenas arquivos .txt e .md são aceitos",
     "errorFileContentTooLong": "O arquivo excede o limite de tamanho",
@@ -249,12 +251,12 @@
     "resetZoom": "Redefinir zoom"
   },
   "versionHistory": {
-    "confirmUndoAIEdit": "Desfazer esta edição da IA? Seu texto voltará ao estado anterior à edição; todas as versões existentes são mantidas.",
+    "confirmUndoAIEdit": "Desfazer esta edição da IA? Seu texto voltará ao estado anterior à edição; o texto atual continua no histórico de versões.",
     "rollbackFailed": "Falha ao restaurar. Tente novamente.",
     "versionPrefix": "Versão",
     "fileVersionLimitTitle": "O histórico de versões deste arquivo está cheio",
-    "fileVersionLimitUpgrade": "Seu texto continua sendo salvo; apenas não criaremos novas versões. O Pro guarda mais versões por arquivo.",
-    "fileVersionLimitPaid": "Seu texto continua sendo salvo; apenas este arquivo não receberá novas versões."
+    "fileVersionLimitUpgrade": "Seu texto foi salvo; desta vez nenhuma nova versão foi criada. O Pro guarda mais versões por arquivo.",
+    "fileVersionLimitPaid": "Seu texto foi salvo; desta vez nenhuma nova versão foi criada."
   },
   "bottomTabs": {
     "files": "Arquivos",

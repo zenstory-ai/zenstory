@@ -739,6 +739,8 @@ async def run_loop_agent_streaming(
 
     runs = 0
     correction_attempts = 0
+    # 上次清零纠偏次数时已确认落库的正文：又有新的文件写成才重新计，同一份文件一直写不成仍按上限停。
+    correction_progress_ids: set[str] = set()
     resumed_correction = False
     unexecuted_reported = False
     # 已经要求过自查的文件：同一章自查后再写一遍不再要求自查（否则「自查 → 整章重写 → 再自查」会一直转下去）。
@@ -1012,6 +1014,12 @@ async def run_loop_agent_streaming(
                 break
 
             if req_ctx.has_pending_empty_file():
+                saved_body_ids = set(req_ctx.saved_bodies_this_request())
+                if saved_body_ids - correction_progress_ids:
+                    correction_attempts = 0
+                    correction_progress_ids = saved_body_ids
+                    # 流式正文落库不经过工具结果，熔断器看不到这次推进。
+                    state["tool_failure_breaker"].note_body_saved()
                 can_correct = (
                     runs < max_runs
                     and correction_attempts < empty_files.MAX_FILE_CORRECTION_ATTEMPTS

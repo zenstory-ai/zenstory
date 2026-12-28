@@ -225,13 +225,14 @@ function isSequentialNumeric(numbers: number[]): boolean {
   return hits >= Math.max(2, Math.floor((numbers.length - 1) * 0.6));
 }
 
-function finalizeStartLines(rawChapters: RawChapter[], preamble: string[]): number[] {
+function finalizeStartLines(rawChapters: RawChapter[], preamble: string[]): ChapterStarts {
   const preambleText = pyStrip(preamble.join("\n"));
   if (preambleText) {
     rawChapters.unshift({ titleLine: "", lines: [preambleText], startLine: 0 });
   }
 
   const starts: number[] = [];
+  let firstIsUntitled = false;
   let carry = "";
   let carryStart: number | null = null;
   for (const raw of rawChapters) {
@@ -250,12 +251,14 @@ function finalizeStartLines(rawChapters: RawChapter[], preamble: string[]): numb
       }
       continue;
     }
+    if (starts.length === 0) firstIsUntitled = !raw.titleLine;
     starts.push(startLine);
   }
-  return starts;
+  // Without any headed entry the book is one piece, which counts as a chapter.
+  return { starts, frontMatter: firstIsUntitled && starts.length > 1 ? 1 : 0 };
 }
 
-function bareNumericStartLines(lines: string[]): number[] {
+function bareNumericStartLines(lines: string[]): ChapterStarts | null {
   const candidates: Array<{ index: number; num: number; rawTitle: string }> = [];
   lines.forEach((rawLine, index) => {
     const line = pyStrip(rawLine);
@@ -267,7 +270,7 @@ function bareNumericStartLines(lines: string[]): number[] {
       candidates.push({ index, num: Number(match[1]), rawTitle: line });
     }
   });
-  if (!isSequentialNumeric(candidates.map((c) => c.num))) return [];
+  if (!isSequentialNumeric(candidates.map((c) => c.num))) return null;
 
   const headingByLine = new Map(candidates.map((c) => [c.index, c.rawTitle]));
   const preamble: string[] = [];
@@ -299,8 +302,18 @@ interface RawChapter {
   startLine: number;
 }
 
-/** Start line (index into the normalized lines) of every chapter. */
-function chapterStartLines(lines: string[]): number[] {
+interface ChapterStarts {
+  /** Start line (index into the normalized lines) of every entry of the split. */
+  starts: number[];
+  /**
+   * Leading entries holding only the text before the first heading (title,
+   * author, blurb): kept in the split, not counted as chapters. Mirrors the
+   * server's front_matter_entries.
+   */
+  frontMatter: number;
+}
+
+function chapterStartLines(lines: string[]): ChapterStarts {
   const preamble: string[] = [];
   const rawChapters: RawChapter[] = [];
   let current: RawChapter | null = null;
@@ -326,13 +339,13 @@ function chapterStartLines(lines: string[]): number[] {
 
   if (rawChapters.length === 0) {
     const bareStarts = bareNumericStartLines(lines);
-    if (bareStarts.length > 0) return bareStarts;
+    if (bareStarts && bareStarts.starts.length > 0) return bareStarts;
     const wholeText = pyStrip(preamble.join("\n"));
     const wholeLen = countCharacters(wholeText);
     if (wholeLen >= MIN_CHAPTER_LENGTH && wholeLen <= SINGLE_PIECE_MAX_CHARACTERS) {
-      return [0];
+      return { starts: [0], frontMatter: 0 };
     }
-    return [];
+    return { starts: [], frontMatter: 0 };
   }
 
   return finalizeStartLines(rawChapters, preamble);
@@ -352,15 +365,16 @@ export interface NovelTruncation {
 /**
  * Keep only the first `maxChapters` chapters, cut on the line where the next
  * chapter begins (same rule as the server, so the server splits the kept
- * text into exactly these chapters).
+ * text into exactly these chapters). Untitled front matter stays in the text
+ * and is left out of both counts.
  */
 export function truncateNovelText(text: string, maxChapters: number): NovelTruncation {
   const lines = normalizedLines(text);
-  const starts = chapterStartLines(lines);
-  const total = starts.length;
+  const { starts, frontMatter } = chapterStartLines(lines);
+  const total = starts.length - frontMatter;
   if (maxChapters < 1 || total <= maxChapters) {
     return { text: pyRstrip(lines.join("\n")), totalChapters: total, keptChapters: total, truncated: false };
   }
-  const keptText = pyRstrip(lines.slice(0, starts[maxChapters]).join("\n"));
+  const keptText = pyRstrip(lines.slice(0, starts[frontMatter + maxChapters]).join("\n"));
   return { text: keptText, totalChapters: total, keptChapters: maxChapters, truncated: true };
 }

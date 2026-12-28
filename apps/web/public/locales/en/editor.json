@@ -57,6 +57,8 @@
     "uploading": "Uploading…",
     "uploadSuccess": "Uploaded \"{{name}}\". Click \"Add to chat\" to let the AI use it",
     "uploadFailed": "Upload failed. Please try again.",
+    "uploadTooLong": "This file has {{chars}} characters, over the {{limit}}-character limit for reference texts. Split it and upload again.",
+    "uploadTooLongUseImport": "This file has {{chars}} characters, over the {{limit}}-character limit for reference texts. Split it and upload again. If it's your own manuscript, use the import button next to the \"{{folder}}\" folder, which splits it into chapters for you.",
     "errorFileTooLarge": "File is too large",
     "errorFileTypeInvalid": "Only .txt and .md files are supported",
     "errorFileContentTooLong": "File exceeds the length limit",
@@ -248,12 +250,12 @@
     "resetZoom": "Reset zoom"
   },
   "versionHistory": {
-    "confirmUndoAIEdit": "Undo this AI edit? Your text goes back to how it was before the edit; all existing versions are kept.",
+    "confirmUndoAIEdit": "Undo this AI edit? Your text goes back to how it was before the edit; the current text stays in version history.",
     "rollbackFailed": "Restore failed. Please try again.",
     "versionPrefix": "Version",
     "fileVersionLimitTitle": "This file's version history is full",
-    "fileVersionLimitUpgrade": "Your text is still saved; we just won't create new versions. Pro keeps more versions per file.",
-    "fileVersionLimitPaid": "Your text is still saved; this file just won't get new versions."
+    "fileVersionLimitUpgrade": "Your text is still saved; no new version was created this time. Pro keeps more versions per file.",
+    "fileVersionLimitPaid": "Your text is still saved; no new version was created this time."
   },
   "bottomTabs": {
     "files": "Files",

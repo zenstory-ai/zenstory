@@ -207,8 +207,17 @@ class TestExecuteStage0:
         assert result["chapter_ids"] == [11]
         publisher.publish.assert_called_once()
 
-    def test_free_trial_job_creates_only_the_first_chapters(self, monkeypatch):
-        """免费试拆：任务上记了 chapter_limit 时，阶段0 只建前 N 章（只为这些章付模型费用）。"""
+    @pytest.mark.parametrize("billing", [{"quota_mode": "trial", "chapter_limit": 2}, {"chapter_limit": 2}])
+    @pytest.mark.parametrize(
+        ("front_matter", "expected"),
+        [([], ["c1", "c2"]), ([""], ["序章", "c1", "c2"])],
+        ids=["plain", "front_matter"],
+    )
+    def test_free_trial_job_creates_only_the_first_chapters(self, monkeypatch, billing, front_matter, expected):
+        """
+        任务上记了 chapter_limit 时（试拆，或升级后重试试拆书），阶段0 只建前 N 章；
+        第一个标题之前的无标题内容照样保存，不占章数。
+        """
         novel = SimpleNamespace(id=9, source_meta=json.dumps({"file_path": "/uploads/a.txt"}))
         session = _FakeSession(novel=novel)
         monkeypatch.setattr(flow_mod, "get_prefect_db_session", lambda: _FakeSessionCtx(session))
@@ -217,7 +226,17 @@ class TestExecuteStage0:
             "parse_novel_chapters",
             lambda _file_path, _encoding: {
                 "chapters": [
-                    {"chapter_number": n, "title": f"c{n}", "content": f"text {n}"} for n in range(1, 6)
+                    {"chapter_number": 0, "title": "序章", "original_title_line": line, "content": "简介"}
+                    for line in front_matter
+                ]
+                + [
+                    {
+                        "chapter_number": n,
+                        "title": f"c{n}",
+                        "original_title_line": f"第{n}章",
+                        "content": f"text {n}",
+                    }
+                    for n in range(1, 6)
                 ],
                 "novel_title": "inferred",
             },
@@ -228,6 +247,7 @@ class TestExecuteStage0:
         import services.material.ingestion_jobs_service as jobs_mod
 
         created_titles: list[str] = []
+        recorded: dict[str, object] = {}
 
         class FakeChaptersService:
             def create_chapters(self, _session, _novel, chapter_dicts):
@@ -240,8 +260,8 @@ class TestExecuteStage0:
             total_chapters=0,
             correlation_id=None,
             started_at=None,
-            stage_progress=json.dumps({"billing": {"quota_mode": "trial", "chapter_limit": 2}}),
-            update_stage_progress=lambda *_a, **_k: None,
+            stage_progress=json.dumps({"billing": billing}),
+            update_stage_progress=lambda _stage, _status, **data: recorded.update(data),
         )
 
         class FakeIngestionJobsService:
@@ -271,5 +291,6 @@ class TestExecuteStage0:
             existing_novel_id=9,
         )
 
-        assert created_titles == ["c1", "c2"]
-        assert existing_job.total_chapters == 2
+        assert created_titles == expected
+        assert existing_job.total_chapters == len(expected)
+        assert recorded["has_front_matter"] is bool(front_matter)

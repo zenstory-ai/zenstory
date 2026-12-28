@@ -50,6 +50,7 @@ from services.infra.upload_storage import (
 from services.material.ingestion_jobs_service import IngestionJobsService, is_trial_job
 from services.material.job_errors import REFUNDABLE_JOB_ERROR_CODES
 from services.material.novel_text import (
+    SINGLE_PIECE_MAX_CHARACTERS,
     UTF8_BOM,
     NovelDecodeError,
     decode_novel_bytes,
@@ -180,7 +181,8 @@ class _UploadAnalysis:
     char_count: int
     chapter_count: int
     # Chapters in the file the author picked (> chapter_count when a free
-    # trial kept only the first chapters).
+    # trial kept only the first chapters). A trial's two chapter counts leave
+    # out untitled front matter, which the stored text still holds.
     source_chapter_count: int
     source_char_count: int
 
@@ -227,6 +229,12 @@ def _analyze_upload(
             status_code=400,
         ) from exc
     source_char_count = len(text)
+
+    # Up to this length the splitter takes text without headings as one piece,
+    # so an empty split means the text apart from headings (volume and episode
+    # lines included) is shorter than one chapter, not that headings are missing.
+    if source_char_count <= SINGLE_PIECE_MAX_CHARACTERS and not split_novel_text(text):
+        raise APIException(error_code=ErrorCode.MATERIAL_TEXT_TOO_SHORT, status_code=400)
 
     if trial is not None:
         kept = truncate_novel_text(text, trial.max_chapters)
