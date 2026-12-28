@@ -518,6 +518,21 @@ describe('a stale save whose text the server already holds', () => {
     expect(errors()).toContain('editor:saveStaleWriteConflict');
   });
 
+  it('does not write over a rollback to the lost text once another copy was opened', async () => {
+    const server = revisionedServer(); const view = mount(false);
+    await loseSave(server, () => type(FULL));
+    type('Opening line');
+    Object.assign(server.stored, { content: 'AI text', revision: 10, updated_at: 'u10' });
+    mocks.context.lastEditedFileId = fileA.id; mocks.context.editorRefreshVersion = 1; view.redraw();
+    await advance(1000); await settle();
+    expect(textarea()).toHaveValue('AI text');
+    Object.assign(server.stored, { content: FULL, revision: 11, updated_at: 'u11' });
+    type('AI text and more'); await advance(3000); await settle();
+    await act(async () => { await vi.dynamicImportSettled(); }); await settle();
+    expect(server.stored.content).toBe(FULL);
+    expect(errors()).toContain('editor:saveStaleWriteConflict');
+  });
+
   it('stores the title on screen when a rename in the lost save was undone', async () => {
     const server = revisionedServer(); mount(false);
     const rename = (from: string, to: string) => fireEvent.change(screen.getByDisplayValue(from), { target: { value: to } });

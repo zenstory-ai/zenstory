@@ -11,9 +11,14 @@ import { logger } from "../../lib/logger";
 import type { EditorDraftSnapshot } from "../../lib/editorDraftRecovery";
 import type { DiffReviewState, FileTreeNode } from "../../types";
 
-/** Texts this page sent without getting an answer: the server may hold either of them. */
+/**
+ * Texts this page sent without getting an answer: the server may hold either of them.
+ * Only valid while the page still has the copy they were typed on, identified by its token.
+ */
 export interface UnansweredSaves {
   fileId: string;
+  baseRevision: number | undefined;
+  baseUpdatedAt: string | undefined;
   /** The first unanswered text: later ones carry an outdated token once it was stored. */
   first: string;
   latest: string;

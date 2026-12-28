@@ -978,6 +978,15 @@ export function useEditorFileSync({
         reason: "stale_write",
       });
     };
+    // Adopting, reloading or comparing another copy moves the token, which retires older records.
+    const currentUnansweredSaves = () => {
+      const saves = unansweredSavesRef.current;
+      return saves?.fileId === targetFileId &&
+        saves.baseRevision === submission.baseRevision &&
+        saves.baseUpdatedAt === submission.baseUpdatedAt
+        ? saves
+        : null;
+    };
     const putSubmission = async (
       baseRevision: number | undefined,
       baseUpdatedAt: string | undefined,
@@ -994,10 +1003,11 @@ export function useEditorFileSync({
         return saved;
       } catch (saveError) {
         if (isUnansweredSave(saveError)) {
-          const earlier = unansweredSavesRef.current;
           unansweredSavesRef.current = {
             fileId: targetFileId,
-            first: earlier?.fileId === targetFileId ? earlier.first : submission.content,
+            baseRevision: submission.baseRevision,
+            baseUpdatedAt: submission.baseUpdatedAt,
+            first: currentUnansweredSaves()?.first ?? submission.content,
             latest: submission.content,
           };
         }
@@ -1013,10 +1023,10 @@ export function useEditorFileSync({
         // The stored text is the author's own, usually because an earlier save was committed but
         // its response never arrived. There is nothing to compare: send this save once more on the
         // newer token, or every retry would be refused with the old one.
-        const unanswered = unansweredSavesRef.current;
+        const unanswered = currentUnansweredSaves();
         const ownCopy = readOwnStoredCopy(
           saveError,
-          unanswered?.fileId === targetFileId
+          unanswered
             ? [submission.content, unanswered.first, unanswered.latest]
             : [submission.content],
         );
