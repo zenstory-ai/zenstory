@@ -160,6 +160,21 @@ describe("MaterialDetailPage", () => {
       if (excludes) expect(container).not.toHaveTextContent(excludes);
     });
 
+    it.each([
+      { label: "leaves untitled front matter out of a trial book's header count", rows: 4, source_meta: { chapter_count: 3, source_chapter_count: 10, trial_chapter_limit: 3 }, header: "3" },
+      { label: "shows trial chapters stored so far while the rest are pending", rows: 2, source_meta: { chapter_count: 3, source_chapter_count: 10, trial_chapter_limit: 3 }, header: "2" },
+      { label: "keeps every stored entry in a paid book's header count", rows: 11, source_meta: { chapter_count: 10 }, header: "11" },
+      { label: "does not invent a trial header count before chapters are stored", rows: undefined, source_meta: { chapter_count: 3, trial_chapter_limit: 3 }, header: "—" },
+    ])("$label", async ({ rows, source_meta, header }) => {
+      mockGet.mockResolvedValue({ ...referenceMaterial, chapters_count: rows, source_meta });
+      renderPage();
+      expect(await screen.findByText(/materials:detail\.readableChapters/)).toHaveTextContent(
+        new RegExp(`^${header} materials:detail\\.readableChapters$`),
+      );
+      // The folder lists every stored entry, front matter included.
+      if (rows) expect(screen.getByRole("button", { name: `打开chapters目录，${rows}项` })).toBeInTheDocument();
+    });
+
     it("displays allowlisted novel format and detected genre in overview", async () => {
       mockGet.mockResolvedValue({
         ...referenceMaterial,

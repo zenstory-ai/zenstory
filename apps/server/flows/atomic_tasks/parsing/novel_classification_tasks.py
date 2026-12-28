@@ -146,11 +146,13 @@ def classify_novel_format_task(
     source_chapter_count = meta.get("source_chapter_count")
     source_char_count = meta.get("source_char_count")
     trial_limit = meta.get("trial_chapter_limit")
+    # Neither upload-time count includes untitled front matter; the stored entries do.
+    kept_chapter_count = meta.get("chapter_count") or len(chapters)
     meta_lines = [
         f"书名：{novel_title}",
         f"本次纳入分析：{len(chapters)} 章/节，共 {included_chars} 字",
     ]
-    if source_chapter_count and source_chapter_count > len(chapters):
+    if source_chapter_count and source_chapter_count > kept_chapter_count:
         meta_lines.append(
             f"原书全本规模：共 {source_chapter_count} 章"
             + (f"，约 {source_char_count} 字" if source_char_count else "")

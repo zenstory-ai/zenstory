@@ -785,9 +785,28 @@ def split_novel_text(
     )
 
 
+def front_matter_entries(chapters: list[dict[str, Any]]) -> int:
+    """
+    How many leading entries of a split hold only the text before the first heading.
+
+    Such an entry (title, author, blurb) has no heading line of its own. It stays
+    in the split but is not a chapter, so a chapter limit does not count it. A
+    book without any headed entry is one piece, which does count.
+    """
+    for index, chapter in enumerate(chapters):
+        if chapter.get("original_title_line"):
+            return index
+    return 0
+
+
 @dataclass(frozen=True)
 class NovelTruncation:
-    """The first chapters of a novel, cut at a chapter-heading boundary."""
+    """
+    The first chapters of a novel, cut at a chapter-heading boundary.
+
+    Both counts leave out untitled front matter (``front_matter_entries``),
+    which ``text`` still holds.
+    """
 
     text: str
     total_chapters: int
@@ -806,6 +825,7 @@ def truncate_novel_text(
     """
     Keep only the first ``max_chapters`` chapters of ``text``.
 
+    Front matter before the first heading is kept and does not use up a chapter.
     The cut is made on the line where chapter ``max_chapters + 1`` begins, so
     ``split_novel_text`` on the result yields exactly the same first chapters
     as on the whole text (short chapters merged into chapter N stay with it).
@@ -816,8 +836,9 @@ def truncate_novel_text(
         raise ValueError("max_chapters must be positive")
     lines = _normalized_lines(text)
     chapters = _split_lines(lines, min_chapter_length)
-    total = len(chapters)
-    cut_line = chapters[max_chapters]["start_line"] if total > max_chapters else len(lines)
+    front_matter = front_matter_entries(chapters)
+    total = len(chapters) - front_matter
+    cut_line = chapters[front_matter + max_chapters]["start_line"] if total > max_chapters else len(lines)
     kept_text = "\n".join(lines[:cut_line]).rstrip()
     return NovelTruncation(text=kept_text, total_chapters=total, kept_chapters=min(total, max_chapters))
 
@@ -846,6 +867,7 @@ __all__ = [
     "chinese_num_to_int",
     "decode_novel_bytes",
     "extract_chapter_number",
+    "front_matter_entries",
     "split_novel_text",
     "truncate_novel_text",
 ]

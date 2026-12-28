@@ -12,7 +12,7 @@ function chapterCount(text: string): number {
 describe("truncateNovelText", () => {
   it("cuts on the heading of the next chapter, keeping short chapters merged into the last kept one", () => {
     const text = [
-      BODY, // becomes 序章
+      BODY, // front matter: becomes 序章, not counted
       "第一卷 风起",
       "第一章 开始",
       BODY,
@@ -20,20 +20,41 @@ describe("truncateNovelText", () => {
       "今天停更一天", // short: merged into 第一章
       "第三章 继续",
       BODY,
-      "第二卷 云涌", // volume line right before the cut
       "第四章 远行",
       BODY,
+      "第二卷 云涌", // volume line right before the cut
       "第五章 归来",
       BODY,
     ].join("\r\n");
 
     const kept = truncateNovelText(text, 3);
 
-    expect(kept).toMatchObject({ totalChapters: 5, keptChapters: 3, truncated: true });
-    expect(kept.text).toContain("第三章 继续");
+    expect(kept).toMatchObject({ totalChapters: 4, keptChapters: 3, truncated: true });
+    expect(kept.text).toContain("第四章 远行");
     expect(kept.text).toContain("今天停更一天");
-    expect(kept.text).not.toContain("第四章");
+    expect(kept.text).not.toContain("第五章");
     expect(chapterCount(kept.text)).toBe(3);
+  });
+
+  // Same cases as FRONT_MATTER_CASES in the server's test_novel_text.py.
+  const three = `第一章 甲\n${BODY}\n第二章 乙\n${BODY}\n第三章 丙\n${BODY}`;
+  it.each([
+    ["front matter", `${BODY}\n${three}\n第四章 丁\n${BODY}`, 4, 3, "第四章"],
+    ["front matter and exactly three chapters", `${BODY}\n${three}`, 3, 3, null],
+    ["front matter and a shorter book", `${BODY}\n第一章 甲\n${BODY}`, 1, 1, null],
+    ["short front matter merging forward", `书名\n作者\n${three}\n第四章 丁\n${BODY}`, 4, 3, "第四章"],
+    ["a written prologue", `序章\n${BODY}\n${three}`, 4, 3, "第三章"],
+    ["an unrecognised heading", `Prologue\n${BODY}\nChapter 1\n${BODY}\nChapter 2\n${BODY}`, 2, 2, null],
+    ["front matter before a written prologue", `${BODY}\n楔子\n${BODY}\n${three}`, 4, 3, "第三章"],
+    ["bare numeric headings", `${BODY}\n1\n${BODY}\n2\n${BODY}\n3\n${BODY}\n4\n${BODY}`, 4, 3, "\n4"],
+    ["no headings", BODY, 1, 1, null],
+    ["only front matter long enough", `${BODY}\n第一章 请假条\n今天停更一天`, 1, 1, null],
+  ])("does not count untitled front matter as a chapter: %s", (_name, text, total, keptCount, firstCut) => {
+    const kept = truncateNovelText(text, 3);
+
+    expect(kept).toMatchObject({ totalChapters: total, keptChapters: keptCount, truncated: firstCut !== null });
+    expect(kept.text).toBe(firstCut === null ? text : text.slice(0, text.lastIndexOf(firstCut)).trimEnd());
+    expect(chapterCount(kept.text)).toBe(keptCount);
   });
 
   it("leaves books within the limit untouched", () => {

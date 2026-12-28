@@ -10,7 +10,7 @@ from services.material.ingestion_jobs_service import IngestionJobsService
 from services.material.job_errors import MaterialPipelineError
 
 
-def _job(session, *, chapters, billing):
+def _job(session, *, chapters, billing, stage0=None):
     user = User(username="worker", email="worker@example.com", hashed_password="x")
     session.add(user)
     session.flush()
@@ -25,6 +25,8 @@ def _job(session, *, chapters, billing):
         ids.append(chapter.id)
     job = IngestionJob(novel_id=novel.id, source_path="x", status="processing", total_chapters=len(chapters), processed_chapters=0)
     IngestionJobsService.set_billing(job, **billing)
+    if stage0 is not None:
+        job.update_stage_progress("stage0", "completed", **stage0)
     session.add(job)
     session.commit()
     return job, ids
@@ -68,6 +70,30 @@ def test_a_trial_within_its_limits_passes(db_session):
 )
 def test_a_trial_that_cannot_be_trusted_stops_before_any_model_call(db_session, chapters, billing):
     job, ids = _job(db_session, chapters=chapters, billing=billing)
+
+    with pytest.raises(MaterialPipelineError) as stopped:
+        _enforce_trial_scope(job.id, ids)
+
+    assert stopped.value.error_code == ErrorCode.MATERIAL_TRIAL_LIMIT_INVALID
+
+
+def test_front_matter_found_by_stage0_is_one_entry_on_top_of_the_chapters(db_session):
+    job, ids = _job(db_session, chapters=[200, 100, 100, 100], billing=TRIAL, stage0={"has_front_matter": True})
+
+    _enforce_trial_scope(job.id, ids)
+
+
+@pytest.mark.parametrize(
+    ("chapters", "stage0"),
+    [
+        pytest.param([100] * 5, {"has_front_matter": True}, id="four_chapters_after_front_matter"),
+        pytest.param([100] * 4, {"has_front_matter": False}, id="no_front_matter"),
+        pytest.param([100] * 4, {"has_front_matter": 1}, id="malformed_front_matter"),
+        pytest.param([3_001, 4_000, 4_000, 4_000], {"has_front_matter": True}, id="characters_include_front_matter"),
+    ],
+)
+def test_front_matter_does_not_loosen_the_other_limits(db_session, chapters, stage0):
+    job, ids = _job(db_session, chapters=chapters, billing=TRIAL, stage0=stage0)
 
     with pytest.raises(MaterialPipelineError) as stopped:
         _enforce_trial_scope(job.id, ids)

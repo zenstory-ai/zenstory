@@ -24,6 +24,12 @@ export function MaterialDetailHeader({
   onExport,
 }: MaterialDetailHeaderProps) {
   const { t } = useTranslation(["materials", "common"]);
+  const source = material.source_meta;
+  // Same rule as the library card: rows also hold a trial book's untitled front matter.
+  const chapterCount =
+    material.chapters_count != null && source?.trial_chapter_limit && source.chapter_count
+      ? Math.min(material.chapters_count, source.chapter_count)
+      : material.chapters_count;
   const isExportDisabled = isActiveMaterialStatus(material.status);
   const exportLabel = t("materials:export.button", { defaultValue: "导出拆解（TXT）" });
   const exportDisabledTitle = isExportDisabled
@@ -49,7 +55,7 @@ export function MaterialDetailHeader({
               {material.title}
             </h1>
             <span className="shrink-0 text-xs tabular-nums text-[hsl(var(--text-secondary))]">
-              {material.chapters_count == null ? "—" : material.chapters_count.toLocaleString(getLocaleCode(i18n.language))} {t("materials:detail.readableChapters")}
+              {chapterCount == null ? "—" : chapterCount.toLocaleString(getLocaleCode(i18n.language))} {t("materials:detail.readableChapters")}
             </span>
           </div>
         </div>
