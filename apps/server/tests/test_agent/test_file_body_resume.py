@@ -1542,6 +1542,23 @@ async def test_each_recovered_file_leaves_the_next_file_its_own_corrections(work
     assert all(file.content.strip() == BODY for file in alive)
 
 
+async def test_a_long_progressing_round_ends_on_the_run_cap_without_an_empty_file(workspace):
+    """每次都写成一份、又漏写下一份：一直有进展，不能被连续失败熔断成报错并留下空文件。"""
+    skip = _create_outline("跳过正文")
+    runs = [[_create_outline("第1份"), skip]]
+    for number in range(2, 20):
+        runs.append([Reply(text=_BODY_ONLY.text, tools=_create_outline(f"第{number}份").tools), skip])
+    model = ScriptedModel(runs=runs)
+    outcome = await _run(workspace, model)
+
+    assert outcome.of("error") == []
+    assert len(model.run_inputs) == 12
+    alive = [file for file in _drafts(workspace) if not file.is_deleted]
+    assert len(alive) == 11 and all(file.content.strip() == BODY for file in alive)
+    assert len(_empty_file_cards(outcome)) == 1
+    assert outcome.state["tool_failure_breaker"].total_failures == 12
+
+
 async def test_a_file_that_keeps_failing_still_stops_after_two_corrections(workspace):
     model = ScriptedModel(runs=[
         [_create_outline("甲"), _create_outline("甲之后")],

@@ -936,6 +936,8 @@ async def run_loop_agent_streaming(
                 if saved_body_ids - correction_progress_ids:
                     correction_attempts = 0
                     correction_progress_ids = saved_body_ids
+                    # 流式正文落库不经过工具结果，熔断器看不到这次推进。
+                    state["tool_failure_breaker"].note_body_saved()
                 can_correct = (
                     runs < max_runs
                     and correction_attempts < empty_files.MAX_FILE_CORRECTION_ATTEMPTS
