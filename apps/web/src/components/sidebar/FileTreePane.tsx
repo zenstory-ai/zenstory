@@ -20,7 +20,7 @@ import type { FileTreeNode } from "../../types";
 import { useFileSearch, type FileSearchResult } from "../../hooks/useFileSearch";
 import { useAnimatedPresence } from "../../hooks/useAnimatedPresence";
 import { DRAFT_IMPORT_ACCEPT, useDraftImport } from "../../hooks/useDraftImport";
-import { getCreateFileType, isMaterialFolder, useFileTree } from "../../hooks/useFileTree";
+import { getCreateFileType, isDraftFolder as isDraftFolderNode, isMaterialFolder, useFileTree } from "../../hooks/useFileTree";
 import { useFileSearchContext } from "../../contexts/FileSearchContext";
 import { FileSearchInput } from "../FileSearchInput";
 import SearchResultsDropdown from "../SearchResultsDropdown";
@@ -28,17 +28,6 @@ import {
   ChevronRight, FileText, Users, BookOpen, Sparkles, FolderOpen,
   Plus, Upload, Trash2, Folder, Search, MessageSquarePlus, Check, X,
 } from "lucide-react";
-
-const DRAFT_FOLDER_NAMES = [
-  "正文",
-  "Drafts",
-  "Draft",
-  "Naskah",
-  "Manuscritos",
-  "下書き",
-  "초고",
-  "Bản thảo",
-];
 
 interface FileTreeLeafRowProps {
   node: FileTreeNode;
@@ -420,9 +409,7 @@ const FileTreePaneInner: React.FC<{
   }, [isMobileVariant, showSearchDropdown, searchQuery, tree]);
 
   const isDraftFolder = (node: FileTreeNode) =>
-    !isMobileVariant &&
-    node.file_type === "folder" &&
-    (node.id.endsWith("-draft-folder") || DRAFT_FOLDER_NAMES.includes(node.title));
+    !isMobileVariant && isDraftFolderNode(node);
 
   const handleDraftUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;

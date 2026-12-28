@@ -55,6 +55,8 @@
     "uploading": "上傳中…",
     "uploadSuccess": "已上傳「{{name}}」，點選「加入對話」即可讓 AI 參考它",
     "uploadFailed": "上傳失敗，請重試",
+    "uploadTooLong": "這份檔案有 {{chars}} 字，超過參考文本 {{limit}} 字的上限，請拆分後再上傳。",
+    "uploadTooLongUseImport": "這份檔案有 {{chars}} 字，超過參考文本 {{limit}} 字的上限，請拆分後再上傳。如果是你自己的稿子，可以用「{{folder}}」資料夾旁的匯入按鈕，會自動依章節拆分。",
     "errorFileTooLarge": "檔案過大",
     "errorFileTypeInvalid": "僅支援 .txt 與 .md 檔案",
     "errorFileContentTooLong": "檔案字數超出上限",

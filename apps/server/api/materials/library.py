@@ -131,6 +131,10 @@ def get_materials(
                     source_chapter_count = _positive_int(
                         parsed_source_meta.get("source_chapter_count")
                     )
+                    kept_chapter_count = _positive_int(parsed_source_meta.get("chapter_count"))
+                    if trial_chapter_limit and kept_chapter_count:
+                        # Rows also hold untitled front matter; the trial's counts do not.
+                        chapters_count = min(chapters_count, kept_chapter_count)
                     novel_type, detected_genre = _extract_novel_format(parsed_source_meta)
 
         logger.info(f"Novel {novel.id} ({novel.title}): chapters_count={chapters_count}")

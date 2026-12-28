@@ -55,6 +55,8 @@
     "uploading": "アップロード中…",
     "uploadSuccess": "「{{name}}」をアップロードしました。「チャットに追加」をクリックするとAIが参照できます",
     "uploadFailed": "アップロードに失敗しました。もう一度お試しください。",
+    "uploadTooLong": "このファイルは {{chars}} 文字あり、参考テキストの上限 {{limit}} 文字を超えています。分割してからもう一度アップロードしてください。",
+    "uploadTooLongUseImport": "このファイルは {{chars}} 文字あり、参考テキストの上限 {{limit}} 文字を超えています。分割してからもう一度アップロードしてください。ご自身の原稿の場合は、「{{folder}}」フォルダ横のインポートボタンを使うと、章ごとに自動で分割されます。",
     "errorFileTooLarge": "ファイルサイズが大きすぎます",
     "errorFileTypeInvalid": ".txt および .md ファイルのみ対応しています",
     "errorFileContentTooLong": "ファイルの文字数が上限を超えています",

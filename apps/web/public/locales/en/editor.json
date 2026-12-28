@@ -57,6 +57,8 @@
     "uploading": "Uploading…",
     "uploadSuccess": "Uploaded \"{{name}}\". Click \"Add to chat\" to let the AI use it",
     "uploadFailed": "Upload failed. Please try again.",
+    "uploadTooLong": "This file has {{chars}} characters, over the {{limit}}-character limit for reference texts. Split it and upload again.",
+    "uploadTooLongUseImport": "This file has {{chars}} characters, over the {{limit}}-character limit for reference texts. Split it and upload again. If it's your own manuscript, use the import button next to the \"{{folder}}\" folder, which splits it into chapters for you.",
     "errorFileTooLarge": "File is too large",
     "errorFileTypeInvalid": "Only .txt and .md files are supported",
     "errorFileContentTooLong": "File exceeds the length limit",

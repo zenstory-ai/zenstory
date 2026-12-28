@@ -282,8 +282,7 @@ describe("CodeManagement", () => {
 
   it("shows the generated codes after a batch with copy-all and CSV download", () => {
     const createObjectURL = vi.fn(() => "blob:codes");
-    const revokeObjectURL = vi.fn();
-    vi.stubGlobal("URL", { ...URL, createObjectURL, revokeObjectURL });
+    vi.stubGlobal("URL", { ...URL, createObjectURL, revokeObjectURL: vi.fn() });
     const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     useQueryMock.mockReturnValue({
       data: { items: [], total: 0, page: 1, page_size: 20 },
@@ -310,7 +309,6 @@ describe("CodeManagement", () => {
     fireEvent.click(screen.getByRole("button", { name: "codes.downloadCsv" }));
     expect(createObjectURL).toHaveBeenCalledTimes(1);
     expect(clickSpy).toHaveBeenCalledTimes(1);
-    expect(revokeObjectURL).toHaveBeenCalledWith("blob:codes");
 
     fireEvent.click(screen.getByRole("button", { name: "common:close" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

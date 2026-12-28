@@ -55,6 +55,8 @@
     "uploading": "Mengunggah…",
     "uploadSuccess": "Berhasil mengunggah \"{{name}}\". Klik \"Tambahkan ke obrolan\" agar AI dapat menggunakannya",
     "uploadFailed": "Unggahan gagal. Silakan coba lagi.",
+    "uploadTooLong": "File ini berisi {{chars}} karakter, melebihi batas {{limit}} karakter untuk teks referensi. Pecah file lalu unggah kembali.",
+    "uploadTooLongUseImport": "File ini berisi {{chars}} karakter, melebihi batas {{limit}} karakter untuk teks referensi. Pecah file lalu unggah kembali. Jika ini naskah Anda sendiri, gunakan tombol impor di samping folder \"{{folder}}\", yang otomatis membaginya per bab.",
     "errorFileTooLarge": "Ukuran file terlalu besar",
     "errorFileTypeInvalid": "Hanya mendukung file .txt dan .md",
     "errorFileContentTooLong": "Isi file melebihi batas panjang",

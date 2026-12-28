@@ -55,6 +55,8 @@
     "uploading": "Đang tải lên…",
     "uploadSuccess": "Đã tải lên \"{{name}}\". Nhấn \"Thêm vào khung chat\" để AI sử dụng",
     "uploadFailed": "Tải lên thất bại. Vui lòng thử lại.",
+    "uploadTooLong": "Tệp này có {{chars}} ký tự, vượt quá giới hạn {{limit}} ký tự cho văn bản tham khảo. Hãy chia nhỏ rồi tải lên lại.",
+    "uploadTooLongUseImport": "Tệp này có {{chars}} ký tự, vượt quá giới hạn {{limit}} ký tự cho văn bản tham khảo. Hãy chia nhỏ rồi tải lên lại. Nếu đây là bản thảo của bạn, hãy dùng nút nhập bên cạnh thư mục \"{{folder}}\" để tự động tách chương.",
     "errorFileTooLarge": "Tệp quá lớn",
     "errorFileTypeInvalid": "Chỉ hỗ trợ tệp .txt và .md",
     "errorFileContentTooLong": "Nội dung tệp vượt quá giới hạn độ dài",
