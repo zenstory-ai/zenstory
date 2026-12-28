@@ -3213,8 +3213,10 @@ def _batch_replace_files_sync(
                     req_ctx.record_batch_replace_processed(
                         parsed.old_text, parsed.new_text, committed_ids
                     )
-                for committed_id in committed_ids:
-                    req_ctx.note_body_edited(committed_id)
+                # 没点名文件的全项目替换（改名之类）只是碰巧改到这一章，不能当作改写已经换成局部修改。
+                if parsed.file_ids is not None:
+                    for committed_id in committed_ids:
+                        req_ctx.note_body_edited(committed_id)
             skipped = result.get("skipped_files") if isinstance(result.get("skipped_files"), list) else []
             if parsed.dry_run:
                 status = "success"

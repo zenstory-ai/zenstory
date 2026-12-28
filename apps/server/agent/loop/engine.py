@@ -226,9 +226,9 @@ _REPLACE_UNSAVED_CONTEXT_EN = (
 )
 # 调用后下一次回复用 <file> 写正文的工具（新建文件 / 按章号写一章）。
 _BODY_WRITE_TOOLS = frozenset({"create_file", "write_chapter"})
-_REPLACE_UNSAVED_CARD_REASON = "{titles}的整章替换没有保存，原文保持不变，这一轮没有做完。"
+_REPLACE_UNSAVED_CARD_REASON = "{titles}的整章替换没有保存，新内容没有写入，这一轮没有做完。"
 _REPLACE_UNSAVED_CARD_REASON_EN = (
-    "The whole-chapter replacement of {titles} was not saved; the original text is unchanged and this round is unfinished."
+    "The whole-chapter replacement of {titles} was not saved; none of the new text was written and this round is unfinished."
 )
 _UNEXECUTED_TOOL_TEXT_REASON = "回复里有一步工具调用只写成了文字，没有执行。"
 _UNEXECUTED_TOOL_TEXT_REASON_EN = "A tool call in the reply was written out as text and was not executed."
@@ -454,14 +454,18 @@ def _unsaved_replacement_card(
     """这一轮正常结束、却有整章替换到最后都没保存（AgentRequestContext 的结构化事实）：点名这些章节的未完成卡。
 
     「未保存」的那句话在作废定位时已经说过；这张卡让这一轮按未完成记，并给作者「继续完成」的入口。
-    本轮删掉的、以及定位作废后又被编辑工具确认改过正文的章节不列。
+    本轮删掉的、以及定位作废后又被编辑工具点名改过正文的章节不列；全项目替换碰巧改到的仍列出。
     """
     unsaved_ids = sorted(req_ctx.unsaved_chapter_replacement_ids() - read_guard.files_deleted)
     if not unsaved_ids:
         return None
     fallback = this_chapter_fallback_label(language)
     files = [
-        {"file_id": file_id, "title": read_guard.files_targeted.get(file_id) or fallback} for file_id in unsaved_ids
+        {
+            "file_id": file_id,
+            "title": read_guard.files_written.get(file_id) or read_guard.files_targeted.get(file_id) or fallback,
+        }
+        for file_id in unsaved_ids
     ]
     titles = _format_titles([item["title"] for item in files], english=english, fallback=fallback)
     log_with_context(

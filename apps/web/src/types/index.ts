@@ -259,7 +259,7 @@ export type SSEEventType =
  * Which layer stopped the round. empty_file_correction: a created file never got its text
  * (it was removed again, or is left unfinished because it could not be removed safely).
  * unexecuted_tool_text: the reply wrote a complete tool call out as text and it never ran.
- * chapter_replacement_unsaved: a whole-chapter rewrite never got its text; the original is unchanged.
+ * chapter_replacement_unsaved: a whole-chapter rewrite never got its text; nothing of it was written.
  */
 export type IterationExhaustedLayer =
   | "collaboration"

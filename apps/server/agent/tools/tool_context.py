@@ -354,7 +354,7 @@ class _PendingEmptyFileState:
                 self._replacement_saved[file_id] = True
 
     def note_body_edited(self, file_id: str) -> None:
-        """编辑工具确认改了这一章的正文：之前作废的整章替换不再算「没保存、原文不变」。
+        """编辑工具点名改了这一章的正文：之前作废的整章替换不再算「没保存、原文不变」。
 
         还在等正文的定位不受影响；之后再次定位会重新记一次。
         """

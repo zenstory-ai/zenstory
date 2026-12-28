@@ -483,7 +483,7 @@ def _assert_one_unsaved_card(outcome: Outcome, chapter_id: str) -> None:
     [card] = [event.data for event in outcome.of("iteration_exhausted")]
     assert card["layer"] == "chapter_replacement_unsaved"
     assert card["unsaved_files"] == [{"id": chapter_id, "title": "第3章 灯塔"}]
-    assert "《第3章 灯塔》" in card["reason"] and "原文保持不变" in card["reason"]
+    assert "《第3章 灯塔》" in card["reason"] and "新内容没有写入" in card["reason"]
     assert "limit" not in card and "unfinished_files" not in card
     assert outcome.chat_text.count("本次改写未保存，原文保持不变。") == 1
     assert outcome.adapter.get_last_message_metadata()["stop_reason"] == "end_turn"
@@ -514,7 +514,7 @@ async def test_unsaved_replacement_card_reaches_the_next_turn_and_the_reloaded_m
     )
     record = _row_items(SessionLoader("p", "u"), row)[-1]
     assert record["role"] == "user"
-    assert "《第3章 灯塔》的整章替换没有保存，原文保持不变" in record["content"]
+    assert "《第3章 灯塔》的整章替换没有保存，新内容没有写入" in record["content"]
 
 
 _EDIT_OLD, _EDIT_NEW = "第二段原文在这里。", "第二段已经改成新的写法。"
@@ -569,6 +569,29 @@ async def test_edits_that_leave_the_abandoned_chapter_alone_keep_its_card(worksp
     [card] = [event.data for event in outcome.of("iteration_exhausted")]
     assert card["layer"] == "chapter_replacement_unsaved"
     assert card["unsaved_files"] == [{"id": three.id, "title": "第3章 灯塔"}]
+
+
+async def test_project_wide_replace_and_rename_keep_the_unsaved_card_with_the_new_title(workspace, monkeypatch):
+    """全项目替换碰巧改到这一章，不等于作者要的整章改写做完了；同轮改名后卡片用新标题。"""
+    from agent.core import empty_files
+
+    monkeypatch.setattr(empty_files, "MAX_FILE_CORRECTION_ATTEMPTS", 0)
+    three = _ai_chapter(workspace.session, workspace.project, "第3章 灯塔", f"合成第三章原文。\n\n{_EDIT_OLD}")
+    call = ("write_chapter", {"chapter": 3, "title": "第3章", "file_type": "draft"})
+    outcome = await _run_loop(workspace, ScriptedModel(runs=[
+        [Reply(text="", tools=(call,)), Reply(text="<file>\n只写了一个开头")],
+        [
+            Reply(text="", tools=(("batch_replace_files", {"old_text": _EDIT_OLD, "new_text": _EDIT_NEW}),)),
+            Reply(text="", tools=(("rename_file", {"id": three.id, "title": "第3章 新名"}),)),
+            Reply(text="名字都换好了。"),
+        ],
+    ]))
+
+    assert _content(workspace, three.id) == f"合成第三章原文。\n\n{_EDIT_NEW}"
+    [card] = [event.data for event in outcome.of("iteration_exhausted")]
+    assert card["layer"] == "chapter_replacement_unsaved"
+    assert card["unsaved_files"] == [{"id": three.id, "title": "第3章 新名"}]
+    assert "原文" not in card["reason"]
 
 
 async def test_unsaved_replacement_does_not_add_a_second_card(workspace):
