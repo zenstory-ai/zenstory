@@ -2070,7 +2070,7 @@ def _file_not_found_result(
         )
     else:
         error = (
-            "当前项目里没有这个 id 的文件，本次没有改动；这不代表目标文件已删除，不要据此告诉作者已处理。"
+            "当前项目里不存在这个 id 的文件，本次没有改动；这不代表目标文件已删除，不要据此告诉作者已处理。"
             "请用 search_files 重新查询文件列表，再逐字复制目标 id。"
             f"{format_malformed_uuid_hint([file_id])}"
         )
