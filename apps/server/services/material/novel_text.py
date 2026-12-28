@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Any
 
@@ -107,6 +108,18 @@ _CHINESE_CHAPTER_RE = re.compile(
 # A volume line without a chapter on it ("第一卷 风起云涌") separates
 # chapters; it is not chapter content.
 _VOLUME_ONLY_RE = re.compile(rf"^{_VOLUME_PREFIX}(?:\s*[:：·\-—]?\s*[^第。，,]{{0,30}})?$")
+# Episode lines of a screenplay ("第1集 重逢", "第 1 集", "第一部 第3集：归来").
+# They are volumes as long as the text has any other heading; see
+# _split_by_episodes. Unlike on a volume line the title must be set off from 集,
+# so that "第三集团军" and "第1集完" stay body text. A line that names a second
+# episode or a scene ("第1集-第3集") is not an episode heading.
+_PART_PREFIX = rf"(?:第{_NUM}[卷部篇]|卷{_NUM})"
+_PART_ONLY_RE = re.compile(rf"^{_PART_PREFIX}(?:\s*[:：·\-—]?\s*[^第。，,]{{0,30}})?$")
+_EPISODE_RE = re.compile(
+    rf"^(?:{_PART_PREFIX}[^第]{{0,20}}?\s*)?第\s*({_NUM})\s*集"
+    rf"(?=$|[\s:：、.．·\-—（(【《「『\[])(?!.*第\s*{_NUM}\s*[集场場])"
+    r"[\s:：、.．·\-—]*([^。，,]{0,30})$"
+)
 
 _ENGLISH_NUMBER_WORDS = {
     "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
@@ -385,7 +398,7 @@ def _split_by_bare_numeric(
     min_chapter_length: int,
 ) -> list[dict[str, Any]]:
     """Fallback splitter for short stories using bare numeric section lines (1 / 01 / 2)."""
-    candidates: list[tuple[int, int, str]] = []
+    candidates: list[tuple[int, int]] = []
     for idx, raw_line in enumerate(lines):
         stripped = raw_line.strip()
         if not stripped:
@@ -395,12 +408,72 @@ def _split_by_bare_numeric(
             continue
         match = _BARE_NUMERIC_RE.match(candidate)
         if match:
-            candidates.append((idx, int(match.group(1)), stripped))
+            candidates.append((idx, int(match.group(1))))
 
-    if not _is_sequential_numeric([num for _, num, _ in candidates]):
+    if not _is_sequential_numeric([num for _, num in candidates]):
         return []
 
-    heading_by_line = {idx: (num, raw_title) for idx, num, raw_title in candidates}
+    return _split_at_headings(
+        lines, {idx: (num, f"第{num}节") for idx, num in candidates}, min_chapter_length
+    )
+
+
+def _split_by_episodes(
+    lines: list[str],
+    min_chapter_length: int,
+) -> list[dict[str, Any]]:
+    """
+    Fallback splitter for screenplays whose only headings are episode lines.
+
+    An episode starts at a line with text under it. Episode lines that follow
+    each other directly (a table of contents, "第1集 完" before the next episode)
+    start nothing and stay in the text. Neither does the last line of such a list
+    when other text follows it and the next episode is one the list already named.
+    """
+    episodes: list[tuple[int, str, str]] = []
+    with_text: set[int] = set()
+    part_lines: set[int] = set()
+    for index, raw_line in enumerate(lines):
+        line = raw_line.strip()
+        if not line:
+            continue
+        candidate = _heading_candidate(line) or ""
+        match = _EPISODE_RE.match(candidate)
+        if match:
+            episodes.append((index, match.group(1), match.group(2).strip()))
+        elif _PART_ONLY_RE.match(candidate):
+            part_lines.add(index)
+        elif episodes:
+            with_text.add(episodes[-1][0])
+
+    headings: dict[int, tuple[int, str]] = {}
+    listed: list[str] = []
+    last_number = 0
+    for position, (index, token, title) in enumerate(episodes):
+        if index not in with_text:
+            listed.append(token)
+            continue
+        following = episodes[position + 1][1] if position + 1 < len(episodes) else None
+        if token in listed or following not in listed:
+            number = chinese_num_to_int(token)
+            if number is None:
+                number = last_number + 1
+            last_number = max(last_number, number)
+            headings[index] = (number, title or f"第{number}集")
+        listed = []
+
+    if not headings:
+        return []
+    return _split_at_headings(lines, headings, min_chapter_length, part_lines)
+
+
+def _split_at_headings(
+    lines: list[str],
+    headings: dict[int, tuple[int, str]],
+    min_chapter_length: int,
+    separators: Collection[int] = (),
+) -> list[dict[str, Any]]:
+    """Split at the given ``{line index: (number, title)}``, leaving out separator lines."""
     preamble: list[str] = []
     raw_chapters: list[dict[str, Any]] = []
     current: dict[str, Any] | None = None
@@ -412,12 +485,14 @@ def _split_by_bare_numeric(
             if target:
                 target.append("")
             continue
-        if index in heading_by_line:
-            num, raw_title = heading_by_line[index]
+        if index in separators:
+            continue
+        if index in headings:
+            number, title = headings[index]
             current = {
-                "chapter_number": num,
-                "title": f"第{num}节",
-                "original_title_line": raw_title,
+                "chapter_number": number,
+                "title": title,
+                "original_title_line": line,
                 "lines": [],
                 "start_line": index,
             }
@@ -541,9 +616,11 @@ def _split_lines(
         raw_chapters.append(current)
 
     if not raw_chapters:
-        bare_chapters = _split_by_bare_numeric(lines, min_chapter_length)
-        if bare_chapters:
-            return bare_chapters
+        fallback_chapters = _split_by_bare_numeric(
+            lines, min_chapter_length
+        ) or _split_by_episodes(lines, min_chapter_length)
+        if fallback_chapters:
+            return fallback_chapters
         whole_text = "\n".join(preamble).strip()
         if min_chapter_length <= len(whole_text) <= SINGLE_PIECE_MAX_CHARACTERS:
             return [
@@ -764,7 +841,9 @@ def split_novel_text(
     - Recognises 第X章/节/回 (also after 第X卷 on the same line, or in matching
       brackets/decorative wrappers/prefixes), Chapter N, "N. 标题", and
       楔子/序章/尾声/番外 style headings.
-    - Volume-only lines are separators, not content.
+    - Volume-only lines are separators, not content. Episode lines (第X集) are
+      volumes too, unless the text has no other heading: then each episode is a
+      chapter.
     - Text before the first heading becomes a prologue chapter when it is long
       enough; a text without any heading becomes a single chapter (``全文``) when
       its length is within ``[min_chapter_length, SINGLE_PIECE_MAX_CHARACTERS]``

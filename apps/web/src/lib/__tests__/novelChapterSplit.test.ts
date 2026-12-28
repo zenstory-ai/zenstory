@@ -57,6 +57,36 @@ describe("truncateNovelText", () => {
     expect(chapterCount(kept.text)).toBe(keptCount);
   });
 
+  // Same cases as EPISODE_CASES in the server's test_novel_text.py.
+  const cast = "人物小传：林晚，二十五岁，外冷内热，回城只为查清当年的真相。".repeat(5);
+  const episodes = `第1集 重逢\n${BODY}\n第2集 真相\n${BODY}\n第3集 远行\n${BODY}\n第4集 归来\n${BODY}`;
+  const contents = "第1集 重逢\n第2集 真相\n第3集 远行\n第4集 归来";
+  it.each<[string, string, number, string | null]>([
+    ["titled", episodes, 4, "第4集"],
+    ["spaced and decorated", `第 1 集\n${BODY}\n第\u3000二\u3000集：真相\n${BODY}\n【第3集】\n${BODY}\n### 第４集（上）\n${BODY}`, 4, "### 第４集"],
+    ["title starting with an ordinal", `第1集 第一次见面\n${BODY}\n第2集 第二天\n${BODY}`, 2, null],
+    ["front matter", `${cast}\n${episodes}`, 4, "第4集"],
+    ["short episode merges", `第1集 重逢\n${BODY}\n第2集 预告\n下集更精彩\n第3集 远行\n${BODY}`, 2, null],
+    ["end marks", `第1集 重逢\n${BODY}\n第1集 完\n第2集 真相\n${BODY}\n第2集完\n第3集 远行\n${BODY}`, 3, null],
+    ["parts stay volumes", `第一部 旧城\n第1集 重逢\n${BODY}\n第一卷\n第2集 真相\n${BODY}\n第二部 第3集 远行\n${BODY}`, 3, null],
+    ["repeated number", `第1集 重逢\n${BODY}\n第1集 重逢\n${BODY}\n第2集 真相\n${BODY}`, 3, null],
+    ["contents", `目录\n${contents}\n\n${episodes}`, 4, "第4集"],
+    ["contents then cast", `${contents}\n${cast}\n${episodes}`, 4, "第4集"],
+    ["chapters win", `第1集 旧城\n第一章 重逢\n${BODY}\n第二章 真相\n${BODY}\n第2集 新城\n第三章 远行\n${BODY}`, 3, null],
+    ["bare numeric wins", `第1集\n1\n${BODY}\n2\n${BODY}\n第2集\n3\n${BODY}`, 3, null],
+    ["volumes only", `第一卷 旧城\n${BODY}\n第二部 新城\n${BODY}`, 1, null],
+    ...[
+      "第三集团军连夜出发", "第一集里他始终没有露面", "第一集、第二集他都看过", "第1集-第3集 剧情梗概",
+      "第一集 他看完了，没有说话", "“第一集”", "第一集？",
+    ].map((line): [string, string, number, null] => [line, `${BODY}\n${line}\n${BODY}`, 1, null]),
+  ])("counts episode lines as chapters only without other headings: %s", (_name, text, total, firstCut) => {
+    const kept = truncateNovelText(text, 3);
+
+    expect(kept).toMatchObject({ totalChapters: total, keptChapters: Math.min(total, 3) });
+    expect(kept.text).toBe(firstCut === null ? text : text.slice(0, text.lastIndexOf(firstCut)).trimEnd());
+    expect(chapterCount(kept.text)).toBe(kept.keptChapters);
+  });
+
   it("leaves books within the limit untouched", () => {
     const text = `第一章 开始\n${BODY}\n第二章 继续\n${BODY}`;
 

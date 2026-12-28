@@ -80,6 +80,18 @@ const VOLUME_ONLY_RE = new RegExp(
   `^${VOLUME_PREFIX}(?:${WS}*[:：·\\-—]?${WS}*[^第。，,]{0,30})?$`,
   "u",
 );
+// Episode lines of a screenplay: volumes, unless the text has no other heading.
+const PART_PREFIX = `(?:第${NUM}[卷部篇]|卷${NUM})`;
+const PART_ONLY_RE = new RegExp(
+  `^${PART_PREFIX}(?:${WS}*[:：·\\-—]?${WS}*[^第。，,]{0,30})?$`,
+  "u",
+);
+const EPISODE_RE = new RegExp(
+  `^(?:${PART_PREFIX}[^第]{0,20}?${WS}*)?第${WS}*(${NUM})${WS}*集` +
+    `(?=$|[${PY_WS_CHARS}:：、.．·\\-—（(【《「『\\[])(?!${ANY}*第${WS}*${NUM}${WS}*[集场場])` +
+    `[${PY_WS_CHARS}:：、.．·\\-—]*[^。，,]{0,30}$`,
+  "u",
+);
 const ENGLISH_NUMBER_WORDS = [
   "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
   "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen",
@@ -259,7 +271,7 @@ function finalizeStartLines(rawChapters: RawChapter[], preamble: string[]): Chap
 }
 
 function bareNumericStartLines(lines: string[]): ChapterStarts | null {
-  const candidates: Array<{ index: number; num: number; rawTitle: string }> = [];
+  const candidates: Array<{ index: number; num: number }> = [];
   lines.forEach((rawLine, index) => {
     const line = pyStrip(rawLine);
     if (!line) return;
@@ -267,12 +279,54 @@ function bareNumericStartLines(lines: string[]): ChapterStarts | null {
     if (candidate === null) return;
     const match = BARE_NUMERIC_RE.exec(candidate);
     if (match) {
-      candidates.push({ index, num: Number(match[1]), rawTitle: line });
+      candidates.push({ index, num: Number(match[1]) });
     }
   });
   if (!isSequentialNumeric(candidates.map((c) => c.num))) return null;
 
-  const headingByLine = new Map(candidates.map((c) => [c.index, c.rawTitle]));
+  return startLinesAtHeadings(lines, new Set(candidates.map((c) => c.index)));
+}
+
+/** Mirrors the server's _split_by_episodes: screenplays whose only headings are episode lines. */
+function episodeStartLines(lines: string[]): ChapterStarts | null {
+  const episodes: Array<{ index: number; token: string; hasText: boolean }> = [];
+  const partLines = new Set<number>();
+  lines.forEach((rawLine, index) => {
+    const line = pyStrip(rawLine);
+    if (!line) return;
+    const candidate = headingCandidate(line) ?? "";
+    const match = EPISODE_RE.exec(candidate);
+    if (match) {
+      episodes.push({ index, token: match[1], hasText: false });
+    } else if (PART_ONLY_RE.test(candidate)) {
+      partLines.add(index);
+    } else if (episodes.length > 0) {
+      episodes[episodes.length - 1].hasText = true;
+    }
+  });
+
+  const headings = new Set<number>();
+  let listed: string[] = [];
+  episodes.forEach((episode, position) => {
+    if (!episode.hasText) {
+      listed.push(episode.token);
+      return;
+    }
+    const following = episodes[position + 1]?.token;
+    if (listed.includes(episode.token) || following === undefined || !listed.includes(following)) {
+      headings.add(episode.index);
+    }
+    listed = [];
+  });
+
+  return headings.size > 0 ? startLinesAtHeadings(lines, headings, partLines) : null;
+}
+
+function startLinesAtHeadings(
+  lines: string[],
+  headings: ReadonlySet<number>,
+  separators: ReadonlySet<number> = new Set(),
+): ChapterStarts {
   const preamble: string[] = [];
   const rawChapters: RawChapter[] = [];
   let current: RawChapter | null = null;
@@ -284,9 +338,9 @@ function bareNumericStartLines(lines: string[]): ChapterStarts | null {
       if (target.length > 0) target.push("");
       return;
     }
-    const rawTitle = headingByLine.get(index);
-    if (rawTitle !== undefined) {
-      current = { titleLine: rawTitle, lines: [], startLine: index };
+    if (separators.has(index)) return;
+    if (headings.has(index)) {
+      current = { titleLine: line, lines: [], startLine: index };
       rawChapters.push(current);
       return;
     }
@@ -340,6 +394,8 @@ function chapterStartLines(lines: string[]): ChapterStarts {
   if (rawChapters.length === 0) {
     const bareStarts = bareNumericStartLines(lines);
     if (bareStarts && bareStarts.starts.length > 0) return bareStarts;
+    const episodeStarts = episodeStartLines(lines);
+    if (episodeStarts && episodeStarts.starts.length > 0) return episodeStarts;
     const wholeText = pyStrip(preamble.join("\n"));
     const wholeLen = countCharacters(wholeText);
     if (wholeLen >= MIN_CHAPTER_LENGTH && wholeLen <= SINGLE_PIECE_MAX_CHARACTERS) {

@@ -158,6 +158,74 @@ def test_short_story_chinese_numeral_bare_numeric_and_pov_headings():
     assert stray_chapters[0]["title"] == SINGLE_PIECE_TITLE
 
 
+# Episode lines are chapters only when the text has no other heading. The browser
+# pins the same cases in apps/web/src/lib/__tests__/novelChapterSplit.test.ts.
+# (text, (number, title) of every entry, chapters without front matter)
+_CAST = "人物小传：林晚，二十五岁，外冷内热，回城只为查清当年的真相。" * 5
+_EPISODES = f"第1集 重逢\n{BODY}\n第2集 真相\n{BODY}\n第3集 远行\n{BODY}\n第4集 归来\n{BODY}"
+_EPISODE_TITLES = [(1, "重逢"), (2, "真相"), (3, "远行"), (4, "归来")]
+_CONTENTS = "第1集 重逢\n第2集 真相\n第3集 远行\n第4集 归来"
+EPISODE_CASES = [
+    pytest.param(_EPISODES, _EPISODE_TITLES, 4, id="titled"),
+    pytest.param(
+        f"第 1 集\n{BODY}\n第　二　集：真相\n{BODY}\n【第3集】\n{BODY}\n### 第４集（上）\n{BODY}",
+        [(1, "第1集"), (2, "真相"), (3, "第3集"), (4, "（上）")], 4, id="spaced_and_decorated",
+    ),
+    pytest.param(f"第1集 第一次见面\n{BODY}\n第2集 第二天\n{BODY}", [(1, "第一次见面"), (2, "第二天")], 2, id="title_starts_with_ordinal"),
+    pytest.param(f"{_CAST}\n{_EPISODES}", [(0, "序章"), *_EPISODE_TITLES], 4, id="front_matter"),
+    pytest.param(f"第1集 重逢\n{BODY}\n第2集 预告\n下集更精彩\n第3集 远行\n{BODY}", [(1, "重逢"), (3, "远行")], 2, id="short_episode_merges"),
+    pytest.param(f"第1集 重逢\n{BODY}\n第1集 完\n第2集 真相\n{BODY}\n第2集完\n第3集 远行\n{BODY}", _EPISODE_TITLES[:3], 3, id="end_marks"),
+    pytest.param(
+        f"第一部 旧城\n第1集 重逢\n{BODY}\n第一卷\n第2集 真相\n{BODY}\n第二部 第3集 远行\n{BODY}",
+        _EPISODE_TITLES[:3], 3, id="parts_stay_volumes",
+    ),
+    pytest.param(f"第1集 重逢\n{BODY}\n第1集 重逢\n{BODY}\n第2集 真相\n{BODY}", [(1, "重逢"), (1, "重逢"), (2, "真相")], 3, id="repeated_number"),
+    pytest.param(f"目录\n{_CONTENTS}\n\n{_EPISODES}", _EPISODE_TITLES, 4, id="contents"),
+    pytest.param(f"{_CONTENTS}\n{_CAST}\n{_EPISODES}", [(0, "序章"), *_EPISODE_TITLES], 4, id="contents_then_cast"),
+    # Any other heading keeps the episodes as volumes.
+    pytest.param(
+        f"第1集 旧城\n第一章 重逢\n{BODY}\n第二章 真相\n{BODY}\n第2集 新城\n第三章 远行\n{BODY}",
+        _EPISODE_TITLES[:3], 3, id="chapters_win",
+    ),
+    pytest.param(f"第1集\n1\n{BODY}\n2\n{BODY}\n第2集\n3\n{BODY}", [(1, "第1节"), (2, "第2节"), (3, "第3节")], 3, id="bare_numeric_wins"),
+    # Volumes and parts alone are not chapters, and sentences are not episodes.
+    pytest.param(f"第一卷 旧城\n{BODY}\n第二部 新城\n{BODY}", [(1, "全文")], 1, id="volumes_only"),
+    *[
+        pytest.param(f"{BODY}\n{line}\n{BODY}", [(1, "全文")], 1, id=line)
+        for line in (
+            "第三集团军连夜出发", "第一集里他始终没有露面", "第一集、第二集他都看过", "第1集-第3集 剧情梗概",
+            "第一集 他看完了，没有说话", "“第一集”", "第一集？",
+        )
+    ],
+]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(("text", "entries", "total"), EPISODE_CASES)
+def test_episode_lines_are_chapters_only_without_other_headings(text, entries, total):
+    whole = split_novel_text(text)
+    assert [(c["chapter_number"], c["title"]) for c in whole] == entries
+
+    kept = truncate_novel_text(text, 3)
+    assert (kept.total_chapters, kept.kept_chapters) == (total, min(total, 3))
+    assert split_novel_text(kept.text) == whole[: len(entries) - total + kept.kept_chapters]
+
+
+@pytest.mark.unit
+def test_long_screenplay_is_accepted_and_oversized_episodes_are_split():
+    scene = "\n".join("1-1 日 内 客厅\n林晚推门进来，屋里没有人。" * 40 for _ in range(40))
+    assert len(scene) > SINGLE_PIECE_MAX_CHARACTERS
+
+    chapters = split_novel_text(f"第1集 重逢\n{scene}\n第2集\n{BODY}")
+
+    parts = len(chapters) - 1
+    assert parts > 1
+    assert [c["title"] for c in chapters[:-1]] == [f"重逢（{i}/{parts}）" for i in range(1, parts + 1)]
+    assert all(len(c["content"]) <= MAX_CHAPTER_CHARACTERS for c in chapters)
+    assert [c["chapter_number"] for c in chapters] == list(range(1, parts + 2))
+    assert chapters[-1]["title"] == "第2集"
+
+
 @pytest.mark.unit
 def test_undecodable_bytes_raise():
     with pytest.raises(NovelDecodeError):
