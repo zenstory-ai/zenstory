@@ -629,7 +629,7 @@ async def test_gap4_provider_incomplete_vs_upstream_error_billing_contract(
     assert err["refundable"] is expected_refundable
     assert err.get("error_source") == expected_source
     if expected_source is None:
-        assert err["code"] == ErrorCode.AGENT_RUN_FAILED
+        assert err["code"] == ErrorCode.AGENT_CONTENT_BLOCKED
         assert err["retryable"] is True
         assert err["error_type"] == "ProviderIncompleteResponseError"
 

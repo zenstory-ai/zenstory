@@ -113,6 +113,7 @@
   "ERR_AGENT_UPSTREAM_UNAVAILABLE": "AI hiện không phản hồi. Vui lòng thử lại sau giây lát.",
   "ERR_AGENT_CONTEXT_TOO_LONG": "Cuộc trò chuyện này quá dài. Hãy rút gọn tin nhắn hoặc mở cuộc trò chuyện mới.",
   "ERR_AGENT_RUN_FAILED": "Đã xảy ra lỗi khi tạo phản hồi. Vui lòng thử lại.",
+  "ERR_AGENT_CONTENT_BLOCKED": "Nội dung bị hệ thống kiểm duyệt của nhà cung cấp mô hình chặn. Bạn có thể thử lại trong cuộc trò chuyện mới.",
   "ERR_AGENT_ROUTING_FAILED": "Lần này chúng tôi không thể xử lý yêu cầu của bạn và tác phẩm không bị thay đổi. Bạn có thể thử lại sau.",
   "ERR_AGENT_REQUEST_DECLINED": "Mô hình đã từ chối yêu cầu này và tác phẩm của bạn không bị thay đổi. Điều này thường xảy ra khi nội dung nằm ngoài phạm vi hỗ trợ, nên gửi lại y nguyên thường sẽ không có tác dụng. Bạn có thể điều chỉnh yêu cầu rồi gửi lại.",
   "ERR_AGENT_TOOL_FAILURE_LIMIT": "AI không thể hoàn thành một bước sau nhiều lần thử nên lượt này đã dừng lại. Các thay đổi trước đó không bị ảnh hưởng. Hãy diễn đạt lại hoặc chia nhỏ yêu cầu.",

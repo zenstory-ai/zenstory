@@ -100,6 +100,7 @@
   "ERR_AGENT_UPSTREAM_UNAVAILABLE": "AI 暫時沒有回應，請稍後重試",
   "ERR_AGENT_CONTEXT_TOO_LONG": "這段對話內容過長，請精簡訊息或開啟新對話",
   "ERR_AGENT_RUN_FAILED": "生成回覆時發生錯誤，請重試",
+  "ERR_AGENT_CONTENT_BLOCKED": "內容被模型供應商的審查攔下，可以開啟新對話再試",
   "ERR_AGENT_ROUTING_FAILED": "這次未能處理你的需求，作品未做任何更動。請稍後重試。",
   "ERR_AGENT_REQUEST_DECLINED": "模型未接受這則請求，作品未做任何更動。這通常是因為內容超出模型可協助的範圍，原樣重試通常不會改變結果，建議調整描述後再傳送。",
   "ERR_AGENT_TOOL_FAILURE_LIMIT": "AI 在這一步連續多次未能成功，本輪先暫停了。先前改好的內容不受影響。建議換個說法，或將任務拆小再試。",
