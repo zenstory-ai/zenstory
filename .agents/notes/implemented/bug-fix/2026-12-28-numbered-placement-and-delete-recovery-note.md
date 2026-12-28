@@ -35,7 +35,7 @@ Status: implemented
 
 - 有偏移的目录里，新章节、补写章节、删除后重建的章节和上传的章节都按其余章节的次序就位；目录里已有个别错位章节时也一样。
 - 代价：带序号的新建多一次只读元数据列的兄弟查询。
-- 代价：没有空位时，补进去的几章与后一章共用一个 `order`。文件树、导出和文件索引仍按序号排对，但两处只按 `order` 严格比较的「上一章」查询（`ContextAssembler._get_related_files` 的上下文、`previous_chapter_content` 的引号与空行参考）会互相跳过这几章，取到更早的一章。只在前后两章的 `order` 之间放不下时出现；显式改 `order` 可以消除。
+- 代价：没有空位时，补进去的几章与后一章共用一个 `order`。文件树、导出和文件索引仍按序号排对（例外：上传时标题不是「章」的，如「第N回」「第N节」或「1. 标题」，存成「文件名 - 标题」后读不出序号，同 `order` 时排在后一章之后），但两处只按 `order` 严格比较的「上一章」查询（`ContextAssembler._get_related_files` 的上下文、`previous_chapter_content` 的引号与空行参考）会互相跳过这几章，取到更早的一章。只在前后两章的 `order` 之间放不下时出现；显式改 `order` 可以消除。
 - 代价：同一情形下，只按存储 `order` 排的列表不会按章节序号显示这几章。
   - 模型的 `query_files`、`GET /projects/{id}/files` 和 Agent API 文件列表在同 `order` 内新建的在前：依次补写的几章倒序返回，并排在原有的后一章之前。
   - `search_files` 和跨文件替换（`batch_replace_files`）在同 `order` 内先建的在前：补写的几章排在原有的后一章之后。
