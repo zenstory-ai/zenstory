@@ -912,15 +912,22 @@ def test_material_upload_size_limit_is_20mb():
 
 @pytest.mark.integration
 @pytest.mark.parametrize(
-    "content",
+    ("content", "error_code"),
     [
-        "这是一篇超长却没有任何章节标题的文本。" * 1_800,
-        "太短的无标题文本",
-        "第一章\n太短",
+        ("这是一篇超长却没有任何章节标题的文本。" * 1_800, ErrorCode.MATERIAL_NO_CHAPTERS),
+        ("太短的无标题文本", ErrorCode.MATERIAL_TEXT_TOO_SHORT),
+        ("第一章\n太短", ErrorCode.MATERIAL_TEXT_TOO_SHORT),
+        # 101 characters in all, but the chapter itself is under the minimum.
+        ("第一章\n" + "字" * 97, ErrorCode.MATERIAL_TEXT_TOO_SHORT),
+        # Volume and episode lines are headings, so they never count as text.
+        (
+            "\n".join(f"第{i}集 主角离开这座城市" for i in range(1, 101)),
+            ErrorCode.MATERIAL_TEXT_TOO_SHORT,
+        ),
     ],
 )
 async def test_upload_without_chapters_is_rejected_without_charging(
-    client: AsyncClient, db_session, monkeypatch, tmp_path, content
+    client: AsyncClient, db_session, monkeypatch, tmp_path, content, error_code
 ):
     from config.material_settings import material_settings
 
@@ -936,7 +943,7 @@ async def test_upload_without_chapters_is_rejected_without_charging(
     )
 
     assert response.status_code == 400
-    assert response.json()["error_code"] == ErrorCode.MATERIAL_NO_CHAPTERS
+    assert response.json()["error_code"] == error_code
     assert _quota_used(db_session, user.id) == 0
     assert db_session.exec(select(Novel).where(Novel.user_id == user.id)).first() is None
 

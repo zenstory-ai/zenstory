@@ -309,6 +309,10 @@ async def test_upload_project_material_snippets_auto_folder_split_and_limits(cli
         headers=headers,
     )
     assert r_char.status_code == 400 and r_char.json()["detail"] == ErrorCode.FILE_CONTENT_TOO_LONG
+    assert r_char.json()["error_detail"] == {
+        "char_count": MATERIAL_MAX_CHARS + 1,
+        "limit": MATERIAL_MAX_CHARS,
+    }
 
     r_byte = await client.post(
         f"/api/v1/projects/{project.id}/files/upload",

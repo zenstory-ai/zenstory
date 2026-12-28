@@ -72,6 +72,7 @@ class ErrorCode:
     # only these codes in IngestionJob.error_message; raw exceptions stay in logs.
 
     MATERIAL_NO_CHAPTERS = "ERR_MATERIAL_NO_CHAPTERS"
+    MATERIAL_TEXT_TOO_SHORT = "ERR_MATERIAL_TEXT_TOO_SHORT"
     MATERIAL_TOO_MANY_CHAPTERS = "ERR_MATERIAL_TOO_MANY_CHAPTERS"
     MATERIAL_FILE_UNREADABLE = "ERR_MATERIAL_FILE_UNREADABLE"
     MATERIAL_DISPATCH_FAILED = "ERR_MATERIAL_DISPATCH_FAILED"
@@ -218,6 +219,7 @@ ERROR_MESSAGES = {
         "ERR_FILE_CONTENT_TOO_LONG": "文件内容过长",
         "ERR_FILE_ENCODING_UNSUPPORTED": "无法识别文件编码，请转存为 UTF-8 或 GBK 后上传",
         "ERR_MATERIAL_NO_CHAPTERS": "没有识别到章节标题",
+        "ERR_MATERIAL_TEXT_TOO_SHORT": "文件里的正文太少，无法拆解",
         "ERR_MATERIAL_TOO_MANY_CHAPTERS": "章节数量超过单次拆解上限",
         "ERR_MATERIAL_FILE_UNREADABLE": "原始文件无法读取",
         "ERR_MATERIAL_DISPATCH_FAILED": "拆解任务启动失败",
@@ -334,6 +336,7 @@ ERROR_MESSAGES = {
         "ERR_FILE_CONTENT_TOO_LONG": "File content is too long",
         "ERR_FILE_ENCODING_UNSUPPORTED": "Unrecognized text encoding; save the file as UTF-8 or GBK",
         "ERR_MATERIAL_NO_CHAPTERS": "No chapter headings were recognized",
+        "ERR_MATERIAL_TEXT_TOO_SHORT": "The file has too little text to break down",
         "ERR_MATERIAL_TOO_MANY_CHAPTERS": "Too many chapters for one decomposition",
         "ERR_MATERIAL_FILE_UNREADABLE": "The original file could not be read",
         "ERR_MATERIAL_DISPATCH_FAILED": "The decomposition job failed to start",

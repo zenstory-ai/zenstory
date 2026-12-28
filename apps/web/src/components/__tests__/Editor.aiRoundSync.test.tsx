@@ -980,7 +980,8 @@ describe('deleted open file terminal state', () => {
     const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
     fireEvent.click(screen.getByRole('button', { name: 'editor:deletedFile.download' }));
     expect(await (createUrl.mock.calls[0][0] as Blob).text()).toBe(CH1.title + '\n\nLatest unsaved copy');
-    await advance(1);
+    expect(revoke).not.toHaveBeenCalled();
+    await advance(60_000);
     expect(revoke).toHaveBeenCalledWith('blob:deleted-draft');
     click.mockRestore(); createUrl.mockRestore(); revoke.mockRestore();
   });

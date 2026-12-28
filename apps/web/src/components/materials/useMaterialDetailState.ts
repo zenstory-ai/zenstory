@@ -6,6 +6,7 @@ import { subscriptionApi, subscriptionQueryKeys } from "../../lib/subscriptionAp
 import { hasMaterialsLibraryAccess } from "../../lib/materialsAccess";
 import { handleApiError } from "../../lib/errorHandler";
 import { toast } from "../../lib/toast";
+import { notifyExportStarted } from "../../lib/inAppBrowser";
 import { materialsConfig } from "../../config/materials";
 import { useRefreshMaterialLibraryOnCompletion } from "../../hooks/useMaterialLibraryRefresh";
 import {
@@ -173,7 +174,8 @@ export function useMaterialDetailState(novelId: string | undefined, isMobile: bo
     setIsExporting(true);
     try {
       await materialsApi.exportBreakdown(novelId, material.title);
-      toast.success(
+      notifyExportStarted(
+        t,
         t("materials:export.success", {
           defaultValue: "拆解结果已导出为 TXT 文件",
         }),

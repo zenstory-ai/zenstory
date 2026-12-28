@@ -121,7 +121,7 @@ async function assertSuccess(result: Outcome, surface: Surface) {
   expect(result).toEqual({ ok: true, value: values[surface] })
   if (surface === 'export') {
     expect(downloads).toEqual(['导出.txt']); expect(await blobs[0].text()).toBe('export-as-a')
-    expect(revoked).toEqual(['blob:owned-raw-export'])
+    expect(revoked).toEqual([]) // still readable by the browser
   }
 }
 function assertNoBWork(result: Outcome, before: ReturnType<typeof storage>, surface: Surface) {

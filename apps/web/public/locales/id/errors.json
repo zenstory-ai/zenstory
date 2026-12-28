@@ -47,6 +47,7 @@
   "ERR_FILE_CONTENT_TOO_LONG": "Isi file terlalu panjang. Pecah file lalu unggah kembali.",
   "ERR_FILE_ENCODING_UNSUPPORTED": "Pengkodean teks tidak dikenali. Simpan file sebagai UTF-8 atau GBK lalu unggah kembali.",
   "ERR_MATERIAL_NO_CHAPTERS": "Judul bab tidak ditemukan. Pastikan teks memuat judul seperti \"Bab 1\" atau \"Episode 1\", lalu unggah kembali. Ini tidak mengurangi kuota bedah novel.",
+  "ERR_MATERIAL_TEXT_TOO_SHORT": "Di luar judul volume, episode, dan bab, isi cerita dalam file kurang dari 100 karakter, terlalu sedikit untuk dibedah. Unggah file dengan teks yang lebih lengkap. Ini tidak mengurangi kuota bedah novel.",
   "ERR_MATERIAL_TOO_MANY_CHAPTERS": "Jumlah bab melebihi batas satu kali bedah novel. Pecah file lalu unggah kembali. Ini tidak mengurangi kuota bedah novel.",
   "ERR_MATERIAL_FILE_UNREADABLE": "Kami gagal membaca file asli. Silakan unggah kembali.",
   "ERR_MATERIAL_DISPATCH_FAILED": "Proses bedah novel gagal dimulai. Silakan coba lagi nanti.",

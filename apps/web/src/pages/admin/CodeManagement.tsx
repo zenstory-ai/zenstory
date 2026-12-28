@@ -22,6 +22,7 @@ import {
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { adminApi, type RedemptionCode } from "../../lib/adminApi";
 import { formatAdminDateTime } from "../../lib/dateUtils";
+import { downloadBlob } from "../../lib/downloadBlob";
 import { getLocalizedPlanDisplayName } from "../../lib/subscriptionEntitlements";
 import { toast } from "../../lib/toast";
 import type { SubscriptionPlan } from "../../types/subscription";
@@ -324,13 +325,10 @@ export const CodeManagement: React.FC = () => {
 
   const handleDownloadCsv = () => {
     if (!batchResult) return;
-    const blob = new Blob([codesToCsv(batchResult)], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `redemption-codes-${batchResult.tier}-${batchResult.codes.length}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    downloadBlob(
+      new Blob([codesToCsv(batchResult)], { type: "text/csv;charset=utf-8" }),
+      `redemption-codes-${batchResult.tier}-${batchResult.codes.length}.csv`,
+    );
   };
 
   const formatDate = (dateStr: string) => formatAdminDateTime(dateStr);
