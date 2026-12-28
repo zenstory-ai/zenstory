@@ -600,7 +600,11 @@ test.describe('Version History', () => {
     const response = await saved
     expect(response.ok()).toBeTruthy()
     expect(response.request().postDataJSON()).toMatchObject({ content, change_type: 'edit', change_source: 'user' })
-    expect(await response.json()).toMatchObject({ id: fileId, content })
+    // The editor saves with include_content=false, so read the stored text back.
+    expect(await response.json()).toMatchObject({ id: fileId })
+    const stored = await page.request.get(`${config.apiBaseUrl}/api/v1/files/${fileId}`, { headers: await getAuthHeaders(page) })
+    expect(stored.ok()).toBeTruthy()
+    expect(await stored.json()).toMatchObject({ id: fileId, content })
     await expectLatestSnapshotContent(page, content)
     await openVersionHistory(page)
     await expect(getVersionItems(page)).toHaveCount(1)
