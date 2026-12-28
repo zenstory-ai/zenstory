@@ -547,7 +547,7 @@ export default function UxHealthPage() {
                 <li>{t("uxHealth.methodology.scope", "仅统计非管理员客户，排除历史回填记录；时间窗口按北京时间自然日划分，与上一等长时段（含同等当日进度）比较。")}</li>
                 <li>{t("uxHealth.methodology.speed", "供应商首字延迟（TTFT）与 ≥10s 慢尾率按成功流式调用计算，总耗时 ≥10s 慢尾按全部成功调用计算；Prompt 缓存命中率按输入 tokens 加权。")}</li>
                 <li>{t("uxHealth.methodology.quality", "健康轮次指 stop_reason 为 end_turn 且无未执行工具文本、未落盘空文件或失控截停；主动停止（user_stopped）与客户端断线（client_disconnected）分开统计。")}</li>
-                <li>{t("uxHealth.methodology.pauses", "正常暂停指单轮的时间、写作次数、步数或模型调用次数用完：已写内容照常保存，作者可以继续，不计入异常终止。历史数据按同一口径重新计算。")}</li>
+                <li>{t("uxHealth.methodology.pauses", "正常暂停指单轮的时间、连续运行次数、步数或模型调用次数用完：已写内容照常保存，作者可以继续，不计入异常终止。历史数据按同一口径重新计算。")}</li>
                 <li>{t("uxHealth.methodology.undo", "修改撤销率与删除恢复率来自助手消息工具卡的实际回写状态，对话好评率按消息产生时间窗口统计。")}</li>
                 <li>{t("uxHealth.methodology.value", "TTFV 为本期新注册用户到首次 AI 写稿或首次保存文件的中位分钟数；次周写作留存比较前 7 天与近 7 天活跃写作者；成稿产出统计未删除草稿与剧本相对期前版本的净增字数；设备占比取自激活事件中的 is_mobile 字段。")}</li>
               </ul>

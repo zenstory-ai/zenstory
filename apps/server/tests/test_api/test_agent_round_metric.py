@@ -326,6 +326,18 @@ async def test_stream_settlement_persists_round_metric_and_isolates_db_failures(
 
 def test_record_agent_round_metric_is_idempotent_on_duplicate_run_id(db_session: Session):
     user = _create_user(db_session, "dup_user")
+    unfinished_only = build_agent_round_metric(
+        user_id=user.id,
+        agent_run_id="unfinished-run-1",
+        run_report={
+            "tool_failures": {
+                "edit_file": {"count": 0, "rolled_back_batches": 0, "error_types": {}, "unfinished": {"partial": 2}}
+            }
+        },
+    )
+    assert unfinished_only.tool_failures_count == 0
+    assert unfinished_only.file_body_pending_count == 0
+
     first = build_agent_round_metric(user_id=user.id, agent_run_id="dup-run-1", billing_reason="completed")
     second = build_agent_round_metric(user_id=user.id, agent_run_id="dup-run-1", billing_reason="completed")
     assert record_agent_round_metric(first) is True

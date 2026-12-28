@@ -1058,6 +1058,55 @@ def test_classify_round_marks_iteration_exhausted_and_incomplete_rounds_abnormal
 
 
 @pytest.mark.integration
+def test_pauses_and_failures_split_the_same_way_with_and_without_summary_rows(db_session: Session):
+    from sqlalchemy import delete as sa_delete
+
+    from models import ChatMessageUxSummary
+
+    writer = _user(db_session, "ux_pause_writer", NOW - timedelta(days=5))
+    _, chat_sess = _project_and_session(db_session, writer, "Pause Novel", NOW - timedelta(days=2))
+    pauses = {"run_deadline_exceeded", "iteration_exhausted", "max_turns_exceeded", "model_call_budget_exhausted"}
+    failures = {"error", "tool_failure_circuit_open", "leaked_tool_call_early_stop", "no_progress"}
+    others = {"end_turn", "user_stopped", "client_disconnected"}
+    messages = {
+        reason: _assistant_message(db_session, chat_sess, NOW - timedelta(hours=1), metadata={"stop_reason": reason})
+        for reason in sorted(pauses | failures | others)
+    }
+
+    def check(metrics, *, failed_reasons):
+        assert {item["reason"] for item in metrics["pauses"]} == pauses
+        assert {item["reason"] for item in metrics["abnormal_stops"]} == failed_reasons
+        assert metrics["paused_rounds"] == len(pauses)
+        assert metrics["abnormal_stop_rounds"] == len(failures)
+        assert metrics["total_rounds"] == len(messages) == sum(
+            metrics[key]
+            for key in (
+                "healthy_rounds",
+                "paused_rounds",
+                "abnormal_stop_rounds",
+                "user_stopped_rounds",
+                "client_disconnected_rounds",
+            )
+        )
+
+    check(get_ux_health_dashboard(db_session, days=7, now=NOW)["current"]["metrics"], failed_reasons=failures)
+
+    # A row without a recorded reason is still a failure, and the groups still add up.
+    summary = db_session.get(ChatMessageUxSummary, messages["error"].id)
+    summary.abnormal_reason = None
+    db_session.add(summary)
+    db_session.commit()
+    check(
+        get_ux_health_dashboard(db_session, days=7, now=NOW)["current"]["metrics"],
+        failed_reasons=failures - {"error"},
+    )
+
+    db_session.exec(sa_delete(ChatMessageUxSummary))
+    db_session.commit()
+    check(get_ux_health_dashboard(db_session, days=7, now=NOW)["current"]["metrics"], failed_reasons=failures)
+
+
+@pytest.mark.integration
 def test_ux_health_dashboard_and_fallback_classify_iteration_exhausted_as_abnormal(
     db_session: Session,
 ):
@@ -1118,7 +1167,7 @@ def test_ux_health_dashboard_and_fallback_classify_iteration_exhausted_as_abnorm
     m = fast_payload["current"]["metrics"]
     assert m["total_rounds"] == 3
     assert m["healthy_rounds"] == 1
-    # The writing-pass limit is a pause the author can continue; the rolled back empty file is a failure.
+    # The run limit is a pause the author can continue; the rolled back empty file is a failure.
     assert m["paused_rounds"] == 1
     assert {item["reason"]: item["count"] for item in m["pauses"]} == {"iteration_exhausted": 1}
     assert m["abnormal_stop_rounds"] == 1

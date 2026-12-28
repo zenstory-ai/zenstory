@@ -878,19 +878,20 @@
       "unwritten_files": "File belum ditulis",
       "cancelled": "Dibatalkan",
       "unknown": "Alasan tidak diketahui",
-      "iteration_exhausted": "Batas jumlah penulisan per putaran tercapai",
+      "iteration_exhausted": "Batas eksekusi beruntun per putaran tercapai",
       "model_call_budget_exhausted": "Batas panggilan model tercapai",
       "empty_file_correction": "File kosong gagal diisi",
       "incomplete": "Belum selesai",
       "error": "Kesalahan saat berjalan",
       "leaked_tool_call_early_stop": "Dihentikan karena kebocoran protokol tool",
-      "output_truncated": "Keluaran terpotong"
+      "output_truncated": "Keluaran terpotong",
+      "no_progress": "Pembacaan berulang tanpa kemajuan"
     },
     "methodology": {
       "scope": "Khusus akun pelanggan (superuser dan baris penggunaan backfill dikecualikan). Rentang memakai hari kalender Beijing dibandingkan dengan periode sebelumnya yang berdurasi sama.",
       "speed": "TTFT penyedia dan ekor lambat TTFT ≥10 dtk mencakup panggilan streaming berhasil; ekor lambat durasi ≥10 dtk mencakup semua panggilan berhasil. Rasio cache hit prompt dibobotkan menurut token.",
       "quality": "Putaran sehat berakhir dengan end_turn tanpa teks tool yang tidak dieksekusi, file yang belum ditulis, atau tanda runaway stop. Penghentian pengguna dipisahkan dari putus koneksi klien.",
-      "pauses": "Jeda normal berarti batas per putaran habis (waktu, jumlah penulisan, langkah tool, atau panggilan model). Konten yang ditulis tetap disimpan, penulis dapat melanjutkan, dan tidak dihitung sebagai penghentian tidak normal. Periode sebelumnya dihitung ulang dengan cara yang sama.",
+      "pauses": "Jeda normal berarti batas per putaran habis (waktu, jumlah eksekusi beruntun, langkah tool, atau panggilan model). Konten yang ditulis tetap disimpan, penulis dapat melanjutkan, dan tidak dihitung sebagai penghentian tidak normal. Periode sebelumnya dihitung ulang dengan cara yang sama.",
       "undo": "Rasio urung editan AI dan pemulihan penghapusan diambil dari status kartu tool obrolan langsung; rasio suka obrolan diatribusikan ke tanggal pembuatan pesan.",
       "value": "TTFV adalah median menit sejak pendaftaran hingga penulisan AI atau penyimpanan file pertama; retensi W1 membandingkan penulis aktif 7 hari sebelumnya vs 7 hari terakhir; output menghitung bab naskah/skrip aktif dan kata bersih terhadap garis dasar pra-rentang; porsi perangkat membaca peristiwa aktivasi is_mobile."
     }
