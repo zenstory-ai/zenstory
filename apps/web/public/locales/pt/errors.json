@@ -113,6 +113,7 @@
   "ERR_AGENT_UPSTREAM_UNAVAILABLE": "A IA não está respondendo no momento. Tente novamente em instantes.",
   "ERR_AGENT_CONTEXT_TOO_LONG": "Esta conversa está longa demais. Encurte sua mensagem ou inicie uma nova conversa.",
   "ERR_AGENT_RUN_FAILED": "Algo deu errado ao gerar a resposta. Tente novamente.",
+  "ERR_AGENT_CONTENT_BLOCKED": "O conteúdo foi bloqueado pela revisão do provedor do modelo. Você pode tentar de novo em uma nova conversa.",
   "ERR_AGENT_ROUTING_FAILED": "Não conseguimos processar sua solicitação desta vez, e seu trabalho não foi alterado. Você pode tentar novamente mais tarde.",
   "ERR_AGENT_REQUEST_DECLINED": "O modelo recusou esta solicitação, e seu trabalho não foi alterado. Normalmente isso significa que o conteúdo está fora do que o modelo pode atender, portanto reenviar sem alterações raramente ajuda. Ajuste o pedido e tente novamente.",
   "ERR_AGENT_TOOL_FAILURE_LIMIT": "A IA não conseguiu concluir uma etapa após várias tentativas, então esta rodada foi interrompida. Alterações anteriores não foram afetadas. Tente reformular ou dividir a tarefa.",

@@ -19,6 +19,7 @@ from agent.core.stream_errors import (
     stream_error_from_event_data,
 )
 from agent.core.workflow_events import StreamEvent, StreamEventType
+from agent.runtime.types import ProviderIncompleteResponseError
 from core.error_handler import APIException
 
 
@@ -234,6 +235,8 @@ def _api_status_error(cls, status: int, message: str):
             True,
             True,
         ),
+        (ProviderIncompleteResponseError(reason="content_filter", provider="minimax"), "ERR_AGENT_CONTENT_BLOCKED", True, True),
+        (ProviderIncompleteResponseError(reason="unknown", provider="minimax"), "ERR_AGENT_RUN_FAILED", True, True),
         (RuntimeError("(psycopg.errors.UniqueViolation) [SQL: INSERT INTO file ...]"), "ERR_AGENT_RUN_FAILED", True, True),
         (
             APIException(
