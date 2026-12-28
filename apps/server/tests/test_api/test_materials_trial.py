@@ -14,7 +14,7 @@ from api.materials.constants import MAX_TEXT_CHARACTERS
 from config.material_settings import material_settings
 from core.error_codes import ErrorCode
 from models import User
-from models.material_models import IngestionJob, Novel
+from models.material_models import Chapter, IngestionJob, Novel
 from models.subscription import SubscriptionPlan, UsageQuota, UserSubscription
 from services.infra.upload_storage import StoredObject
 from services.material.ingestion_jobs_service import IngestionJobsService
@@ -300,9 +300,45 @@ async def test_trial_accepts_a_whole_book_and_keeps_only_the_first_chapters(
 
 
 @pytest.mark.integration
+async def test_trial_front_matter_does_not_use_up_one_of_the_chapters(
+    client: AsyncClient, db_session, monkeypatch, capturing_storage
+):
+    """书名、作者、简介这类没有标题的开头照常保存和切分，但不占免费试拆的章数。"""
+    monkeypatch.setattr(material_settings, "TRIAL_ENABLED", True)
+    _user, headers = await _free_author(client, db_session)
+    whole_book = "雾港旧事\n" + "一座常年起雾的港口，一封迟到十年的信。" * 8 + "\n" + _long_novel(10, 1_000)
+
+    response = await _upload_text(client, headers, whole_book)
+
+    assert response.status_code == 200, response.text
+    stored_text, _encoding = decode_novel_bytes(capturing_storage.stored[0])
+    stored_chapters = split_novel_text(stored_text)
+    assert [chapter["chapter_number"] for chapter in stored_chapters] == [0, 1, 2, 3]
+    assert stored_chapters == split_novel_text(whole_book)[:4]
+    novel_id = response.json()["novel_id"]
+    meta = json.loads(db_session.get(Novel, novel_id).source_meta)
+    assert (meta["chapter_count"], meta["source_chapter_count"]) == (3, 10)
+
+    # The worker stores all four entries; the card still reports the trial's three chapters.
+    for chapter in stored_chapters:
+        db_session.add(
+            Chapter(
+                novel_id=novel_id,
+                chapter_number=chapter["chapter_number"],
+                title=chapter["title"],
+                original_content=chapter["content"],
+            )
+        )
+    db_session.commit()
+    card = (await client.get("/api/v1/materials/list", headers=headers)).json()[0]
+    assert (card["chapters_count"], card["trial_chapter_limit"], card["source_chapter_count"]) == (3, 3, 10)
+
+
+@pytest.mark.integration
 @pytest.mark.parametrize(
     "text",
     [
+        pytest.param("简介" * 1_000 + "\n" + _long_novel(3, 4_500), id="front_matter_counts_toward_characters"),
         pytest.param(_long_novel(20, 15_000), id="twenty_chapters_holding_300k"),
         pytest.param(_long_novel(1, 20_000), id="one_oversized_chapter"),
         pytest.param("楔子\n" + "序" * 15_100 + "\n第1章 开始\n" + "正文" * 100, id="oversized_preface"),

@@ -180,7 +180,8 @@ class _UploadAnalysis:
     char_count: int
     chapter_count: int
     # Chapters in the file the author picked (> chapter_count when a free
-    # trial kept only the first chapters).
+    # trial kept only the first chapters). A trial's two chapter counts leave
+    # out untitled front matter, which the stored text still holds.
     source_chapter_count: int
     source_char_count: int
 

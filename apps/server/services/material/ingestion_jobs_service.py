@@ -51,6 +51,12 @@ def job_chapter_limit(job: Any) -> int | None:
     return limit if isinstance(limit, int) and not isinstance(limit, bool) and limit > 0 else None
 
 
+def job_has_front_matter(job: Any) -> bool:
+    """Stage0 stored an untitled entry (text before the first heading) for this job."""
+    stage0 = _load_stage_progress(getattr(job, "stage_progress", None)).get("stage0")
+    return isinstance(stage0, dict) and stage0.get("has_front_matter") is True
+
+
 def is_trial_job(job: Any) -> bool:
     """This job spends the account's one free trial (billing.quota_mode)."""
     billing = _load_stage_progress(getattr(job, "stage_progress", None)).get(BILLING_KEY)

@@ -97,6 +97,18 @@ describe("prepareMaterialUpload for the free trial", () => {
     expect(prepared).toEqual({ error: null, trial: { totalChapters: 200, keptChapters: 3 } });
   });
 
+  it("does not count untitled front matter as a chapter, but counts its characters", async () => {
+    const select = (frontMatter: string) =>
+      prepareMaterialUpload(
+        new File([`${frontMatter}\n${wholeBook(10, 4_500)}`], "with-blurb.txt", { type: "text/plain" }),
+        t,
+        { trialMaxChapters: 3, trialMaxCharacters: 15_000 },
+      );
+
+    expect(await select("简介".repeat(100))).toEqual({ error: null, trial: { totalChapters: 10, keptChapters: 3 } });
+    expect((await select("简介".repeat(1_000))).error).toBe("materials:uploadModal.errors.trialTooManyCharacters");
+  });
+
   it("keeps the 500k-character limit for a paid upload of the same book", async () => {
     const file = new File([wholeBook(200, 2_800)], "whole-book.txt", { type: "text/plain" });
 
