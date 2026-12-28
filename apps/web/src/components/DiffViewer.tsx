@@ -348,8 +348,8 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
   return (
     <div className="flex flex-col h-full">
       {/* Toolbar */}
-      <div className="px-3 py-2 border-b border-[hsl(var(--border-color))] bg-[hsl(var(--bg-tertiary))] flex items-center justify-between">
-        <div className="flex items-center gap-3 text-sm">
+      <div className="px-3 py-2 border-b border-[hsl(var(--border-color))] bg-[hsl(var(--bg-tertiary))] flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
           <span className="flex items-center gap-1 text-[hsl(var(--success-text))]">
             <Plus size={14} />
             {comparison.stats.lines_added} {t('editor:diff.linesAdded')}
@@ -364,7 +364,7 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-1 text-sm text-[hsl(var(--text-secondary))] cursor-pointer">
             <input
               type="checkbox"

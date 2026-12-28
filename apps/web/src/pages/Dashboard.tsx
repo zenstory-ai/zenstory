@@ -270,7 +270,7 @@ function DashboardContent() {
             }}
             aria-label={t('settings:language.label')}
             data-testid="dashboard-quick-language-select"
-            className="max-w-[144px] rounded-lg border border-[hsl(var(--border-color))] bg-[hsl(var(--bg-primary))] px-2 py-1 text-xs text-[hsl(var(--text-primary))] focus:outline-none focus:ring-2 focus:ring-[hsl(var(--accent-primary)/0.6)]"
+            className="min-w-0 max-w-[144px] rounded-lg border border-[hsl(var(--border-color))] bg-[hsl(var(--bg-primary))] px-2 py-1 text-xs text-[hsl(var(--text-primary))] focus:outline-none focus:ring-2 focus:ring-[hsl(var(--accent-primary)/0.6)]"
           >
             {LOCALE_LANGUAGES.map((code) => (
               <option key={code} value={code}>
