@@ -231,11 +231,15 @@ async def test_recovery_is_logged_without_credentials(client, rotated_session, a
     monkeypatch.setattr(auth_api, "log_with_context", lambda _logger, _level, message, **context: entries.append((message, context)))
     family_id, child_jti = actor["old"].family_id, actor["child"].token_jti
     after_rotation(timedelta(minutes=30))
+    monkeypatch.setattr(auth_api, "get_client_ip", lambda _request: "203.0.113.1")
     recovered = await post_refresh(client, actor["old_token"])
+    monkeypatch.setattr(auth_api, "get_client_ip", lambda _request: "203.0.113.2")
     await post_refresh(client, actor["child_token"])
     recovery, replay = [context for message, context in entries if context.get("family_id") == family_id]
     assert recovery["seconds_since_rotation"] == 1800
     assert replay["revoke_reason"] == "lost_response"
+    # Both sides of a disputed recovery can be compared.
+    assert (recovery["client_ip"], replay.get("client_ip")) == ("203.0.113.1", "203.0.113.2")
     logged = repr(entries)
     for secret in [actor["old_token"], actor["child_token"], child_jti, *(recovered.json()[key] for key in ("access_token", "refresh_token"))]:
         assert secret not in logged

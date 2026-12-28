@@ -872,6 +872,7 @@ def refresh_token(
                     logger,
                     logging.WARNING,
                     "Refresh token replay detected; family revoked",
+                    client_ip=get_client_ip(http_request),
                     user_id=user.id,
                     family_id=refresh_record.family_id,
                     revoke_reason=revoke_reason,
