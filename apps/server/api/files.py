@@ -1948,7 +1948,8 @@ def upload_material(
     if char_count > MATERIAL_MAX_CHARS:
         raise APIException(
             error_code=ErrorCode.FILE_CONTENT_TOO_LONG,
-            status_code=400
+            status_code=400,
+            detail={"char_count": char_count, "limit": MATERIAL_MAX_CHARS},
         )
 
     # Validate every persisted text value before staging the folder or files.

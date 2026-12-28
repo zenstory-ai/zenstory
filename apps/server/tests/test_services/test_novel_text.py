@@ -13,6 +13,7 @@ from services.material.novel_text import (
     analyze_novel_bytes,
     decode_novel_bytes,
     extract_chapter_number,
+    front_matter_entries,
     split_novel_text,
     truncate_novel_text,
 )
@@ -188,7 +189,7 @@ def test_truncation_keeps_exactly_the_first_chapters_the_worker_would_split():
     """免费试拆在章节标题处截断：截断后的文本重新切分，前 N 章与整本切分完全一致。"""
     text = "\r\n".join(
         [
-            BODY,  # becomes 序章
+            BODY,  # front matter: becomes 序章, not counted
             "第一卷 风起",
             "第一章 开始",
             BODY,
@@ -196,9 +197,9 @@ def test_truncation_keeps_exactly_the_first_chapters_the_worker_would_split():
             "今天停更一天",  # short: merged into 第一章
             "第三章 继续",
             BODY,
-            "第二卷 云涌",  # volume line right before the cut
             "第四章 远行",
             BODY,
+            "第二卷 云涌",  # volume line right before the cut
             "第五章 归来",
             BODY,
         ]
@@ -209,9 +210,53 @@ def test_truncation_keeps_exactly_the_first_chapters_the_worker_would_split():
     kept = truncate_novel_text(text, 3)
 
     assert kept.truncated
-    assert (kept.total_chapters, kept.kept_chapters) == (5, 3)
-    assert split_novel_text(kept.text) == whole[:3]
-    assert "第四章" not in kept.text
+    assert (kept.total_chapters, kept.kept_chapters) == (4, 3)
+    assert split_novel_text(kept.text) == whole[:4]
+    assert "第五章" not in kept.text
+
+
+# Untitled text before the first heading is not a chapter. The browser pins the
+# same cases in apps/web/src/lib/__tests__/novelChapterSplit.test.ts.
+# (text, total chapters, kept chapters under a limit of 3, entries in the kept split)
+_THREE = f"第一章 甲\n{BODY}\n第二章 乙\n{BODY}\n第三章 丙\n{BODY}"
+FRONT_MATTER_CASES = [
+    pytest.param(f"{BODY}\n{_THREE}\n第四章 丁\n{BODY}", 4, 3, 4, id="front_matter"),
+    pytest.param(f"{BODY}\n{_THREE}", 3, 3, 4, id="front_matter_and_exactly_three"),
+    pytest.param(f"{BODY}\n第一章 甲\n{BODY}", 1, 1, 2, id="front_matter_and_short_book"),
+    pytest.param(f"书名\n作者\n{_THREE}\n第四章 丁\n{BODY}", 4, 3, 3, id="short_front_matter_merges_forward"),
+    pytest.param(f"序章\n{BODY}\n{_THREE}", 4, 3, 3, id="written_prologue_counts"),
+    pytest.param(f"Prologue\n{BODY}\nChapter 1\n{BODY}\nChapter 2\n{BODY}", 2, 2, 3, id="unrecognised_heading_is_front_matter"),
+    pytest.param(f"{BODY}\n楔子\n{BODY}\n{_THREE}", 4, 3, 4, id="front_matter_before_written_prologue"),
+    pytest.param(f"{BODY}\n1\n{BODY}\n2\n{BODY}\n3\n{BODY}\n4\n{BODY}", 4, 3, 4, id="bare_numeric"),
+    pytest.param(BODY, 1, 1, 1, id="no_headings"),
+    pytest.param(f"{BODY}\n第一章 请假条\n今天停更一天", 1, 1, 1, id="only_front_matter_is_long_enough"),
+]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(("text", "total", "kept_chapters", "entries"), FRONT_MATTER_CASES)
+def test_front_matter_does_not_use_up_a_chapter(text, total, kept_chapters, entries):
+    kept = truncate_novel_text(text, 3)
+
+    assert (kept.total_chapters, kept.kept_chapters) == (total, kept_chapters)
+    split = split_novel_text(kept.text)
+    assert split == split_novel_text(text)[:entries]
+    assert len(split) == entries
+    assert len(split) - front_matter_entries(split) == kept_chapters
+
+
+@pytest.mark.unit
+def test_front_matter_entries_covers_oversized_parts_but_not_a_book_without_headings():
+    oversized = "\n".join("超长的正文内容测试。" * 20 for _ in range(130))
+    assert len(oversized) > MAX_CHAPTER_CHARACTERS
+
+    with_heading = split_novel_text(f"{oversized}\n第一章 甲\n{BODY}")
+    assert front_matter_entries(with_heading) == len(with_heading) - 1 > 1
+
+    one_piece = split_novel_text(oversized)
+    assert len(one_piece) > 1
+    assert front_matter_entries(one_piece) == 0
+    assert front_matter_entries([]) == 0
 
 
 @pytest.mark.unit

@@ -690,8 +690,10 @@ def _execute_stage0(
             IngestionJobsService,
             job_chapter_limit,
         )
+        from services.material.novel_text import front_matter_entries
         from services.material.novels_service import NovelsService
 
+        front_matter = front_matter_entries(chapters_data)
         job_record = None
 
         if existing_novel_id:
@@ -744,13 +746,15 @@ def _execute_stage0(
                 )
                 existing_job = IngestionJobsService().get_latest_by_novel(session, novel_id)
             if existing_job:
-                # Free trial: only the first chapter_limit chapters are decomposed.
+                # Free trial: only the first chapter_limit chapters are decomposed,
+                # plus the untitled front matter before them.
                 chapter_limit = job_chapter_limit(existing_job)
-                if chapter_limit is not None and chapter_limit < len(chapters_data):
+                chapter_total = len(chapters_data) - front_matter
+                if chapter_limit is not None and chapter_limit < chapter_total:
                     logger.info(
-                        "[阶段0] 免费试拆：只拆前 %d 章（共 %d 章）", chapter_limit, len(chapters_data)
+                        "[阶段0] 免费试拆：只拆前 %d 章（共 %d 章）", chapter_limit, chapter_total
                     )
-                    chapters_data = chapters_data[:chapter_limit]
+                    chapters_data = chapters_data[: front_matter + chapter_limit]
                 existing_job.status = "processing"
                 existing_job.total_chapters = len(chapters_data)
                 if existing_job.started_at is None:
@@ -844,6 +848,7 @@ def _execute_stage0(
                 "completed",
                 total_chapters=len(chapters_data),
                 chapters_created=len(chapter_ids),
+                has_front_matter=front_matter > 0,
             )
 
     logger.info("[阶段0] 创建 %d 个章节记录", len(chapter_ids))
@@ -878,7 +883,11 @@ def _enforce_trial_scope(job_id: int | None, chapter_ids: list[int]) -> None:
 
     from config.material_settings import validated_trial_limits
     from models.material_models import Chapter, IngestionJob
-    from services.material.ingestion_jobs_service import IngestionJobsService, is_trial_job
+    from services.material.ingestion_jobs_service import (
+        IngestionJobsService,
+        is_trial_job,
+        job_has_front_matter,
+    )
 
     with get_prefect_db_session() as session:
         job = session.get(IngestionJob, job_id)
@@ -886,6 +895,8 @@ def _enforce_trial_scope(job_id: int | None, chapter_ids: list[int]) -> None:
             return
         billing = IngestionJobsService.get_billing(job)
         limits = validated_trial_limits(billing.get("chapter_limit"), billing.get("character_limit"))
+        # The untitled front matter stage0 found is one entry on top of the chapters.
+        front_matter = 1 if job_has_front_matter(job) else 0
         total_characters = 0
         if chapter_ids:
             total_characters = int(
@@ -900,7 +911,7 @@ def _enforce_trial_scope(job_id: int | None, chapter_ids: list[int]) -> None:
             )
     if (
         limits is None
-        or len(chapter_ids) > limits.max_chapters
+        or len(chapter_ids) > limits.max_chapters + front_matter
         or total_characters > limits.max_characters
     ):
         raise MaterialPipelineError(

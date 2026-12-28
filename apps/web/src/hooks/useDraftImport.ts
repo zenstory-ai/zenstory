@@ -8,6 +8,8 @@ import type { File as ProjectFile } from "../types";
 
 /** What the draft upload accepts (the server splits each file by chapter headings). */
 export const DRAFT_IMPORT_ACCEPT = ".txt,.md";
+// Keep in sync with apps/server/api/files.py (DRAFT_MAX_CHARS).
+export const DRAFT_IMPORT_MAX_CHARACTERS = 500_000;
 
 export interface DraftImportResult {
   /** Chapters created before the batch ended (all of them, or those before a failure or unmount). */

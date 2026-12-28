@@ -79,9 +79,10 @@ async def test_auth_login_refresh_and_me_roundtrip(client: AsyncClient, db_sessi
     r_tokens = refreshed.json()
     assert r_tokens["refresh_token"] != tokens["refresh_token"]
 
-    # Within grace window -> 409; after grace window -> replay revokes family (401).
+    # Within grace window -> 409; after it, reuse once the successor was used -> replay revokes family (401).
     concurrent = await client.post("/api/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
     assert concurrent.status_code == 409 and "refresh_token" not in concurrent.json()
+    r_tokens = (await client.post("/api/auth/refresh", json={"refresh_token": r_tokens["refresh_token"]})).json()
 
     original_now = utcnow()
     monkeypatch.setattr(auth_api, "utcnow", lambda: original_now + timedelta(seconds=11))
