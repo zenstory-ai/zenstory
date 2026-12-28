@@ -67,12 +67,15 @@ import type { DiffReviewState, File, TreeNodeType } from "../../types";
 import {
   SERVER_SYNC_RETRY_DELAYS_MS,
   isSameReview,
+  isUnansweredSave,
+  readOwnStoredCopy,
   type ConflictReview,
   type ConflictReviewOutcome,
   type DraftRecoveryState,
   type RemovedDraftEntry,
   type ServerBaselineState,
   type ServerSyncIssueState,
+  type UnansweredSaves,
 } from "./editorFileHelpers";
 import { buildReviewLeaveDraft } from "./useEditorConflictReview";
 
@@ -132,6 +135,7 @@ export function useEditorFileSync({
   const [editContent, setEditContent] = useState("");
   const editTitleRef = useRef(editTitle);
   const longTitleWarnedRef = useRef<string | null>(null);
+  const unansweredSavesRef = useRef<UnansweredSaves | null>(null);
   const editContentRef = useRef(editContent);
   editTitleRef.current = editTitle;
   editContentRef.current = editContent;
@@ -963,17 +967,77 @@ export function useEditorFileSync({
       editorDocStore.recordSaveStarted(currentProjectId, targetFileId);
     }
 
-    let updated;
-    try {
-      updated = await fileApi.update(targetFileId, {
-        ...(titleChanged || !isFileTitleTooLong(submission.title) ? { title: submission.title } : {}),
-        content: submission.content,
-        ...(typeof submission.baseRevision === "number"
-          ? { base_revision: submission.baseRevision }
-          : {}),
-        base_updated_at: submission.baseUpdatedAt,
-        ...submission.versionIntent,
+    const emitConflict409Telemetry = () => {
+      trackEditorSaveConflict409({
+        surface:
+          submission.versionIntent?.change_type === "auto_save" ||
+          submission.versionIntent?.skip_version
+            ? "auto_save"
+            : "manual",
+        isMobile: openContextRef.current.isMobile,
+        reason: "stale_write",
       });
+    };
+    // Adopting or reloading another copy, or finishing a comparison, moves the token and retires older records.
+    const currentUnansweredSaves = () => {
+      const saves = unansweredSavesRef.current;
+      return saves?.fileId === targetFileId &&
+        saves.baseRevision === submission.baseRevision &&
+        saves.baseUpdatedAt === submission.baseUpdatedAt
+        ? saves
+        : null;
+    };
+    const putSubmission = async (
+      baseRevision: number | undefined,
+      baseUpdatedAt: string | undefined,
+    ) => {
+      try {
+        const saved = await fileApi.update(targetFileId, {
+          ...(titleChanged || !isFileTitleTooLong(submission.title) ? { title: submission.title } : {}),
+          content: submission.content,
+          ...(typeof baseRevision === "number" ? { base_revision: baseRevision } : {}),
+          base_updated_at: baseUpdatedAt,
+          ...submission.versionIntent,
+        });
+        if (unansweredSavesRef.current?.fileId === targetFileId) unansweredSavesRef.current = null;
+        return saved;
+      } catch (saveError) {
+        if (isUnansweredSave(saveError)) {
+          unansweredSavesRef.current = {
+            fileId: targetFileId,
+            baseRevision: submission.baseRevision,
+            baseUpdatedAt: submission.baseUpdatedAt,
+            first: currentUnansweredSaves()?.first ?? submission.content,
+            latest: submission.content,
+          };
+        }
+        throw saveError;
+      }
+    };
+
+    let updated: File;
+    try {
+      try {
+        updated = await putSubmission(submission.baseRevision, submission.baseUpdatedAt);
+      } catch (saveError) {
+        // The stored text is the author's own, usually because an earlier save was committed but
+        // its response never arrived. There is nothing to compare: send this save once more on the
+        // newer token, or every retry would be refused with the old one.
+        const unanswered = currentUnansweredSaves();
+        const ownCopy = readOwnStoredCopy(
+          saveError,
+          unanswered
+            ? [submission.content, unanswered.first, unanswered.latest]
+            : [submission.content],
+        );
+        if (!ownCopy) {
+          // Refused over someone else's text: what this page sent earlier is no longer stored.
+          if (saveError instanceof ApiError && saveError.status === 409) unansweredSavesRef.current = null;
+          throw saveError;
+        }
+        emitConflict409Telemetry();
+        updated = await putSubmission(ownCopy.revision, ownCopy.updatedAt);
+      }
     } catch (saveError) {
       if (currentProjectId) {
         editorDocStore.recordSaveFailed(currentProjectId, targetFileId);
@@ -1011,18 +1075,6 @@ export function useEditorFileSync({
         saveError.status === 409 &&
         saveError.details?.reason === "stale_write"
       ) {
-        const saveSurface =
-          submission.versionIntent?.change_type === "auto_save" ||
-          submission.versionIntent?.skip_version
-            ? "auto_save"
-            : "manual";
-        const emitConflict409Telemetry = () => {
-          trackEditorSaveConflict409({
-            surface: saveSurface,
-            isMobile: openContextRef.current.isMobile,
-            reason: "stale_write",
-          });
-        };
         const currentContent = saveError.details.current_content;
         const currentRevision = saveError.details.current_revision;
         const currentUpdatedAt = saveError.details.current_updated_at;

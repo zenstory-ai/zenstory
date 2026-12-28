@@ -5,10 +5,45 @@
  */
 
 import { fileApi } from "../../lib/api";
+import { ApiError } from "../../lib/apiClient";
 import { FOLDER_TYPE_MAP } from "../../lib/folderTypeMap";
 import { logger } from "../../lib/logger";
 import type { EditorDraftSnapshot } from "../../lib/editorDraftRecovery";
 import type { DiffReviewState, FileTreeNode } from "../../types";
+
+/**
+ * Texts this page sent without getting an answer: the server may hold either of them.
+ * Only valid while the page still has the copy they were typed on, identified by its token.
+ */
+export interface UnansweredSaves {
+  fileId: string;
+  baseRevision: number | undefined;
+  baseUpdatedAt: string | undefined;
+  /** The first unanswered text: later ones carry an outdated token once it was stored. */
+  first: string;
+  latest: string;
+}
+
+/** True when the request may have reached the server although no usable answer came back. */
+export function isUnansweredSave(saveError: unknown): boolean {
+  return !(saveError instanceof ApiError) || saveError.status >= 500;
+}
+
+/** The server's token when a save was refused as stale but the stored text is one this page sent. */
+export function readOwnStoredCopy(
+  saveError: unknown,
+  sentTexts: readonly string[],
+): { revision: number | undefined; updatedAt: string } | null {
+  if (!(saveError instanceof ApiError) || saveError.status !== 409) return null;
+  const details = saveError.details;
+  if (details?.reason !== "stale_write" || typeof details.current_content !== "string") return null;
+  if (!sentTexts.includes(details.current_content)) return null;
+  if (typeof details.current_updated_at !== "string") return null;
+  return {
+    revision: typeof details.current_revision === "number" ? details.current_revision : undefined,
+    updatedAt: details.current_updated_at,
+  };
+}
 
 /** Retry delays for re-reading the open file after an external write. */
 export const SERVER_SYNC_RETRY_DELAYS_MS = [1000, 3000];

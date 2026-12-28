@@ -193,7 +193,7 @@
   "alreadySaved": "Todos los cambios guardados",
   "saveUnavailableStreaming": "La IA está escribiendo; guarda cuando termine",
   "saveFailed": "Guarda tus cambios antes de cambiar de archivo.",
-  "saveStaleWrite": "La IA acaba de editar este archivo. Se cargó la última versión: revísala y guarda de nuevo.",
+  "saveStaleWrite": "La versión guardada de este archivo ha cambiado. Revisa el texto y guarda de nuevo.",
   "saveStaleWriteConflict": "Este archivo cambió en otro lugar. Tu texto está a salvo. La comparación muestra los cambios de la copia más reciente: acepta uno para usarlo o recházalo para conservar el tuyo. Donde ambos cambiaron el mismo pasaje, se conserva el tuyo por defecto.",
   "aiEditedWhileDirty": "La IA modificó este archivo mientras tenías ediciones sin guardar. Tu texto está a salvo. La comparación muestra los cambios de la IA: acepta uno para usar su redacción o recházalo para conservar la tuya. Donde ambos cambiaron el mismo pasaje, se conserva el tuyo por defecto.",
   "serverSyncFailed": {

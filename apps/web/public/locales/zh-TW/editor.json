@@ -189,7 +189,7 @@
   "alreadySaved": "已是最新狀態，無需儲存",
   "saveUnavailableStreaming": "AI 正在寫入，完成後即可儲存",
   "saveFailed": "請先儲存目前的修改，再切換檔案。",
-  "saveStaleWrite": "AI 剛剛修改了此檔案，已載入最新內容，請確認後再儲存。",
+  "saveStaleWrite": "這個檔案已儲存的版本有變動，請確認內容後再儲存一次。",
   "saveStaleWriteConflict": "檔案在其他地方有了新變更，你的內容都還在。比對檢視列出的是新版本的變動：接受則採用新版本寫法，拒絕則保留你的版本；雙方同時修改同一處時預設保留你的內容。",
   "aiEditedWhileDirty": "AI 剛剛修改了此檔案，而你還有未儲存的編輯。你的文字都在：比對檢視列出的是 AI 的變動，接受則採用 AI 的寫法，拒絕則保留你的版本；雙方同時修改同一處時預設保留你的內容。",
   "serverSyncFailed": {
