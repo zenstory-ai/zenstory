@@ -9,6 +9,7 @@ from sqlmodel import Session
 from agent.loop.history import load_loop_history
 from agent.tools import mcp_tools
 from api import files as files_api
+from api.versions import verify_file_ownership
 from core.error_handler import APIException
 from models import ChatMessage, ChatSession, File, Project, User
 from services.chat_tool_cards import record_delete_card_restored
@@ -125,7 +126,12 @@ async def test_author_saved_or_unversioned_file_soft_deletes_and_restores_from_c
     assert data["restored"] is False
     assert data["mutation_applied"] is True
     assert isinstance(data.get("deleted_at"), str)
+    # The result tells the model the one real way back; versions are unreachable after a delete.
+    assert data["note"] == mcp_tools.DELETE_RESTORE_NOTE
     db_session.expire_all()
+    with pytest.raises(APIException) as no_history:
+        verify_file_ownership(db_session, chapter.id, user)
+    assert no_history.value.status_code == 404
     assert db_session.get(File, chapter.id).is_deleted is True
     assert db_session.get(File, chapter.id).content == AUTHOR_CH3
 
@@ -194,6 +200,7 @@ async def test_author_saved_or_unversioned_file_soft_deletes_and_restores_from_c
 
     saved_calls = json.loads(db_session.get(ChatMessage, assistant_msg.id).tool_calls)
     assert saved_calls[0]["result"]["restored"] is True
+    assert "note" not in saved_calls[0]["result"]
 
     history = load_loop_history(
         db_session,

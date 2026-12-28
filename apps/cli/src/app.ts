@@ -799,13 +799,14 @@ export const COMMANDS: CommandDef<Ctx>[] = [
       title: { type: 'string', valueName: 'title', description: 'File title (required)' },
       type: { type: 'string', valueName: 'type', description: `${FILE_TYPES.join('|')} (default draft)` },
       parent: { type: 'string', valueName: 'id', description: 'Parent folder id (a folder in the same project)' },
-      order: { type: 'string', valueName: 'n', description: 'Position among siblings (integer ≥ 0; default: after the last sibling)' },
+      order: { type: 'string', valueName: 'n', description: 'Position among siblings (integer ≥ 0; omit it for numbered chapters)' },
       ...contentOptions,
       metadata: { type: 'string', valueName: 'json', description: 'Metadata JSON object, e.g. \'{"chapter_number":3}\'' },
     },
     details:
-      'Without --order the file goes after its last sibling, or takes the chapter number found in the title/metadata.\n' +
-      'draft/outline/script files with chapter-like titles (第N章 / Chapter N) always sort by N, whatever --order says.',
+      'Without --order the server places a file with a number in its title/metadata (第N章 / Chapter N) among its numbered siblings, ' +
+      'and any other file after its last sibling.\n' +
+      'A nonzero --order is stored as given, even when it differs from the position the chapter number would get.',
     async run(ctx, values, pos) {
       requirePositionals(this, pos, 1);
       const title = str(values, 'title');

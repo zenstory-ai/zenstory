@@ -185,6 +185,8 @@ class _UploadAnalysis:
     # out untitled front matter, which the stored text still holds.
     source_chapter_count: int
     source_char_count: int
+    # Lines of a trial's stored text that the whole file proves to be headings.
+    heading_lines: tuple[int, ...] = ()
 
 
 def _content_too_long(
@@ -249,6 +251,7 @@ def _analyze_upload(
             chapter_count=kept.kept_chapters,
             source_chapter_count=kept.total_chapters,
             source_char_count=source_char_count,
+            heading_lines=kept.heading_lines,
         )
 
     if source_char_count > MAX_TEXT_CHARACTERS:
@@ -521,6 +524,9 @@ async def process_material_upload(
             source_meta["trial_character_limit"] = limits.max_characters
             source_meta["source_chapter_count"] = analysis.source_chapter_count
             source_meta["source_char_count"] = analysis.source_char_count
+            if analysis.heading_lines:
+                # The worker splits the kept text at the headings of the whole file.
+                source_meta["heading_lines"] = list(analysis.heading_lines)
         novel = Novel(
             user_id=current_user.id,
             title=novel_title,

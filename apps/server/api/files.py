@@ -68,7 +68,9 @@ from services.file_tree_rules import (
     begin_file_creation_savepoint,
     load_file_for_write,
     load_live_subtree_postorder,
+    load_numbered_siblings,
     lock_project_for_files,
+    place_sequence_number,
     resolve_new_file_order,
     restore_deleted_file,
     validate_parent_assignment,
@@ -354,10 +356,11 @@ def _resolve_uploaded_draft_order(
     *,
     fallback_order: int,
     inferred_order: int | None,
+    numbered_siblings: list[tuple[int, int]],
 ) -> int:
-    """Prefer the source ordinal; otherwise validate the generated append slot."""
+    """Place by the source ordinal; otherwise validate the generated append slot."""
     if inferred_order is not None:
-        return validate_persisted_file_order(inferred_order)
+        return place_sequence_number(inferred_order, numbered_siblings)
     return validate_persisted_file_order(fallback_order)
 
 
@@ -2047,6 +2050,8 @@ def upload_drafts(
         )
     ).one()
     next_order = max_order + 1 if max_order is not None else 0
+    # Read only once a numbered chapter needs it: an ordinary append costs one aggregate row.
+    numbered_siblings: list[tuple[int, int]] | None = None
 
     for upload_file in files:
         try:
@@ -2106,6 +2111,11 @@ def upload_drafts(
             base_title = os.path.splitext(upload_file.filename)[0]
             chapters = _build_draft_chapters(base_title, content, lang=resolved_lang)
             pending_drafts: list[File] = []
+            if numbered_siblings is None and any(number is not None for _, _, number, _ in chapters):
+                with session.no_autoflush:
+                    numbered_siblings = load_numbered_siblings(session, project_id, target_folder.id, "draft")
+            # Each placed chapter guides the next one; a rejected input discards this copy.
+            placed_siblings = list(numbered_siblings or ())
 
             for chapter_title, chapter_content, ordering_number, chapter_number in chapters:
                 _reject_embedded_nul(chapter_title)
@@ -2124,7 +2134,10 @@ def upload_drafts(
                 resolved_order = _resolve_uploaded_draft_order(
                     fallback_order=next_order + order_index + len(pending_drafts),
                     inferred_order=ordering_number,
+                    numbered_siblings=placed_siblings,
                 )
+                if ordering_number is not None:
+                    placed_siblings.append((resolved_order, ordering_number))
 
                 draft = File(
                     project_id=project_id,
@@ -2156,6 +2169,8 @@ def upload_drafts(
         # Unexpected ORM failures must abort the request, not look like bad input.
         session.add_all(pending_drafts)
         created_files.extend(pending_drafts)
+        if numbered_siblings is not None:
+            numbered_siblings = placed_siblings
         order_index += len(pending_drafts)
 
     # 5. Commit the folder repair and all successfully decoded content together.
