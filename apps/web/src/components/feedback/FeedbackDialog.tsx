@@ -141,15 +141,16 @@ export function FeedbackDialog({
         screenshot: screenshotFile,
       };
 
-      if (debugSnapshot) {
+      // The snapshot is the last AI round of this tab, possibly from another project. The page
+      // decides the project; the run ID stays as a lead and resolves to its own project.
+      const projectId = projectIdFromRoute(sourceRoute) ?? debugSnapshot?.project_id;
+      if (debugSnapshot || projectId) {
         submitPayload.debugContext = {
-          trace_id: debugSnapshot.trace_id,
-          request_id: debugSnapshot.request_id,
-          agent_run_id: debugSnapshot.agent_run_id,
-          // The snapshot is the last AI round of this tab, possibly from another project. The page
-          // decides the project; the run ID stays as a lead and resolves to its own project.
-          project_id: projectIdFromRoute(sourceRoute) ?? debugSnapshot.project_id,
-          agent_session_id: debugSnapshot.agent_session_id ?? null,
+          trace_id: debugSnapshot?.trace_id,
+          request_id: debugSnapshot?.request_id,
+          agent_run_id: debugSnapshot?.agent_run_id,
+          project_id: projectId,
+          agent_session_id: debugSnapshot?.agent_session_id ?? null,
         };
       }
 

@@ -6,7 +6,7 @@
 
 ## Decision
 
-- 页面路径是 `/project/:projectId` 时，提交的 `project_id` 取自路径；其他页面（如项目列表）沿用最近一次运行的项目。
+- 页面路径是 `/project/:projectId` 时，提交的 `project_id` 取自路径，本标签页还没有 AI 运行时也一样；其他页面（如项目列表）沿用最近一次运行的项目。
 - `agent_run_id`、`trace_id`、`agent_session_id` 照常附带，作为「最近一次运行」的线索。它可能属于另一个项目，可用 run ID 查到所属项目。后端按独立字段保存，不要求两者一致。
 
 ## Alternatives considered

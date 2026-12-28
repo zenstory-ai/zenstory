@@ -82,6 +82,8 @@ describe('FeedbackDialog', () => {
         sourcePage: 'editor',
         sourceRoute: '/project/test-id',
         screenshot: null,
+        // No AI round in this tab yet: the page still names the project.
+        debugContext: { project_id: 'test-id', agent_session_id: null },
       })
     })
 
