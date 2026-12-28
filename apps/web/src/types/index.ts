@@ -151,6 +151,11 @@ export interface FileVersionListResponse {
    * Absent from older servers; treat a missing value as "unknown".
    */
   current_version_number?: number | null;
+  /**
+   * First page only: manual versions this plan keeps per file (-1 = unlimited).
+   * When full, a new version replaces the oldest one. Absent from older servers.
+   */
+  user_version_limit?: number | null;
 }
 
 /**

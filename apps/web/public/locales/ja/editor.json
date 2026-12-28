@@ -245,12 +245,12 @@
     "resetZoom": "拡大率をリセット"
   },
   "versionHistory": {
-    "confirmUndoAIEdit": "このAI編集を元に戻しますか？本文は編集前の状態に戻り、既存のバージョン履歴はすべて保持されます。",
+    "confirmUndoAIEdit": "このAI編集を元に戻しますか？本文は編集前の状態に戻り、現在の内容はバージョン履歴に残ります。",
     "rollbackFailed": "復元に失敗しました。もう一度お試しください。",
     "versionPrefix": "バージョン",
     "fileVersionLimitTitle": "このファイルのバージョン履歴が上限に達しました",
-    "fileVersionLimitUpgrade": "本文は通常どおり保存されますが、新しいバージョンは作成されません。Proプランではファイルごとにより多くのバージョンを保持できます。",
-    "fileVersionLimitPaid": "本文は通常どおり保存されますが、このファイルでは新しいバージョンが作成されません。"
+    "fileVersionLimitUpgrade": "本文は通常どおり保存されましたが、今回は新しいバージョンが作成されませんでした。Proプランではファイルごとにより多くのバージョンを保持できます。",
+    "fileVersionLimitPaid": "本文は通常どおり保存されましたが、今回は新しいバージョンが作成されませんでした。"
   },
   "bottomTabs": {
     "files": "ファイル",

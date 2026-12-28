@@ -2,6 +2,8 @@
 
 Status: implemented（issue #184 的编辑器部分）
 
+后续：存满后改为由最旧的手动版本腾位，保存通常不再触发这个提醒，见 [历史版本滚动保留](../feature/2026-12-28-rolling-file-versions.md)。
+
 ## Problem
 
 文件的版本历史达到套餐上限后，`PUT /files` 仍保存正文，只返回 `version_quota_exceeded`。`Editor.tsx` 在每次保存成功后都弹 `toast` 并打开升级弹窗；自动保存会反复走到这里，作者关掉弹窗后继续写作又被打断，曝光统计也因此重复。

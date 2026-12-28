@@ -121,9 +121,10 @@ File behavior:
     (default `~/.cache/zenstory/backups`, mode 0600) and prints the path (`backupPath` in
     `--json` output).
   The server also records a file version for every content change, so the change can be
-  rolled back (see [Versions](#versions)) — unless the plan's per-file version quota is
-  full: the content is still saved, the response has `version_quota_exceeded: true` (also
-  in `--json`), and the CLI prints a warning on stderr. Retain the local backup of the
+  rolled back (see [Versions](#versions)). When the plan's per-file version quota is full,
+  the oldest user version is removed to make room; if none can be, the content is still
+  saved, the response has `version_quota_exceeded: true` (also in `--json`), and the CLI
+  prints a warning on stderr. Retain the local backup of the
   previous non-empty content; the new text may have no server version. Request body: `{title?, content?, order?, base_updated_at?}`;
   `--if-updated-at` sends `base_updated_at` for an additional server-side locked check.
   `--order` alone (no content) makes no backup and no version. Metadata cannot be changed
@@ -150,16 +151,16 @@ File behavior:
 - `files version` prints version `n`'s full content; `-o` uses the same safe writer as
   `files get -o` (new file, mode 0600, never follows symlinks, `--force` to overwrite a
   regular file). `--json` adds the metadata fields above plus `content`.
-- `files rollback` replaces the current content with version `n` and keeps history.
+- `files rollback` replaces the current content with version `n`.
   Before replacing current text not already in history, the server saves it as a system
   backup version; a backup failure aborts the restore. The restored text becomes a new
-  version (`change_type: restore`) when the user version quota permits. `--json`:
+  version (`change_type: restore`); in a full history the oldest user version makes room. `--json`:
   `{success, message, file_id, restored_version, new_version_number, snapshot_created,
-  version_quota_exceeded, updated_at}`. When the per-file version quota is full the
-  content is still restored but `new_version_number` is `null` and
+  version_quota_exceeded, updated_at}`. When the per-file version quota is full
+  and no version can make room, the content is still restored but `new_version_number` is `null` and
   `version_quota_exceeded` is `true`; `new_version_number: null` with
   `version_quota_exceeded: false` means the snapshot itself failed.
-- Unknown version numbers return 404 (exit 4).
+- Unknown version numbers, and versions already removed to make room, return 404 (exit 4).
 
 ## Search and writing context
 

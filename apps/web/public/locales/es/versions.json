@@ -12,8 +12,10 @@
   "versionPreview": "Vista previa de la versión {{version}}",
   "closePreview": "Cerrar vista previa",
   "viewContentFailed": "No se pudo cargar esta versión. Inténtalo de nuevo.",
+  "versionGone": "Una versión que seleccionaste fue reemplazada por otras más recientes y ya no se puede ver, comparar ni restaurar. Tu texto no cambió.",
   "rollbackHistoryNotSaved": "El contenido se restauró, pero esta restauración no se agregó al historial de versiones.",
   "undoStaleWrite": "Este archivo cambió después de esa edición, así que no puede deshacerse directamente sin sobrescribir el texto más reciente. Para volver atrás, abre el archivo y restaura una versión desde \"Versiones\" debajo del editor.",
+  "undoVersionGone": "La versión anterior a esta edición fue reemplazada por otras más recientes, así que ya no se puede deshacer. Tu texto no cambió. Abre el archivo y revisa en \"Versiones\", debajo del editor, las que aún se conservan.",
   "rollbackConfirm": "¿Restaurar la versión {{version}}? Primero guardaremos tu texto actual como una versión y luego lo reemplazaremos.",
   "rollbackConfirmButton": "Restaurar",
   "rollbackFailed": "No se pudo restaurar esta versión. Inténtalo de nuevo.",
@@ -54,9 +56,11 @@
     "aiEditCount_other": "La IA modificó {{count}} fragmentos"
   },
   "quota": {
+    "keepsLatest": "Cada archivo conserva {{limit}} versiones manuales. Cuando se llena, una versión nueva reemplaza a la más antigua.",
+    "keepMore": "Conservar más versiones",
     "limitTitle": "El historial de versiones de este archivo está lleno",
-    "limitDescription": "Tu texto sigue guardándose; simplemente no se crearán nuevas versiones. Pro conserva más versiones por archivo.",
-    "paidLimitDescription": "Tu texto sigue guardándose; este archivo simplemente no recibirá nuevas versiones.",
+    "limitDescription": "Tu texto se guardó; esta vez no se creó una nueva versión. Pro conserva más versiones por archivo.",
+    "paidLimitDescription": "Tu texto se guardó; esta vez no se creó una nueva versión.",
     "upgradePrimary": "Obtener Pro",
     "upgradeSecondary": "Comparar planes"
   }

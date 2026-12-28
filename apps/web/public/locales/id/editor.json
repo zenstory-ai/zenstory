@@ -245,12 +245,12 @@
     "resetZoom": "Atur ulang zoom"
   },
   "versionHistory": {
-    "confirmUndoAIEdit": "Urungkan editan AI ini? Teks Anda akan kembali ke kondisi sebelum diedit; semua versi yang ada tetap tersimpan.",
+    "confirmUndoAIEdit": "Urungkan editan AI ini? Teks Anda akan kembali ke kondisi sebelum diedit; teks saat ini tetap ada di riwayat versi.",
     "rollbackFailed": "Pemulihan gagal. Silakan coba lagi.",
     "versionPrefix": "Versi",
     "fileVersionLimitTitle": "Riwayat versi file ini sudah penuh",
-    "fileVersionLimitUpgrade": "Teks Anda tetap tersimpan; hanya saja versi baru tidak akan dibuat. Pro menyimpan lebih banyak versi per file.",
-    "fileVersionLimitPaid": "Teks Anda tetap tersimpan; file ini hanya tidak akan membuat versi baru."
+    "fileVersionLimitUpgrade": "Teks Anda tetap tersimpan; hanya saja kali ini versi baru tidak dibuat. Pro menyimpan lebih banyak versi per file.",
+    "fileVersionLimitPaid": "Teks Anda tetap tersimpan; hanya saja kali ini versi baru tidak dibuat."
   },
   "bottomTabs": {
     "files": "File",
