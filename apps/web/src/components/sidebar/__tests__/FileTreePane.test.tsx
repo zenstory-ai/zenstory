@@ -672,6 +672,20 @@ describe('FileTreePane material and draft inline create vs upload split', () => 
     }
   });
 
+  it('keeps the plain message when the server does not state the size and the limit', async () => {
+    mocks.getTree.mockResolvedValue({
+      tree: [{ id: 'project-1-material-folder', title: '素材', file_type: 'folder', children: [] }],
+    });
+    const error = new ApiError(400, 'ERR_FILE_CONTENT_TOO_LONG');
+    mocks.uploadFile.mockRejectedValue(error);
+    render(<FileSearchProvider><FileTreePane /></FileSearchProvider>);
+    await screen.findByTestId('file-tree-upload-material');
+    fireEvent.change(document.querySelector('input[type="file"]')!, {
+      target: { files: [new File(['x'], 'book.txt', { type: 'text/plain' })] },
+    });
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith(error.message));
+  });
+
   it('supports inline chapter creation alongside draft upload on the desktop 正文 folder', async () => {
     mocks.getTree.mockResolvedValue({
       tree: [{ id: 'project-1-draft-folder', title: '正文', file_type: 'folder', children: [] }],
