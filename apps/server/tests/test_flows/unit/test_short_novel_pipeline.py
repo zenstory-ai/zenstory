@@ -128,6 +128,36 @@ def test_classify_novel_format_persists_and_reuses_cache(db_session, monkeypatch
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(("source_total", "mentions_whole_book"), [(4, True), (3, False)])
+def test_classification_says_when_a_trial_with_front_matter_covers_part_of_the_book(
+    db_session, monkeypatch, source_total, mentions_whole_book
+):
+    novel, _ = _seed_novel(
+        db_session,
+        title="雾港旧事",
+        chapters=[("序章", "简介" * 60), ("甲", "正文" * 60), ("乙", "正文" * 60), ("丙", "正文" * 60)],
+        source_meta={"chapter_count": 3, "source_chapter_count": source_total, "trial_chapter_limit": 3},
+    )
+    monkeypatch.setattr(cls_mod, "get_db_session", _db_ctx(db_session))
+    prompts: list[str] = []
+
+    def fake_llm(**kwargs):
+        prompts.append(kwargs["messages"][0]["content"])
+        return MagicMock(content=json.dumps({"novel_type": "web_long", "genre": "悬疑", "confidence": "high"}))
+
+    monkeypatch.setattr(cls_mod, "call_material_llm", fake_llm)
+    monkeypatch.setattr(
+        cls_mod,
+        "get_material_llm_client",
+        lambda: MagicMock(extract_json_from_response=lambda resp: json.loads(resp.content)),
+    )
+
+    cls_mod.classify_novel_format_task.fn(novel_id=novel.id)
+
+    assert ("仅截留前 3 章" in prompts[0]) is mentions_whole_book
+
+
+@pytest.mark.unit
 def test_classify_transient_error_propagates_without_poisoning_cache_and_fatal_stops(db_session, monkeypatch):
     novel, ch_ids = _seed_novel(
         db_session,

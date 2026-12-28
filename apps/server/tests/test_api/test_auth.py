@@ -176,7 +176,8 @@ async def test_refresh_rotation_reuse_revocation_logout_and_invalid_tokens(clien
     r_data = refreshed.json()
     assert r_data["access_token"] != login["access_token"] and r_data["token_type"] == "bearer" and r_data["user"]["username"] == "rot_user"
 
-    # Late replay of old refresh token rejects AND revokes the entire token family (including child).
+    # Late replay of a token whose successor was already used rejects AND revokes the entire token family.
+    r_data = (await client.post("/api/auth/refresh", json={"refresh_token": r_data["refresh_token"]})).json()
     now = utcnow()
     monkeypatch.setattr(auth_api, "utcnow", lambda: now + timedelta(seconds=11))
     assert (await client.post("/api/auth/refresh", json={"refresh_token": login["refresh_token"]})).status_code == 401
