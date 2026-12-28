@@ -411,3 +411,102 @@ for (const strict of [false, true]) {
     });
   });
 }
+
+// The server commits a save but the page never sees the 200 (dropped connection, app in the
+// background). The next save is refused as stale although the text is already stored.
+describe('a stale save whose text the server already holds', () => {
+  type SavePayload = { title?: string; content: string; base_revision?: number };
+  const FULL = 'Whole chapter text. '.repeat(20);
+  const put = () => fireEvent.click(screen.getByRole('button', { name: 'editor:save' }));
+  const type = (value: string) => fireEvent.change(textarea(), { target: { value } });
+  const errors = () => mocks.error.mock.calls.map(([message]) => message);
+
+  function revisionedServer() {
+    const stored = { title: fileA.title, content: 'Opening line', revision: 8, updated_at: 'u8' };
+    const log: string[] = [];
+    let dropNextResponse = false;
+    const commit = (data: SavePayload) => {
+      if (data.base_revision !== stored.revision) {
+        log.push(`409 base=${data.base_revision}`);
+        throw new ApiError(409, 'ERR_RESOURCE_CONFLICT', {
+          reason: 'stale_write', current_content: stored.content,
+          current_revision: stored.revision, current_updated_at: stored.updated_at,
+        });
+      }
+      stored.title = data.title ?? stored.title;
+      stored.content = data.content;
+      stored.revision += 1;
+      stored.updated_at = `u${stored.revision}`;
+      if (dropNextResponse) {
+        dropNextResponse = false;
+        log.push('200 lost');
+        throw new TypeError('Load failed');
+      }
+      log.push(`200 base=${data.base_revision}`);
+      return { ...fileA, ...stored, content: undefined };
+    };
+    mocks.get.mockImplementation(async (id: string) => (id === fileB.id ? { ...fileB, revision: 1 } : { ...fileA, ...stored }));
+    mocks.update.mockImplementation(async (_id: string, data: SavePayload) => commit(data));
+    return { stored, log, commit, dropNextResponse: () => { dropNextResponse = true; } };
+  }
+
+  const loseSave = async (server: ReturnType<typeof revisionedServer>, edit: () => void) => {
+    await settle();
+    server.dropNextResponse();
+    edit();
+    await advance(3000);
+    await settle();
+    expect(server.log).toEqual(['200 lost']);
+    expect(screen.getByText('editor:unsaved')).toBeInTheDocument();
+  };
+
+  beforeEach(() => localStorage.clear());
+
+  it('counts as saved, and the next edit saves with the current token', async () => {
+    const server = revisionedServer(); mount(false);
+    await loseSave(server, () => type(FULL));
+    put(); await settle();
+    expect(screen.queryByText('editor:unsaved')).toBeNull();
+    expect(errors()).toEqual([]);
+    type(`${FULL}More.`); await advance(3000); await settle();
+    expect(server.log).toEqual(['200 lost', '409 base=8', '200 base=9']);
+    expect(server.stored.content).toBe(`${FULL}More.`);
+  });
+
+  it('keeps and then saves text typed while the refused save is in flight', async () => {
+    const server = revisionedServer(); mount(false);
+    await loseSave(server, () => type(FULL));
+    const gate = deferred<void>();
+    mocks.update.mockImplementationOnce(async (_id: string, data: SavePayload) => { await gate.promise; return server.commit(data); });
+    put(); await settle();
+    type(`${FULL}Typed meanwhile.`); gate.resolve(); await settle();
+    expect(textarea()).toHaveValue(`${FULL}Typed meanwhile.`);
+    expect(screen.getByText('editor:unsaved')).toBeInTheDocument();
+    await advance(3000); await settle();
+    expect(server.stored.content).toBe(`${FULL}Typed meanwhile.`);
+    expect(screen.queryByText('editor:unsaved')).toBeNull();
+  });
+
+  it('lets the author switch to another chapter', async () => {
+    const server = revisionedServer(); const view = mount(false);
+    await loseSave(server, () => type(FULL));
+    mocks.context.selectedItem = selected(fileB); view.redraw(); await settle(); view.redraw(); await settle();
+    expect(mocks.context.selectedItem?.id).toBe(fileB.id);
+    expect(textarea()).toHaveValue(fileB.content);
+    expect(errors()).toEqual([]);
+  });
+
+  for (const titleStored of [true, false]) {
+    it(`still saves a title edit ${titleStored ? 'sent with' : 'made after'} the lost save`, async () => {
+      const server = revisionedServer(); const view = mount(false);
+      const rename = () => fireEvent.change(screen.getByDisplayValue(fileA.title), { target: { value: 'New title' } });
+      await loseSave(server, () => { type(FULL); if (titleStored) rename(); });
+      if (!titleStored) rename();
+      mocks.context.selectedItem = selected(fileB); view.redraw(); await settle(); view.redraw(); await settle();
+      expect(server.stored).toMatchObject({ title: 'New title', content: FULL });
+      expect(server.log).toEqual(['200 lost', '409 base=8', '200 base=9']);
+      expect(mocks.context.selectedItem?.id).toBe(fileB.id);
+      expect(errors()).toEqual([]);
+    });
+  }
+});

@@ -192,7 +192,7 @@
   "alreadySaved": "All changes saved",
   "saveUnavailableStreaming": "AI is writing; save once finished",
   "saveFailed": "Save your changes before switching files.",
-  "saveStaleWrite": "The AI just edited this file. The latest version is loaded — review it and save again.",
+  "saveStaleWrite": "The saved version of this file has changed. Check your text, then save again.",
   "saveStaleWriteConflict": "This file changed elsewhere. Your text is safe. The comparison lists the newer copy's changes: accept one to use it, reject it to keep yours. Where both changed the same passage, yours is kept by default.",
   "aiEditedWhileDirty": "The AI just changed this file while you had unsaved edits. Your text is safe. The comparison lists the AI's changes: accept one to use the AI's wording, reject it to keep yours. Where you both changed the same passage, yours is kept by default.",
   "serverSyncFailed": {

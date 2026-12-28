@@ -189,7 +189,7 @@
   "alreadySaved": "Mọi thay đổi đã được lưu",
   "saveUnavailableStreaming": "AI đang viết; hãy lưu sau khi viết xong",
   "saveFailed": "Hãy lưu thay đổi của bạn trước khi chuyển tệp.",
-  "saveStaleWrite": "AI vừa chỉnh sửa tệp này. Phiên bản mới nhất đã được tải — hãy xem lại rồi lưu tiếp.",
+  "saveStaleWrite": "Phiên bản đã lưu của tệp này đã thay đổi. Hãy kiểm tra nội dung rồi lưu lại.",
   "saveStaleWriteConflict": "Tệp này vừa thay đổi ở nơi khác. Văn bản của bạn vẫn an toàn. Bảng đối chiếu liệt kê các thay đổi từ bản mới hơn: chấp nhận để dùng bản đó, hoặc từ chối để giữ bản của bạn. Ở những đoạn cả hai cùng sửa, bản của bạn được giữ làm mặc định.",
   "aiEditedWhileDirty": "AI vừa sửa tệp này trong lúc bạn có chỉnh sửa chưa lưu. Văn bản của bạn vẫn an toàn. Bảng đối chiếu liệt kê các thay đổi của AI: chấp nhận để dùng lời văn của AI, hoặc từ chối để giữ bản của bạn. Ở những đoạn cả hai cùng sửa, bản của bạn được giữ làm mặc định.",
   "serverSyncFailed": {

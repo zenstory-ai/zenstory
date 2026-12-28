@@ -5,10 +5,32 @@
  */
 
 import { fileApi } from "../../lib/api";
+import { ApiError } from "../../lib/apiClient";
 import { FOLDER_TYPE_MAP } from "../../lib/folderTypeMap";
 import { logger } from "../../lib/logger";
 import type { EditorDraftSnapshot } from "../../lib/editorDraftRecovery";
 import type { DiffReviewState, FileTreeNode } from "../../types";
+
+/** The save token of a copy the server already holds (see readStoredSubmission). */
+export interface StoredSubmission {
+  revision: number | undefined;
+  updated_at: string;
+  id?: undefined;
+  project_id?: undefined;
+  version_quota_exceeded?: undefined;
+}
+
+/** The stored copy's token when a save was refused as stale although the server holds the same text. */
+export function readStoredSubmission(saveError: unknown, content: string): StoredSubmission | null {
+  if (!(saveError instanceof ApiError) || saveError.status !== 409) return null;
+  const details = saveError.details;
+  if (details?.reason !== "stale_write" || details.current_content !== content) return null;
+  if (typeof details.current_updated_at !== "string") return null;
+  return {
+    revision: typeof details.current_revision === "number" ? details.current_revision : undefined,
+    updated_at: details.current_updated_at,
+  };
+}
 
 /** Retry delays for re-reading the open file after an external write. */
 export const SERVER_SYNC_RETRY_DELAYS_MS = [1000, 3000];

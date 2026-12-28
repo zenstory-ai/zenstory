@@ -67,12 +67,14 @@ import type { DiffReviewState, File, TreeNodeType } from "../../types";
 import {
   SERVER_SYNC_RETRY_DELAYS_MS,
   isSameReview,
+  readStoredSubmission,
   type ConflictReview,
   type ConflictReviewOutcome,
   type DraftRecoveryState,
   type RemovedDraftEntry,
   type ServerBaselineState,
   type ServerSyncIssueState,
+  type StoredSubmission,
 } from "./editorFileHelpers";
 import { buildReviewLeaveDraft } from "./useEditorConflictReview";
 
@@ -963,17 +965,40 @@ export function useEditorFileSync({
       editorDocStore.recordSaveStarted(currentProjectId, targetFileId);
     }
 
-    let updated;
-    try {
-      updated = await fileApi.update(targetFileId, {
+    const emitConflict409Telemetry = () => {
+      trackEditorSaveConflict409({
+        surface:
+          submission.versionIntent?.change_type === "auto_save" ||
+          submission.versionIntent?.skip_version
+            ? "auto_save"
+            : "manual",
+        isMobile: openContextRef.current.isMobile,
+        reason: "stale_write",
+      });
+    };
+    const putSubmission = (baseRevision: number | undefined, baseUpdatedAt: string | undefined) =>
+      fileApi.update(targetFileId, {
         ...(titleChanged || !isFileTitleTooLong(submission.title) ? { title: submission.title } : {}),
         content: submission.content,
-        ...(typeof submission.baseRevision === "number"
-          ? { base_revision: submission.baseRevision }
-          : {}),
-        base_updated_at: submission.baseUpdatedAt,
+        ...(typeof baseRevision === "number" ? { base_revision: baseRevision } : {}),
+        base_updated_at: baseUpdatedAt,
         ...submission.versionIntent,
       });
+
+    let updated: File | StoredSubmission;
+    try {
+      try {
+        updated = await putSubmission(submission.baseRevision, submission.baseUpdatedAt);
+      } catch (saveError) {
+        // The server already holds exactly this text, usually because an earlier save was
+        // committed but its response never arrived. There is nothing to compare: finish as a
+        // normal save on the newer token, or every retry would be refused with the old one.
+        const stored = readStoredSubmission(saveError, submission.content);
+        if (!stored) throw saveError;
+        emitConflict409Telemetry();
+        // The refusal does not say which title is stored, so an edited title is sent once more.
+        updated = titleChanged ? await putSubmission(stored.revision, stored.updated_at) : stored;
+      }
     } catch (saveError) {
       if (currentProjectId) {
         editorDocStore.recordSaveFailed(currentProjectId, targetFileId);
@@ -1011,18 +1036,6 @@ export function useEditorFileSync({
         saveError.status === 409 &&
         saveError.details?.reason === "stale_write"
       ) {
-        const saveSurface =
-          submission.versionIntent?.change_type === "auto_save" ||
-          submission.versionIntent?.skip_version
-            ? "auto_save"
-            : "manual";
-        const emitConflict409Telemetry = () => {
-          trackEditorSaveConflict409({
-            surface: saveSurface,
-            isMobile: openContextRef.current.isMobile,
-            reason: "stale_write",
-          });
-        };
         const currentContent = saveError.details.current_content;
         const currentRevision = saveError.details.current_revision;
         const currentUpdatedAt = saveError.details.current_updated_at;

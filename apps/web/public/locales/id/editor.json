@@ -189,7 +189,7 @@
   "alreadySaved": "Semua perubahan tersimpan",
   "saveUnavailableStreaming": "AI sedang menulis; simpan setelah selesai",
   "saveFailed": "Simpan perubahan Anda sebelum berpindah file.",
-  "saveStaleWrite": "AI baru saja mengedit file ini. Versi terbaru telah dimuat — tinjau lalu simpan kembali.",
+  "saveStaleWrite": "Versi tersimpan file ini telah berubah. Periksa teks Anda, lalu simpan kembali.",
   "saveStaleWriteConflict": "File ini berubah di tempat lain. Teks Anda tetap aman. Perbandingan menampilkan perubahan dari versi terbaru: terima untuk memakainya, atau tolak untuk mempertahankan tulisan Anda. Jika bagian yang sama diubah keduanya, versi Anda dipertahankan secara bawaan.",
   "aiEditedWhileDirty": "AI baru saja mengubah file ini saat Anda memiliki suntingan yang belum disimpan. Teks Anda tetap aman. Perbandingan menampilkan perubahan AI: terima untuk memakai redaksi AI, atau tolak untuk mempertahankan tulisan Anda. Jika bagian yang sama diubah keduanya, versi Anda dipertahankan secara bawaan.",
   "serverSyncFailed": {
