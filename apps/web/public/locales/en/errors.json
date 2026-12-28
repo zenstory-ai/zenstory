@@ -47,6 +47,7 @@
   "ERR_FILE_CONTENT_TOO_LONG": "The file has too much text. Split it and upload again.",
   "ERR_FILE_ENCODING_UNSUPPORTED": "Unrecognized text encoding. Save the file as UTF-8 or GBK and upload again.",
   "ERR_MATERIAL_NO_CHAPTERS": "No chapter headings were found. Make sure the text has headings such as \"Chapter 1\" or \"Episode 1\", then upload again. This didn't use a breakdown.",
+  "ERR_MATERIAL_TEXT_TOO_SHORT": "The file has less than 100 characters of story text, too little to break down. Upload a file with more text. This didn't use a breakdown.",
   "ERR_MATERIAL_TOO_MANY_CHAPTERS": "The novel has more chapters than one breakdown supports. Split the file and upload again. This didn't use a breakdown.",
   "ERR_MATERIAL_FILE_UNREADABLE": "We couldn't read the original file. Please upload it again.",
   "ERR_MATERIAL_DISPATCH_FAILED": "Breakdown couldn't start. Please try again later.",

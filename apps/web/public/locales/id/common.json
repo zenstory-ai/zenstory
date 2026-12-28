@@ -34,6 +34,7 @@
   "confirmDelete": "Yakin ingin menghapus?",
   "operationFailed": "Operasi gagal",
   "copyFailed": "Gagal menyalin. Silakan salin secara manual.",
+  "exportInAppBrowserHint": "Ekspor dimulai. Jika file tidak ditemukan atau kosong saat dibuka, buka situs ini di browser bawaan ponsel Anda, lalu ekspor lagi.",
   "errors": {
     "network": "Gangguan jaringan. Silakan coba lagi."
   },

@@ -34,6 +34,7 @@
   "confirmDelete": "Are you sure you want to delete?",
   "operationFailed": "Operation failed",
   "copyFailed": "Couldn't copy. Please copy manually.",
+  "exportInAppBrowserHint": "Export started. If you can't find the file, or it opens blank, open this site in your phone's own browser and export again.",
   "errors": {
     "network": "Network error. Please try again."
   },

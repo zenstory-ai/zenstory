@@ -43,6 +43,7 @@
   "ERR_FILE_CONTENT_TOO_LONG": "파일 분량이 너무 많아요. 나누어서 다시 업로드해 주세요.",
   "ERR_FILE_ENCODING_UNSUPPORTED": "텍스트 인코딩을 인식할 수 없어요. 파일을 UTF-8 형식으로 저장한 뒤 다시 업로드해 주세요.",
   "ERR_MATERIAL_NO_CHAPTERS": "회차 제목을 찾지 못했어요. \"1화\", \"제1장\", \"Chapter 1\" 같은 제목이 포함되어 있는지 확인한 뒤 다시 업로드해 주세요. 분석 횟수는 차감되지 않았어요.",
+  "ERR_MATERIAL_TEXT_TOO_SHORT": "파일의 본문이 100자 미만이라 분석할 수 없어요. 본문이 더 담긴 파일을 업로드해 주세요. 분석 횟수는 차감되지 않았어요.",
   "ERR_MATERIAL_TOO_MANY_CHAPTERS": "한 번에 분석할 수 있는 회차 수를 초과했어요. 파일을 나누어 다시 업로드해 주세요. 분석 횟수는 차감되지 않았어요.",
   "ERR_MATERIAL_FILE_UNREADABLE": "원본 파일을 읽을 수 없어요. 다시 업로드해 주세요.",
   "ERR_MATERIAL_DISPATCH_FAILED": "자료 분석을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.",

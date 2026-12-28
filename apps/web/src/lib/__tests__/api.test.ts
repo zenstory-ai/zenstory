@@ -319,6 +319,26 @@ describe('api', () => {
       expect(analyticsMocks.trackEventMock).toHaveBeenCalledWith('material_upload_failed', expect.objectContaining({ reason: 'request_failed', status: 400 }))
       expect(analyticsMocks.captureExceptionMock).toHaveBeenCalledTimes(1)
     })
+
+    it('counts a UTF-8 upload like the server and refuses it before sending when it is over the limit', async () => {
+      global.fetch = vi.fn()
+      const tooLong = new File(['\ufeff' + '字'.repeat(199_999) + '𠮷'], 'book.txt', { type: 'text/plain' })
+      await expect(fileApi.upload('project-1', tooLong)).rejects.toMatchObject({
+        errorCode: 'ERR_FILE_CONTENT_TOO_LONG',
+        details: { char_count: 200_001, limit: 200_000 },
+      })
+      expect(global.fetch).not.toHaveBeenCalled()
+      expect(analyticsMocks.trackEventMock).toHaveBeenCalledWith('material_upload_failed', expect.objectContaining({ reason: 'content_too_long' }))
+
+      const fetchMock = mockFetchJson({ id: '1', title: 'book', file_type: 'snippet' })
+      await fileApi.upload('project-1', new File(['字'.repeat(199_999) + '𠮷'], 'book.txt', { type: 'text/plain' }))
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+
+      // Not UTF-8 (GBK bytes): only the server knows how it will read the file.
+      const gbk = new Uint8Array(400_002).map((_, index) => (index % 2 === 0 ? 0xd7 : 0xd6))
+      await fileApi.upload('project-1', new File([gbk], 'book.txt', { type: 'text/plain' }))
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+    })
   })
 
   describe('exportApi & skillsApi packages/resources', () => {
@@ -364,8 +384,7 @@ describe('api', () => {
       await expect(skillsApi.importSkill(file)).rejects.toMatchObject({ status: 400 })
       expect(apiErrorFromPayload).toHaveBeenCalledWith(400, errPayload)
 
-      const revokeObjectURL = vi.fn()
-      Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:skill'), revokeObjectURL })
+      Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:skill'), revokeObjectURL: vi.fn() })
       const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
       global.fetch = vi.fn().mockResolvedValue({
         ok: true, status: 200,
@@ -374,7 +393,6 @@ describe('api', () => {
       })
       await skillsApi.exportSkill('s1', 'fallback')
       expect((clickSpy.mock.instances[0] as unknown as HTMLAnchorElement).download).toBe('节奏.zip')
-      expect(revokeObjectURL).toHaveBeenCalledWith('blob:skill')
 
       global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, headers: new Headers(), blob: () => Promise.resolve(new Blob(['zip'])) })
       await skillsApi.exportSkill('s1', '我的技能')

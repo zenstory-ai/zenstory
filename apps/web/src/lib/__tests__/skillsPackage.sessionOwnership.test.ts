@@ -103,7 +103,7 @@ async function assertSuccess(result: Outcome, surface: Surface) {
   if (surface === 'export') {
     expect(downloads).toEqual([{ filename: '技能.zip', href: 'blob:owned-package' }])
     expect(await blobs[0].text()).toBe('zip-bytes-as-a')
-    expect(revoked).toEqual(['blob:owned-package'])
+    expect(revoked).toEqual([]) // still readable by the browser
   }
 }
 
@@ -333,10 +333,10 @@ describe.each(['import', 'export'] as const)('actual skill package %s ownership'
   })
 })
 
-it('export without Content-Disposition retains fallback filename and cleanup', async () => {
+it('export without Content-Disposition retains fallback filename and bytes', async () => {
   route = async () => new Response('fallback-bytes')
   expect(await start('export')).toEqual({ ok: true, value: undefined })
   expect(downloads).toEqual([{ filename: 'fallback.zip', href: 'blob:owned-package' }])
-  expect(revoked).toEqual(['blob:owned-package'])
+  expect(revoked).toEqual([]) // still readable by the browser
   expect(await blobs[0].text()).toBe('fallback-bytes')
 })

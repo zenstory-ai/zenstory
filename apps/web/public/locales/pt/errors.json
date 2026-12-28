@@ -47,6 +47,7 @@
   "ERR_FILE_CONTENT_TOO_LONG": "O arquivo tem texto demais. Divida-o e envie novamente.",
   "ERR_FILE_ENCODING_UNSUPPORTED": "Codificação de texto não reconhecida. Salve o arquivo como UTF-8 ou GBK e envie novamente.",
   "ERR_MATERIAL_NO_CHAPTERS": "Nenhum título de capítulo foi encontrado. Certifique-se de que o texto tenha títulos como \"Capítulo 1\" ou \"Episódio 1\" e envie novamente. Isso não consumiu uma análise.",
+  "ERR_MATERIAL_TEXT_TOO_SHORT": "O arquivo tem menos de 100 caracteres de texto, muito pouco para analisar. Envie um arquivo com mais conteúdo. Isso não consumiu uma análise.",
   "ERR_MATERIAL_TOO_MANY_CHAPTERS": "O livro tem mais capítulos do que uma única análise suporta. Divida o arquivo e envie novamente. Isso não consumiu uma análise.",
   "ERR_MATERIAL_FILE_UNREADABLE": "Não foi possível ler o arquivo original. Envie novamente.",
   "ERR_MATERIAL_DISPATCH_FAILED": "Não foi possível iniciar a análise. Tente novamente mais tarde.",

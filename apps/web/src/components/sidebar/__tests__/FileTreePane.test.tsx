@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FileSearchProvider } from '../../../contexts/FileSearchContext';
+import { ApiError } from '../../../lib/apiClient';
 import { FileTreePane } from '../FileTreePane';
 
 const mocks = vi.hoisted(() => ({
@@ -28,7 +29,12 @@ const mocks = vi.hoisted(() => ({
   isMobile: false,
 }));
 
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (key: string, options?: { chars?: string; limit?: string; folder?: string }) =>
+      options?.chars ? [key, options.chars, options.limit, options.folder].join('|') : key,
+  }),
+}));
 vi.mock('../../../contexts/ProjectContext', () => ({
   useProject: () => ({ currentProjectId: mocks.projectId, selectedItem: mocks.selectedItem, setSelectedItem: mocks.select, fileTreeVersion: mocks.fileTreeVersion, triggerFileTreeRefresh: mocks.refreshTree }),
 }));
@@ -631,6 +637,39 @@ describe('FileTreePane material and draft inline create vs upload split', () => 
       fireEvent.change(fileInput, { target: { files: [file] } });
     });
     await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalledWith('project-1', file));
+  });
+
+  it.each([
+    ['points to the manuscript import when it can take the file', 234567, true, false,
+      ['editor:fileTree.uploadTooLongUseImport|234,567|200,000|正文', { long: true }]],
+    ['omits the import when the file is over that limit too', 600000, true, false,
+      ['editor:fileTree.uploadTooLong|600,000|200,000|', { long: true }]],
+    ['omits the import when the project has no manuscript folder', 234567, false, false,
+      ['editor:fileTree.uploadTooLong|234,567|200,000|', { long: true }]],
+    ['omits the import in the mobile tree, which has no such button', 234567, true, true, null],
+  ])('states the size and the limit of a too long upload: %s', async (_name, charCount, hasDrafts, mobile, toast) => {
+    localStorage.setItem('zenstory-language', 'en');
+    mocks.getTree.mockResolvedValue({
+      tree: [
+        { id: 'project-1-material-folder', title: '素材', file_type: 'folder', children: [] },
+        ...(hasDrafts ? [{ id: 'project-1-draft-folder', title: '正文', file_type: 'folder', children: [] }] : []),
+      ],
+    });
+    mocks.uploadFile.mockRejectedValue(
+      new ApiError(400, 'ERR_FILE_CONTENT_TOO_LONG', { char_count: charCount, limit: 200000 }),
+    );
+    render(<FileSearchProvider><FileTreePane variant={mobile ? 'mobile' : undefined} /></FileSearchProvider>);
+    await screen.findByTestId('file-tree-upload-material');
+
+    fireEvent.change(document.querySelector('input[type="file"]')!, {
+      target: { files: [new File(['x'], 'book.txt', { type: 'text/plain' })] },
+    });
+    if (toast) {
+      await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith(...toast));
+    } else {
+      expect(await screen.findByText('editor:fileTree.uploadTooLong|234,567|200,000|')).toBeInTheDocument();
+      expect(mocks.toastError).not.toHaveBeenCalled();
+    }
   });
 
   it('supports inline chapter creation alongside draft upload on the desktop 正文 folder', async () => {
