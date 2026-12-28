@@ -831,7 +831,7 @@
       "cacheHit": "Prompt 캐시 적중률",
       "cacheDetail": "적중 {{hit}} / 입력 {{total}}",
       "healthyRounds": "정상 라운드 완료율",
-      "healthyDetail": "정상 {{healthy}} / 전체 {{total}} 라운드",
+      "healthyDetail": "정상 {{healthy}} / 전체 {{total}} 라운드 · 일시 정지 {{paused}} · 비정상 {{abnormal}}",
       "userStopped": "스트리밍 중 사용자 중단",
       "stopDetail": "중단 {{stopped}} · 연결 끊김 {{disconnected}} ({{disconnectedRate}})",
       "editUndo": "AI 편집 실행 취소율",
@@ -847,6 +847,10 @@
       "title": "비정상 종료 분포",
       "summary": "{{count}} 라운드 ({{rate}})",
       "empty": "이 기간에 비정상 종료가 없어요"
+    },
+    "pauses": {
+      "title": "일반 일시 정지 분포",
+      "empty": "이 기간에 일시 정지된 라운드가 없어요"
     },
     "dislikePresets": {
       "title": "주요 부정 평가 사유",
@@ -873,12 +877,21 @@
       "unexecuted_tool_text": "미실행 도구 텍스트",
       "unwritten_files": "미작성 파일",
       "cancelled": "취소됨",
-      "unknown": "알 수 없는 사유"
+      "unknown": "알 수 없는 사유",
+      "iteration_exhausted": "라운드 연속 실행 횟수 한도 도달",
+      "model_call_budget_exhausted": "모델 호출 횟수 한도 도달",
+      "empty_file_correction": "빈 파일 보완 실패",
+      "incomplete": "미완료",
+      "error": "실행 오류",
+      "leaked_tool_call_early_stop": "도구 프로토콜 누출로 중단",
+      "output_truncated": "출력 잘림",
+      "no_progress": "반복 읽기로 진전 없음"
     },
     "methodology": {
       "scope": "고객 계정만 집계해요(슈퍼유저 및 백필 사용량 제외). 베이징 날짜 기준으로 직전 동일 기간과 비교해요.",
       "speed": "공급업체 TTFT 및 ≥10s TTFT 슬로우 테일은 성공한 스트리밍 호출을, ≥10s 총 소요 시간 슬로우 테일은 모든 성공 호출을 기준으로 집계해요. Prompt 캐시 적중률은 토큰 가중치 기준이에요.",
       "quality": "정상 라운드는 end_turn으로 종료되었으며 미실행 도구 텍스트, 미작성 파일, 폭주 중단 플래그가 없는 경우예요. 사용자 중단은 클라이언트 연결 끊김과 구분돼요.",
+      "pauses": "일반 일시 정지는 한 라운드의 시간, 연속 실행 횟수, 단계 수 또는 모델 호출 횟수를 모두 쓴 경우예요. 작성된 내용은 저장되고 작가가 이어서 진행할 수 있어 비정상 종료에 포함하지 않아요. 지난 기간도 같은 기준으로 다시 계산해요.",
       "undo": "AI 편집 실행 취소율과 삭제 복원율은 실시간 대화 도구 카드 상태를 기준으로 하며, 대화 긍정 평가율은 메시지 생성일 기준으로 집계해요.",
       "value": "TTFV는 가입 후 최초 AI 집필 또는 파일 저장까지의 중앙값(분)이에요. W1 재방문율은 직전 7일 대비 최근 7일 활성 작가를 비교해요. 산출량은 기간 이전 기준선 대비 활성 초고/대본 회차와 순증 글자 수를 집계하며, 기기 비중은 활성화 이벤트의 is_mobile 값을 참조해요."
     }

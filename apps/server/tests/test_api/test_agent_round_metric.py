@@ -324,6 +324,21 @@ async def test_stream_settlement_persists_round_metric_and_isolates_db_failures(
     await wait_for_stream_cleanup(5.0)
 
 
+@pytest.mark.unit
+def test_unfinished_tool_calls_are_not_counted_as_failures():
+    unfinished_only = build_agent_round_metric(
+        user_id="user-1",
+        agent_run_id="unfinished-run-1",
+        run_report={
+            "tool_failures": {
+                "edit_file": {"count": 0, "rolled_back_batches": 0, "error_types": {}, "unfinished": {"partial": 2}}
+            }
+        },
+    )
+    assert unfinished_only.tool_failures_count == 0
+    assert unfinished_only.file_body_pending_count == 0
+
+
 def test_record_agent_round_metric_is_idempotent_on_duplicate_run_id(db_session: Session):
     user = _create_user(db_session, "dup_user")
     first = build_agent_round_metric(user_id=user.id, agent_run_id="dup-run-1", billing_reason="completed")

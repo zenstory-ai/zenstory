@@ -81,7 +81,7 @@ const EXACT_GET_ROUTES: Record<string, unknown> = {
   '/api/admin/dashboard/ux-health': buildUxHealthPayload({
     ttft_p50_ms: -200, ttft_p95_ms: -800, ttft_slow_tail_rate: -0.05, duration_slow_tail_rate: -0.1,
     prompt_cache_hit_rate: 0.1, healthy_round_rate: 0.03, user_stopped_rate: -0.01, client_disconnected_rate: -0.005,
-    abnormal_stop_rate: -0.015, ai_edit_undo_rate: -0.1, ai_delete_restore_rate: 0.25, thumbs_up_rate: 0.1,
+    paused_rate: -0.01, abnormal_stop_rate: -0.005, ai_edit_undo_rate: -0.1, ai_delete_restore_rate: 0.25, thumbs_up_rate: 0.1,
     ttfv_p50_minutes: -1.5, w1_retention_rate: 0.2, chapters_written: 6, net_words_written: 6500, mobile_share: 0.1,
   }),
   '/api/admin/feedback/chat-votes': {
