@@ -74,6 +74,19 @@ def test_time_limit_note_does_not_say_the_round_was_unfinished(notes, source_of_
     assert all(verdict in text for reason, text in notes.items() if reason != "run_deadline_exceeded")
 
 
+@pytest.mark.parametrize(
+    ("notes", "closed", "read_first", "self_check"),
+    [
+        (INTERRUPTED_ROUND_NOTES, "写入已经结束", "先读这个文件", SELF_CHECK_STOPPED_NOTE),
+        (INTERRUPTED_ROUND_NOTES_EN, "Writing from that round is closed", "read it first", SELF_CHECK_STOPPED_NOTE_EN),
+    ],
+)
+def test_every_interrupted_round_says_to_read_a_half_written_file_first(notes, closed, read_first, self_check):
+    """写到一半停下后说「继续」：写入目标已经关闭，模型要先看文件，不能顺着旧的工具结果直接写正文。"""
+    assert all(closed in text and read_first in text for text in notes.values())
+    assert closed not in self_check
+
+
 def test_status_card_record_keeps_its_facts_and_names_its_source():
     card = {"type": "iteration_exhausted", "layer": "collaboration", "iterationsUsed": 12, "maxIterations": 12,
             "reason": "先停在这里。"}
