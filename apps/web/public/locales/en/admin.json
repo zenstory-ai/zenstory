@@ -857,6 +857,38 @@
       "viewAll": "Open Chat Votes",
       "empty": "No tagged dislike votes in this period"
     },
+    "friction": {
+      "title": "Problems users ran into",
+      "summary": "{{users}} users hit {{occurrences}} problems of {{problems}} kinds in this period; the {{shown}} kinds affecting the most users are listed",
+      "empty": "No refused or failed actions recorded in this period",
+      "problem": "What the user saw",
+      "surface": "Where",
+      "users": "Users affected",
+      "occurrences": "Times",
+      "lastAt": "Last seen (Beijing)",
+      "codes": {
+        "IMPORT_NOT_SPLIT": "No chapter headings recognised: the whole book was imported as one file",
+        "MATERIAL_ITEMS_NOT_IMPORTED": "Some materials could not be imported into the work",
+        "UPLOAD_NETWORK_FAILED": "Upload interrupted: no connection, or it dropped midway",
+        "UPLOAD_GATEWAY_FAILED": "Upload did not finish: the server gateway did not answer properly",
+        "ERR_FILE_CHAPTER_TOO_LONG": "One chapter is still too long after splitting; the file was not imported",
+        "ERR_FILE_TOO_MANY_CHAPTERS": "Too many chapters; the file was not imported",
+        "other": "Request refused"
+      },
+      "surfaces": {
+        "draftImport": "Import manuscript",
+        "referenceUpload": "Upload reference text",
+        "materialUpload": "Upload material for breakdown",
+        "materialImport": "Import material into a work",
+        "projectCreate": "Create work",
+        "fileCreate": "Create file",
+        "fileSave": "Save file",
+        "export": "Export manuscript",
+        "versionRollback": "Restore a version",
+        "aiMessage": "Send AI message",
+        "voiceInput": "Voice input"
+      }
+    },
     "daily": {
       "title": "Daily trend",
       "date": "Date",
@@ -894,6 +926,7 @@
       "quality": "Healthy rounds ended with end_turn and no unexecuted tool text, unwritten files, or runaway stop flags. User stops are separated from client disconnects.",
       "pauses": "Normal pauses used up a per-round budget (time, agent runs, tool turns or model calls). Written content is saved, the author can continue, and they are not counted as abnormal stops. Past periods are recalculated the same way.",
       "undo": "AI edit undo and delete restore rates come from live chat tool-card states; chat thumbs-up rate is attributed to message creation date.",
+      "friction": "Problems users ran into counts refused or failed actions of signed-in users (file over the limit, save conflict, interrupted upload). Interrupted AI replies are under abnormal stops and sends blocked by used-up AI messages are counted separately; neither is included.",
       "value": "TTFV is median minutes from signup to earliest first AI write or file save; W1 retention compares prior-7d vs trailing-7d active writers; output counts active draft/script chapters and net words vs pre-window baseline; device share reads activation event is_mobile."
     }
   }

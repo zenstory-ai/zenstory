@@ -1101,6 +1101,20 @@ class TestContextAssembler:
 
         assert sibling_ids == sorted([sibling_a.id, sibling_b.id])
 
+    def test_previous_chapter_follows_the_file_tree(
+        self, db_session, test_project, create_file, create_folder
+    ):
+        """A side chapter may share the order of the chapter before it; an outline is not a chapter."""
+        parent = create_folder(title="正文")
+        previous = create_file(file_type="draft", title="第2章", content="b", parent_id=parent.id, order=2)
+        create_file(file_type="draft", title="第1章", content="a", parent_id=parent.id, order=1)
+        side = create_file(file_type="draft", title="番外", content="c", parent_id=parent.id, order=2)
+        create_file(file_type="outline", title="第2章 细纲", content="o", parent_id=parent.id, order=2)
+        related = ContextAssembler()._get_related_files(  # noqa: SLF001
+            session=db_session, project_id=test_project.id, focus=side,
+        )
+        assert [item.id for item in related if item.metadata.get("relation") == "previous"] == [previous.id]
+
     def test_empty_query_keeps_original_ranking(
         self,
         db_session,

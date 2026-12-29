@@ -64,6 +64,7 @@ describe("truncateNovelText", () => {
   it.each<[string, string, number, string | null]>([
     ["titled", episodes, 4, "第4集"],
     ["spaced and decorated", `第 1 集\n${BODY}\n第\u3000二\u3000集：真相\n${BODY}\n【第3集】\n${BODY}\n### 第４集（上）\n${BODY}`, 4, "### 第４集"],
+    ["spaced chapters", `第 1 章 重逢\n${BODY}\n第\u3000二\u3000章：真相\n${BODY}`, 2, null],
     ["title starting with an ordinal", `第1集 第一次见面\n${BODY}\n第2集 第二天\n${BODY}`, 2, null],
     ["front matter", `${cast}\n${episodes}`, 4, "第4集"],
     ["short episode merges", `第1集 重逢\n${BODY}\n第2集 预告\n下集更精彩\n第3集 远行\n${BODY}`, 2, null],

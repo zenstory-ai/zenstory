@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, cast
 
-from sqlalchemy import or_
+from sqlalchemy import and_, case, or_
 from sqlalchemy.orm import InstrumentedAttribute, load_only
 from sqlmodel import Session, col, select
 
@@ -18,6 +18,13 @@ from models import File
 from utils.logger import get_logger, log_with_context
 
 logger = get_logger(__name__)
+
+
+def _like_pattern(term: str) -> str:
+    """ILIKE pattern (escape character: backslash) for text that contains `term` literally."""
+    escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
 
 def serialize_datetime(obj: Any) -> Any:
     """
@@ -379,14 +386,13 @@ class FileSearchService:
             if lowered_term in seen_terms:
                 continue
             seen_terms.add(lowered_term)
-            escaped_term = (
-                normalized_term.replace("\\", "\\\\")
-                .replace("%", "\\%")
-                .replace("_", "\\_")
-            )
-            like_pattern = f"%{escaped_term}%"
+            like_pattern = _like_pattern(normalized_term)
             text_conditions.append(col(File.title).ilike(like_pattern, escape="\\"))
             text_conditions.append(col(File.content).ilike(like_pattern, escape="\\"))
+
+        title_has_every_token = and_(
+            *(col(File.title).ilike(_like_pattern(token), escape="\\") for token in search_tokens)
+        )
 
         stmt = (
             select(File)
@@ -405,7 +411,12 @@ class FileSearchService:
                 File.is_deleted.is_(False),
                 or_(*text_conditions),
             )
-            .order_by(col(File.updated_at).desc())
+            # Only this many candidates are scored. A file named after the whole query must be
+            # among them, however many newer files (a whole reference novel) mention it.
+            .order_by(
+                case((title_has_every_token, 0), else_=1),
+                col(File.updated_at).desc(),
+            )
             .limit(candidate_limit)
         )
         if target_entity_types:

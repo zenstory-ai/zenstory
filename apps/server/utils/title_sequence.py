@@ -8,6 +8,7 @@ export, stats) can share consistent behavior.
 
 from __future__ import annotations
 
+import os
 import re
 import unicodedata
 from collections.abc import Mapping
@@ -309,6 +310,19 @@ def extract_sequence_number_from_metadata(
     return None
 
 
+def title_without_file_name(title: str | None, metadata: Mapping[str, Any] | None) -> str | None:
+    """
+    The heading of a chapter split from an uploaded file ("番外" of "第二卷 - 番外").
+
+    The file's name leads the title of each of its chapters, so a number in the name says
+    nothing about the order of the chapters.
+    """
+    file_name = metadata.get("original_filename") if isinstance(metadata, Mapping) else None
+    if not title or not isinstance(file_name, str):
+        return title
+    return title.removeprefix(" ".join(os.path.splitext(file_name)[0].split()) + " - ")
+
+
 def extract_sequence_number_with_metadata(
     title: str | None,
     metadata: Mapping[str, Any] | None = None,
@@ -318,7 +332,7 @@ def extract_sequence_number_with_metadata(
     """Prefer metadata sequence hints, then fall back to title parsing."""
     return (
         extract_sequence_number_from_metadata(metadata, file_type=file_type)
-        or extract_sequence_number(title)
+        or extract_sequence_number(title_without_file_name(title, metadata))
     )
 
 
@@ -347,7 +361,7 @@ def build_sequence_sort_key(
     metadata_sequence = extract_sequence_number_from_metadata(
         metadata, file_type=file_type,
     )
-    title_sequence = extract_sequence_number(title)
+    title_sequence = extract_sequence_number(title_without_file_name(title, metadata))
     sequence_number = metadata_sequence or title_sequence
     effective_order = order_value if order_value != 0 else (sequence_number or 0)
     return effective_order, sequence_number or 999999

@@ -132,7 +132,7 @@ export function ToastContainer() {
           aria-live={t.type === 'error' ? 'assertive' : 'polite'}
           aria-atomic="true"
           data-state={t.exiting ? 'exiting' : 'open'}
-          className={`pointer-events-auto max-w-[calc(100vw-2rem)] px-4 py-2 rounded-xl shadow-lg text-sm text-[hsl(var(--primary-foreground))] ${
+          className={`pointer-events-auto max-w-[min(36rem,calc(100vw-2rem))] whitespace-pre-line px-4 py-2 rounded-xl shadow-lg text-sm text-[hsl(var(--primary-foreground))] ${
             t.exiting ? 'motion-toast-exit' : 'motion-toast-enter'
           } ${
             t.type === 'error'

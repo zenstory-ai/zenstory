@@ -114,7 +114,7 @@ export const toast = {
    *
    * @param message - Success message to display
    */
-  success: (message: string) => emit(message, 'success'),
+  success: (message: string, options?: ToastOptions) => emit(message, 'success', options),
 
   /**
    * Display an informational toast notification.

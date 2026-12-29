@@ -7,11 +7,11 @@ import contextlib
 import json
 import logging
 import os
-import re
 import threading
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator, Mapping
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from functools import cached_property
+from typing import Annotated, Any, Literal, NamedTuple
 
 from fastapi import APIRouter, Body, Depends, Form, Header, Query, Response, UploadFile
 from fastapi import File as FastAPIFile
@@ -60,6 +60,7 @@ from models.file_version import (
 from services.core.auth_service import get_current_active_user
 from services.features.activation_event_service import activation_event_service
 from services.features.file_version_service import get_file_version_service, is_version_quota_exceeded
+from services.features.friction_service import record_draft_import_friction
 from services.file_tree_rules import (
     MAX_FILE_ORDER,
     FileRestoreConflictError,
@@ -68,19 +69,27 @@ from services.file_tree_rules import (
     begin_file_creation_savepoint,
     load_file_for_write,
     load_live_subtree_postorder,
-    load_numbered_siblings,
     lock_project_for_files,
-    place_sequence_number,
+    place_uploaded_chapters,
     resolve_new_file_order,
     restore_deleted_file,
     validate_parent_assignment,
+)
+from services.manuscript_split import (
+    is_inside_one_chapter,
+    read_title,
+    renumber_chapters,
+    split_lone_heading,
+    split_manuscript,
 )
 from utils.logger import get_logger, log_with_context
 from utils.text_metrics import count_words
 from utils.title_sequence import (
     build_sequence_sort_key,
     extract_sequence_number,
+    extract_sequence_number_with_metadata,
     resolve_persisted_sequence_order,
+    title_without_file_name,
     validate_persisted_file_order,
 )
 
@@ -91,32 +100,21 @@ router = APIRouter(prefix="/api/v1", tags=["files"])
 
 
 # ==================== Material Upload Constants ====================
-MATERIAL_MAX_CHARS = 200_000  # Maximum 20万字
-MATERIAL_MAX_BYTES = 2_000_000  # 2MB hard byte cap
+MATERIAL_MAX_CHARS = 2_000_000  # 单文件最大 200 万字，与导入正文相同
+MATERIAL_MAX_BYTES = 8_000_000  # 8MB hard byte cap
 ALLOWED_EXTENSIONS = {".txt", ".md"}  # 纯文本；.md 与导入正文一样按纯文本读，不解析 Markdown
 MATERIAL_AUTO_SPLIT_TRIGGER_CHARS = 20_000  # Auto-split long uploads above this size
 MATERIAL_AUTO_SPLIT_MAX_CHARS = 20_000  # Keep each generated snippet manageable
+MATERIAL_MAX_CHAPTER_SNIPPETS = 2_000  # Above this the "chapters" are numbered lines: split by length instead
 
 # ==================== Draft Upload Constants ====================
-DRAFT_MAX_CHARS = 500_000            # 单文件最大 50 万字
-DRAFT_MAX_BYTES = 5_000_000          # 单文件 5MB
+DRAFT_MAX_CHARS = 2_000_000          # 单文件最大 200 万字
+DRAFT_MAX_BYTES = 8_000_000          # 单文件 8MB：200 万字的 UTF-8 中文约 6MB，字数上限先生效
+DRAFT_CHAPTER_MAX_CHARS = 500_000    # 拆分后单章最大 50 万字：没识别到标题的整本书不会变成一个超大文件
+DRAFT_MAX_CHAPTERS = 5_000           # 单次导入最多拆出的章数：排序的耗时随章数平方增长
+DRAFT_HEADING_MAX_CHARS = 60         # 章节标题接在文件名后面，最长显示 60 字
 DRAFT_MAX_FILES = 20                 # 单次最多 20 个文件
 ALLOWED_DRAFT_EXTENSIONS = {".txt", ".md"}
-
-CHAPTER_HEADING_PATTERN = re.compile(
-    r"^\s*(?:"
-    r"第[零一二三四五六七八九十百千万\d]+[章节回]\s*[：:]?\s*.*"
-    r"|卷[零一二三四五六七八九十百千万\d]+\s*[：:]?\s*.*"
-    r"|序章\s*[：:]?\s*.*"
-    r"|楔子\s*[：:]?\s*.*"
-    r"|番外\s*[：:]?\s*.*"
-    r"|prologue\s*[：:]?\s*.*"
-    r"|epilogue\s*[：:]?\s*.*"
-    r"|chapter\s+\d+\s*[：:]?\s*.*"
-    r"|\d+[\.、]\s*[^\d\s].*"
-    r")\s*$",
-    re.IGNORECASE,
-)
 
 VALID_CHANGE_TYPES = {
     CHANGE_TYPE_CREATE,
@@ -125,6 +123,26 @@ VALID_CHANGE_TYPES = {
     CHANGE_TYPE_RESTORE,
     CHANGE_TYPE_AUTO_SAVE,
 }
+
+
+def _decode_uploaded_text(raw_bytes: bytes) -> str | None:
+    """
+    Text of an uploaded .txt / .md file, or None when no supported encoding fits.
+
+    Strict on purpose: dropping or replacing the bytes that do not fit turns a GBK
+    manuscript with one damaged byte into junk that looks like a successful upload.
+    """
+    is_utf16 = raw_bytes.startswith((b"\xff\xfe", b"\xfe\xff"))
+    for encoding in ("utf-16",) if is_utf16 else ("utf-8", "gb18030"):
+        try:
+            text = raw_bytes.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+        # Big5 also decodes as GB18030, into text full of private-use characters.
+        if encoding == "gb18030" and sum("\ue000" <= char <= "\uf8ff" for char in text) * 100 > len(text):
+            return None
+        return text
+    return None
 
 
 def _split_content_by_length(content: str, max_chars: int = MATERIAL_AUTO_SPLIT_MAX_CHARS) -> list[str]:
@@ -152,44 +170,6 @@ def _split_content_by_length(content: str, max_chars: int = MATERIAL_AUTO_SPLIT_
         start = end
 
     return chunks
-
-
-def _extract_chapter_segments(content: str) -> list[tuple[str, str]]:
-    """
-    Split content by chapter-like headings.
-
-    Returns list of (chapter_heading, chapter_content_with_heading).
-    If no reliable chapter structure is found, returns an empty list.
-    """
-    lines = content.splitlines()
-    segments: list[tuple[str, str]] = []
-    current_title: str | None = None
-    current_lines: list[str] = []
-
-    for raw_line in lines:
-        stripped = raw_line.strip()
-        if stripped and CHAPTER_HEADING_PATTERN.match(stripped):
-            if current_lines:
-                segment_content = "\n".join(current_lines).strip()
-                if segment_content:
-                    segments.append((current_title or "", segment_content))
-            current_title = stripped
-            current_lines = [raw_line]
-            continue
-
-        current_lines.append(raw_line)
-
-    if current_lines:
-        segment_content = "\n".join(current_lines).strip()
-        if segment_content:
-            segments.append((current_title or "", segment_content))
-
-    # Require at least 2 chapter headings to treat as structured chapters.
-    titled_count = sum(1 for title, _ in segments if title)
-    if titled_count < 2:
-        return []
-
-    return segments
 
 
 def _truncate_title(title: str, max_length: int = 80) -> str:
@@ -231,7 +211,7 @@ def _build_upload_snippets(
     Strategy:
     1. Short content -> keep as a single snippet.
     2. Long content -> try chapter-based split first.
-    3. If no chapter structure -> split by length.
+    3. If no chapter structure (or far too many "chapters") -> split by length.
     """
     fallback_title, fallback_part_tpl = _material_upload_fallbacks(lang)
     normalized_base_title = _truncate_title(base_title.strip() or fallback_title)
@@ -239,18 +219,18 @@ def _build_upload_snippets(
     if len(content) <= MATERIAL_AUTO_SPLIT_TRIGGER_CHARS:
         return [(normalized_base_title, content)]
 
-    chapter_segments = _extract_chapter_segments(content)
+    sections = split_manuscript(content)
     snippets: list[tuple[str, str]] = []
 
-    if chapter_segments:
-        for chapter_index, (chapter_heading, chapter_content) in enumerate(chapter_segments, start=1):
+    if 0 < len(sections) <= MATERIAL_MAX_CHAPTER_SNIPPETS:
+        for section_index, section in enumerate(sections, start=1):
             chapter_label = _truncate_title(
-                chapter_heading or fallback_part_tpl.format(i=chapter_index),
+                section.heading.label if section.heading else fallback_part_tpl.format(i=section_index),
                 60,
             )
             chapter_title_base = f"{normalized_base_title} - {chapter_label}"
 
-            sub_chunks = _split_content_by_length(chapter_content, MATERIAL_AUTO_SPLIT_MAX_CHARS)
+            sub_chunks = _split_content_by_length(section.raw, MATERIAL_AUTO_SPLIT_MAX_CHARS)
             if len(sub_chunks) == 1:
                 snippets.append((chapter_title_base, sub_chunks[0]))
             else:
@@ -269,17 +249,6 @@ def _build_upload_snippets(
                 snippets.append((f"{normalized_base_title} ({idx}/{total_parts})", part))
 
     return snippets or [(normalized_base_title, content)]
-
-
-def _strip_heading_line(content: str, heading: str) -> str:
-    """Remove the heading line from content, preserving body indentation."""
-    lines = content.split("\n")
-    if lines and lines[0].strip() == heading:
-        remaining = lines[1:]
-        while remaining and not remaining[0].strip():
-            remaining.pop(0)
-        return "\n".join(remaining)
-    return content
 
 
 _DRAFT_UPLOAD_FALLBACKS: dict[str, tuple[str, str]] = {
@@ -302,66 +271,184 @@ def _draft_upload_fallbacks(lang: str | None) -> tuple[str, str]:
     return _DRAFT_UPLOAD_FALLBACKS.get(resolved, _DRAFT_UPLOAD_FALLBACKS["en"])
 
 
+class _ExistingDraft(NamedTuple):
+    file_id: str
+    order: int
+    number: int | None
+    label: str  # The title without the name of the file it was imported from.
+    metadata: dict[str, Any]
+
+
+class ExistingChapters:
+    """The drafts a folder has before a file is imported into it. Read once, when first needed."""
+
+    def __init__(self, session: Session, project_id: str, parent_id: str) -> None:
+        self._session = session
+        self._in_folder = (
+            File.project_id == project_id,
+            File.parent_id == parent_id,
+            File.file_type == "draft",
+            File.is_deleted.is_(False),
+        )
+        self._added: list[_ExistingDraft] = []
+
+    @cached_property
+    def _stored(self) -> list["_ExistingDraft"]:
+        rows = self._session.exec(select(File.id, File.order, File.title, File.file_metadata).where(*self._in_folder))
+        return [
+            _ExistingDraft(
+                file_id,
+                order,
+                extract_sequence_number_with_metadata(title, metadata, file_type="draft"),
+                title_without_file_name(title, metadata) or "",
+                metadata,
+            )
+            for file_id, order, title, raw in rows
+            for metadata in [_metadata_dict(raw)]
+        ]
+
+    def add(self, draft: File, number: int | None) -> None:
+        metadata = draft.get_metadata()
+        label = title_without_file_name(draft.title, metadata) or ""
+        self._added.append(_ExistingDraft(draft.id, draft.order, number, label, metadata))
+
+    def numbered_siblings(self) -> list[tuple[int, int]]:
+        """(Order in the file tree, chapter number) of each draft that has a number."""
+        return [
+            (draft.order or draft.number, draft.number)
+            for draft in (*self._stored, *self._added)
+            if draft.number is not None
+        ]
+
+    def next_order(self) -> int:
+        return max((draft.order for draft in (*self._stored, *self._added)), default=0) + 1
+
+    def by_number(self, kind: str) -> dict[int, tuple[str, str]]:
+        """File id and heading by chapter number, for chapters counted in the same unit."""
+        found: dict[int, tuple[str, str]] = {}
+        for draft in (*self._stored, *self._added):
+            heading = read_title(draft.label)
+            number = heading.number if heading and heading.kind == kind else None
+            if number is None and kind == "章":
+                number = draft.metadata.get("chapter_number")
+            if isinstance(number, int):
+                found[number] = (draft.file_id, heading.title if heading else "")
+        return found
+
+    def has_same_text(self, contents: Mapping[str, str]) -> bool:
+        """Whether any of these files (new text by file id) already has that text."""
+        ids = [file_id for file_id, content in contents.items() if content.strip()]
+        for start in range(0, len(ids), 100):
+            stored = self._session.exec(select(File.id, File.content).where(File.id.in_(ids[start : start + 100])))
+            # Line ends and blank lines around the text depend on how it was imported or typed.
+            if any(
+                (content or "").replace("\r\n", "\n").strip() == contents[file_id].strip() for file_id, content in stored
+            ):
+                return True
+        return False
+
+
+def _metadata_dict(raw: str | None) -> dict[str, Any]:
+    try:
+        parsed = json.loads(raw) if raw else None
+    except ValueError:
+        parsed = None
+    return parsed if isinstance(parsed, dict) else {}
+
+
+class DraftChapter(NamedTuple):
+    title: str
+    content: str
+    number: int | None  # For ordering, in whatever unit the headings count.
+    chapter_number: int | None
+    # The author's heading, when the import gave the chapter another number.
+    original_heading: str | None = None
+
+
+def _title_with_heading(file_name: str, heading: str) -> str:
+    """"第二卷 第1章" and "第1章 起" make "第二卷 第1章 起"; names with nothing in common are both kept."""
+    if heading in file_name:
+        return file_name
+    named, label = read_title(file_name), read_title(heading)
+    if named and label and not named.volume and (named.kind, named.number) == (label.kind, label.number):
+        return heading  # "第四章 离去" in 第4章.txt
+    shared = next((size for size in range(len(heading), 2, -1) if file_name.endswith(heading[:size])), 0)
+    return file_name + heading[shared:] if shared else f"{file_name} - {heading}"
+
+
 def _build_draft_chapters(
     base_title: str,
     content: str,
     lang: str = "zh",
-) -> list[tuple[str, str, int | None, int | None]]:
+    existing: "ExistingChapters | None" = None,
+) -> list[DraftChapter]:
     """
     Build draft chapter list from uploaded novel text.
     Splits by chapter headings ONLY — no length-based splitting.
     No chapters = entire content as a single draft.
+
+    A file that starts again at a number the target folder already has continues after the
+    ``existing`` chapters, unless it is the same manuscript imported once more.
     """
     fallback_draft, fallback_chapter = _draft_upload_fallbacks(lang)
     normalized = _truncate_title(base_title.strip() or fallback_draft)
 
-    chapter_segments = _extract_chapter_segments(content)
-
-    if not chapter_segments:
+    sections = split_manuscript(content)
+    whole_file = DraftChapter(
+        normalized,
+        content,
+        extract_sequence_number(normalized),
+        extract_sequence_number(normalized, unit="章"),
+    )
+    if sections and is_inside_one_chapter(sections, normalized):
+        return [whole_file]
+    if not sections:
         # Even without splitting, strip a lone chapter heading if present
-        lines = content.splitlines()
-        if lines and lines[0].strip() and CHAPTER_HEADING_PATTERN.match(lines[0].strip()):
-            heading = lines[0].strip()
-            body = _strip_heading_line(content, heading)
-            return [(
-                normalized,
-                body,
-                extract_sequence_number(heading),
-                extract_sequence_number(heading, unit="章"),
-            )]
-        return [(
-            normalized,
-            content,
-            extract_sequence_number(normalized),
-            extract_sequence_number(normalized, unit="章"),
-        )]
+        lone = split_lone_heading(content)
+        if lone is not None:
+            heading, body = lone
+            # The heading leaves the text, so the title has to name it.
+            title = _title_with_heading(normalized, heading.label)
+            if len(title) <= MAX_FILE_TITLE_LENGTH:
+                return [DraftChapter(title, body, heading.number, heading.chapter_number)]
+        return [whole_file]
 
-    chapters = []
-    for heading, chapter_content in chapter_segments:
-        label = _truncate_title(heading or fallback_chapter, 60)
-        body = _strip_heading_line(chapter_content, heading)
-        chapters.append(
-            (
-                f"{normalized} - {label}",
-                body,
-                extract_sequence_number(heading),
-                extract_sequence_number(heading, unit="章"),
+    def number_chapters(taken: Collection[int]) -> list[DraftChapter]:
+        renumbered = renumber_chapters([section.heading for section in sections], taken)
+        return [
+            DraftChapter(
+                f"{normalized} - {_truncate_title(heading.label if heading else fallback_chapter, DRAFT_HEADING_MAX_CHARS)}",
+                # A heading too long for the title stays in the text.
+                f"{section.heading.label}\n\n{section.text}"
+                if section.heading and len(" ".join(section.heading.label.split())) > DRAFT_HEADING_MAX_CHARS
+                else section.text,
+                heading.number if heading else None,
+                heading.chapter_number if heading else None,
+                section.heading.label if section.heading and heading != section.heading else None,
             )
-        )
+            for section, heading in zip(sections, renumbered, strict=True)
+        ]
 
-    return chapters
-
-
-def _resolve_uploaded_draft_order(
-    *,
-    fallback_order: int,
-    inferred_order: int | None,
-    numbered_siblings: list[tuple[int, int]],
-) -> int:
-    """Place by the source ordinal; otherwise validate the generated append slot."""
-    if inferred_order is not None:
-        return place_sequence_number(inferred_order, numbered_siblings)
-    return validate_persisted_file_order(fallback_order)
+    chapters = number_chapters(())
+    first = next((section.heading for section in sections if section.heading and section.heading.number), None)
+    if existing is None or first is None:
+        return chapters
+    taken = existing.by_number(first.kind)
+    continued = number_chapters(taken)
+    if continued == chapters:
+        return chapters
+    # The same manuscript once more, revised or not, keeps its numbers.
+    same_number = [
+        (*taken[chapter.number], section.heading.title, section.text)
+        for section, chapter in zip(sections, chapters, strict=True)
+        if section.heading and chapter.number in taken
+    ]
+    same_titles = {title for _, title, new_title, _ in same_number if title and title == new_title}
+    if (same_titles and len(same_titles) * 2 >= len(same_number)) or existing.has_same_text(
+        {file_id: text for file_id, _, _, text in same_number}
+    ):
+        return chapters
+    return continued
 
 
 # Request/Response schemas
@@ -1863,7 +1950,7 @@ def upload_material(
 
     Constraints:
     - Only .txt and .md files allowed (both read as plain text)
-    - Maximum 200,000 characters (约 20 万字)
+    - Maximum 2,000,000 characters (约 200 万字)
     - File will be created as snippet(s) under the material folder
     - Long uploads (>2万字) are auto-split (chapter-aware when possible)
     """
@@ -1897,18 +1984,12 @@ def upload_material(
                 )
             content_bytes.extend(chunk)
 
-        raw_bytes = bytes(content_bytes)
-        # Try UTF-8 first, then fall back to other encodings
-        try:
-            content = raw_bytes.decode("utf-8")
-        except UnicodeDecodeError:
-            try:
-                content = raw_bytes.decode("gbk")
-            except UnicodeDecodeError:
-                content = raw_bytes.decode("utf-8", errors="ignore")
+        content = _decode_uploaded_text(bytes(content_bytes))
+        if content is None:
+            raise APIException(error_code=ErrorCode.FILE_ENCODING_UNSUPPORTED, status_code=400)
     except APIException:
         raise
-    except (UnicodeDecodeError, ValueError) as e:
+    except ValueError as e:
         raise APIException(
             error_code=ErrorCode.VALIDATION_ERROR,
             status_code=400,
@@ -1951,6 +2032,16 @@ def upload_material(
     )
 
     split_total = len(snippets)
+    # After what is already there, so the parts of two books do not interleave.
+    max_order = session.exec(
+        select(func.max(File.order)).where(
+            File.project_id == project_id,
+            File.parent_id == material_folder.id,
+            File.is_deleted.is_(False),
+        )
+    ).one()
+    # An order of 0 means "unset": the first part would be sorted by a number in its title.
+    first_order = 1 if max_order is None else max(max_order + 1, 1)
 
     created_files: list[File] = []
     for index, (snippet_title, snippet_content) in enumerate(snippets, start=1):
@@ -1972,7 +2063,7 @@ def upload_material(
             content=snippet_content,
             file_type="snippet",
             parent_id=material_folder.id,
-            order=index - 1,
+            order=validate_persisted_file_order(first_order + index - 1),
             file_metadata=json.dumps(metadata),
         )
         session.add(created_file)
@@ -1986,10 +2077,36 @@ def upload_material(
     return response
 
 
+class UploadDraftLimitError(BaseModel):
+    """A file refused for its size: what was counted (characters or chapters) and the limit."""
+
+    filename: str
+    code: str
+    count: int
+    limit: int
+
+
 class UploadDraftsResponse(BaseModel):
     files: list[FileResponse]
     total: int
-    errors: list[str]
+    errors: list[str]  # "filename: ERR_CODE"
+    limit_errors: list[UploadDraftLimitError] = Field(default_factory=list)
+    # Chapters whose number changed because the manuscript's numbers repeat or go back.
+    renumbered: int = 0
+
+
+def _draft_split_limit_error(
+    chapters: list[DraftChapter],
+    already_created: int,
+) -> tuple[str, int, int] | None:
+    """(code, count, limit) when the split result may not be stored, else None."""
+    chapter_count = already_created + len(chapters)
+    if chapter_count > DRAFT_MAX_CHAPTERS:
+        return ErrorCode.FILE_TOO_MANY_CHAPTERS, chapter_count, DRAFT_MAX_CHAPTERS
+    longest = max((len(chapter.content) for chapter in chapters), default=0)
+    if longest > DRAFT_CHAPTER_MAX_CHARS:
+        return ErrorCode.FILE_CHAPTER_TOO_LONG, longest, DRAFT_CHAPTER_MAX_CHARS
+    return None
 
 
 @router.post("/projects/{project_id}/files/upload-drafts", response_model=UploadDraftsResponse)
@@ -2007,7 +2124,8 @@ def upload_drafts(
 ):
     """
     Upload .txt/.md files as draft(s) in the project.
-    Auto-splits by chapter headings. No length-based splitting.
+    Auto-splits by chapter headings. No length-based splitting: a chapter that is
+    still too long after the split refuses the file.
     """
     # 1. Check project ownership
     verify_project_ownership(project_id, current_user, session)
@@ -2039,7 +2157,11 @@ def upload_drafts(
 
     created_files: list[File] = []
     errors: list[str] = []
-    order_index = 0
+    limit_errors: list[UploadDraftLimitError] = []
+
+    def refuse_over_limit(filename: str, code: str, count: int, limit: int) -> None:
+        errors.append(f"{filename}: {code}")
+        limit_errors.append(UploadDraftLimitError(filename=filename, code=code, count=count, limit=limit))
 
     # Determine max existing order under target folder
     max_order = session.exec(
@@ -2050,8 +2172,8 @@ def upload_drafts(
         )
     ).one()
     next_order = max_order + 1 if max_order is not None else 0
-    # Read only once a numbered chapter needs it: an ordinary append costs one aggregate row.
-    numbered_siblings: list[tuple[int, int]] | None = None
+    existing = ExistingChapters(session, project_id, target_folder.id)
+    renumbered = 0
 
     for upload_file in files:
         try:
@@ -2088,61 +2210,62 @@ def upload_drafts(
                 continue
 
             # 4d. Decode content
-            raw_bytes = bytes(content_bytes)
-            try:
-                if raw_bytes.startswith(b'\xff\xfe') or raw_bytes.startswith(b'\xfe\xff'):
-                    content = raw_bytes.decode("utf-16")
-                else:
-                    content = raw_bytes.decode("utf-8")
-                content = content.lstrip('\ufeff')
-            except UnicodeDecodeError:
-                try:
-                    content = raw_bytes.decode("gb18030")
-                except UnicodeDecodeError:
-                    content = raw_bytes.decode("utf-8", errors="replace")
+            decoded = _decode_uploaded_text(bytes(content_bytes))
+            if decoded is None:
+                errors.append(f"{upload_file.filename}: {ErrorCode.FILE_ENCODING_UNSUPPORTED}")
+                continue
+            content = decoded.lstrip('\ufeff')
 
             # 4e. Validate content length
             char_count = len(content)
             if char_count > DRAFT_MAX_CHARS:
-                errors.append(f"{upload_file.filename}: {ErrorCode.FILE_CONTENT_TOO_LONG}")
+                refuse_over_limit(
+                    upload_file.filename, ErrorCode.FILE_CONTENT_TOO_LONG, char_count, DRAFT_MAX_CHARS
+                )
                 continue
 
             # 4f. Build chapters and create files
             base_title = os.path.splitext(upload_file.filename)[0]
-            chapters = _build_draft_chapters(base_title, content, lang=resolved_lang)
+            with session.no_autoflush:
+                chapters = _build_draft_chapters(base_title, content, lang=resolved_lang, existing=existing)
+            split_error = _draft_split_limit_error(chapters, len(created_files))
+            if split_error is not None:
+                refuse_over_limit(upload_file.filename, *split_error)
+                continue
             pending_drafts: list[File] = []
-            if numbered_siblings is None and any(number is not None for _, _, number, _ in chapters):
+            numbers = [chapter.number for chapter in chapters]
+            if any(number is not None for number in numbers):
                 with session.no_autoflush:
-                    numbered_siblings = load_numbered_siblings(session, project_id, target_folder.id, "draft")
-            # Each placed chapter guides the next one; a rejected input discards this copy.
-            placed_siblings = list(numbered_siblings or ())
+                    siblings, after_drafts = existing.numbered_siblings(), existing.next_order()
+                orders = place_uploaded_chapters(
+                    numbers,
+                    siblings,
+                    append_order=max([next_order, *(order + 1 for order, _ in siblings)]),
+                    after_drafts=after_drafts,
+                )
+            else:
+                orders = place_uploaded_chapters(numbers, [], append_order=next_order)
 
-            for chapter_title, chapter_content, ordering_number, chapter_number in chapters:
-                _reject_embedded_nul(chapter_title)
-                _reject_embedded_nul(chapter_content)
-                word_count = count_words(chapter_content)
+            for chapter, resolved_order in zip(chapters, orders, strict=True):
+                _reject_embedded_nul(chapter.title)
+                _reject_embedded_nul(chapter.content)
+                word_count = count_words(chapter.content)
 
                 metadata: dict[str, Any] = {
                     "source": "upload",
                     "original_filename": upload_file.filename,
-                    "char_count": len(chapter_content),
+                    "char_count": len(chapter.content),
                     "word_count": word_count,
                 }
-                if chapter_number is not None:
-                    metadata["chapter_number"] = chapter_number
-
-                resolved_order = _resolve_uploaded_draft_order(
-                    fallback_order=next_order + order_index + len(pending_drafts),
-                    inferred_order=ordering_number,
-                    numbered_siblings=placed_siblings,
-                )
-                if ordering_number is not None:
-                    placed_siblings.append((resolved_order, ordering_number))
+                if chapter.chapter_number is not None:
+                    metadata["chapter_number"] = chapter.chapter_number
+                if chapter.original_heading is not None:
+                    metadata["original_heading"] = chapter.original_heading
 
                 draft = File(
                     project_id=project_id,
-                    title=chapter_title,
-                    content=chapter_content,
+                    title=chapter.title,
+                    content=chapter.content,
                     file_type="draft",
                     parent_id=target_folder.id,
                     order=resolved_order,
@@ -2169,9 +2292,11 @@ def upload_drafts(
         # Unexpected ORM failures must abort the request, not look like bad input.
         session.add_all(pending_drafts)
         created_files.extend(pending_drafts)
-        if numbered_siblings is not None:
-            numbered_siblings = placed_siblings
-        order_index += len(pending_drafts)
+        # Only an accepted file's chapters guide where the following files go.
+        for draft, chapter in zip(pending_drafts, chapters, strict=True):
+            existing.add(draft, chapter.number)
+        renumbered += sum(chapter.original_heading is not None for chapter in chapters)
+        next_order = max([next_order, *(order + 1 for order in orders)])
 
     # 5. Commit the folder repair and all successfully decoded content together.
     file_responses: list[FileResponse] = []
@@ -2188,8 +2313,17 @@ def upload_drafts(
         ]
     session.commit()
 
+    record_draft_import_friction(
+        current_user,
+        sizes={upload.filename: upload.size for upload in files},
+        errors=errors,
+        limit_errors=limit_errors,
+        accepted_metadata=[file.file_metadata for file in file_responses],
+    )
     return UploadDraftsResponse(
         files=file_responses,
         total=len(file_responses),
         errors=errors,
+        limit_errors=limit_errors,
+        renumbered=renumbered,
     )

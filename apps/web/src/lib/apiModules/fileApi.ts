@@ -9,10 +9,9 @@ import type {
 import { api, ApiError, authenticatedFetch, readApiError } from "../apiClient";
 import { isFileTitleTooLong } from "../fileTitle";
 import { captureException, trackEvent } from "../analytics";
+import { reportFriction } from "../frictionReport";
+import { TEXT_UPLOAD_MAX_BYTES, TEXT_UPLOAD_MAX_CHARS } from "../textUploadLimits";
 
-// Keep in sync with apps/server/api/files.py (MATERIAL_MAX_BYTES / MATERIAL_MAX_CHARS).
-const MATERIAL_UPLOAD_MAX_BYTES = 2_000_000; // 2MB
-const MATERIAL_UPLOAD_MAX_CHARS = 200_000;
 const MATERIAL_UPLOAD_EXTENSIONS = [".txt", ".md"] as const;
 
 // Autosave fires after every typing pause; one file_saved per file per
@@ -25,6 +24,24 @@ function shouldTrackFileSaved(fileId: string, now: number = Date.now()): boolean
   if (last !== undefined && now - last < FILE_SAVED_TRACK_INTERVAL_MS) return false;
   fileSavedTrackedAt.set(fileId, now);
   return true;
+}
+
+/** A manuscript file refused for its size: the counted characters or chapters, and the limit. */
+export interface DraftLimitError {
+  filename: string;
+  code: string;
+  count: number;
+  limit: number;
+}
+
+interface DraftUploadResponse {
+  files: File[];
+  total: number;
+  /** "filename: ERR_CODE" per refused file. */
+  errors: string[];
+  limit_errors?: DraftLimitError[];
+  /** Chapters given another number because the manuscript's own numbers repeat or go back. */
+  renumbered?: number;
 }
 
 /**
@@ -252,7 +269,7 @@ export const fileApi = {
 
   /**
    * Upload a .txt / .md file as a material (snippet), read as plain text.
-   * Constraints: .txt / .md only, max 2MB and 200,000 characters.
+   * Constraints: .txt / .md only, max 8MB and 2,000,000 characters.
    */
   upload: async (projectId: string, file: globalThis.File): Promise<File> => {
     const normalizedName = file.name.trim().toLowerCase();
@@ -263,27 +280,33 @@ export const fileApi = {
         reason: "invalid_file_type",
         file_size_bytes: file.size,
       });
+      void reportFriction("reference_upload", "ERR_FILE_TYPE_INVALID", file);
       throw new ApiError(400, "ERR_FILE_TYPE_INVALID");
     }
-    if (file.size > MATERIAL_UPLOAD_MAX_BYTES) {
+    if (file.size > TEXT_UPLOAD_MAX_BYTES) {
       trackEvent("material_upload_failed", {
         project_id: projectId,
         reason: "file_too_large",
         file_size_bytes: file.size,
       });
+      void reportFriction("reference_upload", "ERR_FILE_TOO_LARGE", file, { limit: TEXT_UPLOAD_MAX_BYTES });
       throw new ApiError(400, "ERR_FILE_TOO_LARGE");
     }
     // A UTF-8 character takes at least one byte, so smaller files cannot be over.
-    const charCount = file.size > MATERIAL_UPLOAD_MAX_CHARS ? await countUtf8Characters(file) : null;
-    if (charCount !== null && charCount > MATERIAL_UPLOAD_MAX_CHARS) {
+    const charCount = file.size > TEXT_UPLOAD_MAX_CHARS ? await countUtf8Characters(file) : null;
+    if (charCount !== null && charCount > TEXT_UPLOAD_MAX_CHARS) {
       trackEvent("material_upload_failed", {
         project_id: projectId,
         reason: "content_too_long",
         file_size_bytes: file.size,
       });
+      void reportFriction("reference_upload", "ERR_FILE_CONTENT_TOO_LONG", file, {
+        count: charCount,
+        limit: TEXT_UPLOAD_MAX_CHARS,
+      });
       throw new ApiError(400, "ERR_FILE_CONTENT_TOO_LONG", {
         char_count: charCount,
-        limit: MATERIAL_UPLOAD_MAX_CHARS,
+        limit: TEXT_UPLOAD_MAX_CHARS,
       });
     }
 
@@ -333,7 +356,7 @@ export const fileApi = {
     file: globalThis.File,
     parentId?: string,
     options?: { includeContent?: boolean },
-  ): Promise<{ files: File[]; total: number; errors: string[] }> => {
+  ): Promise<DraftUploadResponse> => {
     const formData = new FormData();
     formData.append("files", file);
     if (parentId) {
@@ -351,10 +374,6 @@ export const fileApi = {
       throw await readApiError(response);
     }
 
-    return (await response.json()) as {
-      files: File[];
-      total: number;
-      errors: string[];
-    };
+    return (await response.json()) as DraftUploadResponse;
   },
 };

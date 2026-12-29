@@ -31,16 +31,17 @@ To bring existing manuscript files into the current project's **Drafts** folder,
 - Click **Import draft files (txt / md)** at the bottom of the empty editor.
 
 **Import limits and chapter-splitting rules**:
-- You can pick up to **20** `.txt` or `.md` files at a time; each file can be up to **5MB** and **500,000 characters** in UTF-8 or GBK encoding (`.md` files are read as plain text).
-- ZenStory detects chapter headings on their own lines (`Chapter X`, `Prologue`, `Epilogue`, `第X章/节/回`, `卷X`, `序章`, `楔子`, `番外`, or `1. Title`) and splits the file into ordered chapter files. If a file has no recognizable chapter headings, it is saved as a single chapter file named after the file.
+- You can pick up to **20** `.txt` or `.md` files at a time; each file can be up to **8MB** and **2,000,000 characters**, with no chapter over 500,000 characters and at most 5,000 chapters after splitting, in UTF-8 or GBK encoding (`.md` files are read as plain text).
+- ZenStory detects chapter headings on their own lines (`Chapter X`, `Prologue`, `Epilogue`, `第X章/回/话/集/节`, `【第X章】`, `## 第X章`, `正文 第X章`, `序章`, `楔子`, `番外`, or `1. Title`) and splits the file into chapter files in manuscript order. A table of contents at the start and "1. …" lists inside a chapter are not treated as chapters, and a `第X卷` (volume) line stays at the top of that volume's first chapter. If a file has no recognizable chapter headings, it is saved as a single chapter file named after the file (over 500,000 characters, add headings or split the file first).
+- When chapter numbering starts again partway through (for example, every volume starts at chapter 1), the import renumbers the chapters in order so that each number means one chapter. If each volume is its own file, numbering continues from the chapters already there, and files picked together are imported by the volume number in their names.
 - Manuscript import is pure text processing—it **does not call the AI or use your daily AI messages**.
 
 ### 3. Upload reference files into Materials
 
 Click `+` next to the **Materials** folder to upload a `.txt` or `.md` reference file into the current project:
 
-- Each file can be up to **2MB** and **200,000 characters** in UTF-8 or GBK encoding.
-- Files over **20,000 characters** are automatically split along line breaks into segments of up to 20,000 characters so you can attach specific parts to chat.
+- Each file can be up to **8MB** and **2,000,000 characters** in UTF-8 or GBK encoding.
+- Files over **20,000 characters** are automatically split into segments of up to 20,000 characters (by chapter when headings are recognized; along line breaks when there are none or more than 2,000) so you can attach specific parts to chat.
 - **Attach to AI chat**: Hover any file under **Materials** and click the speech-bubble plus icon (**Add to chat**) to pin it above the chat input (up to **5** attached materials per message; click the check icon to **Remove from chat**).
 
 ## 3. Open, search, and navigate with the keyboard

@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 
 import { adminApi } from "../../lib/adminApi";
-import type { UxAbnormalStop } from "../../types/admin";
+import type { UxAbnormalStop, UxFriction } from "../../types/admin";
 import { AdminPageState } from "../../components/admin";
 import { StatsCard } from "../../components/admin/StatsCard";
 import { AdminSegmented } from "../../components/admin/AdminSegmented";
@@ -24,6 +24,32 @@ import { formatAdminDateTime } from "../../lib/dateUtils";
 import { getLocaleCode } from "../../lib/i18n-helpers";
 
 const WINDOW_OPTIONS = [7, 14, 30] as const;
+
+/** Plain names for the places writers use most; anything else shows its route only. */
+const FRICTION_SURFACE_KEYS: Record<string, string> = {
+  "POST /api/v1/projects/{project_id}/files/upload-drafts": "draftImport",
+  "POST /api/v1/projects/{project_id}/files/upload": "referenceUpload",
+  "POST /api/v1/materials/upload": "materialUpload",
+  "POST /api/v1/materials/import": "materialImport",
+  "POST /api/v1/materials/batch-import": "materialImport",
+  "POST /api/v1/projects": "projectCreate",
+  "POST /api/v1/projects/{project_id}/files": "fileCreate",
+  "PUT /api/v1/files/{file_id}": "fileSave",
+  "GET /api/v1/projects/{project_id}/export/drafts": "export",
+  "POST /api/v1/files/{file_id}/versions/{version_number}/rollback": "versionRollback",
+  "POST /api/v1/agent/stream": "aiMessage",
+  "POST /api/v1/voice/recognize": "voiceInput",
+};
+
+/** Codes without a message in the `errors` namespace; their text lives in the admin locale. */
+const FRICTION_CODES = new Set([
+  "IMPORT_NOT_SPLIT",
+  "MATERIAL_ITEMS_NOT_IMPORTED",
+  "UPLOAD_NETWORK_FAILED",
+  "UPLOAD_GATEWAY_FAILED",
+  "ERR_FILE_CHAPTER_TOO_LONG",
+  "ERR_FILE_TOO_MANY_CHAPTERS",
+]);
 
 const BEIJING_CUTOFF_FORMAT: Intl.DateTimeFormatOptions = {
   month: "2-digit",
@@ -129,6 +155,103 @@ function StopReasonList({
         </div>
       )}
     </div>
+  );
+}
+
+function FrictionSection({ friction }: { friction: UxFriction }) {
+  const { t } = useTranslation(["admin", "errors"]);
+  const title = t("uxHealth.friction.title", "用户遇到的问题");
+  const locale = getLocaleCode();
+
+  const codeLabel = (code: string) => {
+    if (FRICTION_CODES.has(code)) return t(`uxHealth.friction.codes.${code}`);
+    if (code.startsWith("ERR_")) {
+      const message = t(`errors:${code}`, { defaultValue: "" });
+      if (message) return message;
+    }
+    return t("uxHealth.friction.codes.other", "请求被拒绝");
+  };
+
+  return (
+    <section className="admin-table-shell">
+      <div className="border-b border-[hsl(var(--separator-color))] px-4 py-3">
+        <h2 className="text-base font-semibold text-[hsl(var(--text-primary))]">{title}</h2>
+        {friction.items.length > 0 && (
+          <p className="mt-1 text-xs text-[hsl(var(--text-secondary))]">
+            {t(
+              "uxHealth.friction.summary",
+              "本期 {{users}} 位用户共遇到 {{occurrences}} 次、{{problems}} 类问题，按影响用户数列出前 {{shown}} 类",
+              {
+                users: friction.affected_users.toLocaleString(locale),
+                occurrences: friction.occurrences.toLocaleString(locale),
+                problems: friction.problem_count.toLocaleString(locale),
+                shown: friction.items.length,
+              },
+            )}
+          </p>
+        )}
+      </div>
+      {friction.items.length === 0 ? (
+        <p className="px-4 py-6 text-sm text-[hsl(var(--text-secondary))]">
+          {t("uxHealth.friction.empty", "本期没有记录到用户被拒绝或操作失败")}
+        </p>
+      ) : (
+        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={title}>
+          <table className="w-full min-w-[720px] text-sm text-[hsl(var(--text-primary))]">
+            <thead className="bg-[hsl(var(--bg-tertiary))] text-[hsl(var(--text-secondary))]">
+              <tr>
+                <th scope="col" className="min-w-[240px] whitespace-nowrap px-4 py-3 text-left font-medium">
+                  {t("uxHealth.friction.problem", "用户看到的问题")}
+                </th>
+                <th scope="col" className="min-w-[240px] whitespace-nowrap px-4 py-3 text-left font-medium">
+                  {t("uxHealth.friction.surface", "发生在")}
+                </th>
+                <th scope="col" className="whitespace-nowrap px-4 py-3 text-right font-medium">
+                  {t("uxHealth.friction.users", "影响用户")}
+                </th>
+                <th scope="col" className="whitespace-nowrap px-4 py-3 text-right font-medium">
+                  {t("uxHealth.friction.occurrences", "次数")}
+                </th>
+                <th scope="col" className="whitespace-nowrap px-4 py-3 text-right font-medium">
+                  {t("uxHealth.friction.lastAt", "最近一次（北京时间）")}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {friction.items.map((item) => {
+                const surfaceKey = FRICTION_SURFACE_KEYS[item.surface];
+                return (
+                  <tr
+                    key={`${item.code} ${item.surface}`}
+                    className="border-t border-[hsl(var(--separator-color))] align-top"
+                  >
+                    <th scope="row" className="px-4 py-3 text-left font-normal">
+                      <span className="block break-words">{codeLabel(item.code)}</span>
+                      <code className="break-all text-xs text-[hsl(var(--text-secondary))]">{item.code}</code>
+                    </th>
+                    <td className="px-4 py-3">
+                      {surfaceKey && (
+                        <span className="block">{t(`uxHealth.friction.surfaces.${surfaceKey}`)}</span>
+                      )}
+                      <code className="break-all text-xs text-[hsl(var(--text-secondary))]">{item.surface}</code>
+                    </td>
+                    <td className="px-4 py-3 text-right tabular-nums">
+                      {item.affected_users.toLocaleString(locale)}
+                    </td>
+                    <td className="px-4 py-3 text-right tabular-nums">
+                      {item.occurrences.toLocaleString(locale)}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
+                      {formatAdminDateTime(item.last_at, BEIJING_CUTOFF_FORMAT)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -469,6 +592,8 @@ export default function UxHealthPage() {
               </section>
             </div>
 
+            {data.friction && <FrictionSection friction={data.friction} />}
+
             {/* Daily Trend Table */}
             <section className="admin-table-shell">
               <h2 className="border-b border-[hsl(var(--separator-color))] px-4 py-3 text-base font-semibold text-[hsl(var(--text-primary))]">
@@ -549,6 +674,7 @@ export default function UxHealthPage() {
                 <li>{t("uxHealth.methodology.quality", "健康轮次指 stop_reason 为 end_turn 且无未执行工具文本、未落盘空文件或失控截停；主动停止（user_stopped）与客户端断线（client_disconnected）分开统计。")}</li>
                 <li>{t("uxHealth.methodology.pauses", "正常暂停指单轮的时间、连续运行次数、步数或模型调用次数用完：已写内容照常保存，作者可以继续，不计入异常终止。历史数据按同一口径重新计算。")}</li>
                 <li>{t("uxHealth.methodology.undo", "修改撤销率与删除恢复率来自助手消息工具卡的实际回写状态，对话好评率按消息产生时间窗口统计。")}</li>
+                <li>{t("uxHealth.methodology.friction", "用户遇到的问题统计已登录用户被拒绝或失败的操作（如文件超限、保存冲突、上传中断）；AI 回复中断见上方异常终止，AI 消息用完的拦截另行统计，均不计入。")}</li>
                 <li>{t("uxHealth.methodology.value", "TTFV 为本期新注册用户到首次 AI 写稿或首次保存文件的中位分钟数；次周写作留存比较前 7 天与近 7 天活跃写作者；成稿产出统计未删除草稿与剧本相对期前版本的净增字数；设备占比取自激活事件中的 is_mobile 字段。")}</li>
               </ul>
             </details>

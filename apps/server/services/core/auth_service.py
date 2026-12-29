@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from typing import cast
 from uuid import uuid4
 
-from fastapi import Depends, status
+from fastapi import Depends, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError, jwt
 from passlib.context import CryptContext
@@ -303,12 +303,16 @@ def get_current_user(
 # 获取当前活跃用户
 async def get_current_active_user(
     current_user: User = Depends(get_current_user),
+    request: Request = None,  # type: ignore[assignment]  # injected by FastAPI; absent in direct calls
 ) -> User:
     if not current_user.is_active:
         raise APIException(
             error_code=ErrorCode.AUTH_INACTIVE_USER,
             status_code=400
         )
+    if request is not None:
+        # The exception handlers record refusals per account (friction_service).
+        request.state.authenticated_user_id = current_user.id
     return current_user
 
 

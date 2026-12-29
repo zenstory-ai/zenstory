@@ -15,9 +15,12 @@ import json
 
 import pytest
 from httpx import AsyncClient
+from sqlmodel import select
 
 from api.files import (
+    DRAFT_CHAPTER_MAX_CHARS,
     DRAFT_MAX_BYTES,
+    DRAFT_MAX_CHAPTERS,
     DRAFT_MAX_CHARS,
     DRAFT_MAX_FILES,
 )
@@ -91,7 +94,8 @@ async def test_upload_single_md_creates_single_draft(client: AsyncClient, db_ses
     data = response.json()
     assert data["total"] == 1
     assert data["files"][0]["file_type"] == "draft"
-    assert data["files"][0]["title"] == "notes"
+    assert data["files"][0]["title"] == "notes - Chapter 1"
+    assert data["files"][0]["content"] == "Some markdown content."
 
 
 @pytest.mark.integration
@@ -387,7 +391,94 @@ async def test_upload_rejects_over_char_limit(client: AsyncClient, db_session):
     data = response.json()
     assert data["total"] == 0
     assert len(data["errors"]) == 1
-    assert ErrorCode.FILE_CONTENT_TOO_LONG in data["errors"][0]
+    assert data["errors"] == [f"long.txt: {ErrorCode.FILE_CONTENT_TOO_LONG}"]
+    assert data["limit_errors"] == [{
+        "filename": "long.txt",
+        "code": ErrorCode.FILE_CONTENT_TOO_LONG,
+        "count": DRAFT_MAX_CHARS + 1,
+        "limit": DRAFT_MAX_CHARS,
+    }]
+
+
+@pytest.mark.integration
+async def test_upload_accepts_a_whole_novel_up_to_the_char_limit(client: AsyncClient, db_session):
+    """A novel of exactly the limit fits the byte limit too, and keeps every chapter."""
+    token, project, _ = await _create_user_project(client, db_session, "du_whole_novel")
+
+    count = 8
+    headings = [f"第{number}章 夜航\n" for number in range(1, count + 1)]
+    body_chars = (DRAFT_MAX_CHARS - sum(map(len, headings))) // count - 1
+    text = "".join(f"{heading}{'海' * body_chars}\n" for heading in headings)
+    text += "\n" * (DRAFT_MAX_CHARS - len(text))
+    assert len(text) == DRAFT_MAX_CHARS
+
+    response = await client.post(
+        f"/api/v1/projects/{project.id}/files/upload-drafts?include_content=false",
+        files={"files": ("novel.txt", text.encode("utf-8"), "text/plain")},
+        headers=_auth_headers(token),
+    )
+    data = response.json()
+    assert response.status_code == 200 and data["errors"] == [] and data["limit_errors"] == []
+    assert data["total"] == count
+    drafts = db_session.exec(
+        select(File).where(File.project_id == project.id, File.file_type == "draft").order_by(File.order)
+    ).all()
+    assert [draft.content.strip() for draft in drafts] == ["海" * body_chars] * count
+
+
+@pytest.mark.integration
+async def test_upload_refuses_a_file_that_splits_badly_and_keeps_the_others(client: AsyncClient, db_session):
+    """No single huge draft when headings are not recognized, and no runaway number of drafts."""
+    token, project, _ = await _create_user_project(client, db_session, "du_split_limits")
+
+    no_headings = "海" * (DRAFT_CHAPTER_MAX_CHARS + 1)
+    list_lines = "\n".join(f"{number}. 条目\n正文" for number in range(1, DRAFT_MAX_CHAPTERS + 2))
+    response = await client.post(
+        f"/api/v1/projects/{project.id}/files/upload-drafts",
+        files=[
+            ("files", ("plain.txt", no_headings.encode("utf-8"), "text/plain")),
+            ("files", ("list.txt", list_lines.encode("utf-8"), "text/plain")),
+            ("files", ("edge.txt", ("海" * DRAFT_CHAPTER_MAX_CHARS).encode("utf-8"), "text/plain")),
+        ],
+        headers=_auth_headers(token),
+    )
+    data = response.json()
+    assert response.status_code == 200
+    assert [(e["filename"], e["code"], e["count"], e["limit"]) for e in data["limit_errors"]] == [
+        ("plain.txt", ErrorCode.FILE_CHAPTER_TOO_LONG, DRAFT_CHAPTER_MAX_CHARS + 1, DRAFT_CHAPTER_MAX_CHARS),
+        ("list.txt", ErrorCode.FILE_TOO_MANY_CHAPTERS, DRAFT_MAX_CHAPTERS + 1, DRAFT_MAX_CHAPTERS),
+    ]
+    assert [file["title"] for file in data["files"]] == ["edge"]
+
+
+@pytest.mark.integration
+async def test_upload_refuses_damaged_text_instead_of_storing_junk(client: AsyncClient, db_session):
+    token, project, _ = await _create_user_project(client, db_session, "du_damaged")
+    response = await client.post(
+        f"/api/v1/projects/{project.id}/files/upload-drafts",
+        files={"files": ("cut.txt", ("海上生明月" * 50).encode("gbk")[:-1], "text/plain")},
+        headers=_auth_headers(token),
+    )
+    data = response.json()
+    assert data["files"] == [] and data["errors"] == [f"cut.txt: {ErrorCode.FILE_ENCODING_UNSUPPORTED}"]
+
+
+@pytest.mark.integration
+async def test_upload_counts_chapters_across_the_files_of_one_request(
+    client: AsyncClient, db_session, monkeypatch
+):
+    """Placing chapters gets slower with every earlier one, whichever file it came from."""
+    monkeypatch.setattr("api.files.DRAFT_MAX_CHAPTERS", 3)
+    token, project, _ = await _create_user_project(client, db_session, "du_request_chapters")
+    two_chapters = "第一章 甲\n正文\n第二章 乙\n正文".encode()
+    response = await client.post(
+        f"/api/v1/projects/{project.id}/files/upload-drafts",
+        files=[("files", (name, two_chapters, "text/plain")) for name in ("a.txt", "b.txt")],
+        headers=_auth_headers(token),
+    )
+    data = response.json()
+    assert data["total"] == 2
+    assert [(e["filename"], e["count"], e["limit"]) for e in data["limit_errors"]] == [("b.txt", 4, 3)]
 
 
 @pytest.mark.integration
@@ -483,6 +574,18 @@ async def test_upload_utf8_content(client: AsyncClient, db_session):
 
 
 @pytest.mark.integration
+async def test_upload_refuses_big5_instead_of_storing_junk(client: AsyncClient, db_session):
+    token, project, _ = await _create_user_project(client, db_session, "du_big5")
+    response = await client.post(
+        f"/api/v1/projects/{project.id}/files/upload-drafts",
+        files={"files": ("稿.txt", "第一章 開端\n海上起霧，燈塔熄了。".encode("big5"), "text/plain")},
+        headers=_auth_headers(token),
+    )
+    assert response.json()["total"] == 0
+    assert "ERR_FILE_ENCODING_UNSUPPORTED" in response.json()["errors"][0]
+
+
+@pytest.mark.integration
 async def test_upload_gbk_encoded_content(client: AsyncClient, db_session):
     """GBK encoded file content is decoded via gb18030 fallback."""
     token, project, _ = await _create_user_project(client, db_session, "du_user21")
@@ -571,7 +674,7 @@ async def test_upload_single_chapter_heading_no_split(client: AsyncClient, db_se
     data = response.json()
     # Only 1 titled heading -> titled_count < 2 -> no split
     assert data["total"] == 1
-    assert data["files"][0]["title"] == "single_chapter"
+    assert data["files"][0]["title"] == "single_chapter - 第一章 唯一的一章"
 
 
 @pytest.mark.integration

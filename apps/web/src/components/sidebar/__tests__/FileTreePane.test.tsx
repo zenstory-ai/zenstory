@@ -31,8 +31,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string, options?: { chars?: string; limit?: string; folder?: string }) =>
-      options?.chars ? [key, options.chars, options.limit, options.folder].join('|') : key,
+    t: (key: string, options?: { chars?: string; limit?: string | number }) =>
+      options?.limit ? [key, options.chars, options.limit].filter(Boolean).join('|') : key,
   }),
 }));
 vi.mock('../../../contexts/ProjectContext', () => ({
@@ -640,24 +640,16 @@ describe('FileTreePane material and draft inline create vs upload split', () => 
   });
 
   it.each([
-    ['points to the manuscript import when it can take the file', 234567, true, false,
-      ['editor:fileTree.uploadTooLongUseImport|234,567|200,000|正文', { long: true }]],
-    ['omits the import when the file is over that limit too', 600000, true, false,
-      ['editor:fileTree.uploadTooLong|600,000|200,000|', { long: true }]],
-    ['omits the import when the project has no manuscript folder', 234567, false, false,
-      ['editor:fileTree.uploadTooLong|234,567|200,000|', { long: true }]],
-    ['omits the import in the mobile tree, which has no such button', 234567, true, true, null],
-  ])('states the size and the limit of a too long upload: %s', async (_name, charCount, hasDrafts, mobile, toast) => {
+    ['too long', 'ERR_FILE_CONTENT_TOO_LONG', { char_count: 2345678, limit: 2000000 }, false,
+      ['editor:fileTree.uploadTooLong|2,345,678|2,000,000', { long: true }]],
+    ['too long, in the mobile tree', 'ERR_FILE_CONTENT_TOO_LONG', { char_count: 2345678, limit: 2000000 }, true, null],
+    ['too large', 'ERR_FILE_TOO_LARGE', undefined, false, ['editor:fileTree.errorFileTooLarge|8', { long: true }]],
+  ])('states the limit of a refused reference upload: %s', async (_name, code, details, mobile, toast) => {
     localStorage.setItem('zenstory-language', 'en');
     mocks.getTree.mockResolvedValue({
-      tree: [
-        { id: 'project-1-material-folder', title: '素材', file_type: 'folder', children: [] },
-        ...(hasDrafts ? [{ id: 'project-1-draft-folder', title: '正文', file_type: 'folder', children: [] }] : []),
-      ],
+      tree: [{ id: 'project-1-material-folder', title: '素材', file_type: 'folder', children: [] }],
     });
-    mocks.uploadFile.mockRejectedValue(
-      new ApiError(400, 'ERR_FILE_CONTENT_TOO_LONG', { char_count: charCount, limit: 200000 }),
-    );
+    mocks.uploadFile.mockRejectedValue(new ApiError(400, code, details));
     render(<FileSearchProvider><FileTreePane variant={mobile ? 'mobile' : undefined} /></FileSearchProvider>);
     await screen.findByTestId('file-tree-upload-material');
 
@@ -667,7 +659,7 @@ describe('FileTreePane material and draft inline create vs upload split', () => 
     if (toast) {
       await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith(...toast));
     } else {
-      expect(await screen.findByText('editor:fileTree.uploadTooLong|234,567|200,000|')).toBeInTheDocument();
+      expect(await screen.findByText('editor:fileTree.uploadTooLong|2,345,678|2,000,000')).toBeInTheDocument();
       expect(mocks.toastError).not.toHaveBeenCalled();
     }
   });

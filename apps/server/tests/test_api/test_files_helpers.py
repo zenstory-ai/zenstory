@@ -10,7 +10,6 @@ from api.files import (
     FileUpdate,
     _build_upload_snippets,
     _ensure_material_folder,
-    _extract_chapter_segments,
     _resolve_change_type,
     _split_content_by_length,
     _truncate_title,
@@ -57,14 +56,6 @@ def test_split_content_by_length_prefers_newline_boundaries():
     assert "".join(chunks).replace("\n", "") == "1234567890abcde"
 
 
-def test_extract_chapter_segments_requires_multiple_titled_sections():
-    structured = "第一章 开始\n内容A\n第二章 继续\n内容B"
-    unstructured = "只有一章\n内容A"
-
-    assert len(_extract_chapter_segments(structured)) == 2
-    assert _extract_chapter_segments(unstructured) == []
-
-
 def test_build_upload_snippets_and_title_truncation(monkeypatch):
     content = "第一章 开始\n" + ("A" * 30) + "\n第二章 继续\n" + ("B" * 30)
     monkeypatch.setattr(files_module, "MATERIAL_AUTO_SPLIT_TRIGGER_CHARS", 20)
@@ -74,6 +65,19 @@ def test_build_upload_snippets_and_title_truncation(monkeypatch):
     assert snippets[0][0].startswith("A very long title - 第一章 开始")
     assert len(snippets) == 2
     assert _truncate_title("x" * 90, max_length=10) == "xxxxxxxxx…"
+
+
+def test_build_upload_snippets_splits_long_numbered_notes_by_length():
+    """Thousands of numbered lines are a list, not chapters: no snippet per line."""
+    cap = files_module.MATERIAL_MAX_CHAPTER_SNIPPETS
+    at_cap = [f"{number}. 条目\n{'海' * 10}" for number in range(1, cap + 1)]
+    over = [*at_cap, f"{cap + 1}. 条目\n海"]
+
+    assert len(_build_upload_snippets("笔记", "\n".join(at_cap))) == cap
+    snippets = _build_upload_snippets("笔记", "\n".join(over))
+    assert len(snippets) < 10
+    assert all(len(text) <= files_module.MATERIAL_AUTO_SPLIT_MAX_CHARS for _, text in snippets)
+    assert "\n".join(text for _, text in snippets) == "\n".join(over)
 
 
 def test_resolve_change_type_raises_validation_errors():

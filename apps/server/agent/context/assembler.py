@@ -31,6 +31,18 @@ from .prioritizer import ContextPrioritizer
 logger = get_logger(__name__)
 
 
+def _tree_position(
+    order: int, title: str, raw_metadata: str | None, file_type: str, created_at: Any
+) -> tuple[int, int, str]:
+    """与文件树、导出相同的排序键。"""
+    from utils.title_sequence import build_sequence_sort_key
+
+    sequence_key = build_sequence_sort_key(
+        order, title=title, metadata=_decode_file_metadata(raw_metadata), file_type=file_type
+    )
+    return (*sequence_key, created_at.isoformat() if created_at else "")
+
+
 def _decode_file_metadata(raw_metadata: str | None) -> dict[str, Any]:
     """Decode a projected metadata column without trusting legacy JSON shape."""
     if not raw_metadata:
@@ -498,11 +510,11 @@ class ContextAssembler:
         if parent and not parent.is_deleted and parent.project_id == project_id and parent.file_type == "outline":
             items.append(self.file_to_context_item(parent, relation="parent"))
 
-        # 2. 查找前一章节（order 小于当前 focus.order 的最大值）
+        # 2. 查找前一章节：文件树里排在当前章之前的最后一个（order 可能为 0 或相同，只看 order 会漏）
         prev_chapter: Any | None = None
         if focus.order is not None:
-            prev_stmt = (
-                select(File)
+            siblings_in_folder = (
+                select(File.id, File.order, File.title, File.file_metadata, File.file_type, File.created_at)
                 .where(
                     File.project_id == project_id,
                     File.parent_id == focus.parent_id,
@@ -511,18 +523,20 @@ class ContextAssembler:
                     File.is_deleted.is_(False),
                     # 同族修复：只写死 "draft" 会让短剧项目（正文是 script）永远找不到
                     # "前一集"，续写时丢失上一集剧情。统一走 CONTENT_FILE_TYPES。
-                    File.file_type.in_([*CONTENT_FILE_TYPES, "outline"]),
+                    File.file_type.in_(
+                        CONTENT_FILE_TYPES if focus.file_type in CONTENT_FILE_TYPES else [focus.file_type]
+                    ),
                     File.order.is_not(None),
-                    File.order < focus.order,
                 )
-                .order_by(
-                    File.order.desc(),
-                    File.updated_at.desc(),
-                    File.id.desc(),
-                )
-                .limit(1)
             )
-            prev_chapter = session.exec(prev_stmt).first()
+            focus_key = _tree_position(focus.order, focus.title, focus.file_metadata, focus.file_type, focus.created_at)
+            earlier = [
+                (position, file_id)
+                for file_id, *fields in session.exec(siblings_in_folder).all()
+                if (position := _tree_position(*fields)) < focus_key
+            ]
+            if earlier:
+                prev_chapter = session.get(File, max(earlier)[1])
 
         if prev_chapter:
             items.append(self.file_to_context_item(prev_chapter, relation="previous"))
@@ -1752,7 +1766,12 @@ class ContextAssembler:
         (<= max existing content chapter) to avoid noisy warnings for future
         outlines that naturally have no body yet.
         """
-        from utils.title_sequence import extract_sequence_number
+        from utils.title_sequence import extract_sequence_number, prefixed_chapter_heading
+
+        def number_of(title: str | None) -> int | None:
+            # 导入的标题以文件名开头：「第三卷 - 第1章」是第 1 章，不是第 3 章。
+            prefixed = prefixed_chapter_heading(title or "", "章")
+            return prefixed[0] if prefixed else extract_sequence_number(title)
 
         outlines = file_inventory.get("outline") or []
         contents: list[dict[str, Any]] = []
@@ -1762,12 +1781,12 @@ class ContextAssembler:
         outline_nums = {
             n
             for f in outlines
-            if (n := extract_sequence_number(f.get("title"))) is not None
+            if (n := number_of(f.get("title"))) is not None
         }
         content_nums = {
             n
             for f in contents
-            if (n := extract_sequence_number(f.get("title"))) is not None
+            if (n := number_of(f.get("title"))) is not None
         }
 
         if outline_nums and content_nums:

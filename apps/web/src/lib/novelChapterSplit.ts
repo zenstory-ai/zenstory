@@ -69,7 +69,7 @@ const BRACKET_PAIRS: Record<string, string> = {
 };
 
 const CHINESE_CHAPTER_RE = new RegExp(
-  `^(?:${VOLUME_PREFIX}[^第]{0,20}?${WS}*)?([【《「『\\[])?第(${NUM})(?:[章节節話话場场巻]|回(?!合))([】》」』\\]])?${WS}*[:：、.．]?${WS}*(${ANY}*)$`,
+  `^(?:${VOLUME_PREFIX}[^第]{0,20}?${WS}*)?([【《「『\\[])?第${WS}*(${NUM})${WS}*(?:[章节節話话場场巻]|回(?!合))([】》」』\\]])?${WS}*[:：、.．]?${WS}*(${ANY}*)$`,
   "u",
 );
 const KOREAN_CHAPTER_RE = new RegExp(

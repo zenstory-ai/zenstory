@@ -310,7 +310,7 @@ describe('api', () => {
       expect(global.fetch).not.toHaveBeenCalled()
       expect(analyticsMocks.trackEventMock).toHaveBeenCalledWith('material_upload_failed', expect.objectContaining({ reason: 'invalid_file_type' }))
 
-      await expect(fileApi.upload('project-1', new File([new Uint8Array(2_000_001)], 'big.txt', { type: 'text/plain' }))).rejects.toThrow('ERR_FILE_TOO_LARGE')
+      await expect(fileApi.upload('project-1', new File([new Uint8Array(8_000_001)], 'big.txt', { type: 'text/plain' }))).rejects.toThrow('ERR_FILE_TOO_LARGE')
       expect(global.fetch).not.toHaveBeenCalled()
       expect(analyticsMocks.trackEventMock).toHaveBeenCalledWith('material_upload_failed', expect.objectContaining({ reason: 'file_too_large' }))
 
@@ -322,10 +322,10 @@ describe('api', () => {
 
     it('counts a UTF-8 upload like the server and refuses it before sending when it is over the limit', async () => {
       global.fetch = vi.fn()
-      const tooLong = new File(['\ufeff' + '字'.repeat(199_999) + '𠮷'], 'book.txt', { type: 'text/plain' })
+      const tooLong = new File(['\ufeff' + '字'.repeat(1_999_999) + '𠮷'], 'book.txt', { type: 'text/plain' })
       await expect(fileApi.upload('project-1', tooLong)).rejects.toMatchObject({
         errorCode: 'ERR_FILE_CONTENT_TOO_LONG',
-        details: { char_count: 200_001, limit: 200_000 },
+        details: { char_count: 2_000_001, limit: 2_000_000 },
       })
       expect(global.fetch).not.toHaveBeenCalled()
       expect(analyticsMocks.trackEventMock).toHaveBeenCalledWith('material_upload_failed', expect.objectContaining({ reason: 'content_too_long' }))
