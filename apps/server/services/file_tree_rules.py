@@ -354,15 +354,16 @@ def resolve_new_file_order(
         if not siblings or any(number >= sequence_number for _, number in siblings):
             return placed
 
-    max_order = session.exec(
-        select(func.max(File.order)).where(
-            File.project_id == project_id,
-            File.parent_id == parent_id,
-            File.is_deleted.is_(False),
-        )
-    ).one()
+    last_order = select(func.max(File.order)).where(
+        File.project_id == project_id,
+        File.parent_id == parent_id,
+        File.is_deleted.is_(False),
+    )
+    if sequence_number is not None:
+        last_order = last_order.where(File.file_type == file_type)
+    max_order = session.exec(last_order).one()
     append_order = validate_persisted_file_order(0 if max_order is None else int(max_order) + 1)
-    # 比已有序号都大的新章节接在最后，末尾没有序号的番外也在它前面。
+    # 比已有序号都大的新章节接在同类文件的最后，末尾没有序号的番外也在它前面。
     return append_order if sequence_number is None else max(placed, append_order)
 
 
