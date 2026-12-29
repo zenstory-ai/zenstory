@@ -15,13 +15,13 @@ _RECORD_SUFFIX_EN = (
     "This is a system record of the previous round, not a new author message; do not repeat it in a reply."
 )
 
-# 停下的那一刻，历史往往正好结束在「文件已打开，请写正文」的工具结果上。没有这一句，模型会接着直接写正文
-# （写入目标早已关闭，正文只会出现在对话里），或把写到一半的一章从头重写。只说写入已结束、以文件为准：
-# 整章替换写到一半停下时，文件里可能还是原文。
-_RESUME_HINT = "上一轮的写入已经结束。如果有写到一半的文件，要接着写就先读这个文件，以实际保存的内容为准，再往后补。"
+# 写到一半停下时，历史正好结束在写文件工具的结果上，后面没有模型自己的话。没有这一句，模型会接着直接写正文
+# （写入目标早已关闭，正文只会出现在对话里），或把写到一半的一章从头重写。不说「已保存」，也不说「往后补」：
+# 整章替换写到一半停下时，文件里还是完整的原文。
+_RESUME_HINT = "上一轮的写入已经结束。如果有写到一半的文件，要接着写就先读这个文件，以实际保存的内容为准，再决定从哪里接着写。"
 _RESUME_HINT_EN = (
     "Writing from that round is closed. If a file was left half-written, read it first, go by what was actually "
-    "saved, and continue from there. "
+    "saved, and then decide where to pick up. "
 )
 
 OUTPUT_TRUNCATED_REASON = "output_truncated"
