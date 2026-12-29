@@ -532,7 +532,7 @@ describe('desktop draft uploads', () => {
     await act(async () => { first.resolve({ total: 1, errors: [] }); });
     await waitFor(() => expect(mocks.uploadDraft).toHaveBeenCalledTimes(2));
     expect(mocks.uploadDraft).toHaveBeenNthCalledWith(2, 'project-1', files[1]);
-    expect(mocks.error).toHaveBeenCalledWith('second.md: editor:fileTree.errorFileTypeInvalid');
+    expect(mocks.error).toHaveBeenCalledWith('second.md: editor:fileTree.errorFileTypeInvalid', { long: true });
     expect(mocks.success).toHaveBeenCalledWith('editor:fileTree.draftUploadSuccess');
     expect(mocks.getTree).toHaveBeenCalledTimes(strict ? 3 : 2);
     expect(screen.getByTitle('editor:fileTree.uploadDraft')).not.toBeDisabled();
