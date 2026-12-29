@@ -32,7 +32,7 @@ To bring existing manuscript files into the current project's **Drafts** folder,
 
 **Import limits and chapter-splitting rules**:
 - You can pick up to **20** `.txt` or `.md` files at a time; each file can be up to **8MB** and **2,000,000 characters**, with no chapter over 500,000 characters and at most 5,000 chapters after splitting, in UTF-8 or GBK encoding (`.md` files are read as plain text).
-- ZenStory detects chapter headings on their own lines (`Chapter X`, `Prologue`, `Epilogue`, `第X章/节/回`, `卷X`, `序章`, `楔子`, `番外`, or `1. Title`) and splits the file into ordered chapter files. If a file has no recognizable chapter headings, it is saved as a single chapter file named after the file (over 500,000 characters, add headings or split the file first).
+- ZenStory detects chapter headings on their own lines (`Chapter X`, `Prologue`, `Epilogue`, `第X章/节/回`, `卷X`, `序章`, `楔子`, `番外`, or `1. Title`) and splits the file into chapter files in manuscript order, even when numbering restarts in each volume. If each volume is its own file, upload them in volume order. If a file has no recognizable chapter headings, it is saved as a single chapter file named after the file (over 500,000 characters, add headings or split the file first).
 - Manuscript import is pure text processing—it **does not call the AI or use your daily AI messages**.
 
 ### 3. Upload reference files into Materials
@@ -40,7 +40,7 @@ To bring existing manuscript files into the current project's **Drafts** folder,
 Click `+` next to the **Materials** folder to upload a `.txt` or `.md` reference file into the current project:
 
 - Each file can be up to **8MB** and **2,000,000 characters** in UTF-8 or GBK encoding.
-- Files over **20,000 characters** are automatically split into segments of up to 20,000 characters (by chapter when headings are recognized, otherwise along line breaks) so you can attach specific parts to chat.
+- Files over **20,000 characters** are automatically split into segments of up to 20,000 characters (by chapter when headings are recognized; along line breaks when there are none or more than 2,000) so you can attach specific parts to chat.
 - **Attach to AI chat**: Hover any file under **Materials** and click the speech-bubble plus icon (**Add to chat**) to pin it above the chat input (up to **5** attached materials per message; click the check icon to **Remove from chat**).
 
 ## 3. Open, search, and navigate with the keyboard

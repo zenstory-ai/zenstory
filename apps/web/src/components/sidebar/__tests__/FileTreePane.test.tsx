@@ -643,7 +643,7 @@ describe('FileTreePane material and draft inline create vs upload split', () => 
     ['too long', 'ERR_FILE_CONTENT_TOO_LONG', { char_count: 2345678, limit: 2000000 }, false,
       ['editor:fileTree.uploadTooLong|2,345,678|2,000,000', { long: true }]],
     ['too long, in the mobile tree', 'ERR_FILE_CONTENT_TOO_LONG', { char_count: 2345678, limit: 2000000 }, true, null],
-    ['too large', 'ERR_FILE_TOO_LARGE', undefined, false, ['editor:fileTree.errorFileTooLarge|8']],
+    ['too large', 'ERR_FILE_TOO_LARGE', undefined, false, ['editor:fileTree.errorFileTooLarge|8', { long: true }]],
   ])('states the limit of a refused reference upload: %s', async (_name, code, details, mobile, toast) => {
     localStorage.setItem('zenstory-language', 'en');
     mocks.getTree.mockResolvedValue({

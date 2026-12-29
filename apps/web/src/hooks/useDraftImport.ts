@@ -26,7 +26,7 @@ export interface DraftImportResult {
  * toasts then). Whatever was created is always returned so the caller can show it.
  */
 export function useDraftImport() {
-  const { t } = useTranslation(["editor"]);
+  const { t } = useTranslation(["editor", "errors"]);
   const [isImporting, setIsImporting] = useState(false);
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -48,6 +48,7 @@ export function useDraftImport() {
       ERR_FILE_TOO_LARGE: t("editor:fileTree.errorFileTooLarge", { limit: TEXT_UPLOAD_MAX_MEGABYTES }),
       ERR_FILE_TYPE_INVALID: t("editor:fileTree.errorFileTypeInvalid"),
       ERR_FILE_CONTENT_TOO_LONG: t("editor:fileTree.errorFileContentTooLong"),
+      ERR_FILE_ENCODING_UNSUPPORTED: t("errors:ERR_FILE_ENCODING_UNSUPPORTED"),
       ERR_VALIDATION_ERROR: t("editor:fileTree.errorValidation"),
     };
     const translateError = (raw: string) => {

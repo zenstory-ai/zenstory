@@ -322,6 +322,38 @@ async def test_upload_project_material_snippets_auto_folder_split_and_limits(cli
     )
     assert r_byte.status_code == 400 and r_byte.json()["detail"] == ErrorCode.FILE_TOO_LARGE
 
+    # GBK text with a character outside GBK is kept; damaged text is refused, never stored as junk.
+    rare = "海上生明月，𠮷野家。" * 50
+    r_rare = await client.post(
+        f"/api/v1/projects/{project.id}/files/upload",
+        files={"file": ("rare.txt", rare.encode("gb18030"), "text/plain")},
+        headers=headers,
+    )
+    assert r_rare.status_code == 200 and r_rare.json()["content"] == rare
+    r_damaged = await client.post(
+        f"/api/v1/projects/{project.id}/files/upload",
+        files={"file": ("damaged.txt", ("海上生明月" * 50).encode("gbk")[:-1], "text/plain")},
+        headers=headers,
+    )
+    assert r_damaged.status_code == 400
+    assert r_damaged.json()["detail"] == ErrorCode.FILE_ENCODING_UNSUPPORTED
+
+    # A whole novel at the limit (over 2 MB, under the byte limit) is stored without losing text.
+    _u3, proj3, h3 = _user_project(db_session, "files_whole_novel")
+    heading_chars = len("第1章 夜\n") + 1
+    novel = "".join(f"第{number}章 夜\n{'海' * (250_000 - heading_chars)}\n" for number in range(1, 9))
+    assert len(novel) == MATERIAL_MAX_CHARS == 2_000_000
+    r_novel = await client.post(
+        f"/api/v1/projects/{proj3.id}/files/upload",
+        files={"file": ("novel.txt", novel.encode("utf-8"), "text/plain")},
+        headers=h3,
+    )
+    assert r_novel.status_code == 200
+    stored = db_session.exec(
+        select(File).where(File.project_id == proj3.id, File.file_type == "snippet").order_by(File.order)
+    ).all()
+    assert "".join("".join(item.content.split()) for item in stored) == "".join(novel.split())
+
     # Long content auto-splits into multiple <= 20,000-char snippets.
     _u2, proj2, h2 = _user_project(db_session, "files_split")
     mf2 = make_file(db_session, proj2.id, title="素材", file_type="folder", order=0, id=f"{proj2.id}-material-folder")

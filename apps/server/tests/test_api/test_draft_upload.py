@@ -451,6 +451,18 @@ async def test_upload_refuses_a_file_that_splits_badly_and_keeps_the_others(clie
 
 
 @pytest.mark.integration
+async def test_upload_refuses_damaged_text_instead_of_storing_junk(client: AsyncClient, db_session):
+    token, project, _ = await _create_user_project(client, db_session, "du_damaged")
+    response = await client.post(
+        f"/api/v1/projects/{project.id}/files/upload-drafts",
+        files={"files": ("cut.txt", ("海上生明月" * 50).encode("gbk")[:-1], "text/plain")},
+        headers=_auth_headers(token),
+    )
+    data = response.json()
+    assert data["files"] == [] and data["errors"] == [f"cut.txt: {ErrorCode.FILE_ENCODING_UNSUPPORTED}"]
+
+
+@pytest.mark.integration
 async def test_upload_counts_chapters_across_the_files_of_one_request(
     client: AsyncClient, db_session, monkeypatch
 ):

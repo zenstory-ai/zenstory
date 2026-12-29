@@ -428,6 +428,7 @@ export function useFileTree(options: UseFileTreeOptions = {}) {
             ? (error.details ?? {})
             : {};
         const isTooLong = typeof charCount === "number" && typeof limit === "number";
+        const isTooLarge = error instanceof ApiError && error.errorCode === "ERR_FILE_TOO_LARGE";
         let message = error instanceof Error ? error.message : t("editor:fileTree.uploadFailed");
         if (isTooLong) {
           const localeCode = getLocaleCode();
@@ -435,7 +436,7 @@ export function useFileTree(options: UseFileTreeOptions = {}) {
             chars: charCount.toLocaleString(localeCode),
             limit: limit.toLocaleString(localeCode),
           });
-        } else if (error instanceof ApiError && error.errorCode === "ERR_FILE_TOO_LARGE") {
+        } else if (isTooLarge) {
           message = t("editor:fileTree.errorFileTooLarge", { limit: TEXT_UPLOAD_MAX_MEGABYTES });
         }
         if (uploadErrorMode === "inline") {
@@ -446,7 +447,7 @@ export function useFileTree(options: UseFileTreeOptions = {}) {
               if (mountedRef.current) setUploadError(null);
             }, 5000);
           }
-        } else if (isTooLong) {
+        } else if (isTooLong || isTooLarge) {
           toast.error(message, { long: true });
         } else {
           toast.error(message);

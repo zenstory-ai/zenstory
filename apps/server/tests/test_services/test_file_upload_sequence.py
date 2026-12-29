@@ -10,6 +10,7 @@ from sqlmodel import select
 from api import files as files_api
 from core.error_codes import ErrorCode
 from models import File, Project, User
+from services.features import export_service
 
 MAX_ORDER = 2_147_483_647
 
@@ -250,3 +251,98 @@ def test_rejected_input_does_not_influence_where_later_chapters_go(db_session):
     assert len(result.errors) == 1
     # The only free slot between chapters 10 and 20 is still available.
     assert [(row.content, row.order) for row in result.files] == [("accepted", 11)]
+
+
+def _shown_bodies(db_session, project: Project) -> list[str]:
+    """Bodies in the order the file tree shows them, which must also be the export order."""
+    tree, _ = files_api._build_project_file_tree_with_etag(
+        db_session, project.id, include_content=True
+    )
+    shown = [
+        child["content"].strip()
+        for folder in tree
+        for child in folder["children"]
+        if child["file_type"] == "draft"
+    ]
+    exported = export_service.get_sorted_drafts(db_session, project.id)
+    assert [(draft.content or "").strip() for draft in exported] == shown
+    return shown
+
+
+def _import(db_session, user, project, *uploads: UploadFile) -> None:
+    result = files_api.upload_drafts(
+        project.id, list(uploads), parent_id=None, current_user=user, session=db_session,
+    )
+    assert result.errors == []
+
+
+@pytest.mark.parametrize(
+    "headings",
+    [
+        ["第1章 a", "第2章 b", "第3章 c", "第1章 d", "第2章 e", "第1章 f"],
+        ["第5章 a", "第6章 b", "第5章 c"],
+        ["第1章 a", "第2章 b", "1. 清单甲", "2. 清单乙", "第3章 c"],
+        ["序章 a", "第1章 b", "第2章 c", "番外 d", "番外 e", "第3章 f"],
+        ["卷一 a", "第1章 b", "第2章 c", "卷二 d", "第3章 e"],
+        ["第1章 a", "第2章 b", "第20章 误写", "第4章 d"],
+    ],
+    ids=["volumes", "starts-late", "list-in-a-chapter", "unnumbered", "volume-lines", "typo"],
+)
+def test_a_manuscript_keeps_its_own_chapter_order(db_session, headings):
+    user, project = _owned_project(db_session, "source-order")
+    bodies = [f"正文{index}" for index in range(len(headings))]
+    text = "".join(f"{heading}\n{body}\n" for heading, body in zip(headings, bodies, strict=True))
+
+    _import(db_session, user, project, _upload("novel.txt", text))
+    assert _shown_bodies(db_session, project) == bodies
+
+    # Chapters written later still go to the end.
+    _import(db_session, user, project, _upload("第21章.txt", "后来写的"))
+    assert _shown_bodies(db_session, project) == [*bodies, "后来写的"]
+
+
+@pytest.mark.parametrize("one_request", [True, False])
+def test_volumes_in_separate_files_follow_each_other(db_session, one_request):
+    user, project = _owned_project(db_session, f"volumes-{one_request}")
+    volumes = [
+        _upload(f"卷{v}.txt", "".join(f"第{c}章 标题\n{v}-{c}\n" for c in range(1, 4)))
+        for v in range(1, 4)
+    ]
+    for batch in [volumes] if one_request else [[volume] for volume in volumes]:
+        _import(db_session, user, project, *batch)
+
+    assert _shown_bodies(db_session, project) == [f"{v}-{c}" for v in range(1, 4) for c in range(1, 4)]
+
+
+def test_an_earlier_part_uploaded_later_goes_first_with_its_unnumbered_chapters(db_session):
+    user, project = _owned_project(db_session, "earlier-part")
+    _import(db_session, user, project, _upload("下.txt", "第3章 c\n三\n第4章 d\n四\n番外 e\n外\n"))
+    _import(db_session, user, project, _upload("上.txt", "序章 a\n序\n第1章 b\n一\n番外 c\n插\n第2章 d\n二\n"))
+
+    assert _shown_bodies(db_session, project) == ["序", "一", "插", "二", "三", "四", "外"]
+
+
+def test_an_unnumbered_file_follows_the_numbered_ones_of_the_same_request(db_session):
+    user, project = _owned_project(db_session, "unnumbered-last")
+    _import(
+        db_session, user, project,
+        _upload("中.txt", "第51章 a\n五十一\n第52章 b\n五十二\n"), _upload("后记.txt", "后记"),
+    )
+    assert _shown_bodies(db_session, project) == ["五十一", "五十二", "后记"]
+
+
+def test_two_reference_books_do_not_interleave(db_session):
+    user, project = _owned_project(db_session, "two-references")
+    for name in ("甲", "乙"):
+        text = "".join(f"第{c}章 标题\n{name}{c}{'海' * 9000}\n" for c in range(1, 4))
+        files_api.upload_material(
+            project.id, _upload(f"{name}.txt", text), current_user=user, session=db_session,
+        )
+    tree, _ = files_api._build_project_file_tree_with_etag(db_session, project.id)
+    titles = [
+        child["title"][0]
+        for folder in tree
+        for child in folder["children"]
+        if child["file_type"] == "snippet"
+    ]
+    assert titles == ["甲"] * 3 + ["乙"] * 3

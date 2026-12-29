@@ -70,7 +70,7 @@ from services.file_tree_rules import (
     load_live_subtree_postorder,
     load_numbered_siblings,
     lock_project_for_files,
-    place_sequence_number,
+    place_uploaded_chapters,
     resolve_new_file_order,
     restore_deleted_file,
     validate_parent_assignment,
@@ -128,6 +128,22 @@ VALID_CHANGE_TYPES = {
     CHANGE_TYPE_RESTORE,
     CHANGE_TYPE_AUTO_SAVE,
 }
+
+
+def _decode_uploaded_text(raw_bytes: bytes) -> str | None:
+    """
+    Text of an uploaded .txt / .md file, or None when no supported encoding fits.
+
+    Strict on purpose: dropping or replacing the bytes that do not fit turns a GBK
+    manuscript with one damaged byte into junk that looks like a successful upload.
+    """
+    is_utf16 = raw_bytes.startswith((b"\xff\xfe", b"\xfe\xff"))
+    for encoding in ("utf-16",) if is_utf16 else ("utf-8", "gb18030"):
+        try:
+            return raw_bytes.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    return None
 
 
 def _split_content_by_length(content: str, max_chars: int = MATERIAL_AUTO_SPLIT_MAX_CHARS) -> list[str]:
@@ -353,18 +369,6 @@ def _build_draft_chapters(
         )
 
     return chapters
-
-
-def _resolve_uploaded_draft_order(
-    *,
-    fallback_order: int,
-    inferred_order: int | None,
-    numbered_siblings: list[tuple[int, int]],
-) -> int:
-    """Place by the source ordinal; otherwise validate the generated append slot."""
-    if inferred_order is not None:
-        return place_sequence_number(inferred_order, numbered_siblings)
-    return validate_persisted_file_order(fallback_order)
 
 
 # Request/Response schemas
@@ -1900,18 +1904,12 @@ def upload_material(
                 )
             content_bytes.extend(chunk)
 
-        raw_bytes = bytes(content_bytes)
-        # Try UTF-8 first, then fall back to other encodings
-        try:
-            content = raw_bytes.decode("utf-8")
-        except UnicodeDecodeError:
-            try:
-                content = raw_bytes.decode("gbk")
-            except UnicodeDecodeError:
-                content = raw_bytes.decode("utf-8", errors="ignore")
+        content = _decode_uploaded_text(bytes(content_bytes))
+        if content is None:
+            raise APIException(error_code=ErrorCode.FILE_ENCODING_UNSUPPORTED, status_code=400)
     except APIException:
         raise
-    except (UnicodeDecodeError, ValueError) as e:
+    except ValueError as e:
         raise APIException(
             error_code=ErrorCode.VALIDATION_ERROR,
             status_code=400,
@@ -1954,6 +1952,15 @@ def upload_material(
     )
 
     split_total = len(snippets)
+    # After what is already there, so the parts of two books do not interleave.
+    max_order = session.exec(
+        select(func.max(File.order)).where(
+            File.project_id == project_id,
+            File.parent_id == material_folder.id,
+            File.is_deleted.is_(False),
+        )
+    ).one()
+    first_order = 0 if max_order is None else max_order + 1
 
     created_files: list[File] = []
     for index, (snippet_title, snippet_content) in enumerate(snippets, start=1):
@@ -1975,7 +1982,7 @@ def upload_material(
             content=snippet_content,
             file_type="snippet",
             parent_id=material_folder.id,
-            order=index - 1,
+            order=validate_persisted_file_order(first_order + index - 1),
             file_metadata=json.dumps(metadata),
         )
         session.add(created_file)
@@ -2073,8 +2080,6 @@ def upload_drafts(
         errors.append(f"{filename}: {code}")
         limit_errors.append(UploadDraftLimitError(filename=filename, code=code, count=count, limit=limit))
 
-    order_index = 0
-
     # Determine max existing order under target folder
     max_order = session.exec(
         select(func.max(File.order)).where(
@@ -2122,18 +2127,11 @@ def upload_drafts(
                 continue
 
             # 4d. Decode content
-            raw_bytes = bytes(content_bytes)
-            try:
-                if raw_bytes.startswith(b'\xff\xfe') or raw_bytes.startswith(b'\xfe\xff'):
-                    content = raw_bytes.decode("utf-16")
-                else:
-                    content = raw_bytes.decode("utf-8")
-                content = content.lstrip('\ufeff')
-            except UnicodeDecodeError:
-                try:
-                    content = raw_bytes.decode("gb18030")
-                except UnicodeDecodeError:
-                    content = raw_bytes.decode("utf-8", errors="replace")
+            decoded = _decode_uploaded_text(bytes(content_bytes))
+            if decoded is None:
+                errors.append(f"{upload_file.filename}: {ErrorCode.FILE_ENCODING_UNSUPPORTED}")
+                continue
+            content = decoded.lstrip('\ufeff')
 
             # 4e. Validate content length
             char_count = len(content)
@@ -2154,10 +2152,16 @@ def upload_drafts(
             if numbered_siblings is None and any(number is not None for _, _, number, _ in chapters):
                 with session.no_autoflush:
                     numbered_siblings = load_numbered_siblings(session, project_id, target_folder.id, "draft")
-            # Each placed chapter guides the next one; a rejected input discards this copy.
-            placed_siblings = list(numbered_siblings or ())
+            siblings = numbered_siblings or []
+            orders = place_uploaded_chapters(
+                [number for _, _, number, _ in chapters],
+                siblings,
+                append_order=max([next_order, *(order + 1 for order, _ in siblings)]),
+            )
 
-            for chapter_title, chapter_content, ordering_number, chapter_number in chapters:
+            for (chapter_title, chapter_content, _, chapter_number), resolved_order in zip(
+                chapters, orders, strict=True
+            ):
                 _reject_embedded_nul(chapter_title)
                 _reject_embedded_nul(chapter_content)
                 word_count = count_words(chapter_content)
@@ -2170,14 +2174,6 @@ def upload_drafts(
                 }
                 if chapter_number is not None:
                     metadata["chapter_number"] = chapter_number
-
-                resolved_order = _resolve_uploaded_draft_order(
-                    fallback_order=next_order + order_index + len(pending_drafts),
-                    inferred_order=ordering_number,
-                    numbered_siblings=placed_siblings,
-                )
-                if ordering_number is not None:
-                    placed_siblings.append((resolved_order, ordering_number))
 
                 draft = File(
                     project_id=project_id,
@@ -2209,9 +2205,14 @@ def upload_drafts(
         # Unexpected ORM failures must abort the request, not look like bad input.
         session.add_all(pending_drafts)
         created_files.extend(pending_drafts)
+        # Only an accepted file's chapters guide where the following files go.
         if numbered_siblings is not None:
-            numbered_siblings = placed_siblings
-        order_index += len(pending_drafts)
+            numbered_siblings += [
+                (order, number)
+                for (_, _, number, _), order in zip(chapters, orders, strict=True)
+                if number is not None
+            ]
+        next_order = max([next_order, *(order + 1 for order in orders)])
 
     # 5. Commit the folder repair and all successfully decoded content together.
     file_responses: list[FileResponse] = []

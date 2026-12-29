@@ -48,6 +48,7 @@ __all__ = [
     "load_numbered_siblings",
     "lock_project_for_files",
     "place_sequence_number",
+    "place_uploaded_chapters",
     "resolve_new_file_order",
     "restore_deleted_file",
     "validate_parent_assignment",
@@ -271,6 +272,45 @@ def place_sequence_number(number: int, siblings: Sequence[tuple[int, int]]) -> i
     if low_order is not None and last_free > low_order and last_free != 0:
         return last_free
     return high_order
+
+
+def place_uploaded_chapters(
+    numbers: Sequence[int | None],
+    siblings: Sequence[tuple[int, int]],
+    append_order: int,
+) -> list[int]:
+    """一份稿子拆出的各章（按原稿先后给出序号，没有序号的为 None）要落库的 order。
+
+    原稿的先后优先于序号：序号逐章递增时才按序号就位（见 place_sequence_number），
+    没有序号的跟在原稿的前一章后面。序号有重复或回头（分卷重新编号、章内清单、目录），
+    或者整份与已有章节重号（一卷一个文件）时，序号说明不了位置，整份按原稿顺序接在末尾。
+    ``append_order`` 是目录末尾的下一个 order。
+    """
+    numbered = [number for number in numbers if number is not None]
+    increasing = all(a < b for a, b in zip(numbered, numbered[1:], strict=False))
+    repeats_existing = len(numbers) > 1 and not {n for _, n in siblings}.isdisjoint(numbered)
+    # 目录里没有带序号的兄弟时，夹着序章、番外的稿子也直接连续排，每章的 order 各不相同。
+    nothing_to_fit = not siblings and len(numbered) < len(numbers)
+    if not numbered or not increasing or repeats_existing or nothing_to_fit:
+        start = append_order
+        if len(numbers) > 1:
+            # order 为 0 表示「未指定」，会被读成标题里的序号；多章连续排时要避开。
+            start = max(start, 1)
+            if numbered and not siblings:
+                # 只传了后半部时，给以后补传的前半部留出位置。
+                start = max(start, numbered[0] - numbers.index(numbered[0]))
+        return [validate_persisted_file_order(start + index) for index in range(len(numbers))]
+
+    placed_siblings = list(siblings)
+    placed: list[int | None] = []
+    previous: int | None = None
+    for number in numbers:
+        if number is not None:
+            previous = place_sequence_number(number, placed_siblings)
+            placed_siblings.append((previous, number))
+        placed.append(previous)
+    before_first = next(order for order in placed if order is not None) - 1 or -1
+    return [before_first if order is None else order for order in placed]
 
 
 def resolve_new_file_order(

@@ -86,6 +86,7 @@ describe('useDraftImport', () => {
     ['ERR_FILE_CHAPTER_TOO_LONG', 850000, 500000, 'editor:fileTree.importChapterTooLong:850,000:500,000'],
     ['ERR_FILE_TOO_MANY_CHAPTERS', 5001, 5000, 'editor:fileTree.importTooManyChapters:5,001:5,000'],
     ['ERR_VALIDATION_ERROR', 1, 1, 'editor:fileTree.errorValidation'],
+    ['ERR_FILE_ENCODING_UNSUPPORTED', 1, 1, 'errors:ERR_FILE_ENCODING_UNSUPPORTED'],
   ])('states the count and the limit of a refused file: %s', async (code, count, limit, message) => {
     localStorage.setItem('zenstory-language', 'en')
     mocks.uploadDraft.mockResolvedValueOnce({
