@@ -53,6 +53,7 @@ _END = r"[（(]?(?:全?[完终終]|完结|完結|结束|結束|end)[）)]?"
 _VOLUME_RE = re.compile(rf"^{_VOLUME}(?!\s*{_END}$)(?:$|{_SET_OFF}[^。]{{0,40}}$)")
 
 _CLOSES_RE = re.compile(rf"^\s*{_END}\W*$", re.IGNORECASE)
+_CLOSING_LINE_RE = re.compile(rf"^\W*(?:本|第\s*{_NUM}\s*)[章回话話集節节]\s*{_END}\W*$", re.IGNORECASE)
 _PAGE_RE = re.compile(r"[\s.．。·…‥_\-—]+\d*$")  # " …… 12" after a title in a table of contents
 
 _MAX_HEADING_CHARS = 100
@@ -179,13 +180,14 @@ class _Text:
         for index, line in enumerate(lines):
             length = len(line.strip())
             self._upto.append(self._upto[-1] + length)
-            self._prose_upto.append(self._prose_upto[-1] + (0 if index in read else length))
+            is_prose = index not in read and not _CLOSING_LINE_RE.match(line)
+            self._prose_upto.append(self._prose_upto[-1] + (length if is_prose else 0))
 
     def between(self, start: int, end: int) -> int:
         return self._upto[end] - self._upto[start + 1]
 
     def prose_between(self, start: int, end: int) -> int:
-        """Leaves out lines that may be headings of any kind, as in a table of contents."""
+        """Leaves out lines that may be headings of any kind, as in a table of contents, and "（本章完）"."""
         return self._prose_upto[end] - self._prose_upto[start + 1]
 
 
@@ -238,10 +240,10 @@ def _runs_past(text: _Text, found: dict[int, ChapterHeading], lines: dict[int, C
             # The only chapter so far is much longer than the entries of a character list above it.
             # A line quoted in the last chapter is not followed by more than that chapter.
             average = text.between(starts[0], first) / len(starts)
-            return text.between(first, len(text.lines)) < max(_MIN_CHAPTER_CHARS, 1.5 * average)
+            return heading.label.endswith(_SENTENCE_ENDINGS) or text.between(first, len(text.lines)) < max(_MIN_CHAPTER_CHARS, 1.5 * average)
         if first < starts[0] and found[starts[0]].kind in ("节", "场"):
             # Scenes and sections always belong to the episode or chapter above them.
-            return heading.label.endswith(_SENTENCE_ENDINGS)
+            return not heading.strong and heading.label.endswith(_SENTENCE_ENDINGS)
         if heading.is_sentence or (not heading.strong and first > starts[0]):
             return True
         if first < starts[0]:
@@ -286,14 +288,38 @@ def _without_strays(text: _Text, found: dict[int, ChapterHeading]) -> dict[int, 
     kept: list[tuple[int, ChapterHeading]] = []
     for index, heading in found.items():
         before = kept[-1] if kept else None
+        if (
+            heading.closes
+            and len(kept) > 1
+            and heading.number == kept[-2][1].number
+            and not text.prose_between(kept[-1][0], index)
+        ):
+            continue  # "第一章完" below "第二章晚上八点更新"
         if before and heading.number is not None and heading.number == before[1].number:
             if heading.closes:
+                continue
+            if (
+                not text.prose_between(before[0], index)
+                # A note follows the text of the chapter before it; an entry of a table of contents does not.
+                and len(kept) > 1
+                and text.prose_between(kept[-2][0], before[0])
+                and heading.strong == before[1].strong
+                and before[1].title
+                and heading.title
+                and not commonprefix([heading.title, before[1].title])
+            ):
+                # "第二章晚上八点更新" at the end of chapter 1, then "第二章归舟".
+                kept[-1] = (index, heading)
                 continue
             if heading.strong != before[1].strong or not text.between(before[0], index):
                 # The title again, in a line of its own ("第一章 甲" twice), or a sentence about the chapter.
                 if heading.strong and not before[1].strong:
                     kept[-1] = (index, heading)
-                elif heading.strong and len(heading.label) > len(before[1].label):
+                elif (
+                    heading.strong
+                    and len(heading.label) > len(before[1].label)
+                    and heading.title.startswith(before[1].title)
+                ):
                     kept[-1] = (before[0], heading)
                 continue
         kept.append((index, heading))
@@ -316,7 +342,14 @@ def _without_strays(text: _Text, found: dict[int, ChapterHeading]) -> dict[int, 
             continue
         after_index, after = kept[at + 1] if at + 1 < len(kept) else (None, None)
         following = after.number if after else None
-        if number == previous + 1:
+        if (
+            last is not None
+            and after_index is None
+            and (heading.is_sentence or (last.strong and not heading.strong))
+            and not text.prose_between(index, len(text.lines))
+        ):
+            starts = False  # "第三章晚上八点更新" at the end of the text.
+        elif number == previous + 1:
             # "第三章晚上更新，别急" right before the heading of chapter 3 is no title.
             starts = not (
                 heading.is_sentence and after and following == number and not commonprefix([heading.title, after.title])
