@@ -23,7 +23,7 @@ import {
   peekBootstrappedFileTree,
 } from "../lib/workbenchBootstrap";
 import type { FileTreeNode, TreeNodeType } from "../types";
-import { DRAFT_IMPORT_MAX_CHARACTERS } from "./useDraftImport";
+import { TEXT_UPLOAD_MAX_MEGABYTES } from "../lib/textUploadLimits";
 
 const FILE_TYPE_TO_NODE_TYPE: Record<string, TreeNodeType> = {
   outline: "outline",
@@ -430,20 +430,13 @@ export function useFileTree(options: UseFileTreeOptions = {}) {
         const isTooLong = typeof charCount === "number" && typeof limit === "number";
         let message = error instanceof Error ? error.message : t("editor:fileTree.uploadFailed");
         if (isTooLong) {
-          // The import button sits on the desktop tree's draft folder only.
-          const importFolder =
-            uploadErrorMode === "toast" && charCount <= DRAFT_IMPORT_MAX_CHARACTERS
-              ? tree.find(isDraftFolder)
-              : undefined;
           const localeCode = getLocaleCode();
-          message = t(
-            importFolder ? "editor:fileTree.uploadTooLongUseImport" : "editor:fileTree.uploadTooLong",
-            {
-              chars: charCount.toLocaleString(localeCode),
-              limit: limit.toLocaleString(localeCode),
-              folder: importFolder?.title,
-            },
-          );
+          message = t("editor:fileTree.uploadTooLong", {
+            chars: charCount.toLocaleString(localeCode),
+            limit: limit.toLocaleString(localeCode),
+          });
+        } else if (error instanceof ApiError && error.errorCode === "ERR_FILE_TOO_LARGE") {
+          message = t("editor:fileTree.errorFileTooLarge", { limit: TEXT_UPLOAD_MAX_MEGABYTES });
         }
         if (uploadErrorMode === "inline") {
           if (mountedRef.current) {
@@ -467,7 +460,7 @@ export function useFileTree(options: UseFileTreeOptions = {}) {
         }
       }
     },
-    [currentProjectId, loadData, t, tree, uploadErrorMode],
+    [currentProjectId, loadData, t, uploadErrorMode],
   );
 
   return {

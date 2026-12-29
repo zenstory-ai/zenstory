@@ -451,6 +451,24 @@ async def test_upload_refuses_a_file_that_splits_badly_and_keeps_the_others(clie
 
 
 @pytest.mark.integration
+async def test_upload_counts_chapters_across_the_files_of_one_request(
+    client: AsyncClient, db_session, monkeypatch
+):
+    """Placing chapters gets slower with every earlier one, whichever file it came from."""
+    monkeypatch.setattr("api.files.DRAFT_MAX_CHAPTERS", 3)
+    token, project, _ = await _create_user_project(client, db_session, "du_request_chapters")
+    two_chapters = "第一章 甲\n正文\n第二章 乙\n正文".encode()
+    response = await client.post(
+        f"/api/v1/projects/{project.id}/files/upload-drafts",
+        files=[("files", (name, two_chapters, "text/plain")) for name in ("a.txt", "b.txt")],
+        headers=_auth_headers(token),
+    )
+    data = response.json()
+    assert data["total"] == 2
+    assert [(e["filename"], e["count"], e["limit"]) for e in data["limit_errors"]] == [("b.txt", 4, 3)]
+
+
+@pytest.mark.integration
 async def test_upload_rejects_too_many_files(client: AsyncClient, db_session):
     """Uploading more than DRAFT_MAX_FILES files should return 400."""
     token, project, _ = await _create_user_project(client, db_session, "du_user16")

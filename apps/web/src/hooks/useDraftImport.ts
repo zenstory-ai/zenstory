@@ -5,14 +5,12 @@ import { logger } from "../lib/logger";
 import { toast } from "../lib/toast";
 import { trackEvent } from "../lib/analytics";
 import { getLocaleCode } from "../lib/i18n-helpers";
+import { TEXT_UPLOAD_MAX_BYTES, TEXT_UPLOAD_MAX_MEGABYTES } from "../lib/textUploadLimits";
 import type { DraftLimitError } from "../lib/apiModules/fileApi";
 import type { File as ProjectFile } from "../types";
 
 /** What the draft upload accepts (the server splits each file by chapter headings). */
 export const DRAFT_IMPORT_ACCEPT = ".txt,.md";
-// Keep in sync with apps/server/api/files.py (DRAFT_MAX_CHARS / DRAFT_MAX_BYTES).
-export const DRAFT_IMPORT_MAX_CHARACTERS = 2_000_000;
-const DRAFT_IMPORT_MAX_MEGABYTES = 8;
 
 export interface DraftImportResult {
   /** Chapters created before the batch ended (all of them, or those before a failure or unmount). */
@@ -47,7 +45,7 @@ export function useDraftImport() {
     setIsImporting(true);
 
     const errorCodeMap: Record<string, string> = {
-      ERR_FILE_TOO_LARGE: t("editor:fileTree.errorFileTooLarge", { limit: DRAFT_IMPORT_MAX_MEGABYTES }),
+      ERR_FILE_TOO_LARGE: t("editor:fileTree.errorFileTooLarge", { limit: TEXT_UPLOAD_MAX_MEGABYTES }),
       ERR_FILE_TYPE_INVALID: t("editor:fileTree.errorFileTypeInvalid"),
       ERR_FILE_CONTENT_TOO_LONG: t("editor:fileTree.errorFileContentTooLong"),
       ERR_VALIDATION_ERROR: t("editor:fileTree.errorValidation"),
@@ -78,11 +76,15 @@ export function useDraftImport() {
       return null;
     };
 
+    const allErrors: string[] = [];
     try {
-      const allErrors: string[] = [];
       let chapters = 0;
       for (const file of list) {
         if (!mountedRef.current) return { files: created, failed: false };
+        if (file.size > TEXT_UPLOAD_MAX_BYTES) {
+          allErrors.push(`${file.name}: ${errorCodeMap.ERR_FILE_TOO_LARGE}`);
+          continue;
+        }
         const result = await fileApi.uploadDraft(projectId, file);
         created.push(...(result.files ?? []));
         chapters += result.total ?? result.files?.length ?? 0;
@@ -103,7 +105,9 @@ export function useDraftImport() {
     } catch (error) {
       logger.error("Failed to upload draft:", error);
       if (mountedRef.current) {
-        toast.error(error instanceof Error ? error.message : t("editor:fileTree.uploadFailed"));
+        const message = error instanceof Error ? error.message : t("editor:fileTree.uploadFailed");
+        if (allErrors.length > 0) toast.error([...allErrors, message].join("\n"), { long: true });
+        else toast.error(message);
       }
       return { files: created, failed: true };
     } finally {

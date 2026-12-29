@@ -57,6 +57,19 @@ describe('useDraftImport', () => {
     expect(result.current.isImporting).toBe(false)
   })
 
+  it('skips a file over the size limit and still reports it when a later upload fails', async () => {
+    mocks.uploadDraft.mockRejectedValueOnce(new Error('network down'))
+    const huge = new File([new Uint8Array(8_000_001)], 'huge.txt')
+    const { result } = renderHook(() => useDraftImport())
+
+    await act(async () => { await result.current.importFiles('p1', [huge, draft('b.txt')], 'file_tree') })
+
+    expect(mocks.uploadDraft).toHaveBeenCalledTimes(1)
+    expect(mocks.toast.error).toHaveBeenCalledWith(
+      'huge.txt: editor:fileTree.errorFileTooLarge:8\nnetwork down', { long: true },
+    )
+  })
+
   it('shows only the errors when no chapter was created', async () => {
     mocks.uploadDraft.mockResolvedValueOnce({ errors: ['a.txt: ERR_VALIDATION_ERROR'] })
     const { result } = renderHook(() => useDraftImport())

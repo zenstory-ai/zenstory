@@ -76,6 +76,19 @@ def test_build_upload_snippets_and_title_truncation(monkeypatch):
     assert _truncate_title("x" * 90, max_length=10) == "xxxxxxxxx…"
 
 
+def test_build_upload_snippets_splits_long_numbered_notes_by_length():
+    """Thousands of numbered lines are a list, not chapters: no snippet per line."""
+    cap = files_module.MATERIAL_MAX_CHAPTER_SNIPPETS
+    at_cap = [f"{number}. 条目{'海' * 10}" for number in range(1, cap + 1)]
+    over = [*at_cap, f"{cap + 1}. 条目"]
+
+    assert len(_build_upload_snippets("笔记", "\n".join(at_cap))) == cap
+    snippets = _build_upload_snippets("笔记", "\n".join(over))
+    assert len(snippets) < 10
+    assert all(len(text) <= files_module.MATERIAL_AUTO_SPLIT_MAX_CHARS for _, text in snippets)
+    assert "\n".join(text for _, text in snippets).split("\n") == over
+
+
 def test_resolve_change_type_raises_validation_errors():
     assert _resolve_change_type(None) == "edit"
 

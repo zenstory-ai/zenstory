@@ -91,17 +91,18 @@ router = APIRouter(prefix="/api/v1", tags=["files"])
 
 
 # ==================== Material Upload Constants ====================
-MATERIAL_MAX_CHARS = 200_000  # Maximum 20万字
-MATERIAL_MAX_BYTES = 2_000_000  # 2MB hard byte cap
+MATERIAL_MAX_CHARS = 2_000_000  # 单文件最大 200 万字，与导入正文相同
+MATERIAL_MAX_BYTES = 8_000_000  # 8MB hard byte cap
 ALLOWED_EXTENSIONS = {".txt", ".md"}  # 纯文本；.md 与导入正文一样按纯文本读，不解析 Markdown
 MATERIAL_AUTO_SPLIT_TRIGGER_CHARS = 20_000  # Auto-split long uploads above this size
 MATERIAL_AUTO_SPLIT_MAX_CHARS = 20_000  # Keep each generated snippet manageable
+MATERIAL_MAX_CHAPTER_SNIPPETS = 2_000  # Above this the "chapters" are numbered lines: split by length instead
 
 # ==================== Draft Upload Constants ====================
 DRAFT_MAX_CHARS = 2_000_000          # 单文件最大 200 万字
 DRAFT_MAX_BYTES = 8_000_000          # 单文件 8MB：200 万字的 UTF-8 中文约 6MB，字数上限先生效
 DRAFT_CHAPTER_MAX_CHARS = 500_000    # 拆分后单章最大 50 万字：没识别到标题的整本书不会变成一个超大文件
-DRAFT_MAX_CHAPTERS = 5_000           # 单文件最多拆出的章数：排序的耗时随章数平方增长
+DRAFT_MAX_CHAPTERS = 5_000           # 单次导入最多拆出的章数：排序的耗时随章数平方增长
 DRAFT_MAX_FILES = 20                 # 单次最多 20 个文件
 ALLOWED_DRAFT_EXTENSIONS = {".txt", ".md"}
 
@@ -233,7 +234,7 @@ def _build_upload_snippets(
     Strategy:
     1. Short content -> keep as a single snippet.
     2. Long content -> try chapter-based split first.
-    3. If no chapter structure -> split by length.
+    3. If no chapter structure (or far too many "chapters") -> split by length.
     """
     fallback_title, fallback_part_tpl = _material_upload_fallbacks(lang)
     normalized_base_title = _truncate_title(base_title.strip() or fallback_title)
@@ -244,7 +245,7 @@ def _build_upload_snippets(
     chapter_segments = _extract_chapter_segments(content)
     snippets: list[tuple[str, str]] = []
 
-    if chapter_segments:
+    if 0 < len(chapter_segments) <= MATERIAL_MAX_CHAPTER_SNIPPETS:
         for chapter_index, (chapter_heading, chapter_content) in enumerate(chapter_segments, start=1):
             chapter_label = _truncate_title(
                 chapter_heading or fallback_part_tpl.format(i=chapter_index),
@@ -1865,7 +1866,7 @@ def upload_material(
 
     Constraints:
     - Only .txt and .md files allowed (both read as plain text)
-    - Maximum 200,000 characters (约 20 万字)
+    - Maximum 2,000,000 characters (约 200 万字)
     - File will be created as snippet(s) under the material folder
     - Long uploads (>2万字) are auto-split (chapter-aware when possible)
     """
@@ -2006,10 +2007,12 @@ class UploadDraftsResponse(BaseModel):
 
 def _draft_split_limit_error(
     chapters: list[tuple[str, str, int | None, int | None]],
+    already_created: int,
 ) -> tuple[str, int, int] | None:
     """(code, count, limit) when the split result may not be stored, else None."""
-    if len(chapters) > DRAFT_MAX_CHAPTERS:
-        return ErrorCode.FILE_TOO_MANY_CHAPTERS, len(chapters), DRAFT_MAX_CHAPTERS
+    chapter_count = already_created + len(chapters)
+    if chapter_count > DRAFT_MAX_CHAPTERS:
+        return ErrorCode.FILE_TOO_MANY_CHAPTERS, chapter_count, DRAFT_MAX_CHAPTERS
     longest = max((len(body) for _, body, _, _ in chapters), default=0)
     if longest > DRAFT_CHAPTER_MAX_CHARS:
         return ErrorCode.FILE_CHAPTER_TOO_LONG, longest, DRAFT_CHAPTER_MAX_CHARS
@@ -2143,7 +2146,7 @@ def upload_drafts(
             # 4f. Build chapters and create files
             base_title = os.path.splitext(upload_file.filename)[0]
             chapters = _build_draft_chapters(base_title, content, lang=resolved_lang)
-            split_error = _draft_split_limit_error(chapters)
+            split_error = _draft_split_limit_error(chapters, len(created_files))
             if split_error is not None:
                 refuse_over_limit(upload_file.filename, *split_error)
                 continue
