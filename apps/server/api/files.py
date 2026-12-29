@@ -98,8 +98,10 @@ MATERIAL_AUTO_SPLIT_TRIGGER_CHARS = 20_000  # Auto-split long uploads above this
 MATERIAL_AUTO_SPLIT_MAX_CHARS = 20_000  # Keep each generated snippet manageable
 
 # ==================== Draft Upload Constants ====================
-DRAFT_MAX_CHARS = 500_000            # 单文件最大 50 万字
-DRAFT_MAX_BYTES = 5_000_000          # 单文件 5MB
+DRAFT_MAX_CHARS = 2_000_000          # 单文件最大 200 万字
+DRAFT_MAX_BYTES = 8_000_000          # 单文件 8MB：200 万字的 UTF-8 中文约 6MB，字数上限先生效
+DRAFT_CHAPTER_MAX_CHARS = 500_000    # 拆分后单章最大 50 万字：没识别到标题的整本书不会变成一个超大文件
+DRAFT_MAX_CHAPTERS = 5_000           # 单文件最多拆出的章数：排序的耗时随章数平方增长
 DRAFT_MAX_FILES = 20                 # 单次最多 20 个文件
 ALLOWED_DRAFT_EXTENSIONS = {".txt", ".md"}
 
@@ -1986,10 +1988,32 @@ def upload_material(
     return response
 
 
+class UploadDraftLimitError(BaseModel):
+    """A file refused for its size: what was counted (characters or chapters) and the limit."""
+
+    filename: str
+    code: str
+    count: int
+    limit: int
+
+
 class UploadDraftsResponse(BaseModel):
     files: list[FileResponse]
     total: int
-    errors: list[str]
+    errors: list[str]  # "filename: ERR_CODE"
+    limit_errors: list[UploadDraftLimitError] = Field(default_factory=list)
+
+
+def _draft_split_limit_error(
+    chapters: list[tuple[str, str, int | None, int | None]],
+) -> tuple[str, int, int] | None:
+    """(code, count, limit) when the split result may not be stored, else None."""
+    if len(chapters) > DRAFT_MAX_CHAPTERS:
+        return ErrorCode.FILE_TOO_MANY_CHAPTERS, len(chapters), DRAFT_MAX_CHAPTERS
+    longest = max((len(body) for _, body, _, _ in chapters), default=0)
+    if longest > DRAFT_CHAPTER_MAX_CHARS:
+        return ErrorCode.FILE_CHAPTER_TOO_LONG, longest, DRAFT_CHAPTER_MAX_CHARS
+    return None
 
 
 @router.post("/projects/{project_id}/files/upload-drafts", response_model=UploadDraftsResponse)
@@ -2007,7 +2031,8 @@ def upload_drafts(
 ):
     """
     Upload .txt/.md files as draft(s) in the project.
-    Auto-splits by chapter headings. No length-based splitting.
+    Auto-splits by chapter headings. No length-based splitting: a chapter that is
+    still too long after the split refuses the file.
     """
     # 1. Check project ownership
     verify_project_ownership(project_id, current_user, session)
@@ -2039,6 +2064,12 @@ def upload_drafts(
 
     created_files: list[File] = []
     errors: list[str] = []
+    limit_errors: list[UploadDraftLimitError] = []
+
+    def refuse_over_limit(filename: str, code: str, count: int, limit: int) -> None:
+        errors.append(f"{filename}: {code}")
+        limit_errors.append(UploadDraftLimitError(filename=filename, code=code, count=count, limit=limit))
+
     order_index = 0
 
     # Determine max existing order under target folder
@@ -2104,12 +2135,18 @@ def upload_drafts(
             # 4e. Validate content length
             char_count = len(content)
             if char_count > DRAFT_MAX_CHARS:
-                errors.append(f"{upload_file.filename}: {ErrorCode.FILE_CONTENT_TOO_LONG}")
+                refuse_over_limit(
+                    upload_file.filename, ErrorCode.FILE_CONTENT_TOO_LONG, char_count, DRAFT_MAX_CHARS
+                )
                 continue
 
             # 4f. Build chapters and create files
             base_title = os.path.splitext(upload_file.filename)[0]
             chapters = _build_draft_chapters(base_title, content, lang=resolved_lang)
+            split_error = _draft_split_limit_error(chapters)
+            if split_error is not None:
+                refuse_over_limit(upload_file.filename, *split_error)
+                continue
             pending_drafts: list[File] = []
             if numbered_siblings is None and any(number is not None for _, _, number, _ in chapters):
                 with session.no_autoflush:
@@ -2192,4 +2229,5 @@ def upload_drafts(
         files=file_responses,
         total=len(file_responses),
         errors=errors,
+        limit_errors=limit_errors,
     )

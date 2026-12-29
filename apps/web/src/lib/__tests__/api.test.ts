@@ -310,7 +310,7 @@ describe('api', () => {
       expect(global.fetch).not.toHaveBeenCalled()
       expect(analyticsMocks.trackEventMock).toHaveBeenCalledWith('material_upload_failed', expect.objectContaining({ reason: 'invalid_file_type' }))
 
-      await expect(fileApi.upload('project-1', new File([new Uint8Array(2_000_001)], 'big.txt', { type: 'text/plain' }))).rejects.toThrow('ERR_FILE_TOO_LARGE')
+      await expect(fileApi.upload('project-1', new File([new Uint8Array(2_000_001).fill(0xff)], 'big.txt', { type: 'text/plain' }))).rejects.toThrow('ERR_FILE_TOO_LARGE')
       expect(global.fetch).not.toHaveBeenCalled()
       expect(analyticsMocks.trackEventMock).toHaveBeenCalledWith('material_upload_failed', expect.objectContaining({ reason: 'file_too_large' }))
 
@@ -326,6 +326,14 @@ describe('api', () => {
       await expect(fileApi.upload('project-1', tooLong)).rejects.toMatchObject({
         errorCode: 'ERR_FILE_CONTENT_TOO_LONG',
         details: { char_count: 200_001, limit: 200_000 },
+      })
+      // Over the byte limit too, but a manuscript import could take it: say how long it is.
+      await expect(fileApi.upload('project-1', new File(['字'.repeat(700_000)], 'novel.txt'))).rejects.toMatchObject({
+        errorCode: 'ERR_FILE_CONTENT_TOO_LONG',
+        details: { char_count: 700_000, limit: 200_000 },
+      })
+      await expect(fileApi.upload('project-1', new File(['x'.repeat(8_000_001)], 'huge.txt'))).rejects.toMatchObject({
+        errorCode: 'ERR_FILE_TOO_LARGE',
       })
       expect(global.fetch).not.toHaveBeenCalled()
       expect(analyticsMocks.trackEventMock).toHaveBeenCalledWith('material_upload_failed', expect.objectContaining({ reason: 'content_too_long' }))

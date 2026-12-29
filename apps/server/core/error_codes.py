@@ -65,6 +65,8 @@ class ErrorCode:
     FILE_TYPE_INVALID = "ERR_FILE_TYPE_INVALID"
     FILE_TOO_LARGE = "ERR_FILE_TOO_LARGE"
     FILE_CONTENT_TOO_LONG = "ERR_FILE_CONTENT_TOO_LONG"
+    FILE_CHAPTER_TOO_LONG = "ERR_FILE_CHAPTER_TOO_LONG"
+    FILE_TOO_MANY_CHAPTERS = "ERR_FILE_TOO_MANY_CHAPTERS"
     FILE_ENCODING_UNSUPPORTED = "ERR_FILE_ENCODING_UNSUPPORTED"
 
     # ==================== Material Decomposition Errors ====================
@@ -217,6 +219,8 @@ ERROR_MESSAGES = {
         "ERR_FILE_TYPE_INVALID": "文件类型无效",
         "ERR_FILE_TOO_LARGE": "文件过大",
         "ERR_FILE_CONTENT_TOO_LONG": "文件内容过长",
+        "ERR_FILE_CHAPTER_TOO_LONG": "文件里有一章过长",
+        "ERR_FILE_TOO_MANY_CHAPTERS": "文件里的章节过多",
         "ERR_FILE_ENCODING_UNSUPPORTED": "无法识别文件编码，请转存为 UTF-8 或 GBK 后上传",
         "ERR_MATERIAL_NO_CHAPTERS": "没有识别到章节标题",
         "ERR_MATERIAL_TEXT_TOO_SHORT": "文件里的正文太少，无法拆解",
@@ -334,6 +338,8 @@ ERROR_MESSAGES = {
         "ERR_FILE_TYPE_INVALID": "Invalid file type",
         "ERR_FILE_TOO_LARGE": "File is too large",
         "ERR_FILE_CONTENT_TOO_LONG": "File content is too long",
+        "ERR_FILE_CHAPTER_TOO_LONG": "One chapter in the file is too long",
+        "ERR_FILE_TOO_MANY_CHAPTERS": "The file has too many chapters",
         "ERR_FILE_ENCODING_UNSUPPORTED": "Unrecognized text encoding; save the file as UTF-8 or GBK",
         "ERR_MATERIAL_NO_CHAPTERS": "No chapter headings were recognized",
         "ERR_MATERIAL_TEXT_TOO_SHORT": "The file has too little text to break down",

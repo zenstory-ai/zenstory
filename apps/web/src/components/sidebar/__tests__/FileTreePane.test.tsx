@@ -642,8 +642,8 @@ describe('FileTreePane material and draft inline create vs upload split', () => 
   it.each([
     ['points to the manuscript import when it can take the file', 234567, true, false,
       ['editor:fileTree.uploadTooLongUseImport|234,567|200,000|正文', { long: true }]],
-    ['omits the import when the file is over that limit too', 600000, true, false,
-      ['editor:fileTree.uploadTooLong|600,000|200,000|', { long: true }]],
+    ['omits the import when the file is over that limit too', 2100000, true, false,
+      ['editor:fileTree.uploadTooLong|2,100,000|200,000|', { long: true }]],
     ['omits the import when the project has no manuscript folder', 234567, false, false,
       ['editor:fileTree.uploadTooLong|234,567|200,000|', { long: true }]],
     ['omits the import in the mobile tree, which has no such button', 234567, true, true, null],

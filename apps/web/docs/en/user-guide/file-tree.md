@@ -31,7 +31,7 @@ To bring existing manuscript files into the current project's **Drafts** folder,
 - Click **Import draft files (txt / md)** at the bottom of the empty editor.
 
 **Import limits and chapter-splitting rules**:
-- You can pick up to **20** `.txt` or `.md` files at a time; each file can be up to **5MB** and **500,000 characters** in UTF-8 or GBK encoding (`.md` files are read as plain text).
+- You can pick up to **20** `.txt` or `.md` files at a time; each file can be up to **8MB** and **2,000,000 characters**, with no chapter over 500,000 characters after splitting, in UTF-8 or GBK encoding (`.md` files are read as plain text).
 - ZenStory detects chapter headings on their own lines (`Chapter X`, `Prologue`, `Epilogue`, `第X章/节/回`, `卷X`, `序章`, `楔子`, `番外`, or `1. Title`) and splits the file into ordered chapter files. If a file has no recognizable chapter headings, it is saved as a single chapter file named after the file.
 - Manuscript import is pure text processing—it **does not call the AI or use your daily AI messages**.
 

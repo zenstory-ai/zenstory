@@ -14,7 +14,7 @@ In ZenStory, each novel, short story, or short-drama script lives in its own **p
 If you already have chapters written on your computer or phone, you can turn them into a project in one step:
 
 1. Select the target format (**Long-form Novel**, **Short Story**, or **Short-drama Script**) on the dashboard home.
-2. Click **Have a draft already? Import it (txt / md)** below the creation box and pick a `.txt` or `.md` file (up to 5MB and 500,000 characters per file, in UTF-8 or GBK encoding).
+2. Click **Have a draft already? Import it (txt / md)** below the creation box and pick a `.txt` or `.md` file (up to 8MB and 2,000,000 characters per file, in UTF-8 or GBK encoding).
 3. ZenStory creates a project named after your file, splits recognizable chapter headings (`Chapter 1`, `Prologue`, `Epilogue`, `第一章`, `楔子`, `序章`, `番外`, or `1. Title`) into individual chapter files without calling the AI or using your daily AI messages, and opens Chapter 1.
 
 ### 3. Quick-create from the Project Switcher inside a project

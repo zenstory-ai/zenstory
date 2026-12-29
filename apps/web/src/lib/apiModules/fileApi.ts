@@ -13,6 +13,8 @@ import { captureException, trackEvent } from "../analytics";
 // Keep in sync with apps/server/api/files.py (MATERIAL_MAX_BYTES / MATERIAL_MAX_CHARS).
 const MATERIAL_UPLOAD_MAX_BYTES = 2_000_000; // 2MB
 const MATERIAL_UPLOAD_MAX_CHARS = 200_000;
+// Files up to the manuscript import's size are counted, so the message can point there; larger ones are not read.
+const MATERIAL_UPLOAD_COUNT_MAX_BYTES = 8_000_000;
 const MATERIAL_UPLOAD_EXTENSIONS = [".txt", ".md"] as const;
 
 // Autosave fires after every typing pause; one file_saved per file per
@@ -25,6 +27,22 @@ function shouldTrackFileSaved(fileId: string, now: number = Date.now()): boolean
   if (last !== undefined && now - last < FILE_SAVED_TRACK_INTERVAL_MS) return false;
   fileSavedTrackedAt.set(fileId, now);
   return true;
+}
+
+/** A manuscript file refused for its size: the counted characters or chapters, and the limit. */
+export interface DraftLimitError {
+  filename: string;
+  code: string;
+  count: number;
+  limit: number;
+}
+
+interface DraftUploadResponse {
+  files: File[];
+  total: number;
+  /** "filename: ERR_CODE" per refused file. */
+  errors: string[];
+  limit_errors?: DraftLimitError[];
 }
 
 /**
@@ -265,16 +283,11 @@ export const fileApi = {
       });
       throw new ApiError(400, "ERR_FILE_TYPE_INVALID");
     }
-    if (file.size > MATERIAL_UPLOAD_MAX_BYTES) {
-      trackEvent("material_upload_failed", {
-        project_id: projectId,
-        reason: "file_too_large",
-        file_size_bytes: file.size,
-      });
-      throw new ApiError(400, "ERR_FILE_TOO_LARGE");
-    }
     // A UTF-8 character takes at least one byte, so smaller files cannot be over.
-    const charCount = file.size > MATERIAL_UPLOAD_MAX_CHARS ? await countUtf8Characters(file) : null;
+    const charCount =
+      file.size > MATERIAL_UPLOAD_MAX_CHARS && file.size <= MATERIAL_UPLOAD_COUNT_MAX_BYTES
+        ? await countUtf8Characters(file)
+        : null;
     if (charCount !== null && charCount > MATERIAL_UPLOAD_MAX_CHARS) {
       trackEvent("material_upload_failed", {
         project_id: projectId,
@@ -285,6 +298,14 @@ export const fileApi = {
         char_count: charCount,
         limit: MATERIAL_UPLOAD_MAX_CHARS,
       });
+    }
+    if (file.size > MATERIAL_UPLOAD_MAX_BYTES) {
+      trackEvent("material_upload_failed", {
+        project_id: projectId,
+        reason: "file_too_large",
+        file_size_bytes: file.size,
+      });
+      throw new ApiError(400, "ERR_FILE_TOO_LARGE");
     }
 
     const formData = new FormData();
@@ -333,7 +354,7 @@ export const fileApi = {
     file: globalThis.File,
     parentId?: string,
     options?: { includeContent?: boolean },
-  ): Promise<{ files: File[]; total: number; errors: string[] }> => {
+  ): Promise<DraftUploadResponse> => {
     const formData = new FormData();
     formData.append("files", file);
     if (parentId) {
@@ -351,10 +372,6 @@ export const fileApi = {
       throw await readApiError(response);
     }
 
-    return (await response.json()) as {
-      files: File[];
-      total: number;
-      errors: string[];
-    };
+    return (await response.json()) as DraftUploadResponse;
   },
 };

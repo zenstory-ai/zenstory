@@ -4,12 +4,15 @@ import { fileApi } from "../lib/api";
 import { logger } from "../lib/logger";
 import { toast } from "../lib/toast";
 import { trackEvent } from "../lib/analytics";
+import { getLocaleCode } from "../lib/i18n-helpers";
+import type { DraftLimitError } from "../lib/apiModules/fileApi";
 import type { File as ProjectFile } from "../types";
 
 /** What the draft upload accepts (the server splits each file by chapter headings). */
 export const DRAFT_IMPORT_ACCEPT = ".txt,.md";
-// Keep in sync with apps/server/api/files.py (DRAFT_MAX_CHARS).
-export const DRAFT_IMPORT_MAX_CHARACTERS = 500_000;
+// Keep in sync with apps/server/api/files.py (DRAFT_MAX_CHARS / DRAFT_MAX_BYTES).
+export const DRAFT_IMPORT_MAX_CHARACTERS = 2_000_000;
+const DRAFT_IMPORT_MAX_MEGABYTES = 8;
 
 export interface DraftImportResult {
   /** Chapters created before the batch ended (all of them, or those before a failure or unmount). */
@@ -44,7 +47,7 @@ export function useDraftImport() {
     setIsImporting(true);
 
     const errorCodeMap: Record<string, string> = {
-      ERR_FILE_TOO_LARGE: t("editor:fileTree.errorFileTooLarge"),
+      ERR_FILE_TOO_LARGE: t("editor:fileTree.errorFileTooLarge", { limit: DRAFT_IMPORT_MAX_MEGABYTES }),
       ERR_FILE_TYPE_INVALID: t("editor:fileTree.errorFileTypeInvalid"),
       ERR_FILE_CONTENT_TOO_LONG: t("editor:fileTree.errorFileContentTooLong"),
       ERR_VALIDATION_ERROR: t("editor:fileTree.errorValidation"),
@@ -58,6 +61,22 @@ export function useDraftImport() {
       }
       return raw;
     };
+    /** With the counts, the author sees how far over the file is and what to do about it. */
+    const describeLimitError = ({ filename, code, count, limit }: DraftLimitError) => {
+      const localeCode = getLocaleCode();
+      const counted = count.toLocaleString(localeCode);
+      const max = limit.toLocaleString(localeCode);
+      if (code === "ERR_FILE_CONTENT_TOO_LONG") {
+        return `${filename}: ${t("editor:fileTree.importTooLong", { chars: counted, limit: max })}`;
+      }
+      if (code === "ERR_FILE_CHAPTER_TOO_LONG") {
+        return `${filename}: ${t("editor:fileTree.importChapterTooLong", { chars: counted, limit: max })}`;
+      }
+      if (code === "ERR_FILE_TOO_MANY_CHAPTERS") {
+        return `${filename}: ${t("editor:fileTree.importTooManyChapters", { chapters: counted, limit: max })}`;
+      }
+      return null;
+    };
 
     try {
       const allErrors: string[] = [];
@@ -67,10 +86,13 @@ export function useDraftImport() {
         const result = await fileApi.uploadDraft(projectId, file);
         created.push(...(result.files ?? []));
         chapters += result.total ?? result.files?.length ?? 0;
-        if (result.errors?.length) allErrors.push(...result.errors.map(translateError));
+        // One file per request, so its limit error (if any) explains its only error line.
+        const limitMessages = (result.limit_errors ?? []).map(describeLimitError).filter((message) => message !== null);
+        if (limitMessages.length > 0) allErrors.push(...limitMessages);
+        else if (result.errors?.length) allErrors.push(...result.errors.map(translateError));
       }
       if (!mountedRef.current) return { files: created, failed: false };
-      if (allErrors.length > 0) toast.error(allErrors.join("\n"));
+      if (allErrors.length > 0) toast.error(allErrors.join("\n"), { long: true });
       if (chapters > 0) {
         toast.success(t("editor:fileTree.draftUploadSuccess", { count: chapters }));
       } else if (allErrors.length === 0) {

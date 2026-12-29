@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string, options?: { count?: number }) => (options?.count === undefined ? key : `${key}:${options.count}`),
+    t: (key: string, options?: Record<string, unknown>) => [key, ...Object.values(options ?? {})].join(':'),
   }),
 }))
 vi.mock('../../lib/api', () => ({ fileApi: { uploadDraft: mocks.uploadDraft } }))
@@ -47,7 +47,8 @@ describe('useDraftImport', () => {
 
     expect(outcome).toEqual({ files: [chapter('c1'), chapter('c2')], failed: false })
     expect(mocks.toast.error).toHaveBeenCalledWith(
-      'b.txt: editor:fileTree.errorFileTooLarge\neditor:fileTree.errorFileTypeInvalid\ndisk said no',
+      'b.txt: editor:fileTree.errorFileTooLarge:8\neditor:fileTree.errorFileTypeInvalid\ndisk said no',
+      { long: true },
     )
     expect(mocks.toast.success).toHaveBeenCalledWith('editor:fileTree.draftUploadSuccess:2')
     expect(mocks.trackEvent).toHaveBeenCalledWith('draft_imported', {
@@ -62,9 +63,26 @@ describe('useDraftImport', () => {
 
     await act(async () => { await result.current.importFiles('p1', [draft('a.txt')], 'dashboard') })
 
-    expect(mocks.toast.error).toHaveBeenCalledWith('a.txt: editor:fileTree.errorValidation')
+    expect(mocks.toast.error).toHaveBeenCalledWith('a.txt: editor:fileTree.errorValidation', { long: true })
     expect(mocks.toast.success).not.toHaveBeenCalled()
     expect(mocks.toast.info).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['ERR_FILE_CONTENT_TOO_LONG', 2345678, 2000000, 'editor:fileTree.importTooLong:2,345,678:2,000,000'],
+    ['ERR_FILE_CHAPTER_TOO_LONG', 850000, 500000, 'editor:fileTree.importChapterTooLong:850,000:500,000'],
+    ['ERR_FILE_TOO_MANY_CHAPTERS', 5001, 5000, 'editor:fileTree.importTooManyChapters:5,001:5,000'],
+    ['ERR_VALIDATION_ERROR', 1, 1, 'editor:fileTree.errorValidation'],
+  ])('states the count and the limit of a refused file: %s', async (code, count, limit, message) => {
+    localStorage.setItem('zenstory-language', 'en')
+    mocks.uploadDraft.mockResolvedValueOnce({
+      files: [], total: 0, errors: [`a.txt: ${code}`], limit_errors: [{ filename: 'a.txt', code, count, limit }],
+    })
+    const { result } = renderHook(() => useDraftImport())
+
+    await act(async () => { await result.current.importFiles('p1', [draft('a.txt')], 'file_tree') })
+
+    expect(mocks.toast.error).toHaveBeenCalledWith(`a.txt: ${message}`, { long: true })
   })
 
   it('says the file was empty when nothing came back', async () => {

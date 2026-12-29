@@ -15,9 +15,12 @@ import json
 
 import pytest
 from httpx import AsyncClient
+from sqlmodel import select
 
 from api.files import (
+    DRAFT_CHAPTER_MAX_CHARS,
     DRAFT_MAX_BYTES,
+    DRAFT_MAX_CHAPTERS,
     DRAFT_MAX_CHARS,
     DRAFT_MAX_FILES,
 )
@@ -387,7 +390,64 @@ async def test_upload_rejects_over_char_limit(client: AsyncClient, db_session):
     data = response.json()
     assert data["total"] == 0
     assert len(data["errors"]) == 1
-    assert ErrorCode.FILE_CONTENT_TOO_LONG in data["errors"][0]
+    assert data["errors"] == [f"long.txt: {ErrorCode.FILE_CONTENT_TOO_LONG}"]
+    assert data["limit_errors"] == [{
+        "filename": "long.txt",
+        "code": ErrorCode.FILE_CONTENT_TOO_LONG,
+        "count": DRAFT_MAX_CHARS + 1,
+        "limit": DRAFT_MAX_CHARS,
+    }]
+
+
+@pytest.mark.integration
+async def test_upload_accepts_a_whole_novel_up_to_the_char_limit(client: AsyncClient, db_session):
+    """A novel of exactly the limit fits the byte limit too, and keeps every chapter."""
+    token, project, _ = await _create_user_project(client, db_session, "du_whole_novel")
+
+    count = 8
+    headings = [f"第{number}章 夜航\n" for number in range(1, count + 1)]
+    body_chars = (DRAFT_MAX_CHARS - sum(map(len, headings))) // count - 1
+    text = "".join(f"{heading}{'海' * body_chars}\n" for heading in headings)
+    text += "\n" * (DRAFT_MAX_CHARS - len(text))
+    assert len(text) == DRAFT_MAX_CHARS
+
+    response = await client.post(
+        f"/api/v1/projects/{project.id}/files/upload-drafts?include_content=false",
+        files={"files": ("novel.txt", text.encode("utf-8"), "text/plain")},
+        headers=_auth_headers(token),
+    )
+    data = response.json()
+    assert response.status_code == 200 and data["errors"] == [] and data["limit_errors"] == []
+    assert data["total"] == count
+    drafts = db_session.exec(
+        select(File).where(File.project_id == project.id, File.file_type == "draft").order_by(File.order)
+    ).all()
+    assert [draft.content.strip() for draft in drafts] == ["海" * body_chars] * count
+
+
+@pytest.mark.integration
+async def test_upload_refuses_a_file_that_splits_badly_and_keeps_the_others(client: AsyncClient, db_session):
+    """No single huge draft when headings are not recognized, and no runaway number of drafts."""
+    token, project, _ = await _create_user_project(client, db_session, "du_split_limits")
+
+    no_headings = "海" * (DRAFT_CHAPTER_MAX_CHARS + 1)
+    list_lines = "\n".join(f"{number}. 条目" for number in range(1, DRAFT_MAX_CHAPTERS + 2))
+    response = await client.post(
+        f"/api/v1/projects/{project.id}/files/upload-drafts",
+        files=[
+            ("files", ("plain.txt", no_headings.encode("utf-8"), "text/plain")),
+            ("files", ("list.txt", list_lines.encode("utf-8"), "text/plain")),
+            ("files", ("edge.txt", ("海" * DRAFT_CHAPTER_MAX_CHARS).encode("utf-8"), "text/plain")),
+        ],
+        headers=_auth_headers(token),
+    )
+    data = response.json()
+    assert response.status_code == 200
+    assert [(e["filename"], e["code"], e["count"], e["limit"]) for e in data["limit_errors"]] == [
+        ("plain.txt", ErrorCode.FILE_CHAPTER_TOO_LONG, DRAFT_CHAPTER_MAX_CHARS + 1, DRAFT_CHAPTER_MAX_CHARS),
+        ("list.txt", ErrorCode.FILE_TOO_MANY_CHAPTERS, DRAFT_MAX_CHAPTERS + 1, DRAFT_MAX_CHAPTERS),
+    ]
+    assert [file["title"] for file in data["files"]] == ["edge"]
 
 
 @pytest.mark.integration
