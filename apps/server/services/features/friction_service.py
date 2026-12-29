@@ -272,7 +272,8 @@ def record_draft_import_friction(
         drafts_per_file = Counter(item["original_filename"] for item in accepted)
         for item in accepted:
             filename = item["original_filename"]
-            if drafts_per_file[filename] == 1 and item["char_count"] > IMPORT_NOT_SPLIT_MIN_CHARS:
+            is_whole_text = drafts_per_file[filename] == 1 and item.get("chapter_number") is None
+            if is_whole_text and item["char_count"] > IMPORT_NOT_SPLIT_MIN_CHARS:
                 record_friction(user.id, SURFACE_DRAFT_IMPORT, CODE_IMPORT_NOT_SPLIT, {
                     "count": item["char_count"],
                     "bytes": sizes.get(filename),

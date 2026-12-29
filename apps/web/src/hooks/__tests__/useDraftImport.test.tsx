@@ -73,6 +73,8 @@ describe('useDraftImport', () => {
     [['第一卷.txt', '第三卷.txt', '第二卷 云涌.txt'], ['第一卷.txt', '第二卷 云涌.txt', '第三卷.txt']],
     [['10.txt', '9.txt'], ['9.txt', '10.txt']],
     [['卷十一.md', '卷二.md'], ['卷二.md', '卷十一.md']],
+    [['2024稿 第一卷.txt', '2024稿 第三卷.txt', '2024稿 第二卷.txt'], ['2024稿 第一卷.txt', '2024稿 第二卷.txt', '2024稿 第三卷.txt']],
+    [['第二部 第一卷.txt', '第一部 第三卷.txt', '第一部 第二卷.txt'], ['第一部 第二卷.txt', '第一部 第三卷.txt', '第二部 第一卷.txt']],
     [['第2卷上.txt', '第2卷下.txt', '第1卷.txt'], ['第1卷.txt', '第2卷上.txt', '第2卷下.txt']],
     [['番外.txt', '第1卷.txt'], ['番外.txt', '第1卷.txt']],
   ])('uploads volumes picked together in volume order: %j', (names, expected) => {

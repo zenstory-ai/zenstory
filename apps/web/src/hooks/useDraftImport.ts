@@ -14,20 +14,26 @@ import type { File as ProjectFile } from "../types";
 /** What the draft upload accepts (the server splits each file by chapter headings). */
 export const DRAFT_IMPORT_ACCEPT = ".txt,.md";
 
-const NAME_NUMBER_RE =
-  /第\s*([零〇一二两兩三四五六七八九十百千0-9０-９]+)\s*[卷巻部篇册冊集章回]|[卷巻]\s*([零〇一二两兩三四五六七八九十百千0-9０-９]+)|([0-9]+)/u;
+const NAME_NUMBERS_RE =
+  /第\s*([零〇一二两兩三四五六七八九十百千0-9０-９]+)\s*[卷巻部篇册冊集章回]|[卷巻]\s*([零〇一二两兩三四五六七八九十百千0-9０-９]+)|([0-9]+)/gu;
 
 /**
  * Volumes picked together, in volume order: each file continues the chapter numbers of the one
- * before, and a file dialog lists 第三卷 before 第二卷. Names that do not all carry a number stay as picked.
+ * before, and a file dialog lists 第三卷 before 第二卷. All numbers in a name count, from the left
+ * ("2024稿 第一部 第三卷"). Names that do not all carry a number stay as picked.
  */
 export function inVolumeOrder(files: readonly globalThis.File[]): globalThis.File[] {
   const numbered = files.map((file) => {
-    const match = NAME_NUMBER_RE.exec(file.name.replace(/\.[^.]*$/, ""));
-    return { file, number: match ? chineseNumber(match[1] ?? match[2] ?? match[3]) : null };
+    const matches = [...file.name.replace(/\.[^.]*$/, "").matchAll(NAME_NUMBERS_RE)];
+    return { file, numbers: matches.map((match) => Number(chineseNumber(match[1] ?? match[2] ?? match[3]))) };
   });
-  if (numbered.some(({ number }) => number === null)) return [...files];
-  return numbered.sort((a, b) => Number(a.number) - Number(b.number)).map(({ file }) => file);
+  if (numbered.some(({ numbers }) => numbers.length === 0)) return [...files];
+  return numbered.sort((a, b) => compareNumbers(a.numbers, b.numbers)).map(({ file }) => file);
+}
+
+function compareNumbers(a: readonly number[], b: readonly number[]): number {
+  const differs = a.findIndex((number, index) => index < b.length && number !== b[index]);
+  return differs < 0 ? a.length - b.length : a[differs] - b[differs];
 }
 
 export interface DraftImportResult {

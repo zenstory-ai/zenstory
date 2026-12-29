@@ -30,7 +30,7 @@ Copy any unsaved editor text before signing out and back in. You do not need to 
 
 First confirm you are signed into the right ZenStory account and looking inside the right project, then click **Retry** if a list failed to load. If files appear missing in the sidebar, clear the file-tree search box and any active filters. When creating a project or custom skill fails, check the exact prompt for name-length rules or plan limits.
 
-If a multi-file manuscript import partially succeeds, inspect which chapters were already created in **Drafts** before re-importing the failed file so you do not create duplicates. To rename a file, edit its title at the top of the editor—never delete and recreate a file just to change its name.
+If a multi-file manuscript import partially succeeds, inspect which chapters were already created in **Drafts** before re-importing the failed file so you do not create duplicates. If every volume starts at chapter 1, the later volumes were numbered on from the one before; delete the chapters imported after the failed volume, then import again from that volume in order. To rename a file, edit its title at the top of the editor—never delete and recreate a file just to change its name.
 
 ## Reference novel breakdown fails or shows empty tabs
 

@@ -400,6 +400,8 @@ def test_an_edited_manuscript_under_another_name_keeps_its_numbers(db_session):
         ("新建文本.txt", "第3章 归来", "新建文本 - 第3章 归来"),
         ("第3章.txt", "第3章 归来", "第3章 归来"),
         ("第3章 归来.txt", "【第3章】归来", "第3章 归来"),
+        ("归来.txt", "第3章归来的人", "归来 - 第3章归来的人"),
+        ("第三卷 第3章.txt", "第3章 转", "第三卷 第3章 转"),
     ],
 )
 def test_the_heading_of_a_single_chapter_moves_to_its_title(db_session, filename, first_line, title):
@@ -407,6 +409,66 @@ def test_the_heading_of_a_single_chapter_moves_to_its_title(db_session, filename
     _import(db_session, user, project, _upload(filename, f"{first_line}\n正文"))
     draft = export_service.get_sorted_drafts(db_session, project.id)[0]
     assert (draft.title, draft.content, draft.get_metadata()["chapter_number"]) == (title, "正文", 3)
+
+
+@pytest.mark.parametrize(
+    ("first", "again", "expected"),
+    [
+        # Revised, with the same titles; later chapters unchanged.
+        (range(1, 21), range(1, 21), [*range(1, 21), *range(1, 21)]),
+        # A revised later part with new chapters.
+        (range(1, 11), range(6, 14), [*range(1, 11), *range(6, 14)]),
+        # A revised chapter and the one missing after it.
+        ([1, 2, 3, 6, 7], [3, 4], None),
+        ([10], range(10, 14), None),
+    ],
+)
+def test_a_revised_manuscript_keeps_its_numbers(db_session, first, again, expected):
+    user, project = _owned_project(db_session, f"revised-{list(first)}-{list(again)}")
+    _import(db_session, user, project, _upload("书.txt", _volume(*(f"第{n}章 标题{n}" for n in first), tag="一")))
+    _import(db_session, user, project, _upload("书2.txt", _volume(*(f"第{n}章 标题{n}" for n in again), tag="二")))
+    numbers = [int(title[1:].split("章")[0]) for title in _own_titles(db_session, project)]
+    assert sorted(numbers) == sorted([*first, *again])
+    if expected:
+        assert numbers == expected
+
+
+@pytest.mark.parametrize(
+    ("first", "later"),
+    [
+        (["第5章", "第6章"], ["第1章", "第2章 乙（上）", "第2章 乙（下）", "第3章", "第4章"]),
+        (["第1章", "第7章", "第8章"], ["第4章（上）", "第4章（下）", "第5章", "第6章"]),
+        (["第7章", "第8章"], ["第1章", "第2章", "第30章", "第4章", "第5章", "第6章"]),
+    ],
+)
+def test_a_missing_part_finds_its_place(db_session, first, later):
+    user, project = _owned_project(db_session, f"missing-{later[1]}-{later[2]}")
+    _import(db_session, user, project, _upload("下.txt", _volume(*first, tag="下")))
+    _import(db_session, user, project, _upload("上.txt", _volume(*later, tag="上")))
+    before = [title for title in first if title == "第1章"]
+    assert _own_titles(db_session, project) == [*before, *later, *(title for title in first if title not in before)]
+
+
+@pytest.mark.parametrize(
+    ("names", "inside"),
+    [
+        (["第1集", "第2集"], ["第一场 咖啡厅", "第二场 街道"]),
+        (["第1章", "第2章"], ["第一节", "第二节", "第三节"]),
+    ],
+)
+def test_a_file_named_after_its_chapter_is_that_chapter(db_session, names, inside):
+    user, project = _owned_project(db_session, names[0])
+    _import(db_session, user, project, *(_upload(f"{name}.txt", _volume(*inside, tag=name)) for name in names))
+    _import(db_session, user, project, _upload(names[0].replace("1", "3") + ".txt", "后来"))
+    assert _own_titles(db_session, project) == [*names, names[0].replace("1", "3")]
+
+
+def test_stories_with_numbered_parts_keep_their_numbers(db_session):
+    user, project = _owned_project(db_session, "stories")
+    for name in ("雨夜", "灯塔"):
+        _import(db_session, user, project, _upload(f"{name}.txt", _volume("1、相遇", "2、别离", tag=name)))
+    titles = [draft.title for draft in export_service.get_sorted_drafts(db_session, project.id)]
+    assert titles == ["雨夜 - 1、相遇", "雨夜 - 2、别离", "灯塔 - 1、相遇", "灯塔 - 2、别离"]
 
 
 def test_the_first_sentence_and_a_long_heading_stay_in_the_text(db_session):

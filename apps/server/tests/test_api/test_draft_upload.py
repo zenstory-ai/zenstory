@@ -574,6 +574,18 @@ async def test_upload_utf8_content(client: AsyncClient, db_session):
 
 
 @pytest.mark.integration
+async def test_upload_refuses_big5_instead_of_storing_junk(client: AsyncClient, db_session):
+    token, project, _ = await _create_user_project(client, db_session, "du_big5")
+    response = await client.post(
+        f"/api/v1/projects/{project.id}/files/upload-drafts",
+        files={"files": ("稿.txt", "第一章 開端\n海上起霧，燈塔熄了。".encode("big5"), "text/plain")},
+        headers=_auth_headers(token),
+    )
+    assert response.json()["total"] == 0
+    assert "ERR_FILE_ENCODING_UNSUPPORTED" in response.json()["errors"][0]
+
+
+@pytest.mark.integration
 async def test_upload_gbk_encoded_content(client: AsyncClient, db_session):
     """GBK encoded file content is decoded via gb18030 fallback."""
     token, project, _ = await _create_user_project(client, db_session, "du_user21")

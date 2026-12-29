@@ -218,10 +218,65 @@ def test_a_title_repeated_below_itself_is_one_chapter(again):
         ["Chapter 1开端", "Chapter 2重逢"],
         ["第1集重逢", "第2集离别"],
         ["第一章陨落的天才", "第二章斗之气"],
+        # The style changes on the way, and a number is missing or mistyped.
+        ["第1章 甲", "第2章 乙", "第3章 丙", "第4章 丁", "第5章灯塔", "第7章渡口", "第8章归舟", "第9章雾散"],
+        ["第1章 甲", "第2章 乙", "第3章 丙", "第4章 丁", "第5章灯塔", "第61章渡口", "第7章归舟"],
+        ["Chapter 1: A", "Chapter 2: B", "Chapter 3: C", "Chapter 4: D", "Chapter 5 The Sea", "Chapter 7 The Tide"],
+        ["第一章初见", "第二章重逢（上）", "第二章重逢（下）", "第三章离别"],
+        ["Chapter 1 Home", "Chapter 2 The Harbor Part 1", "Chapter 2 The Harbor Part 2", "Chapter 3 Away"],
+        ["第一章初见", "第二章重逢", "第三章不，我不要", "第四章归来"],
+        ["第一章他来了，她走了", "第二章天亮了，雾散了", "第三章风起，云涌"],
+        ["第1章 甲", "第2章 乙", "第3节 丙", "第4节 丁"],
+        ["第1回 甲", "第2回 乙", "第3章 丙", "第4章 丁", "第5章 戊"],
+        ["序章陨落", "第一章 甲", "第二章 乙", "番外婚礼"],
+        ["1、他来了", "2、她走了", "3、雾散了。", "4、灯亮了"],
+        ["Chapter 1", "Chapter 2", "Chapter 3"],
     ],
 )
 def test_the_authors_own_numbers_stay(headings):
     assert _titles_after_import(_numbered(*headings)) == headings
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "目录\n1. 甲\n2. 乙\n3. 丙\n\n" + _numbered("1. 甲", "2. 乙", "3. 丙"),
+        _numbered("1. 甲") + LIST + "\n" + _numbered("2. 乙", "3. 丙"),
+        _numbered("1. 甲", "2. 乙") + "3. 丙\n1、米\n2、面\n后文",
+    ],
+)
+def test_a_list_next_to_a_numbered_heading_leaves_the_heading(text):
+    assert _titles_after_import(text) == ["1. 甲", "2. 乙", "3. 丙"]
+
+
+def test_a_quoted_heading_does_not_shift_the_numbers():
+    text = CHAPTERS.replace("第三章 丙", "他念道：\n第一章 总纲\n天地玄黄。\n第三章 丙") + _numbered("第四章 丁")
+    assert _titles_after_import(text) == ["第一章 甲", "第二章 乙", "第一章 总纲", "第三章 丙", "第四章 丁"]
+
+
+@pytest.mark.parametrize("titles", [["第一章", "第二章", "第三章"], ["第一章 海边", "第二章 守灯人", "第三章 熄灭"]])
+def test_an_outline_with_other_titles_stays_before_the_first_chapter(titles):
+    outline = "大纲\n第一章 甲\n主角来到海边。\n第二章 乙\n遇见守灯人。\n第三章 丙\n灯塔熄灭。\n"
+    text = outline + "".join(f"{title}\n{'海上起雾，灯塔熄了。' * 40}\n" for title in titles)
+    assert _titles_after_import(text) == titles
+
+
+def test_a_short_first_volume_is_not_a_table_of_contents():
+    def volume(name: str, *lengths: int) -> str:
+        return f"{name}\n" + "".join(f"第{n}章\n{'雾' * size}\n" for n, size in zip("一二", lengths, strict=True))
+
+    text = volume("第一卷 风起", 800, 900) + volume("第二卷 云涌", 4000, 3500) + volume("第三卷 潮落", 3000, 3700)
+    assert _titles_after_import(text) == [f"第{n}章" for n in "一二三四五六"]
+
+
+def test_a_volume_in_another_heading_style_is_numbered_on():
+    text = _numbered("第1章 甲", "第2章 乙", "第3章 丙", "第4章 丁", "第1章灯塔", "第2章渡口")
+    assert _titles_after_import(text)[4:] == ["第5章灯塔", "第6章渡口"]
+
+
+def test_scenes_keep_their_numbers():
+    text = _numbered("第1场 夜", "第2场 日") * 2
+    assert _titles_after_import(text) == ["第1场 夜", "第2场 日"] * 2
 
 
 def test_a_numbered_book_keeps_the_lists_inside_its_chapters():

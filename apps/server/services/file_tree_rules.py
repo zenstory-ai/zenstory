@@ -278,20 +278,26 @@ def place_uploaded_chapters(
     numbers: Sequence[int | None],
     siblings: Sequence[tuple[int, int]],
     append_order: int,
+    after_drafts: int | None = None,
 ) -> list[int]:
     """一份稿子拆出的各章（按原稿先后给出序号，没有序号的为 None）要落库的 order。
 
     原稿的先后优先于序号：序号逐章递增时才按序号就位（见 place_sequence_number），
-    没有序号的跟在原稿的前一章后面。序号有重复或回头，或者大半与已有章节重号（同一份稿子
+    没有序号的跟在原稿的前一章后面，单独一处写错的序号当作没有序号，相邻的同号是同一章的几部分。
+    序号回头，或者大半与已有章节重号（同一份稿子
     再导入一次）时，序号说明不了位置，整份按原稿顺序接在末尾。
-    ``append_order`` 是目录末尾的下一个 order。
+    ``append_order`` 是目录末尾的下一个 order；``after_drafts`` 只看正文，接在后面的章节用它，
+    同一目录里的大纲不把正文隔开。
     """
+    numbers = _without_mistyped(numbers)
     numbered = [number for number in numbers if number is not None]
-    increasing = all(a < b for a, b in zip(numbered, numbered[1:], strict=False))
+    increasing = all(a <= b for a, b in zip(numbered, numbered[1:], strict=False))
+    # 每一章都有自己的序号时，序号之间的空位留给以后补传的章节；否则逐章连续排。
+    one_each = len(set(numbered)) == len(numbers)
     existing = {n for _, n in siblings}
     repeats_existing = len(numbers) > 1 and sum(n in existing for n in numbered) * 2 >= max(len(numbered), 1)
     # 目录里没有带序号的兄弟时，夹着序章、番外的稿子也直接连续排，每章的 order 各不相同。
-    nothing_to_fit = not siblings and len(numbered) < len(numbers)
+    nothing_to_fit = not siblings and not one_each
     if not numbered or not increasing or repeats_existing or nothing_to_fit:
         start = append_order
         if len(numbers) > 1:
@@ -303,9 +309,9 @@ def place_uploaded_chapters(
         return [validate_persisted_file_order(start + index) for index in range(len(numbers))]
 
     if existing and numbered[0] > max(existing):
-        # 接在后面的一卷：排在目录里所有文件之后，上一卷末尾没有序号的番外也在它前面。
-        start = max(append_order, place_sequence_number(numbered[0], siblings))
-        offsets = range(len(numbers)) if len(numbered) < len(numbers) else [n - numbered[0] for n in numbered]
+        # 接在后面的一卷：排在所有正文之后，上一卷末尾没有序号的番外也在它前面。
+        start = max(after_drafts or append_order, place_sequence_number(numbered[0], siblings))
+        offsets = [n - numbered[0] for n in numbered] if one_each else range(len(numbers))
         return [validate_persisted_file_order(start + offset) for offset in offsets]
 
     placed_siblings = list(siblings)
@@ -318,6 +324,16 @@ def place_uploaded_chapters(
         placed.append(previous)
     before_first = next(order for order in placed if order is not None) - 1 or -1
     return [before_first if order is None else order for order in placed]
+
+
+def _without_mistyped(numbers: Sequence[int | None]) -> list[int | None]:
+    """1、2、30、4 里的 30：前后两章仍然递增，只有它对不上。"""
+    known = [(index, number) for index, number in enumerate(numbers) if number is not None]
+    result = list(numbers)
+    for (_, before), (index, number), (_, after) in zip(known, known[1:], known[2:], strict=False):
+        if before < after and not before <= number <= after:
+            result[index] = None
+    return result
 
 
 def resolve_new_file_order(

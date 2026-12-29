@@ -265,9 +265,10 @@ async def test_long_manuscript_without_recognised_headings_is_recorded(client, d
         files=[
             ("files", ("整本.md", unsplit.encode("utf-8"), "text/markdown")),
             ("files", ("分好章.txt", split.encode("utf-8"), "text/plain")),
+            ("files", ("一章.txt", ("第三章 归来\n" + "正文" * 15_000).encode("utf-8"), "text/plain")),
         ],
     )
-    assert response.json()["total"] == 3
+    assert response.json()["total"] == 4
 
     [row] = _rows(db_session)
     assert row.code == CODE_IMPORT_NOT_SPLIT

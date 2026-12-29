@@ -8,7 +8,7 @@ import json
 import logging
 import os
 import threading
-from collections.abc import Collection, Iterator
+from collections.abc import Collection, Iterator, Mapping
 from datetime import datetime
 from typing import Annotated, Any, Literal, NamedTuple
 
@@ -75,7 +75,13 @@ from services.file_tree_rules import (
     restore_deleted_file,
     validate_parent_assignment,
 )
-from services.manuscript_split import heading_number, renumber_chapters, split_lone_heading, split_manuscript
+from services.manuscript_split import (
+    is_inside_one_chapter,
+    read_title,
+    renumber_chapters,
+    split_lone_heading,
+    split_manuscript,
+)
 from utils.logger import get_logger, log_with_context
 from utils.text_metrics import count_words
 from utils.title_sequence import (
@@ -128,9 +134,13 @@ def _decode_uploaded_text(raw_bytes: bytes) -> str | None:
     is_utf16 = raw_bytes.startswith((b"\xff\xfe", b"\xfe\xff"))
     for encoding in ("utf-16",) if is_utf16 else ("utf-8", "gb18030"):
         try:
-            return raw_bytes.decode(encoding)
+            text = raw_bytes.decode(encoding)
         except UnicodeDecodeError:
             continue
+        # Big5 also decodes as GB18030, into text full of private-use characters.
+        if encoding == "gb18030" and sum("\ue000" <= char <= "\uf8ff" for char in text) * 100 > len(text):
+            return None
+        return text
     return None
 
 
@@ -263,9 +273,6 @@ def _draft_upload_fallbacks(lang: str | None) -> tuple[str, str]:
 class ExistingChapters:
     """The chapters a folder has before a file is imported into it."""
 
-    # An edited manuscript still has some unchanged chapters among its first ones.
-    COMPARED_CHAPTERS = 10
-
     def __init__(self, session: Session, project_id: str, parent_id: str) -> None:
         self._session = session
         self._rows = [
@@ -283,23 +290,30 @@ class ExistingChapters:
     def add(self, draft: File, heading: str) -> None:
         self._rows.append((draft.id, heading, draft.get_metadata()))
 
-    def by_number(self, kind: str) -> dict[int, str]:
-        """File ids by chapter number, for chapters counted in the same unit."""
-        found: dict[int, str] = {}
-        for file_id, heading, metadata in self._rows:
-            number = heading_number(heading, kind)
+    def by_number(self, kind: str) -> dict[int, tuple[str, str]]:
+        """File id and heading by chapter number, for chapters counted in the same unit."""
+        found: dict[int, tuple[str, str]] = {}
+        for file_id, label, metadata in self._rows:
+            heading = read_title(label)
+            number = heading.number if heading and heading.kind == kind else None
             if number is None and kind == "章":
                 number = metadata.get("chapter_number")
             if isinstance(number, int):
-                found[number] = file_id
+                found[number] = (file_id, heading.title if heading else "")
         return found
 
-    def has_same_text(self, pairs: list[tuple["DraftChapter", str]]) -> bool:
-        compared = [(chapter.content.strip(), file_id) for chapter, file_id in pairs if chapter.content.strip()]
-        for text, file_id in compared[: self.COMPARED_CHAPTERS]:
-            stored = self._session.exec(select(File.content).where(File.id == file_id)).first()
-            if (stored or "").strip() == text:
-                return True
+    def has_same_text(self, contents: Mapping[str, str]) -> bool:
+        """Whether any of these files (new text by file id) already has exactly that text."""
+        ids = [file_id for file_id, content in contents.items() if content.strip()]
+        for start in range(0, len(ids), 500):
+            lengths = self._session.exec(
+                select(File.id, func.length(File.content)).where(File.id.in_(ids[start : start + 500]))
+            ).all()
+            for file_id, length in lengths:
+                if length == len(contents[file_id]) and contents[file_id] == self._session.exec(
+                    select(File.content).where(File.id == file_id)
+                ).first():
+                    return True
         return False
 
 
@@ -320,6 +334,14 @@ class DraftChapter(NamedTuple):
     original_heading: str | None = None
 
 
+def _title_with_heading(file_name: str, heading: str) -> str:
+    """"第二卷 第1章" and "第1章 起" make "第二卷 第1章 起"; names with nothing in common are both kept."""
+    if heading in file_name:
+        return file_name
+    shared = next((size for size in range(len(heading), 2, -1) if file_name.endswith(heading[:size])), 0)
+    return file_name + heading[shared:] if shared else f"{file_name} - {heading}"
+
+
 def _build_draft_chapters(
     base_title: str,
     content: str,
@@ -338,24 +360,24 @@ def _build_draft_chapters(
     normalized = _truncate_title(base_title.strip() or fallback_draft)
 
     sections = split_manuscript(content)
+    whole_file = DraftChapter(
+        normalized,
+        content,
+        extract_sequence_number(normalized),
+        extract_sequence_number(normalized, unit="章"),
+    )
+    if sections and is_inside_one_chapter(sections, normalized):
+        return [whole_file]
     if not sections:
         # Even without splitting, strip a lone chapter heading if present
         lone = split_lone_heading(content)
         if lone is not None:
             heading, body = lone
             # The heading leaves the text, so the title has to name it.
-            title = normalized
-            if heading.label not in title:
-                same_chapter = heading.number and heading.number == extract_sequence_number(title)
-                title = heading.label if same_chapter else f"{title} - {heading.label}"
+            title = _title_with_heading(normalized, heading.label)
             if len(title) <= MAX_FILE_TITLE_LENGTH:
                 return [DraftChapter(title, body, heading.number, heading.chapter_number)]
-        return [DraftChapter(
-            normalized,
-            content,
-            extract_sequence_number(normalized),
-            extract_sequence_number(normalized, unit="章"),
-        )]
+        return [whole_file]
 
     def number_chapters(taken: Collection[int]) -> list[DraftChapter]:
         renumbered = renumber_chapters([section.heading for section in sections], taken)
@@ -374,14 +396,25 @@ def _build_draft_chapters(
         ]
 
     chapters = number_chapters(())
-    kind = next((section.heading.kind for section in sections if section.heading and section.heading.number), None)
-    if existing is None or kind is None:
+    first = next((section.heading for section in sections if section.heading and section.heading.number), None)
+    if existing is None or first is None:
         return chapters
-    taken = existing.by_number(kind)
-    same_numbers = [(chapter, taken[chapter.number]) for chapter in chapters if chapter.number in taken]
-    if existing.has_same_text(same_numbers):
+    taken = existing.by_number(first.kind)
+    continued = number_chapters(taken)
+    if continued == chapters:
         return chapters
-    return number_chapters(taken)
+    # The same manuscript once more, revised or not, keeps its numbers.
+    same_number = [
+        (*taken[section.heading.number], section.heading.title, section.text)
+        for section in sections
+        if section.heading and section.heading.number in taken
+    ]
+    same_titles = {title for _, title, new_title, _ in same_number if title and title == new_title}
+    if (same_titles and len(same_titles) * 2 >= len(same_number)) or existing.has_same_text(
+        {file_id: text for file_id, _, _, text in same_number}
+    ):
+        return chapters
+    return continued
 
 
 # Request/Response schemas
@@ -2097,14 +2130,14 @@ def upload_drafts(
         limit_errors.append(UploadDraftLimitError(filename=filename, code=code, count=count, limit=limit))
 
     # Determine max existing order under target folder
-    max_order = session.exec(
-        select(func.max(File.order)).where(
-            File.project_id == project_id,
-            File.parent_id == target_folder.id,
-            File.is_deleted.is_(False),
-        )
-    ).one()
+    last_order = select(func.max(File.order)).where(
+        File.project_id == project_id,
+        File.parent_id == target_folder.id,
+        File.is_deleted.is_(False),
+    )
+    max_order = session.exec(last_order).one()
     next_order = max_order + 1 if max_order is not None else 0
+    after_drafts = (session.exec(last_order.where(File.file_type == "draft")).one() or 0) + 1
     with session.no_autoflush:
         numbered_siblings = load_numbered_siblings(session, project_id, target_folder.id, "draft")
         existing = ExistingChapters(session, project_id, target_folder.id)
@@ -2172,6 +2205,7 @@ def upload_drafts(
                 [chapter.number for chapter in chapters],
                 numbered_siblings,
                 append_order=max([next_order, *(order + 1 for order, _ in numbered_siblings)]),
+                after_drafts=after_drafts,
             )
 
             for chapter, resolved_order in zip(chapters, orders, strict=True):
@@ -2230,6 +2264,7 @@ def upload_drafts(
             existing.add(draft, title_without_file_name(draft.title, draft.get_metadata()) or "")
         renumbered += sum(chapter.original_heading is not None for chapter in chapters)
         next_order = max([next_order, *(order + 1 for order in orders)])
+        after_drafts = max([after_drafts, *(order + 1 for order in orders)])
 
     # 5. Commit the folder repair and all successfully decoded content together.
     file_responses: list[FileResponse] = []
