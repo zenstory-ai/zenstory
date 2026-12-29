@@ -857,6 +857,38 @@
       "viewAll": "Mở Đánh giá chat",
       "empty": "Không có lượt không thích gắn thẻ nào trong giai đoạn này"
     },
+    "friction": {
+      "title": "Vấn đề người dùng gặp phải",
+      "summary": "{{users}} người dùng gặp {{occurrences}} lượt vấn đề thuộc {{problems}} loại trong giai đoạn này; liệt kê {{shown}} loại ảnh hưởng nhiều người dùng nhất",
+      "empty": "Không ghi nhận thao tác nào bị từ chối hoặc thất bại trong giai đoạn này",
+      "problem": "Người dùng đã thấy",
+      "surface": "Xảy ra ở",
+      "users": "Người dùng bị ảnh hưởng",
+      "occurrences": "Số lần",
+      "lastAt": "Gần nhất (Bắc Kinh)",
+      "codes": {
+        "IMPORT_NOT_SPLIT": "Không nhận ra tiêu đề chương: cả cuốn sách được nhập thành một tệp",
+        "MATERIAL_ITEMS_NOT_IMPORTED": "Một số tư liệu không nhập được vào tác phẩm",
+        "UPLOAD_NETWORK_FAILED": "Tải lên bị gián đoạn: không có kết nối hoặc bị ngắt giữa chừng",
+        "UPLOAD_GATEWAY_FAILED": "Tải lên chưa xong: cổng máy chủ không phản hồi đúng",
+        "ERR_FILE_CHAPTER_TOO_LONG": "Vẫn còn một chương quá dài sau khi tách; tệp không được nhập",
+        "ERR_FILE_TOO_MANY_CHAPTERS": "Quá nhiều chương; tệp không được nhập",
+        "other": "Yêu cầu bị từ chối"
+      },
+      "surfaces": {
+        "draftImport": "Nhập bản thảo",
+        "referenceUpload": "Tải lên tài liệu tham khảo",
+        "materialUpload": "Tải lên tư liệu để phân tích",
+        "materialImport": "Nhập tư liệu vào tác phẩm",
+        "projectCreate": "Tạo tác phẩm",
+        "fileCreate": "Tạo tệp",
+        "fileSave": "Lưu tệp",
+        "export": "Xuất bản thảo",
+        "versionRollback": "Khôi phục phiên bản",
+        "aiMessage": "Gửi tin nhắn AI",
+        "voiceInput": "Nhập bằng giọng nói"
+      }
+    },
     "daily": {
       "title": "Xu hướng hằng ngày",
       "date": "Ngày",
@@ -894,6 +926,7 @@
       "quality": "Lượt ổn định là lượt kết thúc bằng end_turn và không có cờ văn bản công cụ chưa thực thi, tệp chưa ghi hoặc dừng do lệch hướng. Lượt người dùng dừng được tách riêng khỏi mất kết nối máy khách.",
       "pauses": "Tạm dừng thông thường là lượt đã dùng hết thời gian, số lần chạy liên tiếp, số bước hoặc số lần gọi mô hình của một lượt. Nội dung đã viết vẫn được lưu, tác giả có thể tiếp tục và lượt này không tính là dừng bất thường. Các giai đoạn trước được tính lại theo cùng cách.",
       "undo": "Tỷ lệ hoàn tác sửa của AI và khôi phục xóa lấy từ trạng thái thẻ công cụ trực tiếp trong chat; tỷ lệ thích trong chat được gán theo ngày tạo tin nhắn.",
+      "friction": "Vấn đề người dùng gặp phải đếm các thao tác bị từ chối hoặc thất bại của người dùng đã đăng nhập (tệp vượt giới hạn, xung đột khi lưu, tải lên bị gián đoạn). Phản hồi AI bị ngắt nằm ở phần dừng bất thường, còn lượt gửi bị chặn do hết tin nhắn AI được tính riêng; cả hai không được tính ở đây.",
       "value": "TTFV là số phút trung vị từ lúc đăng ký đến lần AI viết hoặc lưu tệp đầu tiên; giữ chân W1 so sánh tác giả hoạt động 7 ngày trước với 7 ngày gần nhất; sản lượng đếm các chương bản thảo/kịch bản còn tồn tại và số từ ròng so với mốc trước khung thời gian; tỷ trọng thiết bị đọc từ sự kiện kích hoạt is_mobile."
     }
   }

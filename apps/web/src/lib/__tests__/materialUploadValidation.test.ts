@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+vi.mock("../frictionReport", () => ({ reportFriction: vi.fn() }));
 vi.mock("../errorHandler", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../errorHandler")>()),
   translateError: (code: string) => `translated:${code}`,

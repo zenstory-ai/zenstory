@@ -1,5 +1,6 @@
 import { ApiError } from "./apiClient";
 import { translateError } from "./errorHandler";
+import { reportFriction } from "./frictionReport";
 import { getLocaleCode } from "./i18n-helpers";
 import { countCharacters, truncateNovelText } from "./novelChapterSplit";
 
@@ -103,10 +104,12 @@ export async function prepareMaterialUpload(
   const trial = trialMaxChapters !== null && trialMaxChapters > 0 && trialMaxCharacters > 0;
 
   if (!file.name.toLowerCase().endsWith(".txt")) {
+    void reportFriction("material_upload", "ERR_FILE_TYPE_INVALID", file);
     return { error: t("materials:uploadModal.errors.invalidType") };
   }
 
   if (file.size > MATERIALS_UPLOAD_MAX_BYTES) {
+    void reportFriction("material_upload", "ERR_FILE_TOO_LARGE", file, { limit: MATERIALS_UPLOAD_MAX_BYTES });
     return {
       error: trial
         ? t("materials:uploadModal.errors.trialTooLarge", { chapters: trialMaxChapters })
@@ -124,6 +127,10 @@ export async function prepareMaterialUpload(
       const kept = truncateNovelText(text, trialMaxChapters);
       const keptCharacters = countCharacters(kept.text);
       if (kept.totalChapters > 0 && keptCharacters > trialMaxCharacters) {
+        void reportFriction("material_upload", "ERR_FILE_CONTENT_TOO_LONG", file, {
+          count: keptCharacters,
+          limit: trialMaxCharacters,
+        });
         return {
           error: tooManyCharactersMessage(t, keptCharacters, {
             chapters: kept.keptChapters,
@@ -141,6 +148,10 @@ export async function prepareMaterialUpload(
     }
     const characters = countCharacters(text);
     if (characters > MATERIALS_UPLOAD_MAX_CHARACTERS) {
+      void reportFriction("material_upload", "ERR_FILE_CONTENT_TOO_LONG", file, {
+        count: characters,
+        limit: MATERIALS_UPLOAD_MAX_CHARACTERS,
+      });
       return { error: tooManyCharactersMessage(t, characters) };
     }
   } catch {

@@ -15,6 +15,7 @@ import {
   recordKnownProjectTree,
 } from "../lib/fileRemovalEvents";
 import { getLocaleCode } from "../lib/i18n-helpers";
+import { reportUploadFailure } from "../lib/frictionReport";
 import { logger } from "../lib/logger";
 import { toast } from "../lib/toast";
 import { readWorkbenchSwr } from "../lib/workbenchSwrCache";
@@ -423,6 +424,7 @@ export function useFileTree(options: UseFileTreeOptions = {}) {
         toast.success(t("editor:fileTree.uploadSuccess", { name: file.name }));
       } catch (error) {
         logger.error("Failed to upload file:", error);
+        void reportUploadFailure("reference_upload", error, file);
         const { char_count: charCount, limit } =
           error instanceof ApiError && error.errorCode === "ERR_FILE_CONTENT_TOO_LONG"
             ? (error.details ?? {})

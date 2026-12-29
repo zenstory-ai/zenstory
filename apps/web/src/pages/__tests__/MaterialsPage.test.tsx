@@ -112,6 +112,7 @@ vi.mock("../../lib/analytics", () => ({
   trackEvent: (...args: unknown[]) => trackEventMock(...args),
 }));
 
+vi.mock("../../lib/frictionReport", () => ({ reportFriction: vi.fn(), reportUploadFailure: vi.fn() }));
 vi.mock("../../lib/toast", () => ({
   toast: {
     error: (...args: unknown[]) => mockToastError(...args),

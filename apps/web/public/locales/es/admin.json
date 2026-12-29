@@ -857,6 +857,38 @@
       "viewAll": "Abrir Votos del chat",
       "empty": "No hay votos negativos etiquetados en este período"
     },
+    "friction": {
+      "title": "Problemas que tuvieron los usuarios",
+      "summary": "{{users}} usuarios tuvieron {{occurrences}} problemas de {{problems}} tipos en este período; se muestran los {{shown}} tipos que afectan a más usuarios",
+      "empty": "No se registraron acciones rechazadas ni fallidas en este período",
+      "problem": "Lo que vio el usuario",
+      "surface": "Dónde",
+      "users": "Usuarios afectados",
+      "occurrences": "Veces",
+      "lastAt": "Última vez (Pekín)",
+      "codes": {
+        "IMPORT_NOT_SPLIT": "No se reconocieron títulos de capítulo: el libro se importó como un solo archivo",
+        "MATERIAL_ITEMS_NOT_IMPORTED": "Algunos materiales no se pudieron importar a la obra",
+        "UPLOAD_NETWORK_FAILED": "Subida interrumpida: sin conexión o cortada a mitad",
+        "UPLOAD_GATEWAY_FAILED": "La subida no terminó: la puerta de enlace del servidor no respondió bien",
+        "ERR_FILE_CHAPTER_TOO_LONG": "Un capítulo sigue siendo demasiado largo tras dividir; el archivo no se importó",
+        "ERR_FILE_TOO_MANY_CHAPTERS": "Demasiados capítulos; el archivo no se importó",
+        "other": "Solicitud rechazada"
+      },
+      "surfaces": {
+        "draftImport": "Importar manuscrito",
+        "referenceUpload": "Subir texto de referencia",
+        "materialUpload": "Subir material para analizar",
+        "materialImport": "Importar material a una obra",
+        "projectCreate": "Crear obra",
+        "fileCreate": "Crear archivo",
+        "fileSave": "Guardar archivo",
+        "export": "Exportar manuscrito",
+        "versionRollback": "Restaurar una versión",
+        "aiMessage": "Enviar mensaje a la IA",
+        "voiceInput": "Entrada de voz"
+      }
+    },
     "daily": {
       "title": "Tendencia diaria",
       "date": "Fecha",
@@ -894,6 +926,7 @@
       "quality": "Las rondas saludables terminaron con end_turn y sin texto de herramienta no ejecutado, archivos no guardados ni marcas de parada de contención. Las detenciones del usuario se separan de las desconexiones del cliente.",
       "pauses": "Las pausas normales agotaron un límite de la ronda (tiempo, ejecuciones del agente, turnos de herramienta o llamadas al modelo). El contenido escrito se guarda, el autor puede continuar y no cuentan como detenciones anómalas. Los períodos anteriores se recalculan igual.",
       "undo": "Las tasas de deshacer edición de IA y restaurar eliminación provienen del estado en vivo de las tarjetas de herramientas en el chat; la tasa de votos positivos del chat se atribuye a la fecha de creación del mensaje.",
+      "friction": "Los problemas cuentan acciones rechazadas o fallidas de usuarios con sesión iniciada (archivo sobre el límite, conflicto al guardar, subida interrumpida). Las respuestas de IA interrumpidas están en paradas anómalas y los envíos bloqueados por mensajes agotados se cuentan aparte; no se incluyen.",
       "value": "TTFV es la mediana en minutos desde el registro hasta la primera escritura de la IA o el primer guardado de archivo; la retención W1 compara escritores activos de los 7 días anteriores frente a los últimos 7 días; la producción cuenta capítulos activos de manuscrito/guion y palabras netas frente a la línea base previa a la ventana; el reparto por dispositivo lee el evento de activación is_mobile."
     }
   }

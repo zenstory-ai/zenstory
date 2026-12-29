@@ -857,6 +857,38 @@
       "viewAll": "前往對話評價",
       "empty": "本期暫無帶標籤的倒讚評價"
     },
+    "friction": {
+      "title": "使用者遇到的問題",
+      "summary": "本期 {{users}} 位使用者共遇到 {{occurrences}} 次、{{problems}} 類問題，依影響使用者數列出前 {{shown}} 類",
+      "empty": "本期沒有記錄到使用者被拒絕或操作失敗",
+      "problem": "使用者看到的問題",
+      "surface": "發生於",
+      "users": "影響使用者",
+      "occurrences": "次數",
+      "lastAt": "最近一次（北京時間）",
+      "codes": {
+        "IMPORT_NOT_SPLIT": "整本書沒有識別到章節標題，只匯入成一個檔案",
+        "MATERIAL_ITEMS_NOT_IMPORTED": "部分素材沒能匯入作品",
+        "UPLOAD_NETWORK_FAILED": "上傳中斷：網路沒有連上或中途斷開",
+        "UPLOAD_GATEWAY_FAILED": "上傳沒有完成：伺服器閘道沒有正常回應",
+        "ERR_FILE_CHAPTER_TOO_LONG": "拆分後仍有一章過長，檔案沒有匯入",
+        "ERR_FILE_TOO_MANY_CHAPTERS": "章節數過多，檔案沒有匯入",
+        "other": "請求被拒絕"
+      },
+      "surfaces": {
+        "draftImport": "匯入正文",
+        "referenceUpload": "上傳參考資料",
+        "materialUpload": "上傳素材拆解",
+        "materialImport": "把素材匯入作品",
+        "projectCreate": "新增作品",
+        "fileCreate": "新增檔案",
+        "fileSave": "儲存檔案",
+        "export": "匯出正文",
+        "versionRollback": "還原歷史版本",
+        "aiMessage": "傳送 AI 訊息",
+        "voiceInput": "語音輸入"
+      }
+    },
     "daily": {
       "title": "每日趨勢",
       "date": "日期",
@@ -894,6 +926,7 @@
       "quality": "健康輪次指 stop_reason 為 end_turn 且無未執行工具文本、未寫入空檔案或失控截停；主動停止（user_stopped）與用戶端斷線（client_disconnected）分開統計。",
       "pauses": "正常暫停指單輪的時間、連續執行次數、步數或模型呼叫次數用完：已寫內容照常儲存，作者可以繼續，不計入異常終止。歷史資料按同一口徑重新計算。",
       "undo": "修改復原率與刪除還原率來自助手訊息工具卡的實際回寫狀態，對話好評率依訊息產生時間區間統計。",
+      "friction": "使用者遇到的問題統計已登入使用者被拒絕或失敗的操作（如檔案超限、儲存衝突、上傳中斷）；AI 回覆中斷見上方異常終止，AI 訊息用完的攔截另行統計，均不計入。",
       "value": "TTFV 為本期新註冊使用者到首次 AI 寫稿或首次儲存檔案的中位分鐘數；次週寫作留存比較前 7 天與近 7 天活躍寫作者；成稿產出統計未刪除草稿與劇本相較期前版本的淨增字數；裝置佔比取自啟用事件中的 is_mobile 欄位。"
     }
   }

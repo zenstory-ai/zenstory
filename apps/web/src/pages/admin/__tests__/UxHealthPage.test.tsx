@@ -12,6 +12,7 @@ vi.mock("react-i18next", () => ({
       fallbackOrOpts?: string | Record<string, unknown>,
       options?: Record<string, unknown>,
     ) => {
+      if (key === "errors:ERR_FILE_TOO_LARGE") return "文件太大";
       const template =
         typeof fallbackOrOpts === "string"
           ? fallbackOrOpts
@@ -211,6 +212,54 @@ describe("UxHealthPage", () => {
 
     expect(screen.getByText("统计口径")).toBeInTheDocument();
     expect(getUxHealthDashboard).toHaveBeenCalledWith(7);
+  });
+
+  it("lists what users ran into, with a plain message, the raw code and the place", async () => {
+    getUxHealthDashboard.mockResolvedValue({
+      ...sampleDashboard,
+      friction: {
+        affected_users: 5,
+        occurrences: 48,
+        problem_count: 23,
+        items: [
+          {
+            code: "ERR_FILE_TOO_LARGE",
+            surface: "POST /api/v1/projects/{project_id}/files/upload-drafts",
+            affected_users: 4,
+            occurrences: 7,
+            last_at: "2026-10-07T01:30:00Z",
+          },
+          { code: "HTTP_429", surface: "GET /api/v1/unnamed", affected_users: 1, occurrences: 41, last_at: "2026-10-06T01:30:00Z" },
+        ],
+      },
+    });
+    renderPage();
+
+    const region = await screen.findByRole("region", { name: "用户遇到的问题" });
+    expect(screen.getByText("本期 5 位用户共遇到 48 次、23 类问题，按影响用户数列出前 2 类")).toBeInTheDocument();
+    const [, first, second] = within(region).getAllByRole("row");
+    expect(within(first).getByText("文件太大")).toBeInTheDocument();
+    expect(within(first).getByText("ERR_FILE_TOO_LARGE")).toBeInTheDocument();
+    expect(within(first).getByText("uxHealth.friction.surfaces.draftImport")).toBeInTheDocument();
+    expect(within(first).getByText("4")).toBeInTheDocument();
+    expect(within(first).getByText("7")).toBeInTheDocument();
+    expect(within(first).getByText(/09:30/)).toBeInTheDocument();
+    expect(within(second).getByText("请求被拒绝")).toBeInTheDocument();
+    expect(within(second).getByText("GET /api/v1/unnamed")).toBeInTheDocument();
+  });
+
+  it("says so when nothing was recorded, and hides the section for an older API", async () => {
+    getUxHealthDashboard.mockResolvedValueOnce({
+      ...sampleDashboard,
+      friction: { affected_users: 0, occurrences: 0, problem_count: 0, items: [] },
+    });
+    const { unmount } = renderPage();
+    expect(await screen.findByText("本期没有记录到用户被拒绝或操作失败")).toBeInTheDocument();
+    unmount();
+
+    renderPage();
+    await screen.findByText("1.4s / 8.2s");
+    expect(screen.queryByText("用户遇到的问题")).toBeNull();
   });
 
   it("still renders when the API does not send pauses yet", async () => {

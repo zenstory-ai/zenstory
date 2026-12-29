@@ -47,6 +47,7 @@ from api.chat import router as chat_router
 from api.export import router as export_router
 from api.feedback import router as feedback_router
 from api.files import router as files_router
+from api.friction import router as friction_router
 from api.materials import router as materials_router
 from api.oauth import router as oauth_router
 from api.payments import router as payments_router
@@ -144,12 +145,17 @@ async def lifespan(_app: FastAPI):
     await wait_for_stream_cleanup(min(30.0, max(0.0, shutdown_budget_remaining_s() - 5)))
     # Usage-ledger rows and cancelled-stream cost settlements run in background tasks;
     # let in-flight ones land before process exit.
+    from services.features.friction_service import flush_pending_friction
     from services.usage.llm_usage_service import drain_pending_usage_records
     from services.usage.model_call_guard import drain_pending_cost_settlements
 
     try:
         await asyncio.wait_for(
-            asyncio.gather(drain_pending_usage_records(), drain_pending_cost_settlements()),
+            asyncio.gather(
+                drain_pending_usage_records(),
+                drain_pending_cost_settlements(),
+                asyncio.to_thread(flush_pending_friction),
+            ),
             timeout=5,
         )
     except TimeoutError:
@@ -379,6 +385,7 @@ app.include_router(admin_router)
 app.include_router(announcements_router)
 app.include_router(persona_router)
 app.include_router(activation_router)
+app.include_router(friction_router)
 app.include_router(workspace_onboarding_router)
 app.include_router(subscription_router)
 app.include_router(payments_router)

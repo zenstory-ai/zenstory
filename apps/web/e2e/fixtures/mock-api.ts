@@ -138,6 +138,14 @@ export function buildUxHealthPayload(deltaOverrides: Record<string, number> = {}
       ...deltaOverrides,
     },
     daily: [{ date: '2026-03-07', rounds: 15, healthy_rate: 0.9333, undo_rate: 0.05, ttft_p95_ms: 4200, thumbs_up_rate: 0.85 }],
+    friction: {
+      affected_users: 7, occurrences: 52, problem_count: 3,
+      items: [
+        { code: 'ERR_FILE_TOO_LARGE', surface: 'POST /api/v1/projects/{project_id}/files/upload-drafts', affected_users: 4, occurrences: 7, last_at: MOCK_STAMP },
+        { code: 'IMPORT_NOT_SPLIT', surface: 'POST /api/v1/projects/{project_id}/files/upload-drafts', affected_users: 2, occurrences: 4, last_at: MOCK_STAMP },
+        { code: 'HTTP_429', surface: 'GET /api/v1/projects/{project_id}/a-long-route-without-a-plain-name', affected_users: 1, occurrences: 41, last_at: MOCK_STAMP },
+      ],
+    },
     definitions: {},
   };
 }

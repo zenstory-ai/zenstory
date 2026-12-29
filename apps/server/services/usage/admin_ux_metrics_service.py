@@ -6,6 +6,7 @@ Reads existing PostgreSQL/SQLite tables without introducing new event ingestion:
   AI edit undo / delete restore rates, explicit chat thumbs up/down feedback
 - ``activation_event``, ``user``, ``file``, ``file_version``: TTFV p50, W1 returning
   writers, chapters & net words written, mobile vs desktop split
+- ``user_friction_daily``: what writers were refused or failed at, by account count
 
 Performance design:
 - Current and prior periods are combined into single range queries where possible.
@@ -32,7 +33,7 @@ from collections.abc import Iterable
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, case, exists, literal, literal_column, or_, text, union, union_all
+from sqlalchemy import and_, case, exists, literal, literal_column, or_, text, tuple_, union, union_all
 from sqlalchemy.exc import DataError
 from sqlmodel import Session, col, func, select
 
@@ -65,6 +66,7 @@ from models.llm_usage import (
     LLMUsageEvent,
     has_usage_tokens,
 )
+from models.user_friction import UserFrictionDaily
 from services.infra.admin_analytics_cache import admin_read_statement_timeout
 from services.usage.admin_metrics_common import (
     WindowPeriod as UxPeriod,
@@ -102,6 +104,7 @@ UX_HEALTH_DAYS = (7, 14, 30)
 CHAT_VOTE_FILTERS = ("all", "up", "down")
 SLOW_TAIL_THRESHOLD_MS = 10_000
 TOP_DISLIKE_PRESET_LIMIT = 5
+TOP_FRICTION_LIMIT = 20
 
 _TOOL_CARD_MARKERS = ('"edit_file"', '"write_chapter"', '"batch_replace_files"', '"delete_file"')
 _STREAM_CHAT_BATCH_SIZE = 50
@@ -1159,6 +1162,49 @@ def _query_device_split(
     return result
 
 
+def _query_friction(session: Session, first_day: date, last_day: date) -> dict[str, Any]:
+    """What customers were refused or failed at on these Beijing days, most affected accounts first."""
+    code, surface = col(UserFrictionDaily.code), col(UserFrictionDaily.surface)
+    users = func.count(func.distinct(UserFrictionDaily.user_id))
+    occurrences = func.sum(UserFrictionDaily.occurrences)
+    is_total = func.grouping(code)
+    # The empty grouping set is the window total: an account hit by two problems counts once there.
+    total, *rows = session.exec(
+        select(
+            code,
+            surface,
+            users,
+            occurrences,
+            func.max(UserFrictionDaily.last_at),
+            func.count().over(),  # Groups before LIMIT, the total included.
+        )
+        .join(User, User.id == UserFrictionDaily.user_id)
+        .where(
+            User.is_superuser.is_(False),
+            col(UserFrictionDaily.day) >= first_day,
+            col(UserFrictionDaily.day) <= last_day,
+        )
+        .group_by(func.grouping_sets(tuple_(code, surface), tuple_()))
+        .order_by(is_total.desc(), users.desc(), occurrences.desc(), code, surface)
+        .limit(TOP_FRICTION_LIMIT + 1)
+    ).all()
+    return {
+        "affected_users": int(total[2]),
+        "occurrences": int(total[3] or 0),
+        "problem_count": int(total[5]) - 1,
+        "items": [
+            {
+                "code": row[0],
+                "surface": row[1],
+                "affected_users": int(row[2]),
+                "occurrences": int(row[3]),
+                "last_at": row[4],
+            }
+            for row in rows
+        ],
+    }
+
+
 def _assemble_period_metrics(
     llm: dict[str, Any],
     rounds: dict[str, Any],
@@ -1291,6 +1337,7 @@ UX_HEALTH_DEFINITIONS = {
     "ttfv_p50_minutes": "Median minutes from signup to earliest first_ai_action_accepted or first_file_saved for signups in the window.",
     "w1_retention_rate": "Distinct writers active in the prior 7 Beijing days who were active again in the trailing 7 Beijing days.",
     "output": "Active draft/script chapters saved and net word delta versus the latest pre-window version.",
+    "friction": "Refusals and failed uploads per account, surface and code (user_friction_daily); AI rounds and used-up AI messages are counted elsewhere.",
     "device_split": "Mobile vs desktop share among distinct customers with is_mobile metadata on activation events in the window.",
 }
 
@@ -1321,6 +1368,8 @@ def get_ux_health_dashboard(
             _query_output_metrics_pair(session, current, previous)
         )
         device_by_period = _query_device_split(session, current, previous)
+        window_days = beijing_window_days(current, days, clip_end=False)
+        friction = _query_friction(session, window_days[0], window_days[-1])
 
     current_metrics = _assemble_period_metrics(
         llm_by_period["current"],
@@ -1379,6 +1428,7 @@ def get_ux_health_dashboard(
         },
         "delta": _compute_delta(current_metrics, previous_metrics),
         "daily": daily,
+        "friction": friction,
         "definitions": UX_HEALTH_DEFINITIONS,
     }
 

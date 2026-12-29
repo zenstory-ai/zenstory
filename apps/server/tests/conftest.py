@@ -124,6 +124,17 @@ def isolated_llm_usage_ledger(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def isolated_friction_buffer(monkeypatch):
+    """No background writes during tests: they would race the per-test TRUNCATE.
+    Tests that read the table call ``flush_pending_friction()`` themselves."""
+    from services.features import friction_service
+
+    monkeypatch.setattr(friction_service, "_start_flusher", lambda: None)
+    friction_service._flusher_running = False
+    friction_service._pending.clear()
+
+
+@pytest.fixture(autouse=True)
 def isolated_runtime_prompt_source(monkeypatch):
     from agent import prompts
 
