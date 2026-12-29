@@ -212,6 +212,38 @@ async def test_author_saved_or_unversioned_file_soft_deletes_and_restores_from_c
     assert len(outputs) == 1
     replayed = json.loads(outputs[0]["output"])
     assert replayed["data"]["restored"] is True
+    # The model's own "deleted" reply still follows this result, so the note says the deletion no longer stands.
+    assert "作者要保留它" in replayed["note"] and "以当前文件列表为准" in replayed["note"]
+
+
+@pytest.mark.parametrize(("english", "kept"), [(False, "作者要保留它"), (True, "the author is keeping it")])
+def test_replayed_delete_says_it_no_longer_stands_only_after_a_restore(english, kept):
+    from agent.loop.history import _tool_output_text
+
+    def replay(**result):
+        call = {"name": "delete_file", "status": "success", "result": {"id": "f1", "mutation_applied": True, **result}}
+        return json.loads(_tool_output_text(call, english=english))
+
+    assert kept in replay(restored=True)["note"]
+    assert "note" not in replay(restored=False)
+
+
+@pytest.mark.parametrize("tool", ["create_file", "write_chapter"])
+def test_replayed_new_file_with_a_saved_body_does_not_look_empty(tool):
+    """The stored card counts words at creation (0); replaying that made the model write the file a second time."""
+    from agent.loop.history import _tool_output_text
+
+    def replay(body_saved):
+        card = {"id": "f1", "action": "created", "word_count": 0, "awaiting_body": True}
+        if body_saved is not None:
+            card["body_saved"] = body_saved
+        return json.loads(_tool_output_text({"name": tool, "status": "success", "result": card}))["data"]
+
+    saved = replay(True)
+    assert saved["body_saved"] is True and "word_count" not in saved
+    assert "word_count" not in replay(None)  # rows from before the save receipt are taken as saved
+    empty = replay(False)
+    assert empty["body_saved"] is False and empty["word_count"] == 0
 
 
 def test_folder_restore_recovers_only_same_timestamp_descendants(db_session, owner_project, monkeypatch):

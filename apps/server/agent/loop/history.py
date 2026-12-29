@@ -79,6 +79,17 @@ _SKILL_CONTENT_NOT_KEPT_EN = {
 # 冷回放仅对最近 N 个用户轮次内的技能工具调用重新水合正文，避免过早的轮次膨胀冷回放输入。
 SKILL_REPLAY_RECENT_TURNS = 3
 _SkillRehydrator = Callable[[str, Any, Any], dict[str, Any] | None]
+# 作者在删除卡片上点过「恢复」。后面紧跟着模型自己说的「已删除」，只留 restored=true 时，
+# 模型会把还在的文件当成没删干净，再删一次。
+_DELETE_RESTORED_NOTE = (
+    "作者后来在这张删除卡片上点了「恢复」：作者要保留它，这次删除已经作废。它现在在不在，以当前文件列表为准。"
+    "不要因为这条记录再删它或说它已删除；作者重新提出删除时才删。"
+)
+_DELETE_RESTORED_NOTE_EN = (
+    "The author later pressed Restore on this delete card: the author is keeping it, so this deletion no longer stands. "
+    "The current file list shows whether it is there now. Do not delete it again or call it deleted because of this record; "
+    "delete it only if the author asks again."
+)
 _FAILED_CALL_NOTE = "这是当时给作者看的失败说明；工具给你的具体原因与候选没有保留，重试前先重新读取相关文件。"
 _FAILED_CALL_NOTE_EN = "This is the author-facing error summary from that turn; detailed tool diagnostics and candidates were not kept. Read the relevant file before retrying."
 
@@ -818,6 +829,9 @@ def _tool_output_text(
             # 新建的正文回执由 service 落库时按保存回执写进卡片（_stamp_body_receipts）；
             # 修复前写下的行没有这个键，沿用原来的推断。
             result["body_saved"] = saved if has_receipt else True
+            if result["body_saved"]:
+                # 建文件那一刻的字数（0）：正文是之后写进去的，留着会让模型以为文件还是空的，再写一份接在后面。
+                result.pop("word_count", None)
             if has_receipt and not saved:
                 result["result"] = _CREATE_NOT_SAVED_NOTE_EN if english else _CREATE_NOT_SAVED_NOTE
     elif (
@@ -840,6 +854,8 @@ def _tool_output_text(
     elif name in _SKILL_CONTENT_NOT_KEPT and not rehydrated_skill:
         skill_notes = _SKILL_CONTENT_NOT_KEPT_EN if english else _SKILL_CONTENT_NOT_KEPT
         payload["note"] = skill_notes[name]
+    elif name == "delete_file" and isinstance(result, dict) and result.get("restored") is True:
+        payload["note"] = _DELETE_RESTORED_NOTE_EN if english else _DELETE_RESTORED_NOTE
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
 
