@@ -15,6 +15,15 @@ _RECORD_SUFFIX_EN = (
     "This is a system record of the previous round, not a new author message; do not repeat it in a reply."
 )
 
+# 停下的那一刻，历史往往正好结束在「文件已打开，请写正文」的工具结果上。没有这一句，模型会接着直接写正文
+# （写入目标早已关闭，正文只会出现在对话里），或把写到一半的一章从头重写。只说写入已结束、以文件为准：
+# 整章替换写到一半停下时，文件里可能还是原文。
+_RESUME_HINT = "上一轮的写入已经结束。如果有写到一半的文件，要接着写就先读这个文件，以实际保存的内容为准，再往后补。"
+_RESUME_HINT_EN = (
+    "Writing from that round is closed. If a file was left half-written, read it first, go by what was actually "
+    "saved, and continue from there. "
+)
+
 OUTPUT_TRUNCATED_REASON = "output_truncated"
 OUTPUT_TRUNCATED_HISTORY = (
     f"{SYSTEM_NOTE_PREFIX} [output_truncated] 上一步在思考阶段达到输出上限，未交付该步骤的正文或工具操作。{_RECORD_SUFFIX}"
@@ -25,7 +34,7 @@ OUTPUT_TRUNCATED_HISTORY_EN = (
 )
 # 中途停下的一轮（落库的 stop_reason）：回放时补一条，模型知道「继续」要接着什么做。
 INTERRUPTED_ROUND_NOTES = {
-    reason: f"{SYSTEM_NOTE_PREFIX} 上一轮没有做完：{cause}。{_RECORD_SUFFIX}"
+    reason: f"{SYSTEM_NOTE_PREFIX} 上一轮没有做完：{cause}。{_RESUME_HINT}{_RECORD_SUFFIX}"
     for reason, cause in {
         "user_stopped": "作者停止了生成",
         "client_disconnected": "连接中断了",
@@ -36,11 +45,12 @@ INTERRUPTED_ROUND_NOTES = {
 } | {
     # 到时间停下的一轮可能已经做完，也可能没有，服务端分不清：只说停在哪里、以什么为准。
     "run_deadline_exceeded": (
-        f"{SYSTEM_NOTE_PREFIX} 上一轮到时间后停下。有没有剩下的，以上一轮的回复和文件实际内容为准。{_RECORD_SUFFIX}"
+        f"{SYSTEM_NOTE_PREFIX} 上一轮到时间后停下。有没有剩下的，以上一轮的回复和文件实际内容为准。"
+        f"{_RESUME_HINT}{_RECORD_SUFFIX}"
     )
 }
 INTERRUPTED_ROUND_NOTES_EN = {
-    reason: f"{SYSTEM_NOTE_PREFIX_EN} The previous round ended early: {cause}. {_RECORD_SUFFIX_EN}"
+    reason: f"{SYSTEM_NOTE_PREFIX_EN} The previous round ended early: {cause}. {_RESUME_HINT_EN}{_RECORD_SUFFIX_EN}"
     for reason, cause in {
         "user_stopped": "the author stopped generation",
         "client_disconnected": "the connection dropped",
@@ -51,7 +61,7 @@ INTERRUPTED_ROUND_NOTES_EN = {
 } | {
     "run_deadline_exceeded": (
         f"{SYSTEM_NOTE_PREFIX_EN} The previous round stopped when its time was up. Whether anything is left is shown "
-        f"by that round's reply and the actual file contents. {_RECORD_SUFFIX_EN}"
+        f"by that round's reply and the actual file contents. {_RESUME_HINT_EN}{_RECORD_SUFFIX_EN}"
     )
 }
 # 写后自查在工具调用之后被截停、这一轮仍按正常完成收尾：实时历史用它收口，不说这一轮没做完。
