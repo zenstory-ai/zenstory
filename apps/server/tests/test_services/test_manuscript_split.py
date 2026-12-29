@@ -350,6 +350,29 @@ def test_notes_at_the_end_of_a_chapter_are_not_chapters(space, mark, note):
     assert renumber_chapters(headings, []) == headings
 
 
+@pytest.mark.parametrize("parts", [("第一章（上）", "第一章（下）"), ("第一章 上", "第一章 下")])
+def test_a_table_of_contents_may_begin_with_a_chapter_in_parts(parts):
+    titles = [*parts, "第二章 归舟", "第三章 灯塔"]
+    prose = "海上起雾，灯塔熄了。" * 200
+    text = "目录\n" + "\n".join(titles) + "\n\n" + "".join(f"{title}\n{prose}\n" for title in titles)
+    sections = split_manuscript(text)
+    assert [section.heading.label for section in sections if section.heading] == titles
+    assert [section.text for section in sections if section.heading] == [prose] * 4
+
+
+def test_a_second_title_in_another_language_stays_in_the_text():
+    text = "".join(
+        f"第{number}章 {title}\nChapter {at}: {english}\n{'海上起雾，灯塔熄了。' * 30}\n"
+        for at, (number, title, english) in enumerate(
+            [("一", "渡口", "The Ferry"), ("二", "归舟", "The Boat Returns"), ("三", "灯塔", "The Lighthouse")], start=1
+        )
+    )
+    sections = split_manuscript(text)
+    assert len(sections) == 3
+    kept = "\n".join(f"{section.heading.label}\n{section.text}" for section in sections)
+    assert all(line in kept for line in text.splitlines())
+
+
 def test_a_chapter_named_the_end_is_kept_in_every_volume():
     volume = _numbered("第一章 渡口", "第二章 归舟", "第三章 终")
     assert [section.heading.label for section in split_manuscript(volume * 2)] == ["第一章 渡口", "第二章 归舟", "第三章 终"] * 2

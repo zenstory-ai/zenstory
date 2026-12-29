@@ -296,11 +296,13 @@ def _without_strays(text: _Text, found: dict[int, ChapterHeading]) -> dict[int, 
         ):
             continue  # "第一章完" below "第二章晚上八点更新"
         if before and heading.number is not None and heading.number == before[1].number:
-            is_next = not text.prose_between(before[0], index)
             if heading.closes:
                 continue
             if (
-                is_next
+                not text.prose_between(before[0], index)
+                # A note follows the text of the chapter before it; an entry of a table of contents does not.
+                and len(kept) > 1
+                and text.prose_between(kept[-2][0], before[0])
                 and heading.strong == before[1].strong
                 and before[1].title
                 and heading.title
@@ -313,7 +315,11 @@ def _without_strays(text: _Text, found: dict[int, ChapterHeading]) -> dict[int, 
                 # The title again, in a line of its own ("第一章 甲" twice), or a sentence about the chapter.
                 if heading.strong and not before[1].strong:
                     kept[-1] = (index, heading)
-                elif heading.strong and len(heading.label) > len(before[1].label):
+                elif (
+                    heading.strong
+                    and len(heading.label) > len(before[1].label)
+                    and heading.title.startswith(before[1].title)
+                ):
                     kept[-1] = (before[0], heading)
                 continue
         kept.append((index, heading))
