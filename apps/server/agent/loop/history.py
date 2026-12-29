@@ -82,12 +82,13 @@ _SkillRehydrator = Callable[[str, Any, Any], dict[str, Any] | None]
 # 作者在删除卡片上点过「恢复」。后面紧跟着模型自己说的「已删除」，只留 restored=true 时，
 # 模型会把还在的文件当成没删干净，再删一次。
 _DELETE_RESTORED_NOTE = (
-    "作者后来在这张删除卡片上点了「恢复」：文件已经回到项目里，作者要保留它，这次删除已经作废。"
-    "不要再删它，也不要再说它已删除；作者重新提出删除时才删。"
+    "作者后来在这张删除卡片上点了「恢复」：作者要保留它，这次删除已经作废。它现在在不在，以当前文件列表为准。"
+    "不要因为这条记录再删它或说它已删除；作者重新提出删除时才删。"
 )
 _DELETE_RESTORED_NOTE_EN = (
-    "The author later pressed Restore on this delete card: the file is back in the project and the author is keeping it, "
-    "so this deletion no longer stands. Do not delete it again or describe it as deleted unless the author asks for a new deletion."
+    "The author later pressed Restore on this delete card: the author is keeping it, so this deletion no longer stands. "
+    "The current file list shows whether it is there now. Do not delete it again or call it deleted because of this record; "
+    "delete it only if the author asks again."
 )
 _FAILED_CALL_NOTE = "这是当时给作者看的失败说明；工具给你的具体原因与候选没有保留，重试前先重新读取相关文件。"
 _FAILED_CALL_NOTE_EN = "This is the author-facing error summary from that turn; detailed tool diagnostics and candidates were not kept. Read the relevant file before retrying."

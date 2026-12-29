@@ -213,7 +213,7 @@ async def test_author_saved_or_unversioned_file_soft_deletes_and_restores_from_c
     replayed = json.loads(outputs[0]["output"])
     assert replayed["data"]["restored"] is True
     # The model's own "deleted" reply still follows this result, so the note says the deletion no longer stands.
-    assert "作者要保留它" in replayed["note"] and "不要再删它" in replayed["note"]
+    assert "作者要保留它" in replayed["note"] and "以当前文件列表为准" in replayed["note"]
 
 
 @pytest.mark.parametrize(("english", "kept"), [(False, "作者要保留它"), (True, "the author is keeping it")])
@@ -234,11 +234,14 @@ def test_replayed_new_file_with_a_saved_body_does_not_look_empty(tool):
     from agent.loop.history import _tool_output_text
 
     def replay(body_saved):
-        card = {"id": "f1", "action": "created", "word_count": 0, "awaiting_body": True, "body_saved": body_saved}
+        card = {"id": "f1", "action": "created", "word_count": 0, "awaiting_body": True}
+        if body_saved is not None:
+            card["body_saved"] = body_saved
         return json.loads(_tool_output_text({"name": tool, "status": "success", "result": card}))["data"]
 
     saved = replay(True)
     assert saved["body_saved"] is True and "word_count" not in saved
+    assert "word_count" not in replay(None)  # rows from before the save receipt are taken as saved
     empty = replay(False)
     assert empty["body_saved"] is False and empty["word_count"] == 0
 
