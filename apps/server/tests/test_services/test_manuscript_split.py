@@ -311,6 +311,42 @@ def test_most_quoted_lines_decide_when_one_stands_between_two_volumes():
     assert len(split_manuscript(text)) == 8
 
 
+PROFILES = "《雾港》\n人物小传\n" + "".join(f"{n}. 人物{n}\n二十六岁，灯塔看守人，沉默寡言。\n" for n in range(1, 8))
+
+
+@pytest.mark.parametrize(
+    "titles",
+    [["第1章 甲", "第2章 乙", "第3章 丙"], ["第1章 甲", "第2章 乙", "第4章 丁"], ["第1集 重逢", "第2集 离别", "第3集 归来"]],
+)
+def test_a_numbered_list_before_the_first_chapter_does_not_hide_the_chapters(titles):
+    sections = split_manuscript(PROFILES + _numbered(*titles))
+    assert [section.heading and section.heading.label for section in sections] == [None, *titles]
+
+
+@pytest.mark.parametrize(
+    "titles", [["第1章 甲", "第2章 乙", "第4章 丁", "第5章 戊"], ["第1章 甲", "第2章 乙", "第1章 丙", "第2章 丁"]]
+)
+def test_numbered_rules_inside_the_first_chapter_do_not_hide_the_others(titles):
+    first, *others = titles
+    assert len(split_manuscript(_numbered(first) + PROFILES + _numbered(*others))) == len(titles)
+
+
+@pytest.mark.parametrize("numbers", [(1, 2, 3, 1, 2, 3), (1, 2, 2, 3), (1, 2, 4)])
+def test_sections_that_run_on_through_the_chapters_do_not_divide_them(numbers):
+    text = ""
+    section = 0
+    for at, number in enumerate(numbers):
+        section = 0 if number == 1 else section
+        text += f"第{number}章 题{at}\n" + _numbered(*(f"{section + n}. 段" for n in (1, 2, 3)))
+        section += 3
+    assert len(split_manuscript(text)) == len(numbers)
+
+
+def test_scenes_of_one_episode_below_a_title_line_stay_together():
+    scenes = _numbered("第1场 码头 夜", "第2场 灯塔 日", "第3场 船舱 夜")
+    assert split_manuscript(f"《雾港》\n第1集 重逢\n{scenes}") == []
+
+
 def test_volumes_as_chapters_may_have_a_comma_in_the_title():
     titles = ["卷一 初见", "卷二 归来，或者离开", "卷三 重逢"]
     assert _titles_after_import(_numbered(*titles)) == titles
@@ -336,6 +372,8 @@ def test_scenes_keep_their_numbers():
 def test_a_lone_chapter_below_its_volume_line():
     heading, text = split_lone_heading("第三卷 潮落\n\n第12章 起\n正文")
     assert (heading.number, text) == (12, "第三卷 潮落\n\n正文")
+    heading, text = split_lone_heading("第一卷 风起 第3章 开端\n正文")
+    assert (heading.label, text) == ("第3章 开端", "第一卷 风起\n\n正文")
 
 
 def test_a_numbered_book_keeps_the_lists_inside_its_chapters():

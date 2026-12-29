@@ -475,6 +475,24 @@ def test_revised_chapters_take_the_place_of_the_old_ones(db_session):
     assert _own_titles(db_session, project) == [f"第{n}章 标题{n}" for n in range(1, 13)]
 
 
+def test_revised_chapters_and_new_ones_around_side_chapters(db_session):
+    user, project = _owned_project(db_session, "revised-with-extras")
+    book = _volume(*(f"第{n}章" for n in range(1, 6)), "番外一", "番外二", tag="一")
+    _import(db_session, user, project, _upload("书.txt", book))
+    _import(db_session, user, project, _upload("改.txt", _volume(*(f"第{n}章" for n in range(4, 9)), tag="二")))
+    numbers = [1, 2, 3, 4, 4, 5, 5]
+    assert _own_titles(db_session, project) == [
+        *(f"第{n}章" for n in numbers), "番外一", "番外二", "第6章", "第7章", "第8章",
+    ]
+
+
+def test_an_earlier_part_that_overlaps_goes_before_the_later_one(db_session):
+    user, project = _owned_project(db_session, "overlapping-first-part")
+    _import(db_session, user, project, _upload("后.txt", _volume(*(f"第{n}章" for n in range(3, 7)), tag="后")))
+    _import(db_session, user, project, _upload("前.txt", _volume(*(f"第{n}章" for n in range(1, 5)), tag="前")))
+    assert _own_titles(db_session, project) == [f"第{n}章" for n in (1, 2, 3, 3, 4, 4, 5, 6)]
+
+
 @pytest.mark.parametrize("lengths", [(4, 6), (5, 4, 6), (4, 4)])
 @pytest.mark.parametrize("title", [" 标题", ""])
 def test_the_same_volumes_once_more_keep_their_numbers(db_session, lengths, title):

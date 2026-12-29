@@ -299,7 +299,7 @@ def place_uploaded_chapters(
     repeats_existing = (
         len(numbers) > 1
         and bool(numbered and existing)
-        and numbered[0] <= min(existing)
+        and numbered[0] == min(existing)
         and sum(n in existing for n in numbered) * 2 >= len(numbered)
     )
     # 目录里没有带序号的兄弟时，夹着序章、番外的稿子也直接连续排，每章的 order 各不相同。
@@ -323,9 +323,16 @@ def place_uploaded_chapters(
     placed_siblings = list(siblings)
     placed: list[int | None] = []
     previous: int | None = None
+    last_number = max(existing, default=0)
     for number in numbers:
         if number is not None:
-            previous = place_sequence_number(number, placed_siblings)
+            if existing and number > last_number:
+                # 从这一章起接在后面：上一卷末尾没有序号的番外也在它前面。
+                previous = max(after_drafts or 0, place_sequence_number(number, placed_siblings))
+                after_drafts = previous + 1
+                last_number = number
+            else:
+                previous = place_sequence_number(number, placed_siblings)
             placed_siblings.append((previous, number))
         placed.append(previous)
     before_first = next(order for order in placed if order is not None) - 1 or -1

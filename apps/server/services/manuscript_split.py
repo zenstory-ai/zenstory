@@ -233,17 +233,19 @@ def _runs_past(text: _Text, found: dict[int, ChapterHeading], lines: dict[int, C
     first, heading = next(iter(lines.items()))
     if len(found) <= len(lines):
         return False
-    if len(lines) == 1 and not heading.strong:
+    if len(lines) == 1 and (not heading.strong or first > starts[-1]):
         return True
     if first < starts[0]:
         if len(lines) == 1:
-            return text.between(-1, first) > 0  # Quoted in a preface, not the title of the whole text.
-        if all(b.number == (a.number or 0) + 1 for a, b in pairwise(lines.values())):
+            # Quoted in a preface, not the title of the whole text.
+            return text.between(-1, first) >= _MIN_CHAPTER_CHARS
+        counts = pairwise(line.number or 0 for line in lines.values())
+        if all(after == 1 or 0 <= after - before <= 3 for before, after in counts):
             return False
     across = 0
     for index in lines:
         at = bisect(starts, index)
-        across += at == len(starts) or (at > 0 and numbers[at] - numbers[at - 1] in (0, 1))
+        across += 0 < at < len(starts) and numbers[at] - numbers[at - 1] in (0, 1)
     return across * 2 >= len(lines)
 
 
@@ -470,7 +472,7 @@ def split_lone_heading(content: str) -> tuple[ChapterHeading, str] | None:
     if heading.is_sentence or not (heading.strong or _is_short_title(heading.label)):
         return None
     # A volume line above the heading leads the text.
-    volume = "\n".join(line for line in lines[:at] if line.strip())
+    volume = "\n".join(line for line in (*lines[:at], heading.volume) if line.strip())
     text = _trim(lines[at + 1 :])
     return (heading, f"{volume}\n\n{text}" if volume else text) if text else None
 
