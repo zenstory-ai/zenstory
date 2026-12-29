@@ -138,7 +138,7 @@ test.describe('Draft Upload', () => {
     expect(data.errors).toEqual([])
     expect(data.files).toHaveLength(1)
     expect(data.files[0]).toEqual(expect.objectContaining({
-      title: 'indent_test',
+      title: 'indent_test - 第一章 缩进',
       content: '　　段落有全角空格缩进。\n　　第二段也有缩进。',
     }))
   })
