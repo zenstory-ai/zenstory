@@ -284,7 +284,7 @@ def place_uploaded_chapters(
 
     原稿的先后优先于序号：序号逐章递增时才按序号就位（见 place_sequence_number），
     没有序号的跟在原稿的前一章后面，单独一处写错的序号当作没有序号，相邻的同号是同一章的几部分。
-    序号回头，或者大半与已有章节重号（同一份稿子
+    序号回头，或者从头开始且大半与已有章节重号（同一份稿子
     再导入一次）时，序号说明不了位置，整份按原稿顺序接在末尾。
     ``append_order`` 是目录末尾的下一个 order；``after_drafts`` 只看正文，接在后面的章节用它，
     同一目录里的大纲不把正文隔开。
@@ -295,7 +295,13 @@ def place_uploaded_chapters(
     # 每一章都有自己的序号时，序号之间的空位留给以后补传的章节；否则逐章连续排。
     one_each = len(set(numbered)) == len(numbers)
     existing = {n for _, n in siblings}
-    repeats_existing = len(numbers) > 1 and sum(n in existing for n in numbered) * 2 >= max(len(numbered), 1)
+    # 从中间开始的几章（修订过的第 5～8 章）仍按序号放在原来那几章旁边。
+    repeats_existing = (
+        len(numbers) > 1
+        and bool(numbered and existing)
+        and numbered[0] <= min(existing)
+        and sum(n in existing for n in numbered) * 2 >= len(numbered)
+    )
     # 目录里没有带序号的兄弟时，夹着序章、番外的稿子也直接连续排，每章的 order 各不相同。
     nothing_to_fit = not siblings and not one_each
     if not numbered or not increasing or repeats_existing or nothing_to_fit:

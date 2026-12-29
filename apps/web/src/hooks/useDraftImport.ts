@@ -20,15 +20,18 @@ const NAME_NUMBERS_RE =
 /**
  * Volumes picked together, in volume order: each file continues the chapter numbers of the one
  * before, and a file dialog lists 第三卷 before 第二卷. All numbers in a name count, from the left
- * ("2024稿 第一部 第三卷"). Names that do not all carry a number stay as picked.
+ * ("2024稿 第一部 第三卷"). Names without a number stay where they were picked.
  */
 export function inVolumeOrder(files: readonly globalThis.File[]): globalThis.File[] {
   const numbered = files.map((file) => {
     const matches = [...file.name.replace(/\.[^.]*$/, "").matchAll(NAME_NUMBERS_RE)];
     return { file, numbers: matches.map((match) => Number(chineseNumber(match[1] ?? match[2] ?? match[3]))) };
   });
-  if (numbered.some(({ numbers }) => numbers.length === 0)) return [...files];
-  return numbered.sort((a, b) => compareNumbers(a.numbers, b.numbers)).map(({ file }) => file);
+  const sorted = numbered
+    .filter(({ numbers }) => numbers.length > 0)
+    .sort((a, b) => compareNumbers(a.numbers, b.numbers));
+  let next = 0;
+  return numbered.map((item) => (item.numbers.length > 0 ? sorted[next++] : item).file);
 }
 
 function compareNumbers(a: readonly number[], b: readonly number[]): number {

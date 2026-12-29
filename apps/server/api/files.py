@@ -336,17 +336,15 @@ class ExistingChapters:
         return found
 
     def has_same_text(self, contents: Mapping[str, str]) -> bool:
-        """Whether any of these files (new text by file id) already has exactly that text."""
+        """Whether any of these files (new text by file id) already has that text."""
         ids = [file_id for file_id, content in contents.items() if content.strip()]
-        for start in range(0, len(ids), 500):
-            lengths = self._session.exec(
-                select(File.id, func.length(File.content)).where(File.id.in_(ids[start : start + 500]))
-            ).all()
-            for file_id, length in lengths:
-                if length == len(contents[file_id]) and contents[file_id] == self._session.exec(
-                    select(File.content).where(File.id == file_id)
-                ).first():
-                    return True
+        for start in range(0, len(ids), 100):
+            stored = self._session.exec(select(File.id, File.content).where(File.id.in_(ids[start : start + 100])))
+            # Line ends and blank lines around the text depend on how it was imported or typed.
+            if any(
+                (content or "").replace("\r\n", "\n").strip() == contents[file_id].strip() for file_id, content in stored
+            ):
+                return True
         return False
 
 
@@ -371,6 +369,9 @@ def _title_with_heading(file_name: str, heading: str) -> str:
     """"第二卷 第1章" and "第1章 起" make "第二卷 第1章 起"; names with nothing in common are both kept."""
     if heading in file_name:
         return file_name
+    named, label = read_title(file_name), read_title(heading)
+    if named and label and not named.volume and (named.kind, named.number) == (label.kind, label.number):
+        return heading  # "第四章 离去" in 第4章.txt
     shared = next((size for size in range(len(heading), 2, -1) if file_name.endswith(heading[:size])), 0)
     return file_name + heading[shared:] if shared else f"{file_name} - {heading}"
 
@@ -438,9 +439,9 @@ def _build_draft_chapters(
         return chapters
     # The same manuscript once more, revised or not, keeps its numbers.
     same_number = [
-        (*taken[section.heading.number], section.heading.title, section.text)
-        for section in sections
-        if section.heading and section.heading.number in taken
+        (*taken[chapter.number], section.heading.title, section.text)
+        for section, chapter in zip(sections, chapters, strict=True)
+        if section.heading and chapter.number in taken
     ]
     same_titles = {title for _, title, new_title, _ in same_number if title and title == new_title}
     if (same_titles and len(same_titles) * 2 >= len(same_number)) or existing.has_same_text(

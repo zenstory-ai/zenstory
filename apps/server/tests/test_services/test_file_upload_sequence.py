@@ -399,6 +399,7 @@ def test_an_edited_manuscript_under_another_name_keeps_its_numbers(db_session):
     [
         ("新建文本.txt", "第3章 归来", "新建文本 - 第3章 归来"),
         ("第3章.txt", "第3章 归来", "第3章 归来"),
+        ("第3章.txt", "第三章 归来", "第三章 归来"),
         ("第3章 归来.txt", "【第3章】归来", "第3章 归来"),
         ("归来.txt", "第3章归来的人", "归来 - 第3章归来的人"),
         ("第三卷 第3章.txt", "第3章 转", "第三卷 第3章 转"),
@@ -417,7 +418,7 @@ def test_the_heading_of_a_single_chapter_moves_to_its_title(db_session, filename
         # Revised, with the same titles; later chapters unchanged.
         (range(1, 21), range(1, 21), [*range(1, 21), *range(1, 21)]),
         # A revised later part with new chapters.
-        (range(1, 11), range(6, 14), [*range(1, 11), *range(6, 14)]),
+        (range(1, 11), range(6, 14), sorted([*range(1, 11), *range(6, 14)])),
         # A revised chapter and the one missing after it.
         ([1, 2, 3, 6, 7], [3, 4], None),
         ([10], range(10, 14), None),
@@ -461,6 +462,41 @@ def test_a_file_named_after_its_chapter_is_that_chapter(db_session, names, insid
     _import(db_session, user, project, *(_upload(f"{name}.txt", _volume(*inside, tag=name)) for name in names))
     _import(db_session, user, project, _upload(names[0].replace("1", "3") + ".txt", "后来"))
     assert _own_titles(db_session, project) == [*names, names[0].replace("1", "3")]
+
+
+def test_revised_chapters_take_the_place_of_the_old_ones(db_session):
+    user, project = _owned_project(db_session, "replace-middle")
+    _import(db_session, user, project, _upload("书.txt", _volume(*(f"第{n}章 标题{n}" for n in range(1, 13)), tag="一")))
+    old = export_service.get_sorted_drafts(db_session, project.id)[4:8]
+    _import(db_session, user, project, _upload("改.txt", _volume(*(f"第{n}章 标题{n}" for n in range(5, 9)), tag="二")))
+    for draft in old:
+        draft.is_deleted = True
+    db_session.commit()
+    assert _own_titles(db_session, project) == [f"第{n}章 标题{n}" for n in range(1, 13)]
+
+
+@pytest.mark.parametrize("lengths", [(4, 6), (5, 4, 6), (4, 4)])
+@pytest.mark.parametrize("title", [" 标题", ""])
+def test_the_same_volumes_once_more_keep_their_numbers(db_session, lengths, title):
+    user, project = _owned_project(db_session, f"again-{lengths}-{title}")
+    text = "".join(
+        _volume(*(f"第{n}章{title and f'{title}{volume}{n}'}" for n in range(1, length + 1)), tag=f"卷{volume}")
+        for volume, length in enumerate(lengths)
+    )
+    for _ in range(2):
+        _import(db_session, user, project, _upload("书.txt", text))
+    numbers = [int(own[1:].split("章")[0]) for own in _own_titles(db_session, project)]
+    assert numbers == [*range(1, sum(lengths) + 1)] * 2
+
+
+def test_single_chapters_with_a_trailing_newline_are_the_same_text(db_session):
+    user, project = _owned_project(db_session, "trailing-newline")
+    for n in (1, 2):
+        _import(db_session, user, project, _upload(f"第{n}章.txt", f"第{n}章的字{BODY}\r\n"))
+    book = "".join(f"第{n}章 标题{n}\n第{n}章的字{BODY}\n" for n in range(1, 6))
+    _import(db_session, user, project, _upload("书.txt", book))
+    numbers = sorted(int(own[1:].split("章")[0]) for own in _own_titles(db_session, project))
+    assert numbers == [1, 1, 2, 2, 3, 4, 5]
 
 
 def test_stories_with_numbered_parts_keep_their_numbers(db_session):

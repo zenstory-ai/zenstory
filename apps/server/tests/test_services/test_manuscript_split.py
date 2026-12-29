@@ -231,6 +231,7 @@ def test_a_title_repeated_below_itself_is_one_chapter(again):
         ["序章陨落", "第一章 甲", "第二章 乙", "番外婚礼"],
         ["1、他来了", "2、她走了", "3、雾散了。", "4、灯亮了"],
         ["Chapter 1", "Chapter 2", "Chapter 3"],
+        ["第一章初见", "第二章女人，你在玩火", "第三章离别"],
     ],
 )
 def test_the_authors_own_numbers_stay(headings):
@@ -274,9 +275,67 @@ def test_a_volume_in_another_heading_style_is_numbered_on():
     assert _titles_after_import(text)[4:] == ["第5章灯塔", "第6章渡口"]
 
 
+def test_titles_with_a_comma_below_a_table_of_contents_or_in_volumes():
+    titles = ["第一章初见", "第二章女人，你在玩火", "第三章离别", "第四章他来了，她走了"]
+    assert _titles_after_import("目录\n" + "\n".join(titles) + "\n\n" + _numbered(*titles)) == titles
+    volumes = "第一卷 风起\n" + _numbered(*titles) + "第二卷 云涌\n" + _numbered("第一章天亮了，雾散了", "第二章旧信")
+    assert _titles_after_import(volumes) == [*titles, "第五章天亮了，雾散了", "第六章旧信"]
+
+
+NUMBERED_BOOK = [f"{n}. 渡口{n}" for n in range(1, 9)]
+
+
+@pytest.mark.parametrize("line", ["第一回见面时她就这样笑。", "第一章 总纲"])
+@pytest.mark.parametrize(
+    "headings",
+    [
+        NUMBERED_BOOK,
+        [*NUMBERED_BOOK, "8. 归舟", "9. 雾散"],
+        ["第一节 甲", "第二节 乙", "第三节 丙", "第四节 丁", "第五节 戊", "第一节 己", "第二节 庚"],
+        ["第一节 甲", "第二节 乙", "第三节 丙（上）", "第三节 丙（下）", "第四节 丁"],
+    ],
+)
+def test_a_quoted_line_of_an_outer_kind_does_not_divide_the_book(line, headings):
+    text = _numbered(*headings).replace(headings[2], f"{line}\n后文\n{headings[2]}")
+    assert _titles_after_import(text) == headings
+
+
+def test_a_sentence_before_the_first_numbered_chapter_does_not_divide_the_book():
+    text = f"简介\n第一回见面时她就这样笑。\n{_numbered(*NUMBERED_BOOK)}"
+    assert _titles_after_import(text) == NUMBERED_BOOK
+
+
+def test_most_quoted_lines_decide_when_one_stands_between_two_volumes():
+    volume = _numbered(*NUMBERED_BOOK[:4])
+    text = (volume + "第一章已修改，请刷新。\n" + volume).replace("3. 渡口3", "第二章已修改，请刷新。\n3. 渡口3")
+    assert len(split_manuscript(text)) == 8
+
+
+def test_volumes_as_chapters_may_have_a_comma_in_the_title():
+    titles = ["卷一 初见", "卷二 归来，或者离开", "卷三 重逢"]
+    assert _titles_after_import(_numbered(*titles)) == titles
+
+
+def test_chapters_with_numbered_sections_are_split_at_the_chapters():
+    sections = _numbered("1. 晨", "2. 午", "3. 夜")
+    assert _titles_after_import(f"第一章初见\n{sections}第二章重逢\n{sections}") == ["第一章初见", "第二章重逢"]
+    run_on = _numbered("4. 晨", "5. 午", "6. 夜")
+    assert _titles_after_import(f"第一章 初见\n{sections}第二章 重逢\n{run_on}") == ["第一章 初见", "第二章 重逢"]
+
+
+def test_a_number_used_twice_is_two_chapters():
+    titles = ["第1章初见", "第2章重逢", "第3章离别", "第3章雨夜", "第4章旧信"]
+    assert _titles_after_import("".join(f"{title}\n{'海上起雾，灯塔熄了。' * 40}\n" for title in titles)) == titles
+
+
 def test_scenes_keep_their_numbers():
     text = _numbered("第1场 夜", "第2场 日") * 2
     assert _titles_after_import(text) == ["第1场 夜", "第2场 日"] * 2
+
+
+def test_a_lone_chapter_below_its_volume_line():
+    heading, text = split_lone_heading("第三卷 潮落\n\n第12章 起\n正文")
+    assert (heading.number, text) == (12, "第三卷 潮落\n\n正文")
 
 
 def test_a_numbered_book_keeps_the_lists_inside_its_chapters():

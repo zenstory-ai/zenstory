@@ -6,8 +6,8 @@ short chapters and cuts long ones; the two share how a decorated line is read.
 """
 
 import re
-from collections import Counter
-from collections.abc import Collection, Iterable, Sequence
+from bisect import bisect
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, replace
 from itertools import pairwise
 from os.path import commonprefix
@@ -50,7 +50,7 @@ _SPECIAL_RE = re.compile(
 _RUN_ON_SPECIAL_RE = re.compile(r"^(?:番外|序章|楔子|尾声|尾聲)\w{1,5}$")
 _END = r"[（(]?(?:全?[完终終]|完结|完結|结束|結束|end)[）)]?"
 # "第一卷 完" closes the volume it names: it stays with the chapter before it.
-_VOLUME_RE = re.compile(rf"^{_VOLUME}(?!\s*{_END}$)(?:$|{_SET_OFF}[^。，,]*$)")
+_VOLUME_RE = re.compile(rf"^{_VOLUME}(?!\s*{_END}$)(?:$|{_SET_OFF}[^。]{{0,40}}$)")
 
 _CLOSES_RE = re.compile(rf"^\s*{_END}\W*$", re.IGNORECASE)
 _PAGE_RE = re.compile(r"[\s.．。·…‥_\-—]+\d*$")  # " …… 12" after a title in a table of contents
@@ -58,6 +58,7 @@ _PAGE_RE = re.compile(r"[\s.．。·…‥_\-—]+\d*$")  # " …… 12" after a
 _MAX_HEADING_CHARS = 100
 _MAX_LISTED_VOLUMES = 50
 _MAX_DETOUR = 10
+_MIN_CHAPTER_CHARS = 200
 # Without anything setting the title off, only a short line that does not end like a sentence is a heading.
 _MAX_PLAIN_HEADING_CHARS = 40
 _SENTENCE_ENDINGS = ("。", "，", ",", "；", ";")
@@ -209,10 +210,8 @@ def _choose_headings(text: _Text, read: dict[int, ChapterHeading]) -> dict[int, 
     outermost, *others = by_kind
     chosen = by_kind[outermost]
     for kind in others:
-        # A few lines like "第一章 总纲" quoted in the middle do not divide a book headed 第一回, 第二回 …
-        found = by_kind[kind]
-        if min(found) < min(chosen) < max(found) and len(found) > len(chosen) and _goes_up(found.values()):
-            chosen = found
+        if _runs_past(text, by_kind[kind], chosen):
+            chosen = by_kind[kind]
             break
     chosen = _with_other_units(chosen, by_kind)
     first, last = min(chosen), max(chosen)
@@ -222,8 +221,30 @@ def _choose_headings(text: _Text, read: dict[int, ChapterHeading]) -> dict[int, 
     return dict(sorted({**chosen, **specials}.items())) if len(chosen) + len(specials) >= 2 else {}
 
 
-def _goes_up(headings: Iterable[ChapterHeading]) -> bool:
-    return all(a < b for a, b in pairwise(heading.number or 0 for heading in headings))
+def _runs_past(text: _Text, found: dict[int, ChapterHeading], lines: dict[int, ChapterHeading]) -> bool:
+    """
+    Whether the numbers of ``found`` go on across at least half of these lines of an outer kind: a few lines
+    like "第一章 总纲" quoted in the text do not divide a book headed 第一回, 第二回 …
+
+    Sections inside chapters start again in each chapter, or come after the first chapter heading.
+    """
+    starts = list(found)
+    numbers = [heading.number or 0 for heading in found.values()]
+    first, heading = next(iter(lines.items()))
+    if len(found) <= len(lines):
+        return False
+    if len(lines) == 1 and not heading.strong:
+        return True
+    if first < starts[0]:
+        if len(lines) == 1:
+            return text.between(-1, first) > 0  # Quoted in a preface, not the title of the whole text.
+        if all(b.number == (a.number or 0) + 1 for a, b in pairwise(lines.values())):
+            return False
+    across = 0
+    for index in lines:
+        at = bisect(starts, index)
+        across += at == len(starts) or (at > 0 and numbers[at] - numbers[at - 1] in (0, 1))
+    return across * 2 >= len(lines)
 
 
 def _without_lists(text: _Text, numbered: dict[int, ChapterHeading]) -> dict[int, ChapterHeading]:
@@ -270,11 +291,11 @@ def _without_strays(text: _Text, found: dict[int, ChapterHeading]) -> dict[int, 
     next_strong: list[int | None] = [None] * len(kept)
     for at in range(len(kept) - 1, 0, -1):
         next_strong[at - 1] = kept[at][1].number if kept[at][1].strong else next_strong[at]
-    times = Counter(heading.number for _, heading in kept)
 
     result: dict[int, ChapterHeading] = {}
     previous = 0
     last: ChapterHeading | None = None
+    last_index = 0
     for at, (index, heading) in enumerate(kept):
         number = heading.number
         if number is None:
@@ -283,12 +304,20 @@ def _without_strays(text: _Text, found: dict[int, ChapterHeading]) -> dict[int, 
         after_index, after = kept[at + 1] if at + 1 < len(kept) else (None, None)
         following = after.number if after else None
         if number == previous + 1:
-            starts = not (heading.is_sentence and times[number] > 1)
+            # "第三章晚上更新，别急" right before the heading of chapter 3 is no title.
+            starts = not (
+                heading.is_sentence and after and following == number and not commonprefix([heading.title, after.title])
+            )
         elif heading.strong:
             starts = True
         elif previous + 1 in (following, next_strong[at] if mostly_strong else None):
-            # The chapters around it follow each other. It may still be the second part of one.
-            starts = number == previous and last is not None and bool(commonprefix([heading.title, last.title]))
+            # The chapters around it follow each other. It may still be the second part of one,
+            # or a number the author used twice.
+            starts = number == previous and last is not None and (
+                bool(commonprefix([heading.title, last.title]))
+                or min(text.between(last_index, index), text.between(index, after_index or len(text.lines)))
+                >= _MIN_CHAPTER_CHARS
+            )
         elif after_index is not None and following == number + 1 and text.between(index, after_index):
             starts = True  # The numbers go on from here: after a gap, or in a new volume.
         else:
@@ -299,7 +328,7 @@ def _without_strays(text: _Text, found: dict[int, ChapterHeading]) -> dict[int, 
         result[index] = heading
         # A mistyped number ("第51章" between 14 and 16) takes the place of the missing one.
         previous = previous + 1 if following == previous + 2 else number
-        last = heading
+        last, last_index = heading, index
     return result
 
 
@@ -431,14 +460,19 @@ def split_manuscript(content: str) -> list[ManuscriptSection]:
 
 def split_lone_heading(content: str) -> tuple[ChapterHeading, str] | None:
     """The heading of a text that is one chapter, and the text without it."""
-    first, *rest = content.split("\n")
-    heading = _read_heading(first.strip())
+    lines = content.split("\n")
+    at, heading = 0, _read_heading(lines[0].strip())
+    while at + 1 < len(lines) and (not lines[at].strip() or (heading and heading.kind == "volume")):
+        at += 1
+        heading = _read_heading(lines[at].strip())
     if heading is None or heading.kind not in (*_CHAPTER_KINDS, "节", "special"):
         return None
     if heading.is_sentence or not (heading.strong or _is_short_title(heading.label)):
         return None
-    text = _trim(rest)
-    return (heading, text) if text else None
+    # A volume line above the heading leads the text.
+    volume = "\n".join(line for line in lines[:at] if line.strip())
+    text = _trim(lines[at + 1 :])
+    return (heading, f"{volume}\n\n{text}" if volume else text) if text else None
 
 
 def read_title(title: str) -> ChapterHeading | None:
