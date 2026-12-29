@@ -323,6 +323,19 @@ def test_a_numbered_list_before_the_first_chapter_does_not_hide_the_chapters(tit
     assert [section.heading and section.heading.label for section in sections] == [None, *titles]
 
 
+@pytest.mark.parametrize("synopsis", ["", "故事梗概\n" + "海上起雾，灯塔熄了。" * 25 + "\n"])
+def test_the_only_chapter_so_far_is_not_put_into_the_list_or_cut_into_scenes(synopsis):
+    assert split_manuscript(f"{PROFILES}{synopsis}第1章 雾起\n{'海上起雾，灯塔熄了。' * 30}") == []
+    scenes = _numbered("第1场 码头 夜", "第2场 灯塔 日", "第3场 船舱 夜")
+    assert split_manuscript(f"《雾港》\n{synopsis}第1集 重逢\n{scenes}") == []
+
+
+def test_a_heading_quoted_in_the_last_chapter_does_not_divide_a_numbered_book():
+    prose = "海上起雾，灯塔熄了。" * 40
+    text = "".join(f"{title}\n{prose}\n" for title in NUMBERED_BOOK) + f"第一章 总纲\n{prose}"
+    assert len(split_manuscript(text)) == len(NUMBERED_BOOK)
+
+
 @pytest.mark.parametrize(
     "titles", [["第1章 甲", "第2章 乙", "第4章 丁", "第5章 戊"], ["第1章 甲", "第2章 乙", "第1章 丙", "第2章 丁"]]
 )

@@ -328,7 +328,9 @@ def place_uploaded_chapters(
         if number is not None:
             if existing and number > last_number:
                 # 从这一章起接在后面：上一卷末尾没有序号的番外也在它前面。
-                previous = max(after_drafts or 0, place_sequence_number(number, placed_siblings))
+                previous = validate_persisted_file_order(
+                    max(after_drafts or 0, place_sequence_number(number, placed_siblings))
+                )
                 after_drafts = previous + 1
                 last_number = number
             else:

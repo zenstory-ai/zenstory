@@ -233,12 +233,18 @@ def _runs_past(text: _Text, found: dict[int, ChapterHeading], lines: dict[int, C
     first, heading = next(iter(lines.items()))
     if len(found) <= len(lines):
         return False
-    if len(lines) == 1 and (not heading.strong or first > starts[-1]):
-        return True
+    if len(lines) == 1:
+        if first > starts[-1]:
+            # The only chapter so far, below a list of characters. Otherwise a line in the last chapter.
+            listed = text.between(starts[0], first) < _MIN_CHAPTER_CHARS * len(starts)
+            return not (listed and text.between(first, len(text.lines)) >= _MIN_CHAPTER_CHARS)
+        if not heading.strong:
+            return True
+        if first < starts[0]:
+            # Quoted in a preface, not the title of the whole text. Scenes always belong to the episode above.
+            is_scene = found[starts[0]].kind in ("节", "场")
+            return not is_scene and text.between(-1, first) >= _MIN_CHAPTER_CHARS
     if first < starts[0]:
-        if len(lines) == 1:
-            # Quoted in a preface, not the title of the whole text.
-            return text.between(-1, first) >= _MIN_CHAPTER_CHARS
         counts = pairwise(line.number or 0 for line in lines.values())
         if all(after == 1 or 0 <= after - before <= 3 for before, after in counts):
             return False
