@@ -6,7 +6,7 @@ short chapters and cuts long ones; the two share how a decorated line is read.
 """
 
 import re
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, replace
 from itertools import pairwise
 
@@ -30,7 +30,7 @@ _UNIT_RE = re.compile(
 )
 _CHAPTER_WORD_RE = re.compile(
     r"^(?:chapter|bab|bagian|cap[íi]tulo|capitolo|kapitel|chương|chuong|глава|chapitre|rozdzia[łl])"
-    r"\s+(?P<number>\d+)\b(?P<title>.*)$",
+    r"\s+(?P<number>\d+)(?!\d|\.\d)(?P<title>.*)$",
     re.IGNORECASE,
 )
 _KOREAN_RE = re.compile(
@@ -41,21 +41,28 @@ _NUMBERED_RE = re.compile(r"^(?P<number>\d{1,4})[.、．]\s*[^\d\s.．].*$")
 _SPECIAL_RE = re.compile(
     r"^(?:楔子|序章|序言|序幕|引子|引言|前言|序|尾声|尾聲|后记|後記|终章|終章|番外"
     r"|prologue|epilogue|prólogo|prologo|epílogo|epilogo|プロローグ|エピローグ|프롤로그|에필로그)"
-    rf"(?:$|(?={_SET_OFF}|[篇零一二三四五六七八九十0-9]))",
+    rf"(?:$|(?P<set_off>{_SET_OFF})|(?=[篇之上中下卷集合特零一二三四五六七八九十0-9]))",
     re.IGNORECASE,
 )
+_END = r"[（(]?(?:全?[完终終]|完结|完結|结束|結束|end)[）)]?"
 # "第一卷 完" closes the volume it names: it stays with the chapter before it.
-_VOLUME_RE = re.compile(rf"^{_VOLUME}(?!\s*[（(]?(?:全?[完终終]|完结|完結|结束|結束)[）)]?$)(?:$|{_SET_OFF}[^。，,]*$)")
+_VOLUME_RE = re.compile(rf"^{_VOLUME}(?!\s*{_END}$)(?:$|{_SET_OFF}[^。，,]*$)")
+
+_CLOSES_RE = re.compile(rf"^\s*{_END}\W*$", re.IGNORECASE)
+_PAGE_RE = re.compile(r"[\s.．。·…‥_\-—]+\d*$")  # " …… 12" after a title in a table of contents
 
 _MAX_HEADING_CHARS = 100
+_MAX_LISTED_VOLUMES = 50
 # Without anything setting the title off, only a short line that does not end like a sentence is a heading.
 _MAX_PLAIN_HEADING_CHARS = 40
 _SENTENCE_ENDINGS = ("。", "，", ",", "；", ";")
 
-# Best first: a text is divided by the first kind of heading it has at least twice. The kinds after
-# it ("第一节", or a "1. …" list inside a chapter) stay in the text.
+# Outermost first: a text is divided by the outermost kind of heading it has, unless another kind was
+# there before it (see ``_choose_headings``). Kinds inside it ("第一节", a "1. …" list) stay in the text.
 _KINDS = ("章", "回", "话", "集", "节", "场", "numbered", "volume")
 _UNIT_KIND = {"話": "话", "節": "节", "場": "场"}
+# "第一节课下课了" and "第一场雪" are ordinary phrases: these units need the title set off.
+_SET_OFF_KINDS = ("话", "节", "场")
 
 
 @dataclass(frozen=True)
@@ -65,15 +72,14 @@ class ChapterHeading:
     number: int | None = None
     number_text: str = ""  # How ``label`` writes the number.
     volume: str = ""  # "第一卷 风起" of "第一卷 风起 第3章 开端"
-    certain: bool = True
+    # Weak: nothing sets the title off, or the line looks like a list item, a quote or a sentence.
+    strong: bool = True
+    is_sentence: bool = False
+    closes: bool = False  # "第三章 完"
 
     @property
     def chapter_number(self) -> int | None:
         return self.number if self.kind == "章" else None
-
-    @property
-    def key(self) -> tuple[str, int | str]:
-        return self.kind, self.label if self.number is None else self.number
 
     def renumbered(self, number: int) -> "ChapterHeading":
         """The same heading with another number, written the way the author writes numbers."""
@@ -99,7 +105,8 @@ class ManuscriptSection:
 
 
 def _is_short_title(text: str) -> bool:
-    return len(text) <= _MAX_PLAIN_HEADING_CHARS and not text.endswith(_SENTENCE_ENDINGS)
+    limit = _MAX_HEADING_CHARS if text.isascii() else _MAX_PLAIN_HEADING_CHARS
+    return len(text) <= limit and not text.endswith(_SENTENCE_ENDINGS)
 
 
 def _read_heading(line: str) -> ChapterHeading | None:
@@ -107,102 +114,213 @@ def _read_heading(line: str) -> ChapterHeading | None:
     if not line or len(line) > _MAX_HEADING_CHARS:
         return None
     text = normalize_heading_line(line)
+    quoted = line.startswith(("-", "—", "《", "「", "『"))
     match = _UNIT_RE.match(text)
     if match and not (match["unit"] == "回" and match["title"].startswith("合")):
         closed, title = match["close"], match["title"]
-        if closed == _CLOSING.get(match["open"] or ""):
-            return ChapterHeading(
-                _UNIT_KIND.get(match["unit"], match["unit"]),
-                f"{match['label']} {title.strip()}".strip() if closed else match["label"] + title,
-                chinese_num_to_int(match["number"]),
-                match["number"],
-                volume=(match["volume"] or "").strip(),
-                certain=bool(closed or not title or re.match(_SET_OFF, title)) or _is_short_title(text),
-            )
+        kind = _UNIT_KIND.get(match["unit"], match["unit"])
+        set_off = bool(closed or not title or re.match(_SET_OFF, title))
+        if closed != _CLOSING.get(match["open"] or "") or (
+            not set_off and (kind in _SET_OFF_KINDS or len(text) > _MAX_PLAIN_HEADING_CHARS)
+        ):
+            return None
+        return ChapterHeading(
+            kind,
+            f"{match['label']} {title.strip()}".strip() if closed else match["label"] + title,
+            chinese_num_to_int(match["number"]),
+            match["number"],
+            volume=(match["volume"] or "").strip(),
+            strong=set_off and not quoted,
+            is_sentence=not set_off and re.search("[，,；;。]", title) is not None,
+            closes=_CLOSES_RE.match(title) is not None,
+        )
     match = _CHAPTER_WORD_RE.match(text) or _KOREAN_RE.match(text)
     if match:
-        number = match["number"] or match["bare"]
-        return ChapterHeading("章", text, int(number), number)
+        number = match["number"] or match.groupdict().get("bare")
+        set_off = not match["title"] or re.match(r"\s*[:：.\-—(（]", match["title"]) is not None
+        return ChapterHeading("章", text, int(number), number, strong=set_off and not quoted)
     if _VOLUME_RE.match(text):
         return ChapterHeading("volume", text, extract_sequence_number(text))
-    if not _is_short_title(text):
-        return None
-    if _SPECIAL_RE.match(text):
+    match = _SPECIAL_RE.match(text)
+    if match and (match["set_off"] or _is_short_title(text)):
         return ChapterHeading("special", text)
-    match = _NUMBERED_RE.match(text)
+    match = _NUMBERED_RE.match(text) if _is_short_title(text) else None
     return ChapterHeading("numbered", text, int(match["number"]), match["number"]) if match else None
 
 
-def _choose_headings(lines: list[str], read: dict[int, ChapterHeading]) -> dict[int, ChapterHeading]:
+class _Text:
+    """The lines, and how much text stands between two of them."""
+
+    def __init__(self, lines: list[str], read: dict[int, ChapterHeading]) -> None:
+        self.lines = lines
+        self._upto = [0]
+        self._prose_upto = [0]
+        for index, line in enumerate(lines):
+            length = len(line.strip())
+            self._upto.append(self._upto[-1] + length)
+            self._prose_upto.append(self._prose_upto[-1] + (0 if index in read else length))
+
+    def between(self, start: int, end: int) -> int:
+        return self._upto[end] - self._upto[start + 1]
+
+    def prose_between(self, start: int, end: int) -> int:
+        """Leaves out lines that may be headings of any kind, as in a table of contents."""
+        return self._prose_upto[end] - self._prose_upto[start + 1]
+
+
+def _choose_headings(text: _Text, read: dict[int, ChapterHeading]) -> dict[int, ChapterHeading]:
     """The lines that start a chapter; empty when fewer than two do."""
-    by_kind: dict[str, dict[int, ChapterHeading]] = {kind: {} for kind in _KINDS}
-    specials: dict[int, ChapterHeading] = {}
-    last_number: dict[str, int] = {}
-    for index, heading in read.items():
-        if heading.kind == "special":
-            specials[index] = heading
-        elif heading.certain or (
-            heading.number == last_number.get(heading.kind, 0) + 1
-            and len(heading.label) <= _MAX_PLAIN_HEADING_CHARS
-            and not re.search("[，,；;]", heading.label)
-        ):
-            # "第12章他来了。" may be a sentence; it is a heading where that number is due.
-            by_kind[heading.kind][index] = heading
-            last_number[heading.kind] = heading.number or last_number.get(heading.kind, 0)
+    by_kind: dict[str, dict[int, ChapterHeading]] = {}
+    for kind in _KINDS:
+        found = {index: heading for index, heading in read.items() if heading.kind == kind}
+        if kind == "集" and found:
+            episodes = episode_headings(text.lines)
+            # Titles that run on ("第1集重逢") count when they are numbered 1, 2, 3 …
+            if episodes or [heading.number for heading in found.values()] != list(range(1, len(found) + 1)):
+                found = {index: heading for index, heading in found.items() if index in episodes}
+        found = _without_lists(text, found) if kind == "numbered" else _without_strays(text, found)
+        if found:
+            by_kind[kind] = found
+    specials = {index: heading for index, heading in read.items() if heading.kind == "special"}
+    if not by_kind:
+        return specials if len(specials) >= 2 else {}
 
-    for minimum in (2, 1):
-        for kind in _KINDS:
-            chosen = by_kind[kind]
-            if kind == "集" and chosen:
-                starts = episode_headings(lines)
-                chosen = {index: heading for index, heading in chosen.items() if index in starts}
-            if kind == "numbered" and not _head_texts(lines, [*chosen], [*specials]):
-                continue
-            if len(chosen) >= minimum and len(chosen) + len(specials) >= 2:
-                return dict(sorted({**chosen, **specials}.items()))
-    return specials if len(specials) >= 2 else {}
-
-
-def _head_texts(lines: list[str], numbered: list[int], specials: list[int]) -> bool:
-    """Whether numbered lines head texts of their own; otherwise they are the items of a list."""
-    starts = sorted([*numbered, *specials])
-    with_text = {
-        start
-        for start, end in pairwise([*starts, len(lines)])
-        if any(line.strip() for line in lines[start + 1 : end])
-    }
-    return bool(numbered) and len(with_text.intersection(numbered)) * 2 >= len(numbered)
+    outermost, *others = by_kind
+    chosen = by_kind[outermost]
+    for kind in others:
+        # A few lines like "第一章 总纲" quoted in the middle do not divide a book headed 第一回, 第二回 …
+        found = by_kind[kind]
+        if min(found) < min(chosen) < max(found) and len(found) > len(chosen) and _goes_up(found.values()):
+            chosen = found
+            break
+    chosen = _with_other_units(chosen, by_kind)
+    return dict(sorted({**chosen, **specials}.items())) if len(chosen) + len(specials) >= 2 else {}
 
 
-def _drop_contents(
-    lines: list[str], headings: dict[int, ChapterHeading], volume_lines: set[int]
-) -> dict[int, ChapterHeading]:
-    """Leave a table of contents in the text: headings in a row that all come again later with text."""
-    starts = list(headings)
-    has_text = [
-        any(lines[index].strip() and index not in volume_lines for index in range(start + 1, end))
-        for start, end in pairwise([*starts, len(lines)])
-    ]
-    last_with_text = {headings[start].key: at for at, start in enumerate(starts) if has_text[at]}
-    comes_again = [last_with_text.get(headings[start].key, -1) > at for at, start in enumerate(starts)]
+def _goes_up(headings: Iterable[ChapterHeading]) -> bool:
+    return all(a < b for a, b in pairwise(heading.number or 0 for heading in headings))
 
+
+def _without_lists(text: _Text, numbered: dict[int, ChapterHeading]) -> dict[int, ChapterHeading]:
+    """Numbered lines directly below each other are the items of a list."""
+    run: list[int] = []
     listed: set[int] = set()
-    at = 0
-    while at < len(starts):
-        end = at
-        while end < len(starts) and comes_again[end] and not has_text[end]:
-            end += 1
-        # A blurb may follow the last entry, which then looks like a chapter with text.
-        blurb = at < end < len(starts) and comes_again[end] and _follows(headings[starts[end - 1]], headings[starts[end]])
-        stop = end + 1 if blurb else end
-        if stop - at >= 3:
-            listed.update(starts[at:stop])
-        at = max(stop, at + 1)
-    return {index: heading for index, heading in headings.items() if index not in listed}
+    for index, following in pairwise([*numbered, len(text.lines)]):
+        run.append(index)
+        if following == len(text.lines) or text.between(index, following):
+            listed.update(run if len(run) > 1 else ())
+            run = []
+    return {index: heading for index, heading in numbered.items() if index not in listed}
 
 
-def _follows(before: ChapterHeading, after: ChapterHeading) -> bool:
-    return after.number is None or before.number is None or after.number == before.number + 1
+def _without_strays(text: _Text, found: dict[int, ChapterHeading]) -> dict[int, ChapterHeading]:
+    """Leave lines in the text that name a chapter without starting it."""
+    kept: list[tuple[int, ChapterHeading]] = []
+    for index, heading in found.items():
+        before = kept[-1] if kept else None
+        if before and heading.number is not None and heading.number == before[1].number:
+            if heading.closes:
+                continue
+            if heading.strong != before[1].strong or not text.between(before[0], index):
+                # The title again, in a line of its own ("第一章 甲" twice), or a sentence about the chapter.
+                if heading.strong and not before[1].strong:
+                    kept[-1] = (index, heading)
+                elif heading.strong and len(heading.label) > len(before[1].label):
+                    kept[-1] = (before[0], heading)
+                continue
+        kept.append((index, heading))
+
+    mostly_strong = sum(heading.strong for _, heading in kept) * 2 > len(kept)
+    upcoming: list[int | None] = [None] * len(kept)
+    for at in range(len(kept) - 1, 0, -1):
+        after = kept[at][1]
+        upcoming[at - 1] = after.number if after.strong or not mostly_strong else upcoming[at]
+
+    result: dict[int, ChapterHeading] = {}
+    previous = 0
+    for (index, heading), following in zip(kept, upcoming, strict=True):
+        number = heading.number
+        if number is None:
+            result[index] = heading
+            continue
+        due = number == previous + 1
+        if not due:
+            if heading.is_sentence or (
+                not heading.strong and (following == previous + 1 or (mostly_strong and following != number + 1))
+            ):
+                continue
+        elif heading.is_sentence and re.search("[，,；;]", heading.label):
+            continue
+        result[index] = heading
+        previous = number
+    return result
+
+
+def _with_other_units(
+    chosen: dict[int, ChapterHeading], by_kind: dict[str, dict[int, ChapterHeading]]
+) -> dict[int, ChapterHeading]:
+    """Add "第3节" between 第2章 and 第4章: the author changed the unit by mistake."""
+    others = sorted(
+        (index, heading)
+        for kind in ("章", "回", "话", "节")
+        for index, heading in by_kind.get(kind, {}).items()
+        if index not in chosen and heading.strong
+    ) if any((b.number or 0) > (a.number or 0) + 1 for a, b in pairwise(chosen.values())) else []
+    added: dict[int, ChapterHeading] = {}
+    position = 0
+    for (start, before), (end, after) in pairwise(chosen.items()):
+        while position < len(others) and others[position][0] < start:
+            position += 1
+        between = []
+        while position < len(others) and others[position][0] < end:
+            between.append(others[position])
+            position += 1
+        missing = range((before.number or 0) + 1, after.number or 0)
+        if between and [heading.number for _, heading in between] == list(missing):
+            added.update(between)
+    return {**chosen, **added}
+
+
+def _without_contents(text: _Text, headings: dict[int, ChapterHeading]) -> dict[int, ChapterHeading]:
+    """
+    Leave a table of contents (or a synopsis by chapter) before the first chapter in the text.
+
+    Its entries come again further on, and there is little text under them compared with the chapters.
+    """
+    starts = list(headings)
+    length = {start: text.prose_between(start, end) for start, end in pairwise([*starts, len(text.lines)])}
+    title = {start: _PAGE_RE.sub("", heading.label).replace(" ", "") for start, heading in headings.items()}
+    number = {start: heading.number or title[start] for start, heading in headings.items()}
+    # Once more for each volume that a table of contents lists with numbers of its own.
+    for _ in range(_MAX_LISTED_VOLUMES):
+        end = _contents_end(starts, length, title) or _contents_end(starts, length, number, bare=True)
+        if not end:
+            break
+        starts = starts[end:]
+    return {start: headings[start] for start in starts}
+
+
+def _contents_end(
+    starts: list[int], length: dict[int, int], key: dict[int, str | int], *, bare: bool = False
+) -> int | None:
+    """How many of the first headings are a table of contents. ``bare``: its titles may differ from the chapters'."""
+    for first in range(min(3, len(starts))):
+        end = next((at for at in range(first + 1, len(starts)) if key[starts[at]] == key[starts[first]]), None)
+        if end is None:
+            continue
+        # A preface may follow the last entry.
+        own = sum(length[start] for start in starts[: end - 1 if end > 1 else end])
+        chapters: dict[str | int, int] = {}
+        for start in starts[end:]:
+            chapters[key[start]] = max(length[start], chapters.get(key[start], 0))
+        named = {key[start] for start in starts[:end]}.intersection(chapters)
+        written = sum(chapters[name] for name in named)
+        if bare and (own or end < 3):
+            return None
+        if written and own * 4 <= written and len(named) * 2 >= min(end, len(starts) - end):
+            return end
+        return None
+    return None
 
 
 def _trim(lines: Sequence[str]) -> str:
@@ -217,9 +335,10 @@ def split_manuscript(content: str) -> list[ManuscriptSection]:
     """Divide a text at its chapter headings; empty when it has fewer than two."""
     lines = content.splitlines()
     read = {index: heading for index, line in enumerate(lines) if (heading := _read_heading(line.strip()))}
-    headings = _choose_headings(lines, read)
+    text = _Text(lines, read)
+    headings = _choose_headings(text, read)
     volume_lines = {index for index, heading in read.items() if heading.kind == "volume" and index not in headings}
-    headings = _drop_contents(lines, headings, volume_lines)
+    headings = _without_contents(text, headings)
     if len(headings) < 2:
         return []
 
@@ -259,32 +378,53 @@ def split_lone_heading(content: str) -> tuple[ChapterHeading, str] | None:
     """The heading of a text that is one chapter, and the text without it."""
     first, *rest = content.split("\n")
     heading = _read_heading(first.strip())
-    if heading is None or not heading.certain or heading.kind in ("numbered", "volume"):
+    if heading is None or not heading.strong or heading.kind not in ("章", "回", "话", "集", "节", "special"):
         return None
     text = _trim(rest)
     return (heading, text) if text else None
 
 
+def heading_number(title: str, kind: str) -> int | None:
+    """The number a chapter title carries, when it counts in the given kind."""
+    heading = _read_heading(title.strip())
+    return heading.number if heading is not None and heading.kind == kind else None
+
+
 def renumber_chapters(headings: Sequence[ChapterHeading | None], taken: Collection[int]) -> list[ChapterHeading | None]:
     """
-    Give each chapter a number of its own, in the order of the manuscript.
+    Number the chapters on, in the order of the manuscript, when its numbering starts again.
 
-    The author's numbers stay when they only go up and most are free in the folder. Volumes that
-    start again at 1, in one file or in one file each, are counted on instead; a chapter number
-    then names one chapter for the author, the export and the AI.
+    That is so for volumes that each begin at chapter 1, in one file or in one file each (then the
+    numbers are ``taken`` by the chapters already there). A chapter number then names one chapter
+    for the author, the export and the AI. A single wrong number is left as the author wrote it.
     """
     numbers = [heading.number for heading in headings if heading is not None and heading.number is not None]
-    if len(numbers) < 2:
+    if not numbers:
         return list(headings)
-    goes_up = all(before < after for before, after in pairwise(numbers))
-    follows_on = sum(number in taken for number in numbers) * 2 >= len(numbers)
-    if goes_up and not follows_on:
+    seen: set[int] = set()
+    repeated: list[int] = []
+    for before, number in pairwise([None, *numbers]):
+        # The same number twice in a row is one chapter in parts ("第1章（上）", "第1章（下）").
+        if number != before and number in seen:
+            repeated.append(number)
+        seen.add(number)
+    starts_again = len(repeated) > 1 or numbers[0] in repeated
+    follows_on = len(numbers) > 1 and bool(taken) and (
+        sum(number in taken for number in numbers) * 2 >= len(numbers)
+        or (numbers[0] in taken and numbers[0] <= min(taken))
+    )
+    if not starts_again and not follows_on:
         return list(headings)
+
     upcoming = max(taken) + 1 if follows_on else numbers[0]
     result: list[ChapterHeading | None] = []
+    before = None
     for heading in headings:
-        if heading is not None and heading.number is not None:
-            heading = heading.renumbered(upcoming)
+        if heading is None or heading.number is None:
+            result.append(heading)
+            continue
+        if before is not None and heading.number != before:
             upcoming += 1
-        result.append(heading)
+        before = heading.number
+        result.append(heading.renumbered(upcoming))
     return result

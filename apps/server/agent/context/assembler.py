@@ -523,7 +523,9 @@ class ContextAssembler:
                     File.is_deleted.is_(False),
                     # 同族修复：只写死 "draft" 会让短剧项目（正文是 script）永远找不到
                     # "前一集"，续写时丢失上一集剧情。统一走 CONTENT_FILE_TYPES。
-                    File.file_type.in_([*CONTENT_FILE_TYPES, "outline"]),
+                    File.file_type.in_(
+                        CONTENT_FILE_TYPES if focus.file_type in CONTENT_FILE_TYPES else [focus.file_type]
+                    ),
                     File.order.is_not(None),
                 )
             )
@@ -1764,7 +1766,12 @@ class ContextAssembler:
         (<= max existing content chapter) to avoid noisy warnings for future
         outlines that naturally have no body yet.
         """
-        from utils.title_sequence import extract_sequence_number
+        from utils.title_sequence import extract_sequence_number, prefixed_chapter_heading
+
+        def number_of(title: str | None) -> int | None:
+            # 导入的标题以文件名开头：「第三卷 - 第1章」是第 1 章，不是第 3 章。
+            prefixed = prefixed_chapter_heading(title or "", "章")
+            return prefixed[0] if prefixed else extract_sequence_number(title)
 
         outlines = file_inventory.get("outline") or []
         contents: list[dict[str, Any]] = []
@@ -1774,12 +1781,12 @@ class ContextAssembler:
         outline_nums = {
             n
             for f in outlines
-            if (n := extract_sequence_number(f.get("title"))) is not None
+            if (n := number_of(f.get("title"))) is not None
         }
         content_nums = {
             n
             for f in contents
-            if (n := extract_sequence_number(f.get("title"))) is not None
+            if (n := number_of(f.get("title"))) is not None
         }
 
         if outline_nums and content_nums:

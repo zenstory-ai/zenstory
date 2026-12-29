@@ -74,13 +74,14 @@ from services.file_tree_rules import (
     restore_deleted_file,
     validate_parent_assignment,
 )
-from services.manuscript_split import renumber_chapters, split_lone_heading, split_manuscript
+from services.manuscript_split import heading_number, renumber_chapters, split_lone_heading, split_manuscript
 from utils.logger import get_logger, log_with_context
 from utils.text_metrics import count_words
 from utils.title_sequence import (
     build_sequence_sort_key,
     extract_sequence_number,
     resolve_persisted_sequence_order,
+    title_without_file_name,
     validate_persisted_file_order,
 )
 
@@ -103,6 +104,7 @@ DRAFT_MAX_CHARS = 2_000_000          # 单文件最大 200 万字
 DRAFT_MAX_BYTES = 8_000_000          # 单文件 8MB：200 万字的 UTF-8 中文约 6MB，字数上限先生效
 DRAFT_CHAPTER_MAX_CHARS = 500_000    # 拆分后单章最大 50 万字：没识别到标题的整本书不会变成一个超大文件
 DRAFT_MAX_CHAPTERS = 5_000           # 单次导入最多拆出的章数：排序的耗时随章数平方增长
+DRAFT_HEADING_MAX_CHARS = 60         # 章节标题接在文件名后面，最长显示 60 字
 DRAFT_MAX_FILES = 20                 # 单次最多 20 个文件
 ALLOWED_DRAFT_EXTENSIONS = {".txt", ".md"}
 
@@ -257,6 +259,57 @@ def _draft_upload_fallbacks(lang: str | None) -> tuple[str, str]:
     return _DRAFT_UPLOAD_FALLBACKS.get(resolved, _DRAFT_UPLOAD_FALLBACKS["en"])
 
 
+class ExistingChapters:
+    """The chapters a folder has before a file is imported into it."""
+
+    # An edited manuscript still has some unchanged chapters among its first ones.
+    COMPARED_CHAPTERS = 10
+
+    def __init__(self, session: Session, project_id: str, parent_id: str) -> None:
+        self._session = session
+        self._rows = [
+            (file_id, title_without_file_name(title, _metadata_dict(raw)) or "", _metadata_dict(raw))
+            for file_id, title, raw in session.exec(
+                select(File.id, File.title, File.file_metadata).where(
+                    File.project_id == project_id,
+                    File.parent_id == parent_id,
+                    File.file_type == "draft",
+                    File.is_deleted.is_(False),
+                )
+            ).all()
+        ]
+
+    def add(self, draft: File, heading: str) -> None:
+        self._rows.append((draft.id, heading, draft.get_metadata()))
+
+    def by_number(self, kind: str) -> dict[int, str]:
+        """File ids by chapter number, for chapters counted in the same unit."""
+        found: dict[int, str] = {}
+        for file_id, heading, metadata in self._rows:
+            number = heading_number(heading, kind)
+            if number is None and kind == "章":
+                number = metadata.get("chapter_number")
+            if isinstance(number, int):
+                found[number] = file_id
+        return found
+
+    def has_same_text(self, pairs: list[tuple["DraftChapter", str]]) -> bool:
+        compared = [(chapter.content.strip(), file_id) for chapter, file_id in pairs if chapter.content.strip()]
+        for text, file_id in compared[: self.COMPARED_CHAPTERS]:
+            stored = self._session.exec(select(File.content).where(File.id == file_id)).first()
+            if (stored or "").strip() == text:
+                return True
+        return False
+
+
+def _metadata_dict(raw: str | None) -> dict[str, Any]:
+    try:
+        parsed = json.loads(raw) if raw else None
+    except ValueError:
+        parsed = None
+    return parsed if isinstance(parsed, dict) else {}
+
+
 class DraftChapter(NamedTuple):
     title: str
     content: str
@@ -270,17 +323,15 @@ def _build_draft_chapters(
     base_title: str,
     content: str,
     lang: str = "zh",
-    taken_numbers: Collection[int] = (),
-    existing_titles: Collection[str] = (),
+    existing: "ExistingChapters | None" = None,
 ) -> list[DraftChapter]:
     """
     Build draft chapter list from uploaded novel text.
     Splits by chapter headings ONLY — no length-based splitting.
     No chapters = entire content as a single draft.
 
-    ``taken_numbers`` and ``existing_titles`` describe the chapters the target folder already has:
-    a file that starts again at a number in use continues after them, unless it is the same
-    manuscript imported once more.
+    A file that starts again at a number the target folder already has continues after the
+    ``existing`` chapters, unless it is the same manuscript imported once more.
     """
     fallback_draft, fallback_chapter = _draft_upload_fallbacks(lang)
     normalized = _truncate_title(base_title.strip() or fallback_draft)
@@ -291,7 +342,13 @@ def _build_draft_chapters(
         lone = split_lone_heading(content)
         if lone is not None:
             heading, body = lone
-            return [DraftChapter(normalized, body, heading.number, heading.chapter_number)]
+            # The heading leaves the text, so the title has to name it.
+            title = normalized
+            if heading.label not in title:
+                same_chapter = heading.number and heading.number == extract_sequence_number(title)
+                title = heading.label if same_chapter else f"{title} - {heading.label}"
+            if len(title) <= MAX_FILE_TITLE_LENGTH:
+                return [DraftChapter(title, body, heading.number, heading.chapter_number)]
         return [DraftChapter(
             normalized,
             content,
@@ -303,8 +360,11 @@ def _build_draft_chapters(
         renumbered = renumber_chapters([section.heading for section in sections], taken)
         return [
             DraftChapter(
-                f"{normalized} - {_truncate_title(heading.label if heading else fallback_chapter, 60)}",
-                section.text,
+                f"{normalized} - {_truncate_title(heading.label if heading else fallback_chapter, DRAFT_HEADING_MAX_CHARS)}",
+                # A heading too long for the title stays in the text.
+                f"{section.heading.label}\n\n{section.text}"
+                if section.heading and len(" ".join(section.heading.label.split())) > DRAFT_HEADING_MAX_CHARS
+                else section.text,
                 heading.number if heading else None,
                 heading.chapter_number if heading else None,
                 section.heading.label if section.heading and heading != section.heading else None,
@@ -313,8 +373,14 @@ def _build_draft_chapters(
         ]
 
     chapters = number_chapters(())
-    imported_again = sum(chapter.title in existing_titles for chapter in chapters) * 2 >= len(chapters)
-    return chapters if imported_again else number_chapters(taken_numbers)
+    kind = next((section.heading.kind for section in sections if section.heading and section.heading.number), None)
+    if existing is None or kind is None:
+        return chapters
+    taken = existing.by_number(kind)
+    same_numbers = [(chapter, taken[chapter.number]) for chapter in chapters if chapter.number in taken]
+    if existing.has_same_text(same_numbers):
+        return chapters
+    return number_chapters(taken)
 
 
 # Request/Response schemas
@@ -2040,16 +2106,7 @@ def upload_drafts(
     next_order = max_order + 1 if max_order is not None else 0
     with session.no_autoflush:
         numbered_siblings = load_numbered_siblings(session, project_id, target_folder.id, "draft")
-        sibling_titles = set(
-            session.exec(
-                select(File.title).where(
-                    File.project_id == project_id,
-                    File.parent_id == target_folder.id,
-                    File.file_type == "draft",
-                    File.is_deleted.is_(False),
-                )
-            ).all()
-        )
+        existing = ExistingChapters(session, project_id, target_folder.id)
     renumbered = 0
 
     for upload_file in files:
@@ -2103,13 +2160,8 @@ def upload_drafts(
 
             # 4f. Build chapters and create files
             base_title = os.path.splitext(upload_file.filename)[0]
-            chapters = _build_draft_chapters(
-                base_title,
-                content,
-                lang=resolved_lang,
-                taken_numbers={number for _, number in numbered_siblings},
-                existing_titles=sibling_titles,
-            )
+            with session.no_autoflush:
+                chapters = _build_draft_chapters(base_title, content, lang=resolved_lang, existing=existing)
             split_error = _draft_split_limit_error(chapters, len(created_files))
             if split_error is not None:
                 refuse_over_limit(upload_file.filename, *split_error)
@@ -2173,7 +2225,8 @@ def upload_drafts(
             for chapter, order in zip(chapters, orders, strict=True)
             if chapter.number is not None
         ]
-        sibling_titles.update(chapter.title for chapter in chapters)
+        for draft in pending_drafts:
+            existing.add(draft, title_without_file_name(draft.title, draft.get_metadata()) or "")
         renumbered += sum(chapter.original_heading is not None for chapter in chapters)
         next_order = max([next_order, *(order + 1 for order in orders)])
 

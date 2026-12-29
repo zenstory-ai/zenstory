@@ -94,7 +94,8 @@ async def test_upload_single_md_creates_single_draft(client: AsyncClient, db_ses
     data = response.json()
     assert data["total"] == 1
     assert data["files"][0]["file_type"] == "draft"
-    assert data["files"][0]["title"] == "notes"
+    assert data["files"][0]["title"] == "notes - Chapter 1"
+    assert data["files"][0]["content"] == "Some markdown content."
 
 
 @pytest.mark.integration
@@ -661,7 +662,7 @@ async def test_upload_single_chapter_heading_no_split(client: AsyncClient, db_se
     data = response.json()
     # Only 1 titled heading -> titled_count < 2 -> no split
     assert data["total"] == 1
-    assert data["files"][0]["title"] == "single_chapter"
+    assert data["files"][0]["title"] == "single_chapter - 第一章 唯一的一章"
 
 
 @pytest.mark.integration

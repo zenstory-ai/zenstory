@@ -286,7 +286,7 @@ def _import(db_session, user, project, *uploads: UploadFile) -> None:
         ),
         (["第5章 a", "第6章 b", "第5章 c"], ["第5章 a", "第6章 b", "第7章 c"]),
         (["序章 a", "第1章 b", "第2章 c", "番外 d", "番外 e", "第3章 f"], None),
-        (["第1章 a", "第2章 b", "第20章 误写", "第4章 d"], ["第1章 a", "第2章 b", "第3章 误写", "第4章 d"]),
+        (["第1章 a", "第2章 b", "第20章 误写", "第4章 d"], None),
         (["第一回 a", "第二回 b", "番外 c", "第一回 d"], ["第一回 a", "第二回 b", "番外 c", "第三回 d"]),
         (["第1章 a", "第2章 b", "第5章 c"], None),
     ],
@@ -340,6 +340,83 @@ def test_the_same_manuscript_imported_again_keeps_its_numbers(db_session):
         _import(db_session, user, project, _upload("novel.txt", text))
     drafts = export_service.get_sorted_drafts(db_session, project.id)
     assert [draft.title[8:] for draft in drafts] == ["第1章 a", "第2章 b", "第3章 c", "第4章 d"] * 2
+
+
+BODY = "海上起雾，灯塔熄了。" * 30
+
+
+def _volume(*headings: str, tag: str) -> str:
+    return "".join(f"{heading}\n{tag}{heading}{BODY}\n" for heading in headings)
+
+
+def _own_titles(db_session, project) -> list[str]:
+    return [draft.title.split(" - ")[-1] for draft in export_service.get_sorted_drafts(db_session, project.id)]
+
+
+@pytest.mark.parametrize("one_request", [True, False])
+def test_side_chapters_at_the_end_of_a_volume_stay_before_the_next_one(db_session, one_request):
+    user, project = _owned_project(db_session, f"volume-ends-{one_request}")
+    files = [
+        _upload("卷1.txt", _volume("序章", "第1章", "第2章", "番外一", "番外二", tag="一")),
+        _upload("卷2.txt", _volume("序章", "第1章", "第2章", "第3章", "第4章", "第5章", "第6章", tag="二")),
+    ]
+    for batch in [files] if one_request else [[file] for file in files]:
+        _import(db_session, user, project, *batch)
+    first = ["序章", "第1章", "第2章", "番外一", "番外二", "序章"]
+    assert _own_titles(db_session, project) == [*first, *(f"第{n}章" for n in range(3, 9))]
+
+    for number in (9, 10):
+        _import(db_session, user, project, _upload(f"第{number}章.txt", f"后来{number}"))
+    assert _own_titles(db_session, project)[-2:] == ["第9章", "第10章"]
+
+
+def test_a_dated_note_does_not_count_as_a_chapter_number(db_session):
+    user, project = _owned_project(db_session, "dated-note")
+    _import(db_session, user, project, _upload("2026-03-20 修改记录.txt", "改了开头"))
+    _import(db_session, user, project, _upload("卷1.txt", _volume("第1章", "第2章", tag="一")))
+    _import(db_session, user, project, _upload("卷2.txt", _volume("第1章", "第2章", tag="二")))
+    titles = _own_titles(db_session, project)
+    assert [title for title in titles if title.startswith("第")] == ["第1章", "第2章", "第3章", "第4章"]
+
+
+def test_volumes_with_the_same_file_name_and_bare_headings_are_not_one_manuscript(db_session):
+    user, project = _owned_project(db_session, "same-name")
+    for tag in ("一", "二"):
+        _import(db_session, user, project, _upload("正文.txt", _volume("第1章", "第2章", tag=tag)))
+    assert _own_titles(db_session, project) == ["第1章", "第2章", "第3章", "第4章"]
+
+
+def test_an_edited_manuscript_under_another_name_keeps_its_numbers(db_session):
+    user, project = _owned_project(db_session, "edited-again")
+    text = _volume("第1章 a", "第2章 b", "第3章 c", tag="一")
+    _import(db_session, user, project, _upload("初稿.txt", text))
+    _import(db_session, user, project, _upload("二稿.txt", text.replace("一第1章", "改过的第1章") + _volume("第4章 d", tag="一")))
+    assert _own_titles(db_session, project) == ["第1章 a", "第2章 b", "第3章 c", "第1章 a", "第2章 b", "第3章 c", "第4章 d"]
+
+
+@pytest.mark.parametrize(
+    ("filename", "first_line", "title"),
+    [
+        ("新建文本.txt", "第3章 归来", "新建文本 - 第3章 归来"),
+        ("第3章.txt", "第3章 归来", "第3章 归来"),
+        ("第3章 归来.txt", "【第3章】归来", "第3章 归来"),
+    ],
+)
+def test_the_heading_of_a_single_chapter_moves_to_its_title(db_session, filename, first_line, title):
+    user, project = _owned_project(db_session, title)
+    _import(db_session, user, project, _upload(filename, f"{first_line}\n正文"))
+    draft = export_service.get_sorted_drafts(db_session, project.id)[0]
+    assert (draft.title, draft.content, draft.get_metadata()["chapter_number"]) == (title, "正文", 3)
+
+
+def test_the_first_sentence_and_a_long_heading_stay_in_the_text(db_session):
+    user, project = _owned_project(db_session, "nothing-lost")
+    long_title = "Chapter 1: In Which Mr. Pickwick Undertakes a Perilous Journey and Meets an Unexpected Friend"
+    _import(db_session, user, project, _upload("雪.txt", "第一场雪，终于来了！\n他推开门。"))
+    _import(db_session, user, project, _upload("p.txt", f"{long_title}\nA\nChapter 2: B\nB"))
+    contents = [draft.content for draft in export_service.get_sorted_drafts(db_session, project.id)]
+    assert "第一场雪，终于来了！\n他推开门。" in contents
+    assert f"{long_title}\n\nA" in contents
 
 
 def test_a_part_that_overlaps_by_a_chapter_still_fills_its_gap(db_session):

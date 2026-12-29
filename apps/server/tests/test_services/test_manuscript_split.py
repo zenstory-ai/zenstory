@@ -2,7 +2,7 @@
 
 import pytest
 
-from services.manuscript_split import split_lone_heading, split_manuscript
+from services.manuscript_split import renumber_chapters, split_lone_heading, split_manuscript
 
 
 def _headings(text: str) -> list[str]:
@@ -108,3 +108,129 @@ def test_a_lone_heading_is_taken_off_only_a_chapter():
 def test_a_new_number_is_written_the_way_the_author_writes_numbers(label, expected):
     heading = split_manuscript(f"{label}\na\n{label}\nb")[0].heading
     assert heading.renumbered(12).label == expected
+
+
+def _numbered(*headings: str) -> str:
+    return "".join(f"{heading}\n{'海上起雾，灯塔熄了。' * 5}\n" for heading in headings)
+
+
+CHAPTERS = _numbered("第一章 甲", "第二章 乙", "第三章 丙")
+CHAPTER_TITLES = ["第一章 甲", "第二章 乙", "第三章 丙"]
+LIST = "1. 米\n2. 面\n3. 油\n"
+
+
+def _titles_after_import(text: str) -> list[str]:
+    headings = [section.heading for section in split_manuscript(text)]
+    return [heading.label for heading in renumber_chapters(headings, ()) if heading]
+
+
+@pytest.mark.parametrize(
+    "marker",
+    ["——第{}章完——", "【第{}章 完】", "*** 第{}章 完 ***", "《第{}章》完", "第{}章 完", "第{}章完", "第{}章（完）", "（第{}章 完）"],
+)
+def test_a_line_that_closes_a_chapter_is_not_the_next_one(marker):
+    text = "".join(_numbered(title) + marker.format(title[1]) + "\n" for title in CHAPTER_TITLES)
+    assert _titles_after_import(text) == CHAPTER_TITLES
+    assert marker.format("二") in split_manuscript(text)[1].text
+
+
+@pytest.mark.parametrize(
+    "stray",
+    [
+        "第三章晚上八点更新",
+        "- 第1章 改了错字\n- 第2章 补了伏笔",
+        "——第一章写得真好！",
+        "《第一章》",
+        "Chapter 1 is where it all began, she said.",
+    ],
+)
+def test_a_line_about_a_chapter_does_not_shift_the_numbers(stray):
+    text = CHAPTERS.replace("第三章 丙", f"{stray}\n第三章 丙")
+    assert _titles_after_import(text) == CHAPTER_TITLES
+    assert split_manuscript(text)[1].text.endswith(stray)
+
+
+@pytest.mark.parametrize(
+    ("headings", "strays"),
+    [
+        (["1. 甲", "2. 乙", "3. 丙"], ["第一节课下课了", "第二节课是数学"]),
+        (["1. 甲", "2. 乙", "3. 丙"], ["第一场雪落下时", "第二场雪落下时"]),
+        (["第一回 甲", "第二回 乙", "第三回 丙"], ["第一章 总纲", "第二章 心法"]),
+        (["1. 시작", "2. 결승", "3. 끝"], ["9회 말 투아웃 만루였다.", "3장 남았다."]),
+        (["1. A", "2. B", "3. C"], ["Chapter 3 was the hardest to write.", "Chapter 4 never came."]),
+    ],
+)
+def test_a_few_lines_of_another_kind_do_not_replace_the_books_headings(headings, strays):
+    first, second, third = (_numbered(heading) for heading in headings)
+    text = f"{first}{strays[0]}\n后文\n{second}{strays[1]}\n后文\n{third}"
+    assert _titles_after_import(text) == headings
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        _numbered("第12章 决赛", "第一场比赛开始了！", "第二场比赛开始了！"),
+        _numbered("第一场雪下了整整一夜。", "第二场雪来得更早。"),
+        _numbered("第一节课上完了", "第二节课开始了"),
+    ],
+)
+def test_a_single_chapter_is_not_cut_at_its_sentences(text):
+    assert split_manuscript(text) == []
+
+
+@pytest.mark.parametrize(
+    "contents",
+    [
+        "目录\n第一章 甲\n第二章 乙\n第三章 丙\n第四章 丁\n第五章 戊\n",
+        "目录\n第一章 甲\n第一节 a\n第二节 b\n第二章 乙\n第一节 c\n第三章 丙\n",
+        "大纲\n第一章 甲\n起雾。\n第二章 乙\n灯灭。\n第三章 丙\n天亮。\n",
+        "目录\n第一章\t3\n第二章\t9\n第三章\t20\n",
+        "目录\n第一章 甲\n第二章 乙\n第三章 丙\n作者的话：" + "谢谢各位。" * 60 + "\n",
+    ],
+)
+def test_contents_that_differ_from_the_book_do_not_shift_the_numbers(contents):
+    sections = split_manuscript(contents + CHAPTERS)
+    assert sections[0].heading is None and sections[0].text == contents.strip()
+    assert _titles_after_import(contents + CHAPTERS) == CHAPTER_TITLES
+
+
+def test_contents_with_a_prologue_and_page_numbers():
+    text = "目录\n序章\t1\n第一章 甲\t3\n第二章 乙\t9\n后记\t30\n" + _numbered("序章", "第一章 甲", "第二章 乙", "后记")
+    assert _titles_after_import(text) == ["序章", "第一章 甲", "第二章 乙", "后记"]
+
+
+@pytest.mark.parametrize("again", ["{0}\n{0}", "{0}\n\n　　{0}", "第{1}章\n{0}"])
+def test_a_title_repeated_below_itself_is_one_chapter(again):
+    text = "".join(again.format(title, title[1]) + "\n正文\n" for title in CHAPTER_TITLES)
+    assert _titles_after_import(text) == CHAPTER_TITLES
+
+
+@pytest.mark.parametrize(
+    "headings",
+    [
+        ["第1章（上）", "第1章（下）", "第2章 乙"],
+        ["第1章 甲（1/2）", "第1章 甲（2/2）", "第2章 乙"],
+        ["第1章 甲", "第2章 乙", "第2章 丙", "第4章 丁"],
+        ["第1章 甲", "第2章 乙", "第13章 丙", "第4章 丁"],
+        ["第1章 甲", "第2节 乙", "第3节 丙", "第4章 丁"],
+        ["第1章 甲", "番外之长安旧事", "番外上", "番外 他后来怎么样了。", "第2章 乙"],
+        ["1. The Long Journey Home", "2. The Night the Lighthouse Keeper Lost His Name", "Epilogue: Ten Years Later, in the House by the Sea"],
+        ["Chapter 1开端", "Chapter 2重逢"],
+        ["第1集重逢", "第2集离别"],
+        ["第一章陨落的天才", "第二章斗之气"],
+    ],
+)
+def test_the_authors_own_numbers_stay(headings):
+    assert _titles_after_import(_numbered(*headings)) == headings
+
+
+def test_a_numbered_book_keeps_the_lists_inside_its_chapters():
+    text = "".join(_numbered(heading) + LIST + "后文\n" for heading in ("1. 甲", "2. 乙", "3. 丙"))
+    assert _titles_after_import(text) == ["1. 甲", "2. 乙", "3. 丙"]
+
+
+def test_volumes_that_start_again_are_numbered_on():
+    volume = _numbered("第一章陨落的天才", "第二章斗之气", "第三章客人")
+    assert _titles_after_import(volume * 2)[3:] == ["第四章陨落的天才", "第五章斗之气", "第六章客人"]
+    parts = _numbered("第1章（上）", "第1章（下）", "第2章")
+    assert _titles_after_import(parts * 2) == ["第1章（上）", "第1章（下）", "第2章", "第3章（上）", "第3章（下）", "第4章"]

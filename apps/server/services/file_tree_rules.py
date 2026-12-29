@@ -299,8 +299,14 @@ def place_uploaded_chapters(
             start = max(start, 1)
             if numbered and not siblings:
                 # 只传了后半部时，给以后补传的前半部留出位置。
-                start = max(start, numbered[0] - numbers.index(numbered[0]))
+                start = max(start, numbered[0])
         return [validate_persisted_file_order(start + index) for index in range(len(numbers))]
+
+    if existing and numbered[0] > max(existing):
+        # 接在后面的一卷：排在目录里所有文件之后，上一卷末尾没有序号的番外也在它前面。
+        start = max(append_order, place_sequence_number(numbered[0], siblings))
+        offsets = range(len(numbers)) if len(numbered) < len(numbers) else [n - numbered[0] for n in numbered]
+        return [validate_persisted_file_order(start + offset) for offset in offsets]
 
     placed_siblings = list(siblings)
     placed: list[int | None] = []
@@ -343,10 +349,10 @@ def resolve_new_file_order(
         title, metadata, file_type=file_type,
     )
     if sequence_number is not None:
-        return place_sequence_number(
-            sequence_number,
-            load_numbered_siblings(session, project_id, parent_id, file_type),
-        )
+        siblings = load_numbered_siblings(session, project_id, parent_id, file_type)
+        placed = place_sequence_number(sequence_number, siblings)
+        if not siblings or any(number >= sequence_number for _, number in siblings):
+            return placed
 
     max_order = session.exec(
         select(func.max(File.order)).where(
@@ -355,7 +361,9 @@ def resolve_new_file_order(
             File.is_deleted.is_(False),
         )
     ).one()
-    return validate_persisted_file_order(0 if max_order is None else int(max_order) + 1)
+    append_order = validate_persisted_file_order(0 if max_order is None else int(max_order) + 1)
+    # 比已有序号都大的新章节接在最后，末尾没有序号的番外也在它前面。
+    return append_order if sequence_number is None else max(placed, append_order)
 
 
 def has_sibling_title_conflict(
