@@ -282,13 +282,14 @@ def place_uploaded_chapters(
     """一份稿子拆出的各章（按原稿先后给出序号，没有序号的为 None）要落库的 order。
 
     原稿的先后优先于序号：序号逐章递增时才按序号就位（见 place_sequence_number），
-    没有序号的跟在原稿的前一章后面。序号有重复或回头（分卷重新编号、章内清单、目录），
-    或者整份与已有章节重号（一卷一个文件）时，序号说明不了位置，整份按原稿顺序接在末尾。
+    没有序号的跟在原稿的前一章后面。序号有重复或回头，或者大半与已有章节重号（同一份稿子
+    再导入一次）时，序号说明不了位置，整份按原稿顺序接在末尾。
     ``append_order`` 是目录末尾的下一个 order。
     """
     numbered = [number for number in numbers if number is not None]
     increasing = all(a < b for a, b in zip(numbered, numbered[1:], strict=False))
-    repeats_existing = len(numbers) > 1 and not {n for _, n in siblings}.isdisjoint(numbered)
+    existing = {n for _, n in siblings}
+    repeats_existing = len(numbers) > 1 and sum(n in existing for n in numbered) * 2 >= max(len(numbered), 1)
     # 目录里没有带序号的兄弟时，夹着序章、番外的稿子也直接连续排，每章的 order 各不相同。
     nothing_to_fit = not siblings and len(numbered) < len(numbers)
     if not numbered or not increasing or repeats_existing or nothing_to_fit:

@@ -32,7 +32,8 @@ To bring existing manuscript files into the current project's **Drafts** folder,
 
 **Import limits and chapter-splitting rules**:
 - You can pick up to **20** `.txt` or `.md` files at a time; each file can be up to **8MB** and **2,000,000 characters**, with no chapter over 500,000 characters and at most 5,000 chapters after splitting, in UTF-8 or GBK encoding (`.md` files are read as plain text).
-- ZenStory detects chapter headings on their own lines (`Chapter X`, `Prologue`, `Epilogue`, `第X章/节/回`, `卷X`, `序章`, `楔子`, `番外`, or `1. Title`) and splits the file into chapter files in manuscript order, even when numbering restarts in each volume. If each volume is its own file, upload them in volume order. If a file has no recognizable chapter headings, it is saved as a single chapter file named after the file (over 500,000 characters, add headings or split the file first).
+- ZenStory detects chapter headings on their own lines (`Chapter X`, `Prologue`, `Epilogue`, `第X章/回/话/集/节`, `【第X章】`, `## 第X章`, `正文 第X章`, `序章`, `楔子`, `番外`, or `1. Title`) and splits the file into chapter files in manuscript order. A table of contents at the start and "1. …" lists inside a chapter are not treated as chapters, and a `第X卷` (volume) line stays at the top of that volume's first chapter. If a file has no recognizable chapter headings, it is saved as a single chapter file named after the file (over 500,000 characters, add headings or split the file first).
+- When chapter numbers repeat or go backwards (for example, every volume starts at chapter 1), the import renumbers the chapters in order so that each number means one chapter. If each volume is its own file, numbering continues from the chapters already there, and files picked together are imported by the volume number in their names.
 - Manuscript import is pure text processing—it **does not call the AI or use your daily AI messages**.
 
 ### 3. Upload reference files into Materials

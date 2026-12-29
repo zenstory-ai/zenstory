@@ -171,6 +171,7 @@ EPISODE_CASES = [
         f"第 1 集\n{BODY}\n第　二　集：真相\n{BODY}\n【第3集】\n{BODY}\n### 第４集（上）\n{BODY}",
         [(1, "第1集"), (2, "真相"), (3, "第3集"), (4, "（上）")], 4, id="spaced_and_decorated",
     ),
+    pytest.param(f"第 1 章 重逢\n{BODY}\n第　二　章：真相\n{BODY}", [(1, "重逢"), (2, "真相")], 2, id="spaced_chapters"),
     pytest.param(f"第1集 第一次见面\n{BODY}\n第2集 第二天\n{BODY}", [(1, "第一次见面"), (2, "第二天")], 2, id="title_starts_with_ordinal"),
     pytest.param(f"{_CAST}\n{_EPISODES}", [(0, "序章"), *_EPISODE_TITLES], 4, id="front_matter"),
     pytest.param(f"第1集 重逢\n{BODY}\n第2集 预告\n下集更精彩\n第3集 远行\n{BODY}", [(1, "重逢"), (3, "远行")], 2, id="short_episode_merges"),

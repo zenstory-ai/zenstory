@@ -39,6 +39,8 @@ interface DraftUploadResponse {
   /** "filename: ERR_CODE" per refused file. */
   errors: string[];
   limit_errors?: DraftLimitError[];
+  /** Chapters given another number because the manuscript's own numbers repeat or go back. */
+  renumbered?: number;
 }
 
 /**

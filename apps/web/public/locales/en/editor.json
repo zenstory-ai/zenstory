@@ -61,6 +61,7 @@
     "errorFileTooLarge": "File is over {{limit}}MB. Split it into several files and try again.",
     "errorFileTypeInvalid": "Only .txt and .md files are supported",
     "errorFileContentTooLong": "File exceeds the length limit",
+    "importRenumbered": "Some chapter numbers repeated or went backwards, so chapters were renumbered in order.",
     "importTooLong": "This file has {{chars}} characters, over the {{limit}}-character limit per file. Split it into several files and import again.",
     "importChapterTooLong": "One chapter has {{chars}} characters, over the {{limit}}-character limit per chapter. The chapter headings may not have been recognized. Put each heading on its own line (for example, \"Chapter 1\"), or split the file and import again.",
     "importTooManyChapters": "Found {{chapters}} chapter headings (lines like \"1. Title\" count too), over the limit of {{limit}}. Split the file into several and import again.",

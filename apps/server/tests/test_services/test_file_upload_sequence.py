@@ -11,6 +11,7 @@ from api import files as files_api
 from core.error_codes import ErrorCode
 from models import File, Project, User
 from services.features import export_service
+from utils.title_sequence import extract_sequence_number
 
 MAX_ORDER = 2_147_483_647
 
@@ -277,27 +278,34 @@ def _import(db_session, user, project, *uploads: UploadFile) -> None:
 
 
 @pytest.mark.parametrize(
-    "headings",
+    ("headings", "titles"),
     [
-        ["第1章 a", "第2章 b", "第3章 c", "第1章 d", "第2章 e", "第1章 f"],
-        ["第5章 a", "第6章 b", "第5章 c"],
-        ["第1章 a", "第2章 b", "1. 清单甲", "2. 清单乙", "第3章 c"],
-        ["序章 a", "第1章 b", "第2章 c", "番外 d", "番外 e", "第3章 f"],
-        ["卷一 a", "第1章 b", "第2章 c", "卷二 d", "第3章 e"],
-        ["第1章 a", "第2章 b", "第20章 误写", "第4章 d"],
+        (
+            ["第1章 a", "第2章 b", "第3章 c", "第1章 d", "第2章 e", "第1章 f"],
+            ["第1章 a", "第2章 b", "第3章 c", "第4章 d", "第5章 e", "第6章 f"],
+        ),
+        (["第5章 a", "第6章 b", "第5章 c"], ["第5章 a", "第6章 b", "第7章 c"]),
+        (["序章 a", "第1章 b", "第2章 c", "番外 d", "番外 e", "第3章 f"], None),
+        (["第1章 a", "第2章 b", "第20章 误写", "第4章 d"], ["第1章 a", "第2章 b", "第3章 误写", "第4章 d"]),
+        (["第一回 a", "第二回 b", "番外 c", "第一回 d"], ["第一回 a", "第二回 b", "番外 c", "第三回 d"]),
+        (["第1章 a", "第2章 b", "第5章 c"], None),
     ],
-    ids=["volumes", "starts-late", "list-in-a-chapter", "unnumbered", "volume-lines", "typo"],
+    ids=["volumes", "starts-late", "unnumbered", "typo", "other-unit", "gap"],
 )
-def test_a_manuscript_keeps_its_own_chapter_order(db_session, headings):
+def test_a_manuscript_keeps_its_own_chapter_order(db_session, headings, titles):
     user, project = _owned_project(db_session, "source-order")
     bodies = [f"正文{index}" for index in range(len(headings))]
     text = "".join(f"{heading}\n{body}\n" for heading, body in zip(headings, bodies, strict=True))
 
     _import(db_session, user, project, _upload("novel.txt", text))
     assert _shown_bodies(db_session, project) == bodies
+    exported = export_service.get_sorted_drafts(db_session, project.id)
+    assert [draft.title for draft in exported] == [f"novel - {title}" for title in titles or headings]
 
-    # Chapters written later still go to the end.
-    _import(db_session, user, project, _upload("第21章.txt", "后来写的"))
+    # The chapter written next goes to the end.
+    unit = headings[1][2]
+    last = max(number for draft in exported if (number := extract_sequence_number(draft.title[8:])))
+    _import(db_session, user, project, _upload(f"第{last + 1}{unit}.txt", "后来写的"))
     assert _shown_bodies(db_session, project) == [*bodies, "后来写的"]
 
 
@@ -312,14 +320,47 @@ def test_volumes_in_separate_files_follow_each_other(db_session, one_request):
         _import(db_session, user, project, *batch)
 
     assert _shown_bodies(db_session, project) == [f"{v}-{c}" for v in range(1, 4) for c in range(1, 4)]
+    drafts = export_service.get_sorted_drafts(db_session, project.id)
+    assert [draft.title for draft in drafts] == [f"卷{(n - 1) // 3 + 1} - 第{n}章 标题" for n in range(1, 10)]
+    assert [draft.get_metadata()["chapter_number"] for draft in drafts] == list(range(1, 10))
+    assert drafts[3].get_metadata()["original_heading"] == "第1章 标题"
+
+
+def test_the_number_in_a_file_name_does_not_move_its_unnumbered_chapters(db_session):
+    user, project = _owned_project(db_session, "file-name-number")
+    _import(db_session, user, project, _upload("第一卷.txt", "第1章 a\n一\n第2章 b\n二\n第3章 c\n三\n"))
+    _import(db_session, user, project, _upload("第二卷.txt", "序章\n前\n第4章 d\n四\n第5章 e\n五\n番外\n外\n"))
+    assert _shown_bodies(db_session, project) == ["一", "二", "三", "前", "四", "五", "外"]
+
+
+def test_the_same_manuscript_imported_again_keeps_its_numbers(db_session):
+    user, project = _owned_project(db_session, "again")
+    text = "第1章 a\n一\n第2章 b\n二\n第1章 c\n三\n第2章 d\n四\n"
+    for _ in range(2):
+        _import(db_session, user, project, _upload("novel.txt", text))
+    drafts = export_service.get_sorted_drafts(db_session, project.id)
+    assert [draft.title[8:] for draft in drafts] == ["第1章 a", "第2章 b", "第3章 c", "第4章 d"] * 2
+
+
+def test_a_part_that_overlaps_by_a_chapter_still_fills_its_gap(db_session):
+    user, project = _owned_project(db_session, "overlap")
+    folder = _chapter_folder(db_session, project, [(n, n) for n in (1, 2, 3, 7, 8)])
+    result = files_api.upload_drafts(
+        project.id,
+        [_upload("补.txt", "".join(f"第{n}章 补\n正文\n" for n in (3, 4, 5, 6)))],
+        parent_id=folder.id, current_user=user, session=db_session,
+    )
+    assert result.renumbered == 0
+    drafts = export_service.get_sorted_drafts(db_session, project.id)
+    assert [extract_sequence_number(draft.title.removeprefix("补 - ")) for draft in drafts] == [1, 2, 3, 3, 4, 5, 6, 7, 8]
 
 
 def test_an_earlier_part_uploaded_later_goes_first_with_its_unnumbered_chapters(db_session):
     user, project = _owned_project(db_session, "earlier-part")
     _import(db_session, user, project, _upload("下.txt", "第3章 c\n三\n第4章 d\n四\n番外 e\n外\n"))
-    _import(db_session, user, project, _upload("上.txt", "序章 a\n序\n第1章 b\n一\n番外 c\n插\n第2章 d\n二\n"))
+    _import(db_session, user, project, _upload("上.txt", "序章 a\n开场\n第1章 b\n一\n番外 c\n插\n第2章 d\n二\n"))
 
-    assert _shown_bodies(db_session, project) == ["序", "一", "插", "二", "三", "四", "外"]
+    assert _shown_bodies(db_session, project) == ["开场", "一", "插", "二", "三", "四", "外"]
 
 
 def test_an_unnumbered_file_follows_the_numbered_ones_of_the_same_request(db_session):

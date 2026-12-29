@@ -17,7 +17,7 @@ vi.mock('../../lib/toast', () => ({ toast: mocks.toast }))
 vi.mock('../../lib/analytics', () => ({ trackEvent: mocks.trackEvent }))
 vi.mock('../../lib/logger', () => ({ logger: { error: vi.fn() } }))
 
-import { useDraftImport } from '../useDraftImport'
+import { inVolumeOrder, useDraftImport } from '../useDraftImport'
 
 const draft = (name: string) => new File(['第一章 开端\n正文'], name, { type: 'text/plain' })
 const chapter = (id: string) => ({ id, title: id, file_type: 'draft' })
@@ -55,6 +55,27 @@ describe('useDraftImport', () => {
       project_id: 'p1', entry: 'file_tree', file_count: 2, chapter_count: 2,
     })
     expect(result.current.isImporting).toBe(false)
+  })
+
+  it('says that chapters were renumbered', async () => {
+    mocks.uploadDraft.mockResolvedValueOnce({ files: [chapter('c1')], total: 1, renumbered: 1 })
+    const { result } = renderHook(() => useDraftImport())
+
+    await act(async () => { await result.current.importFiles('p1', [draft('a.txt')], 'file_tree') })
+
+    expect(mocks.toast.success).toHaveBeenCalledWith(
+      'editor:fileTree.draftUploadSuccess:1\neditor:fileTree.importRenumbered', { long: true },
+    )
+  })
+
+  it.each([
+    [['第一卷.txt', '第三卷.txt', '第二卷 云涌.txt'], ['第一卷.txt', '第二卷 云涌.txt', '第三卷.txt']],
+    [['10.txt', '9.txt'], ['9.txt', '10.txt']],
+    [['卷十一.md', '卷二.md'], ['卷二.md', '卷十一.md']],
+    [['第2卷上.txt', '第2卷下.txt', '第1卷.txt'], ['第1卷.txt', '第2卷上.txt', '第2卷下.txt']],
+    [['番外.txt', '第1卷.txt'], ['番外.txt', '第1卷.txt']],
+  ])('uploads volumes picked together in volume order: %j', (names, expected) => {
+    expect(inVolumeOrder(names.map(draft)).map((file) => file.name)).toEqual(expected)
   })
 
   it('skips a file over the size limit and still reports it when a later upload fails', async () => {

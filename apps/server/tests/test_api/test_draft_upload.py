@@ -431,7 +431,7 @@ async def test_upload_refuses_a_file_that_splits_badly_and_keeps_the_others(clie
     token, project, _ = await _create_user_project(client, db_session, "du_split_limits")
 
     no_headings = "海" * (DRAFT_CHAPTER_MAX_CHARS + 1)
-    list_lines = "\n".join(f"{number}. 条目" for number in range(1, DRAFT_MAX_CHAPTERS + 2))
+    list_lines = "\n".join(f"{number}. 条目\n正文" for number in range(1, DRAFT_MAX_CHAPTERS + 2))
     response = await client.post(
         f"/api/v1/projects/{project.id}/files/upload-drafts",
         files=[

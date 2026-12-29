@@ -99,10 +99,10 @@ _VOLUME_PREFIX = rf"(?:第{_NUM}[卷部集篇]|卷{_NUM})"
 
 # 第X章 / 第X节 / 第X回 (optionally prefixed by 第X卷 on the same line, or
 # wrapped in matching decorative brackets like 【第五章】标题 / 《第一章》标题).
-# "第一回合" is body text, not a heading.
+# "第 1 章" with spaces is the same heading; "第一回合" is body text.
 _CHINESE_CHAPTER_RE = re.compile(
     rf"^(?:{_VOLUME_PREFIX}[^第]{{0,20}}?\s*)?"
-    rf"([【《「『\[])?第({_NUM})(?:[章节節话話場场巻]|回(?!合))([】》」』\]])?"
+    rf"([【《「『\[])?第\s*({_NUM})\s*(?:[章节節话話場场巻]|回(?!合))([】》」』\]])?"
     r"\s*[:：、.．]?\s*(.*)$"
 )
 # A volume line without a chapter on it ("第一卷 风起云涌") separates
@@ -110,7 +110,7 @@ _CHINESE_CHAPTER_RE = re.compile(
 _VOLUME_ONLY_RE = re.compile(rf"^{_VOLUME_PREFIX}(?:\s*[:：·\-—]?\s*[^第。，,]{{0,30}})?$")
 # Episode lines of a screenplay ("第1集 重逢", "第 1 集", "第一部 第3集：归来").
 # They are volumes as long as the text has any other heading; see
-# _episode_headings. Unlike on a volume line the title must be set off from 集,
+# episode_headings. Unlike on a volume line the title must be set off from 集,
 # so that "第三集团军" and "第1集完" stay body text. A line that names a second
 # episode or a scene ("第1集-第3集") is not an episode heading. A title with a
 # comma or full stop needs proof from the episodes around it, see
@@ -281,7 +281,7 @@ class _Heading:
     prologue: bool = False
 
 
-def _normalize_heading_line(line: str) -> str:
+def normalize_heading_line(line: str) -> str:
     """Strip decorative prefixes, outer wrappers, and trailing markers from a stripped line."""
     current = line
     while current:
@@ -322,7 +322,7 @@ def _heading_candidate(line: str) -> str | None:
     """Return normalized heading candidate for ``line`` (already stripped), or None."""
     if not line or len(line) > MAX_RAW_HEADING_LENGTH or line.endswith(_SENTENCE_ENDINGS):
         return None
-    normalized = _normalize_heading_line(line)
+    normalized = normalize_heading_line(line)
     if (
         not normalized
         or len(normalized) > MAX_HEADING_LENGTH
@@ -432,7 +432,7 @@ class _EpisodeLine:
 def _episode_line(index: int, line: str) -> _EpisodeLine | None:
     if "集" not in line or len(line) > MAX_RAW_HEADING_LENGTH:
         return None
-    normalized = _normalize_heading_line(line)
+    normalized = normalize_heading_line(line)
     match = _EPISODE_RE.match(normalized) if len(normalized) <= MAX_HEADING_LENGTH else None
     if match is None:
         return None
@@ -493,7 +493,7 @@ def _count_up(numbers: list[int | None], first: int) -> bool:
     return numbers == list(range(first, first + len(numbers)))
 
 
-def _episode_headings(lines: list[str]) -> dict[int, tuple[int, str]]:
+def episode_headings(lines: list[str]) -> dict[int, tuple[int, str]]:
     """
     Episode lines of screenplays that have no other heading.
 
@@ -560,7 +560,7 @@ def _fallback_headings(
     """What may divide a text without ordinary headings, best first."""
     yield _recorded_headings(lines, heading_lines)
     yield _bare_numeric_headings(lines)
-    yield _episode_headings(lines)
+    yield episode_headings(lines)
 
 
 def _split_at_headings(

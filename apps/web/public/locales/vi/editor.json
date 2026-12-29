@@ -59,6 +59,7 @@
     "errorFileTooLarge": "Tệp vượt quá {{limit}}MB. Hãy chia thành nhiều tệp rồi thử lại.",
     "errorFileTypeInvalid": "Chỉ hỗ trợ tệp .txt và .md",
     "errorFileContentTooLong": "Nội dung tệp vượt quá giới hạn độ dài",
+    "importRenumbered": "Một số số chương bị trùng hoặc lùi lại, nên các chương đã được đánh số lại theo thứ tự.",
     "importTooLong": "Tệp này có {{chars}} ký tự, vượt quá giới hạn {{limit}} ký tự cho mỗi tệp. Hãy chia thành nhiều tệp rồi nhập lại.",
     "importChapterTooLong": "Có một chương dài {{chars}} ký tự, vượt quá giới hạn {{limit}} ký tự cho mỗi chương. Có thể tiêu đề chương chưa được nhận ra. Hãy đặt mỗi tiêu đề trên một dòng riêng (ví dụ: \"Chapter 1\") hoặc chia nhỏ tệp rồi nhập lại.",
     "importTooManyChapters": "Tìm thấy {{chapters}} tiêu đề chương (tính cả những dòng như \"1. Tiêu đề\"), vượt quá giới hạn {{limit}} chương. Hãy chia thành nhiều tệp rồi nhập lại.",

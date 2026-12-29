@@ -61,6 +61,7 @@
     "errorFileTooLarge": "El archivo supera los {{limit}}MB. Divídelo en varios archivos e inténtalo de nuevo.",
     "errorFileTypeInvalid": "Solo se admiten archivos .txt y .md",
     "errorFileContentTooLong": "El archivo supera el límite de longitud",
+    "importRenumbered": "Algunos números de capítulo se repetían o retrocedían, así que se renumeraron en orden.",
     "importTooLong": "Este archivo tiene {{chars}} caracteres y supera el límite de {{limit}} por archivo. Divídelo en varios archivos e impórtalo de nuevo.",
     "importChapterTooLong": "Un capítulo tiene {{chars}} caracteres y supera el límite de {{limit}} por capítulo. Es posible que no se hayan reconocido los títulos. Pon cada título en una línea aparte (por ejemplo, \"Chapter 1\") o divide el archivo e impórtalo de nuevo.",
     "importTooManyChapters": "Encontramos {{chapters}} títulos de capítulo (las líneas como \"1. Título\" también cuentan), por encima del límite de {{limit}}. Divide el archivo en varios e impórtalo de nuevo.",

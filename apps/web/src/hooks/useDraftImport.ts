@@ -6,11 +6,28 @@ import { toast } from "../lib/toast";
 import { trackEvent } from "../lib/analytics";
 import { getLocaleCode } from "../lib/i18n-helpers";
 import { TEXT_UPLOAD_MAX_BYTES, TEXT_UPLOAD_MAX_MEGABYTES } from "../lib/textUploadLimits";
+import { chineseNumber } from "../lib/novelChapterSplit";
 import type { DraftLimitError } from "../lib/apiModules/fileApi";
 import type { File as ProjectFile } from "../types";
 
 /** What the draft upload accepts (the server splits each file by chapter headings). */
 export const DRAFT_IMPORT_ACCEPT = ".txt,.md";
+
+const NAME_NUMBER_RE =
+  /第\s*([零〇一二两兩三四五六七八九十百千0-9０-９]+)\s*[卷巻部篇册冊集章回]|[卷巻]\s*([零〇一二两兩三四五六七八九十百千0-9０-９]+)|([0-9]+)/u;
+
+/**
+ * Volumes picked together, in volume order: each file continues the chapter numbers of the one
+ * before, and a file dialog lists 第三卷 before 第二卷. Names that do not all carry a number stay as picked.
+ */
+export function inVolumeOrder(files: readonly globalThis.File[]): globalThis.File[] {
+  const numbered = files.map((file) => {
+    const match = NAME_NUMBER_RE.exec(file.name.replace(/\.[^.]*$/, ""));
+    return { file, number: match ? chineseNumber(match[1] ?? match[2] ?? match[3]) : null };
+  });
+  if (numbered.some(({ number }) => number === null)) return [...files];
+  return numbered.sort((a, b) => Number(a.number) - Number(b.number)).map(({ file }) => file);
+}
 
 export interface DraftImportResult {
   /** Chapters created before the batch ended (all of them, or those before a failure or unmount). */
@@ -39,7 +56,7 @@ export function useDraftImport() {
     files: FileList | readonly globalThis.File[],
     entry: string,
   ): Promise<DraftImportResult> => {
-    const list = Array.from(files);
+    const list = inVolumeOrder(Array.from(files));
     const created: ProjectFile[] = [];
     if (list.length === 0) return { files: created, failed: false };
     setIsImporting(true);
@@ -80,6 +97,7 @@ export function useDraftImport() {
     const allErrors: string[] = [];
     try {
       let chapters = 0;
+      let renumbered = 0;
       for (const file of list) {
         if (!mountedRef.current) return { files: created, failed: false };
         if (file.size > TEXT_UPLOAD_MAX_BYTES) {
@@ -89,6 +107,7 @@ export function useDraftImport() {
         const result = await fileApi.uploadDraft(projectId, file);
         created.push(...(result.files ?? []));
         chapters += result.total ?? result.files?.length ?? 0;
+        renumbered += result.renumbered ?? 0;
         // One file per request, so its limit error (if any) explains its only error line.
         const limitMessages = (result.limit_errors ?? []).map(describeLimitError).filter((message) => message !== null);
         if (limitMessages.length > 0) allErrors.push(...limitMessages);
@@ -97,7 +116,9 @@ export function useDraftImport() {
       if (!mountedRef.current) return { files: created, failed: false };
       if (allErrors.length > 0) toast.error(allErrors.join("\n"), { long: true });
       if (chapters > 0) {
-        toast.success(t("editor:fileTree.draftUploadSuccess", { count: chapters }));
+        const imported = t("editor:fileTree.draftUploadSuccess", { count: chapters });
+        if (renumbered > 0) toast.success(`${imported}\n${t("editor:fileTree.importRenumbered")}`, { long: true });
+        else toast.success(imported);
       } else if (allErrors.length === 0) {
         toast.info(t("editor:fileTree.draftUploadEmpty"));
       }

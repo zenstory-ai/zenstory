@@ -59,6 +59,7 @@
     "errorFileTooLarge": "檔案超過 {{limit}}MB，請拆成幾個檔案後再試",
     "errorFileTypeInvalid": "僅支援 .txt 與 .md 檔案",
     "errorFileContentTooLong": "檔案字數超出上限",
+    "importRenumbered": "原稿的章節號有重複或倒退，已按先後順序重新編號。",
     "importTooLong": "有 {{chars}} 字，超過單一檔案 {{limit}} 字的上限，請拆成幾個檔案再匯入。",
     "importChapterTooLong": "有一章長達 {{chars}} 字，超過單章 {{limit}} 字的上限，可能是沒認出章節標題。請讓每章的標題單獨占一行（例如「第一章 開端」），或拆成幾個檔案再匯入。",
     "importTooManyChapters": "辨識出 {{chapters}} 個章節標題（「1. 標題」這樣的行也算），超過 {{limit}} 章的上限，請拆成幾個檔案再匯入。",
