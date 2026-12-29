@@ -217,6 +217,7 @@ def test_a_title_repeated_below_itself_is_one_chapter(again):
         ["1. The Long Journey Home", "2. The Night the Lighthouse Keeper Lost His Name", "Epilogue: Ten Years Later, in the House by the Sea"],
         ["Chapter 1开端", "Chapter 2重逢"],
         ["第1集重逢", "第2集离别"],
+        ["第5集重逢", "第6集离散"],
         ["第一章陨落的天才", "第二章斗之气"],
         # The style changes on the way, and a number is missing or mistyped.
         ["第1章 甲", "第2章 乙", "第3章 丙", "第4章 丁", "第5章灯塔", "第7章渡口", "第8章归舟", "第9章雾散"],
@@ -329,7 +330,7 @@ def test_the_only_chapter_so_far_is_not_put_into_the_list_or_cut_into_scenes(syn
     detailed = PROFILES.replace("沉默寡言。", "沉默寡言。" + "他守着灯塔。" * 40)
     assert split_manuscript(f"{detailed}{synopsis}第1章 雾起\n{'海上起雾，灯塔熄了。' * 240}") == []
     scenes = _numbered("第1场 码头 夜", "第2场 灯塔 日", "第3场 船舱 夜")
-    for heading in ("第1集 重逢", "第1集重逢", "第1章重逢"):
+    for heading in ("第1集 重逢", "第1集重逢", "第2集离散", "第1章重逢", "第1集你来了，他走了", "第5章你来了，他走了"):
         assert split_manuscript(f"《雾港》\n{synopsis}{heading}\n{scenes}") == []
         assert split_manuscript(f"{synopsis}{heading}\n{scenes}") == []
 

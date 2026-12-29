@@ -517,6 +517,14 @@ def test_single_chapters_with_a_trailing_newline_are_the_same_text(db_session):
     assert numbers == [1, 1, 2, 2, 3, 4, 5]
 
 
+def test_episodes_in_separate_files_are_not_cut_into_scenes(db_session):
+    user, project = _owned_project(db_session, "episode-files")
+    scenes = ["第1场 码头 夜", "第2场 灯塔 日", "第3场 船舱 夜"]
+    for name, title in (("雾港一", "第1集重逢"), ("雾港二", "第2集离散")):
+        _import(db_session, user, project, _upload(f"{name}.txt", f"{title}\n{_volume(*scenes, tag=name)}"))
+    assert _own_titles(db_session, project) == ["第1集重逢", "第2集离散"]
+
+
 def test_stories_with_numbered_parts_keep_their_numbers(db_session):
     user, project = _owned_project(db_session, "stories")
     for name in ("雨夜", "灯塔"):

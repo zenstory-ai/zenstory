@@ -196,8 +196,8 @@ def _choose_headings(text: _Text, read: dict[int, ChapterHeading]) -> dict[int, 
         found = {index: heading for index, heading in read.items() if heading.kind == kind}
         if kind == "集" and found:
             episodes = episode_headings(text.lines)
-            # Titles that run on ("第1集重逢") count when they are numbered 1, 2, 3 …
-            if episodes or [heading.number for heading in found.values()] != list(range(1, len(found) + 1)):
+            # Titles that run on ("第5集重逢", "第6集离散") count when the numbers follow each other.
+            if episodes or any(b.number != (a.number or 0) + 1 for a, b in pairwise(found.values())):
                 found = {index: heading for index, heading in found.items() if index in episodes}
         found = _without_lists(text, found) if kind == "numbered" else _without_strays(text, found)
         if found:
@@ -238,13 +238,15 @@ def _runs_past(text: _Text, found: dict[int, ChapterHeading], lines: dict[int, C
             # The only chapter so far is much longer than the entries of a character list above it.
             # A line quoted in the last chapter is not followed by more than that chapter.
             average = text.between(starts[0], first) / len(starts)
-            return text.between(first, len(text.lines)) < max(_MIN_CHAPTER_CHARS, 2 * average)
+            return text.between(first, len(text.lines)) < max(_MIN_CHAPTER_CHARS, 1.5 * average)
+        if first < starts[0] and found[starts[0]].kind in ("节", "场"):
+            # Scenes and sections always belong to the episode or chapter above them.
+            return heading.label.endswith(_SENTENCE_ENDINGS)
         if heading.is_sentence or (not heading.strong and first > starts[0]):
             return True
         if first < starts[0]:
-            # Quoted in a preface, not the title of the whole text. Scenes always belong to the episode above.
-            is_scene = found[starts[0]].kind in ("节", "场")
-            return not is_scene and text.between(-1, first) >= _MIN_CHAPTER_CHARS
+            # Quoted in a preface, not the title of the whole text.
+            return text.between(-1, first) >= _MIN_CHAPTER_CHARS
     if first < starts[0]:
         counts = pairwise(line.number or 0 for line in lines.values())
         if all(after == 1 or 0 <= after - before <= 3 for before, after in counts):
@@ -296,6 +298,8 @@ def _without_strays(text: _Text, found: dict[int, ChapterHeading]) -> dict[int, 
                 continue
         kept.append((index, heading))
 
+    if len(kept) == 1:
+        return dict(kept)  # Nothing to compare it with; see ``_runs_past``.
     mostly_strong = sum(heading.strong for _, heading in kept) * 2 > len(kept)
     next_strong: list[int | None] = [None] * len(kept)
     for at in range(len(kept) - 1, 0, -1):
