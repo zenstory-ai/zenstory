@@ -235,10 +235,11 @@ def _runs_past(text: _Text, found: dict[int, ChapterHeading], lines: dict[int, C
         return False
     if len(lines) == 1:
         if first > starts[-1]:
-            # The only chapter so far, below a list of characters. Otherwise a line in the last chapter.
-            listed = text.between(starts[0], first) < _MIN_CHAPTER_CHARS * len(starts)
-            return not (listed and text.between(first, len(text.lines)) >= _MIN_CHAPTER_CHARS)
-        if not heading.strong:
+            # The only chapter so far is much longer than the entries of a character list above it.
+            # A line quoted in the last chapter is not followed by more than that chapter.
+            average = text.between(starts[0], first) / len(starts)
+            return text.between(first, len(text.lines)) < max(_MIN_CHAPTER_CHARS, 2 * average)
+        if heading.is_sentence or (not heading.strong and first > starts[0]):
             return True
         if first < starts[0]:
             # Quoted in a preface, not the title of the whole text. Scenes always belong to the episode above.
