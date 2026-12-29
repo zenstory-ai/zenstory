@@ -10,6 +10,7 @@ import os
 import threading
 from collections.abc import Collection, Iterator, Mapping
 from datetime import datetime
+from functools import cached_property
 from typing import Annotated, Any, Literal, NamedTuple
 
 from fastapi import APIRouter, Body, Depends, Form, Header, Query, Response, UploadFile
@@ -68,7 +69,6 @@ from services.file_tree_rules import (
     begin_file_creation_savepoint,
     load_file_for_write,
     load_live_subtree_postorder,
-    load_numbered_siblings,
     lock_project_for_files,
     place_uploaded_chapters,
     resolve_new_file_order,
@@ -87,6 +87,7 @@ from utils.text_metrics import count_words
 from utils.title_sequence import (
     build_sequence_sort_key,
     extract_sequence_number,
+    extract_sequence_number_with_metadata,
     resolve_persisted_sequence_order,
     title_without_file_name,
     validate_persisted_file_order,
@@ -270,36 +271,68 @@ def _draft_upload_fallbacks(lang: str | None) -> tuple[str, str]:
     return _DRAFT_UPLOAD_FALLBACKS.get(resolved, _DRAFT_UPLOAD_FALLBACKS["en"])
 
 
+class _ExistingDraft(NamedTuple):
+    file_id: str
+    order: int
+    number: int | None
+    label: str  # The title without the name of the file it was imported from.
+    metadata: dict[str, Any]
+
+
 class ExistingChapters:
-    """The chapters a folder has before a file is imported into it."""
+    """The drafts a folder has before a file is imported into it. Read once, when first needed."""
 
     def __init__(self, session: Session, project_id: str, parent_id: str) -> None:
         self._session = session
-        self._rows = [
-            (file_id, title_without_file_name(title, _metadata_dict(raw)) or "", _metadata_dict(raw))
-            for file_id, title, raw in session.exec(
-                select(File.id, File.title, File.file_metadata).where(
-                    File.project_id == project_id,
-                    File.parent_id == parent_id,
-                    File.file_type == "draft",
-                    File.is_deleted.is_(False),
-                )
-            ).all()
+        self._in_folder = (
+            File.project_id == project_id,
+            File.parent_id == parent_id,
+            File.file_type == "draft",
+            File.is_deleted.is_(False),
+        )
+        self._added: list[_ExistingDraft] = []
+
+    @cached_property
+    def _stored(self) -> list["_ExistingDraft"]:
+        rows = self._session.exec(select(File.id, File.order, File.title, File.file_metadata).where(*self._in_folder))
+        return [
+            _ExistingDraft(
+                file_id,
+                order,
+                extract_sequence_number_with_metadata(title, metadata, file_type="draft"),
+                title_without_file_name(title, metadata) or "",
+                metadata,
+            )
+            for file_id, order, title, raw in rows
+            for metadata in [_metadata_dict(raw)]
         ]
 
-    def add(self, draft: File, heading: str) -> None:
-        self._rows.append((draft.id, heading, draft.get_metadata()))
+    def add(self, draft: File, number: int | None) -> None:
+        metadata = draft.get_metadata()
+        label = title_without_file_name(draft.title, metadata) or ""
+        self._added.append(_ExistingDraft(draft.id, draft.order, number, label, metadata))
+
+    def numbered_siblings(self) -> list[tuple[int, int]]:
+        """(Order in the file tree, chapter number) of each draft that has a number."""
+        return [
+            (draft.order or draft.number, draft.number)
+            for draft in (*self._stored, *self._added)
+            if draft.number is not None
+        ]
+
+    def next_order(self) -> int:
+        return max((draft.order for draft in (*self._stored, *self._added)), default=0) + 1
 
     def by_number(self, kind: str) -> dict[int, tuple[str, str]]:
         """File id and heading by chapter number, for chapters counted in the same unit."""
         found: dict[int, tuple[str, str]] = {}
-        for file_id, label, metadata in self._rows:
-            heading = read_title(label)
+        for draft in (*self._stored, *self._added):
+            heading = read_title(draft.label)
             number = heading.number if heading and heading.kind == kind else None
             if number is None and kind == "章":
-                number = metadata.get("chapter_number")
+                number = draft.metadata.get("chapter_number")
             if isinstance(number, int):
-                found[number] = (file_id, heading.title if heading else "")
+                found[number] = (draft.file_id, heading.title if heading else "")
         return found
 
     def has_same_text(self, contents: Mapping[str, str]) -> bool:
@@ -2130,17 +2163,15 @@ def upload_drafts(
         limit_errors.append(UploadDraftLimitError(filename=filename, code=code, count=count, limit=limit))
 
     # Determine max existing order under target folder
-    last_order = select(func.max(File.order)).where(
-        File.project_id == project_id,
-        File.parent_id == target_folder.id,
-        File.is_deleted.is_(False),
-    )
-    max_order = session.exec(last_order).one()
+    max_order = session.exec(
+        select(func.max(File.order)).where(
+            File.project_id == project_id,
+            File.parent_id == target_folder.id,
+            File.is_deleted.is_(False),
+        )
+    ).one()
     next_order = max_order + 1 if max_order is not None else 0
-    after_drafts = (session.exec(last_order.where(File.file_type == "draft")).one() or 0) + 1
-    with session.no_autoflush:
-        numbered_siblings = load_numbered_siblings(session, project_id, target_folder.id, "draft")
-        existing = ExistingChapters(session, project_id, target_folder.id)
+    existing = ExistingChapters(session, project_id, target_folder.id)
     renumbered = 0
 
     for upload_file in files:
@@ -2201,12 +2232,18 @@ def upload_drafts(
                 refuse_over_limit(upload_file.filename, *split_error)
                 continue
             pending_drafts: list[File] = []
-            orders = place_uploaded_chapters(
-                [chapter.number for chapter in chapters],
-                numbered_siblings,
-                append_order=max([next_order, *(order + 1 for order, _ in numbered_siblings)]),
-                after_drafts=after_drafts,
-            )
+            numbers = [chapter.number for chapter in chapters]
+            if any(number is not None for number in numbers):
+                with session.no_autoflush:
+                    siblings, after_drafts = existing.numbered_siblings(), existing.next_order()
+                orders = place_uploaded_chapters(
+                    numbers,
+                    siblings,
+                    append_order=max([next_order, *(order + 1 for order, _ in siblings)]),
+                    after_drafts=after_drafts,
+                )
+            else:
+                orders = place_uploaded_chapters(numbers, [], append_order=next_order)
 
             for chapter, resolved_order in zip(chapters, orders, strict=True):
                 _reject_embedded_nul(chapter.title)
@@ -2255,16 +2292,10 @@ def upload_drafts(
         session.add_all(pending_drafts)
         created_files.extend(pending_drafts)
         # Only an accepted file's chapters guide where the following files go.
-        numbered_siblings += [
-            (order, chapter.number)
-            for chapter, order in zip(chapters, orders, strict=True)
-            if chapter.number is not None
-        ]
-        for draft in pending_drafts:
-            existing.add(draft, title_without_file_name(draft.title, draft.get_metadata()) or "")
+        for draft, chapter in zip(pending_drafts, chapters, strict=True):
+            existing.add(draft, chapter.number)
         renumbered += sum(chapter.original_heading is not None for chapter in chapters)
         next_order = max([next_order, *(order + 1 for order in orders)])
-        after_drafts = max([after_drafts, *(order + 1 for order in orders)])
 
     # 5. Commit the folder repair and all successfully decoded content together.
     file_responses: list[FileResponse] = []
