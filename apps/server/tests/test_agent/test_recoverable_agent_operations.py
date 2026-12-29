@@ -228,6 +228,21 @@ def test_replayed_delete_says_it_no_longer_stands_only_after_a_restore(english, 
     assert "note" not in replay(restored=False)
 
 
+@pytest.mark.parametrize("tool", ["create_file", "write_chapter"])
+def test_replayed_new_file_with_a_saved_body_does_not_look_empty(tool):
+    """The stored card counts words at creation (0); replaying that made the model write the file a second time."""
+    from agent.loop.history import _tool_output_text
+
+    def replay(body_saved):
+        card = {"id": "f1", "action": "created", "word_count": 0, "awaiting_body": True, "body_saved": body_saved}
+        return json.loads(_tool_output_text({"name": tool, "status": "success", "result": card}))["data"]
+
+    saved = replay(True)
+    assert saved["body_saved"] is True and "word_count" not in saved
+    empty = replay(False)
+    assert empty["body_saved"] is False and empty["word_count"] == 0
+
+
 def test_folder_restore_recovers_only_same_timestamp_descendants(db_session, owner_project, monkeypatch):
     from agent.tools.file_ops import crud as crud_module
 

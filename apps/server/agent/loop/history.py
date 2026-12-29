@@ -828,6 +828,9 @@ def _tool_output_text(
             # 新建的正文回执由 service 落库时按保存回执写进卡片（_stamp_body_receipts）；
             # 修复前写下的行没有这个键，沿用原来的推断。
             result["body_saved"] = saved if has_receipt else True
+            if result["body_saved"]:
+                # 建文件那一刻的字数（0）：正文是之后写进去的，留着会让模型以为文件还是空的，再写一份接在后面。
+                result.pop("word_count", None)
             if has_receipt and not saved:
                 result["result"] = _CREATE_NOT_SAVED_NOTE_EN if english else _CREATE_NOT_SAVED_NOTE
     elif (
