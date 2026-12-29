@@ -212,6 +212,20 @@ async def test_author_saved_or_unversioned_file_soft_deletes_and_restores_from_c
     assert len(outputs) == 1
     replayed = json.loads(outputs[0]["output"])
     assert replayed["data"]["restored"] is True
+    # The model's own "deleted" reply still follows this result, so the note says the deletion no longer stands.
+    assert "作者要保留它" in replayed["note"] and "不要再删它" in replayed["note"]
+
+
+@pytest.mark.parametrize(("english", "kept"), [(False, "作者要保留它"), (True, "the author is keeping it")])
+def test_replayed_delete_says_it_no_longer_stands_only_after_a_restore(english, kept):
+    from agent.loop.history import _tool_output_text
+
+    def replay(**result):
+        call = {"name": "delete_file", "status": "success", "result": {"id": "f1", "mutation_applied": True, **result}}
+        return json.loads(_tool_output_text(call, english=english))
+
+    assert kept in replay(restored=True)["note"]
+    assert "note" not in replay(restored=False)
 
 
 def test_folder_restore_recovers_only_same_timestamp_descendants(db_session, owner_project, monkeypatch):
