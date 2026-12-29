@@ -335,6 +335,37 @@ def test_the_only_chapter_so_far_is_not_put_into_the_list_or_cut_into_scenes(syn
         assert split_manuscript(f"{synopsis}{heading}\n{scenes}") == []
 
 
+@pytest.mark.parametrize("space", [" ", ""])
+@pytest.mark.parametrize("mark", ["", "——第{}章完——", "第{}章完", "第{}章 完", "（本章完）"])
+@pytest.mark.parametrize("note", ["第{}章晚上八点更新", "第{}章明天中午更新，求月票。"])
+def test_notes_at_the_end_of_a_chapter_are_not_chapters(space, mark, note):
+    text = ""
+    titles = [f"第一章{space}渡口", f"第二章{space}归舟", f"第三章{space}灯塔"]
+    for number, following, title in zip("一二三", "二三四", titles, strict=True):
+        text += f"{title}\n{'海上起雾，灯塔熄了。' * 6}\n{mark.format(number)}\n"
+        text += f"{note.format(following)}\n" if number != "三" else ""
+    sections = split_manuscript(text)
+    assert [section.heading.label for section in sections] == titles
+    headings = [section.heading for section in sections]
+    assert renumber_chapters(headings, []) == headings
+
+
+def test_a_chapter_named_the_end_is_kept_in_every_volume():
+    volume = _numbered("第一章 渡口", "第二章 归舟", "第三章 终")
+    assert [section.heading.label for section in split_manuscript(volume * 2)] == ["第一章 渡口", "第二章 归舟", "第三章 终"] * 2
+
+
+def test_a_note_at_the_end_of_the_text_stays_in_the_last_chapter():
+    text = _numbered("第一章 渡口", "第二章 归舟") + "第二章 完\n第三章晚上八点更新\n（本章完）\n"
+    assert [section.heading.label for section in split_manuscript(text)] == ["第一章 渡口", "第二章 归舟"]
+
+
+def test_a_sentence_naming_a_chapter_in_a_long_last_chapter_does_not_keep_the_book_whole():
+    prose = "海上起雾，灯塔熄了。" * 40
+    text = "".join(f"{title}\n{prose}\n" for title in NUMBERED_BOOK) + f"第三章她读了两遍，没看懂。\n{prose * 4}"
+    assert len(split_manuscript(text)) == len(NUMBERED_BOOK)
+
+
 def test_a_heading_quoted_in_the_last_chapter_does_not_divide_a_numbered_book():
     prose = "海上起雾，灯塔熄了。" * 40
     text = "".join(f"{title}\n{prose}\n" for title in NUMBERED_BOOK) + f"第一章 总纲\n{prose}"
