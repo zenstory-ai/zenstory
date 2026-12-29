@@ -857,6 +857,38 @@
       "viewAll": "Abrir Avaliações do chat",
       "empty": "Nenhum voto negativo com tag neste período"
     },
+    "friction": {
+      "title": "Problemas que os usuários tiveram",
+      "summary": "{{users}} usuários tiveram {{occurrences}} problemas de {{problems}} tipos neste período; são listados os {{shown}} tipos que afetam mais usuários",
+      "empty": "Nenhuma ação recusada ou com falha registrada neste período",
+      "problem": "O que o usuário viu",
+      "surface": "Onde",
+      "users": "Usuários afetados",
+      "occurrences": "Vezes",
+      "lastAt": "Última vez (Pequim)",
+      "codes": {
+        "IMPORT_NOT_SPLIT": "Nenhum título de capítulo reconhecido: o livro foi importado como um só arquivo",
+        "MATERIAL_ITEMS_NOT_IMPORTED": "Alguns materiais não puderam ser importados para a obra",
+        "UPLOAD_NETWORK_FAILED": "Envio interrompido: sem conexão ou queda no meio",
+        "UPLOAD_GATEWAY_FAILED": "O envio não terminou: o gateway do servidor não respondeu corretamente",
+        "ERR_FILE_CHAPTER_TOO_LONG": "Um capítulo ainda está longo demais após a divisão; o arquivo não foi importado",
+        "ERR_FILE_TOO_MANY_CHAPTERS": "Capítulos demais; o arquivo não foi importado",
+        "other": "Solicitação recusada"
+      },
+      "surfaces": {
+        "draftImport": "Importar manuscrito",
+        "referenceUpload": "Enviar texto de referência",
+        "materialUpload": "Enviar material para análise",
+        "materialImport": "Importar material para uma obra",
+        "projectCreate": "Criar obra",
+        "fileCreate": "Criar arquivo",
+        "fileSave": "Salvar arquivo",
+        "export": "Exportar manuscrito",
+        "versionRollback": "Restaurar uma versão",
+        "aiMessage": "Enviar mensagem à IA",
+        "voiceInput": "Entrada de voz"
+      }
+    },
     "daily": {
       "title": "Tendência diária",
       "date": "Data",
@@ -894,6 +926,7 @@
       "quality": "Rodadas saudáveis terminaram com end_turn e sem texto de ferramenta não executado, arquivos não gravados nem sinalizadores de parada de contenção. Paradas do usuário são separadas de desconexões do cliente.",
       "pauses": "Pausas normais esgotaram um limite da rodada (tempo, execuções do agente, turnos de ferramenta ou chamadas ao modelo). O conteúdo escrito é salvo, o autor pode continuar e elas não contam como paradas anormais. Períodos anteriores são recalculados da mesma forma.",
       "undo": "As taxas de desfazer edição da IA e restaurar exclusão vêm dos estados ao vivo dos cartões de ferramenta no chat; a taxa de aprovação do chat é atribuída à data de criação da mensagem.",
+      "friction": "Os problemas contam ações recusadas ou com falha de usuários conectados (arquivo acima do limite, conflito ao salvar, envio interrompido). Respostas de IA interrompidas ficam em paradas anormais e envios bloqueados por mensagens esgotadas são contados à parte; nenhum dos dois é incluído.",
       "value": "TTFV é a mediana em minutos desde o cadastro até a primeira escrita da IA ou primeiro salvamento de arquivo; a retenção W1 compara escritores ativos dos 7 dias anteriores vs. últimos 7 dias; a produção conta capítulos ativos de manuscrito/roteiro e palavras líquidas em relação à base anterior à janela; a divisão por dispositivo lê o evento de ativação is_mobile."
     }
   }

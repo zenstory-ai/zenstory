@@ -59,6 +59,7 @@ from models.file_version import (
 from services.core.auth_service import get_current_active_user
 from services.features.activation_event_service import activation_event_service
 from services.features.file_version_service import get_file_version_service, is_version_quota_exceeded
+from services.features.friction_service import record_draft_import_friction
 from services.file_tree_rules import (
     MAX_FILE_ORDER,
     FileRestoreConflictError,
@@ -2245,6 +2246,13 @@ def upload_drafts(
         ]
     session.commit()
 
+    record_draft_import_friction(
+        current_user,
+        sizes={upload.filename: upload.size for upload in files},
+        errors=errors,
+        limit_errors=limit_errors,
+        accepted_metadata=[file.file_metadata for file in file_responses],
+    )
     return UploadDraftsResponse(
         files=file_responses,
         total=len(file_responses),

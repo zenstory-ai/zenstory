@@ -8,6 +8,7 @@ import { handleApiError } from "../../lib/errorHandler";
 import { getLocaleCode } from "../../lib/i18n-helpers";
 import { subscriptionApi, subscriptionQueryKeys } from "../../lib/subscriptionApi";
 import { trackEvent } from "../../lib/analytics";
+import { reportUploadFailure } from "../../lib/frictionReport";
 import { toast } from "../../lib/toast";
 import { hasMaterialsLibraryAccess } from "../../lib/materialsAccess";
 import {
@@ -254,6 +255,7 @@ export function useMaterialsPageState() {
       queryClient.invalidateQueries({ queryKey: ["materials"] });
       queryClient.invalidateQueries({ queryKey: subscriptionQueryKeys.quota() });
     } catch (err) {
+      void reportUploadFailure("material_upload", err, file);
       const message = resolveMaterialUploadErrorMessage(err, t, t("materials:uploadError"));
       setError(message);
       if (uploadingWithTrial) {

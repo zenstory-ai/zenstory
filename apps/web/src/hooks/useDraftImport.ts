@@ -4,6 +4,7 @@ import { fileApi } from "../lib/api";
 import { logger } from "../lib/logger";
 import { toast } from "../lib/toast";
 import { trackEvent } from "../lib/analytics";
+import { reportFriction, reportUploadFailure } from "../lib/frictionReport";
 import { getLocaleCode } from "../lib/i18n-helpers";
 import { TEXT_UPLOAD_MAX_BYTES, TEXT_UPLOAD_MAX_MEGABYTES } from "../lib/textUploadLimits";
 import { chineseNumber } from "../lib/novelChapterSplit";
@@ -102,9 +103,13 @@ export function useDraftImport() {
         if (!mountedRef.current) return { files: created, failed: false };
         if (file.size > TEXT_UPLOAD_MAX_BYTES) {
           allErrors.push(`${file.name}: ${errorCodeMap.ERR_FILE_TOO_LARGE}`);
+          void reportFriction("draft_import", "ERR_FILE_TOO_LARGE", file, { limit: TEXT_UPLOAD_MAX_BYTES });
           continue;
         }
-        const result = await fileApi.uploadDraft(projectId, file);
+        const result = await fileApi.uploadDraft(projectId, file).catch((error: unknown) => {
+          void reportUploadFailure("draft_import", error, file);
+          throw error;
+        });
         created.push(...(result.files ?? []));
         chapters += result.total ?? result.files?.length ?? 0;
         renumbered += result.renumbered ?? 0;

@@ -857,6 +857,38 @@
       "viewAll": "Buka Penilaian Obrolan",
       "empty": "Tidak ada penilaian tidak suka bertag pada periode ini"
     },
+    "friction": {
+      "title": "Masalah yang dialami pengguna",
+      "summary": "{{users}} pengguna mengalami {{occurrences}} masalah dari {{problems}} jenis pada periode ini; ditampilkan {{shown}} jenis yang paling banyak memengaruhi pengguna",
+      "empty": "Tidak ada tindakan yang ditolak atau gagal pada periode ini",
+      "problem": "Yang dilihat pengguna",
+      "surface": "Di mana",
+      "users": "Pengguna terdampak",
+      "occurrences": "Kali",
+      "lastAt": "Terakhir (Beijing)",
+      "codes": {
+        "IMPORT_NOT_SPLIT": "Judul bab tidak dikenali: seluruh buku diimpor sebagai satu file",
+        "MATERIAL_ITEMS_NOT_IMPORTED": "Sebagian materi tidak dapat diimpor ke karya",
+        "UPLOAD_NETWORK_FAILED": "Unggahan terputus: tidak ada koneksi atau putus di tengah",
+        "UPLOAD_GATEWAY_FAILED": "Unggahan tidak selesai: gateway server tidak merespons dengan benar",
+        "ERR_FILE_CHAPTER_TOO_LONG": "Satu bab masih terlalu panjang setelah dipecah; file tidak diimpor",
+        "ERR_FILE_TOO_MANY_CHAPTERS": "Terlalu banyak bab; file tidak diimpor",
+        "other": "Permintaan ditolak"
+      },
+      "surfaces": {
+        "draftImport": "Impor naskah",
+        "referenceUpload": "Unggah teks referensi",
+        "materialUpload": "Unggah materi untuk dibedah",
+        "materialImport": "Impor materi ke karya",
+        "projectCreate": "Buat karya",
+        "fileCreate": "Buat file",
+        "fileSave": "Simpan file",
+        "export": "Ekspor naskah",
+        "versionRollback": "Pulihkan versi",
+        "aiMessage": "Kirim pesan AI",
+        "voiceInput": "Input suara"
+      }
+    },
     "daily": {
       "title": "Tren harian",
       "date": "Tanggal",
@@ -894,6 +926,7 @@
       "quality": "Putaran sehat berakhir dengan end_turn tanpa teks tool yang tidak dieksekusi, file yang belum ditulis, atau tanda runaway stop. Penghentian pengguna dipisahkan dari putus koneksi klien.",
       "pauses": "Jeda normal berarti batas per putaran habis (waktu, jumlah eksekusi beruntun, langkah tool, atau panggilan model). Konten yang ditulis tetap disimpan, penulis dapat melanjutkan, dan tidak dihitung sebagai penghentian tidak normal. Periode sebelumnya dihitung ulang dengan cara yang sama.",
       "undo": "Rasio urung editan AI dan pemulihan penghapusan diambil dari status kartu tool obrolan langsung; rasio suka obrolan diatribusikan ke tanggal pembuatan pesan.",
+      "friction": "Masalah pengguna menghitung tindakan pengguna yang sudah masuk yang ditolak atau gagal (file melebihi batas, konflik penyimpanan, unggahan terputus). Balasan AI yang terputus ada di penghentian tidak normal dan pengiriman yang diblokir karena pesan AI habis dihitung terpisah; keduanya tidak termasuk.",
       "value": "TTFV adalah median menit sejak pendaftaran hingga penulisan AI atau penyimpanan file pertama; retensi W1 membandingkan penulis aktif 7 hari sebelumnya vs 7 hari terakhir; output menghitung bab naskah/skrip aktif dan kata bersih terhadap garis dasar pra-rentang; porsi perangkat membaca peristiwa aktivasi is_mobile."
     }
   }

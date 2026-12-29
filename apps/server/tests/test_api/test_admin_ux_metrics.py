@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from httpx import AsyncClient
@@ -21,6 +21,7 @@ from models import (
     FileVersion,
     Project,
     User,
+    UserFrictionDaily,
 )
 from models.llm_usage import (
     CALL_OUTCOME_ERROR,
@@ -28,6 +29,7 @@ from models.llm_usage import (
     LLMUsageEvent,
 )
 from services.usage.admin_ux_metrics_service import (
+    TOP_FRICTION_LIMIT,
     UxPeriod,
     _query_output_metrics,
     _query_output_metrics_pair,
@@ -614,6 +616,57 @@ async def test_chat_votes_endpoint_filters_paginates_and_never_leaks_content(
     page2 = list_chat_feedback_votes(db_session, days=7, vote="all", page=2, page_size=2, now=NOW)
     assert len(page2["items"]) == 1
     assert page2["items"][0]["vote"] == "up"
+
+
+@pytest.mark.integration
+async def test_ux_health_friction_ranks_problems_by_affected_customers(client: AsyncClient, db_session: Session):
+    created = NOW - timedelta(days=60)
+    writers = [_user(db_session, f"friction_writer_{index}", created) for index in range(3)]
+    admin = _user(db_session, "friction_admin", created, admin=True)
+    last_at = datetime(2026, 10, 7, 1, 0)
+
+    def friction(user: User, day: date, code: str, occurrences: int, surface: str = "POST /upload") -> None:
+        db_session.add(UserFrictionDaily(
+            day=day, user_id=user.id, surface=surface, code=code, occurrences=occurrences,
+            first_at=last_at - timedelta(hours=1), last_at=last_at, detail={},
+        ))
+
+    today = date(2026, 10, 7)
+    first_day = date(2026, 10, 1)
+    for writer in writers[:2]:
+        friction(writer, today, "ERR_FILE_TOO_LARGE", 1)
+    # The same account on two days is one affected user.
+    friction(writers[0], first_day, "ERR_FILE_TOO_LARGE", 3)
+    friction(writers[2], today, "ERR_RESOURCE_CONFLICT", 40)
+    friction(writers[2], first_day - timedelta(days=1), "ERR_VALIDATION_ERROR", 9)
+    friction(admin, today, "ERR_RESOURCE_CONFLICT", 500)
+    for index in range(TOP_FRICTION_LIMIT):
+        friction(writers[2], today, f"HTTP_4{index:02d}", 1, surface="GET /other")
+    db_session.commit()
+
+    week = get_ux_health_dashboard(db_session, days=7, now=NOW)["friction"]
+    assert week["items"][:2] == [
+        {"code": "ERR_FILE_TOO_LARGE", "surface": "POST /upload", "affected_users": 2, "occurrences": 5, "last_at": last_at},
+        {"code": "ERR_RESOURCE_CONFLICT", "surface": "POST /upload", "affected_users": 1, "occurrences": 40, "last_at": last_at},
+    ]
+    assert len(week["items"]) == TOP_FRICTION_LIMIT
+    assert (week["problem_count"], week["affected_users"], week["occurrences"]) == (22, 3, 65)
+
+    fortnight = get_ux_health_dashboard(db_session, days=14, now=NOW)["friction"]
+    assert (fortnight["problem_count"], fortnight["occurrences"]) == (23, 74)
+
+    # Exactly midnight Beijing: the day that just began is in the window.
+    midnight = get_ux_health_dashboard(db_session, days=7, now=datetime(2026, 10, 6, 16, 0, tzinfo=UTC))
+    assert midnight["friction"]["problem_count"] == 22
+
+    login = await client.post(
+        "/api/auth/login", data={"username": "friction_admin", "password": "password123"}
+    )
+    response = await client.get(
+        "/api/admin/dashboard/ux-health?days=7", headers={"Authorization": f"Bearer {login.json()['access_token']}"}
+    )
+    assert response.status_code == 200
+    assert set(response.json()["friction"]) == {"affected_users", "occurrences", "problem_count", "items"}
 
 
 @pytest.mark.integration

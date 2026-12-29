@@ -654,6 +654,25 @@ class UxHealthDailyResponse(BaseModel):
     thumbs_up_rate: float | None
 
 
+class UxFrictionItemResponse(BaseModel):
+    """One refusal or failure (code) at one place (surface)."""
+
+    code: str
+    surface: str
+    affected_users: int
+    occurrences: int
+    last_at: UTCDateTime
+
+
+class UxFrictionResponse(BaseModel):
+    """Window totals over every problem, and the problems that hit the most accounts."""
+
+    affected_users: int = 0
+    occurrences: int = 0
+    problem_count: int = 0
+    items: list[UxFrictionItemResponse] = Field(default_factory=list)
+
+
 class UxHealthDashboardResponse(BaseModel):
     """Current UX health window, matched prior window, delta, and daily trend."""
 
@@ -663,6 +682,8 @@ class UxHealthDashboardResponse(BaseModel):
     previous: UxHealthPeriodResponse
     delta: UxHealthDeltaResponse
     daily: list[UxHealthDailyResponse]
+    # Absent from a payload cached before this field existed.
+    friction: UxFrictionResponse = Field(default_factory=UxFrictionResponse)
     definitions: dict[str, str]
 
 

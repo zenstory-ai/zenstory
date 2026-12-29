@@ -53,6 +53,14 @@ class APIException(HTTPException):
         super().__init__(status_code=status_code, detail=detail_value, headers=headers)
 
 
+def _record_refusal(request: Request, status_code: int, code: Any, detail: Any = None) -> None:
+    """Count the refusal for the signed-in account; never raises or delays the answer."""
+    # Imported here: services import this module for APIException.
+    from services.features.friction_service import record_request_refusal
+
+    record_request_refusal(request, status_code=status_code, code=code, detail=detail)
+
+
 async def api_exception_handler(request: Request, exc: APIException) -> JSONResponse:
     """
     Handle APIException instances.
@@ -68,6 +76,7 @@ async def api_exception_handler(request: Request, exc: APIException) -> JSONResp
         path=request.url.path,
         method=request.method,
     )
+    _record_refusal(request, exc.status_code, exc.error_code, exc.detail)
 
     return JSONResponse(
         status_code=exc.status_code,
@@ -107,6 +116,8 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException) 
         path=request.url.path,
         method=request.method,
     )
+    if not is_routing_error:
+        _record_refusal(request, exc.status_code, exc.detail)
 
     return JSONResponse(
         status_code=exc.status_code,
@@ -136,6 +147,7 @@ async def validation_exception_handler(
         path=request.url.path,
         method=request.method,
     )
+    _record_refusal(request, status.HTTP_422_UNPROCESSABLE_ENTITY, ErrorCode.VALIDATION_ERROR)
 
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -183,6 +195,7 @@ async def integrity_error_handler(request: Request, exc: IntegrityError) -> JSON
         path=request.url.path,
         method=request.method,
     )
+    _record_refusal(request, status.HTTP_409_CONFLICT, ErrorCode.RESOURCE_CONFLICT)
 
     return JSONResponse(
         status_code=status.HTTP_409_CONFLICT,

@@ -9,6 +9,7 @@ import type {
 import { api, ApiError, authenticatedFetch, readApiError } from "../apiClient";
 import { isFileTitleTooLong } from "../fileTitle";
 import { captureException, trackEvent } from "../analytics";
+import { reportFriction } from "../frictionReport";
 import { TEXT_UPLOAD_MAX_BYTES, TEXT_UPLOAD_MAX_CHARS } from "../textUploadLimits";
 
 const MATERIAL_UPLOAD_EXTENSIONS = [".txt", ".md"] as const;
@@ -279,6 +280,7 @@ export const fileApi = {
         reason: "invalid_file_type",
         file_size_bytes: file.size,
       });
+      void reportFriction("reference_upload", "ERR_FILE_TYPE_INVALID", file);
       throw new ApiError(400, "ERR_FILE_TYPE_INVALID");
     }
     if (file.size > TEXT_UPLOAD_MAX_BYTES) {
@@ -287,6 +289,7 @@ export const fileApi = {
         reason: "file_too_large",
         file_size_bytes: file.size,
       });
+      void reportFriction("reference_upload", "ERR_FILE_TOO_LARGE", file, { limit: TEXT_UPLOAD_MAX_BYTES });
       throw new ApiError(400, "ERR_FILE_TOO_LARGE");
     }
     // A UTF-8 character takes at least one byte, so smaller files cannot be over.
@@ -296,6 +299,10 @@ export const fileApi = {
         project_id: projectId,
         reason: "content_too_long",
         file_size_bytes: file.size,
+      });
+      void reportFriction("reference_upload", "ERR_FILE_CONTENT_TOO_LONG", file, {
+        count: charCount,
+        limit: TEXT_UPLOAD_MAX_CHARS,
       });
       throw new ApiError(400, "ERR_FILE_CONTENT_TOO_LONG", {
         char_count: charCount,

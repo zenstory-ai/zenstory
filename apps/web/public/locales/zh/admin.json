@@ -857,6 +857,38 @@
       "viewAll": "前往对话反馈",
       "empty": "本期暂无带标签的点踩反馈"
     },
+    "friction": {
+      "title": "用户遇到的问题",
+      "summary": "本期 {{users}} 位用户共遇到 {{occurrences}} 次、{{problems}} 类问题，按影响用户数列出前 {{shown}} 类",
+      "empty": "本期没有记录到用户被拒绝或操作失败",
+      "problem": "用户看到的问题",
+      "surface": "发生在",
+      "users": "影响用户",
+      "occurrences": "次数",
+      "lastAt": "最近一次（北京时间）",
+      "codes": {
+        "IMPORT_NOT_SPLIT": "整本书没有识别到章节标题，只导入成了一个文件",
+        "MATERIAL_ITEMS_NOT_IMPORTED": "部分素材没能导入作品",
+        "UPLOAD_NETWORK_FAILED": "上传中断：网络没有连上或中途断开",
+        "UPLOAD_GATEWAY_FAILED": "上传没有完成：服务器网关没有正常回应",
+        "ERR_FILE_CHAPTER_TOO_LONG": "拆分后仍有一章过长，文件没有导入",
+        "ERR_FILE_TOO_MANY_CHAPTERS": "章节数过多，文件没有导入",
+        "other": "请求被拒绝"
+      },
+      "surfaces": {
+        "draftImport": "导入正文",
+        "referenceUpload": "上传参考资料",
+        "materialUpload": "上传素材拆解",
+        "materialImport": "把素材导入作品",
+        "projectCreate": "新建作品",
+        "fileCreate": "新建文件",
+        "fileSave": "保存文件",
+        "export": "导出正文",
+        "versionRollback": "恢复历史版本",
+        "aiMessage": "发送 AI 消息",
+        "voiceInput": "语音输入"
+      }
+    },
     "daily": {
       "title": "每日趋势",
       "date": "日期",
@@ -894,6 +926,7 @@
       "quality": "健康轮次指 stop_reason 为 end_turn 且无未执行工具文本、未落盘空文件或失控截停；主动停止（user_stopped）与客户端断线（client_disconnected）分开统计。",
       "pauses": "正常暂停指单轮的时间、连续运行次数、步数或模型调用次数用完：已写内容照常保存，作者可以继续，不计入异常终止。历史数据按同一口径重新计算。",
       "undo": "修改撤销率与删除恢复率来自助手消息工具卡的实际回写状态，对话好评率按消息产生时间窗口统计。",
+      "friction": "用户遇到的问题统计已登录用户被拒绝或失败的操作（如文件超限、保存冲突、上传中断）；AI 回复中断见上方异常终止，AI 消息用完的拦截另行统计，均不计入。",
       "value": "TTFV 为本期新注册用户到首次 AI 写稿或首次保存文件的中位分钟数；次周写作留存比较前 7 天与近 7 天活跃写作者；成稿产出统计未删除草稿与剧本相对期前版本的净增字数；设备占比取自激活事件中的 is_mobile 字段。"
     }
   }

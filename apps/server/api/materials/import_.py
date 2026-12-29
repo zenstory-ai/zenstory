@@ -19,6 +19,11 @@ from models import User
 from models.file_model import MAX_FILE_TITLE_LENGTH
 from services.core.auth_service import get_current_active_user
 from services.features.file_version_service import get_file_version_service
+from services.features.friction_service import (
+    CODE_MATERIAL_ITEMS_NOT_IMPORTED,
+    SURFACE_MATERIAL_BATCH_IMPORT,
+    record_friction,
+)
 from services.file_tree_rules import begin_file_creation_savepoint, lock_project_for_files
 from utils.logger import get_logger
 
@@ -326,6 +331,7 @@ def batch_import_materials(
     file_version_service = get_file_version_service()
     results: list[BatchImportResult] = []
     failed_count = 0
+    user_id = current_user.id
 
     for item in request.items:
         created_folder_title: str | None = None
@@ -442,6 +448,13 @@ def batch_import_materials(
     else:
         session.rollback()
 
+    if failed_count:
+        record_friction(
+            user_id,
+            SURFACE_MATERIAL_BATCH_IMPORT,
+            CODE_MATERIAL_ITEMS_NOT_IMPORTED,
+            {"count": failed_count, "total": len(request.items)},
+        )
     return BatchImportResponse(results=results, failed_count=failed_count)
 
 

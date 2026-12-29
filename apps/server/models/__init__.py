@@ -117,6 +117,7 @@ from .upgrade_funnel_event import (
     UpgradeFunnelEvent,
 )
 from .user_added_skill import UserAddedSkill
+from .user_friction import UserFrictionDaily
 from .user_preference import UserPreference
 from .workspace_onboarding import WorkspaceOnboarding
 
@@ -210,6 +211,8 @@ __all__ = [
     # Agent API Key models
     "AgentApiKey",
     "DEFAULT_SCOPES",
+    # Daily refusals and failures per account
+    "UserFrictionDaily",
     # Activation events
     "ActivationEvent",
     "ACTIVATION_EVENT_SIGNUP_SUCCESS",

@@ -434,6 +434,23 @@ export interface UxHealthDailyRow {
   thumbs_up_rate: number | null;
 }
 
+/** One refusal or failure (`code`) at one place (`surface`: "METHOD /route/{template}"). */
+export interface UxFrictionItem {
+  code: string;
+  surface: string;
+  affected_users: number;
+  occurrences: number;
+  last_at: string;
+}
+
+export interface UxFriction {
+  affected_users: number;
+  occurrences: number;
+  /** Distinct problems in the window; `items` holds the ones hitting the most accounts. */
+  problem_count: number;
+  items: UxFrictionItem[];
+}
+
 export interface UxHealthDashboard {
   days: 7 | 14 | 30;
   timezone: string;
@@ -441,6 +458,8 @@ export interface UxHealthDashboard {
   previous: { period_start: string; period_end: string; metrics: UxHealthMetrics };
   delta: UxHealthDelta;
   daily: UxHealthDailyRow[];
+  /** Absent when the page is newer than the API. */
+  friction?: UxFriction;
   definitions: Record<string, string>;
 }
 

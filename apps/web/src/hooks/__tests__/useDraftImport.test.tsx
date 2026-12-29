@@ -15,6 +15,7 @@ vi.mock('react-i18next', () => ({
 vi.mock('../../lib/api', () => ({ fileApi: { uploadDraft: mocks.uploadDraft } }))
 vi.mock('../../lib/toast', () => ({ toast: mocks.toast }))
 vi.mock('../../lib/analytics', () => ({ trackEvent: mocks.trackEvent }))
+vi.mock('../../lib/frictionReport', () => ({ reportFriction: vi.fn(), reportUploadFailure: vi.fn() }))
 vi.mock('../../lib/logger', () => ({ logger: { error: vi.fn() } }))
 
 import { inVolumeOrder, useDraftImport } from '../useDraftImport'
