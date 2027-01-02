@@ -8,7 +8,7 @@
 | --- | --- |
 | `apps/web/src` | React 工作台、管理后台和共享组件 |
 | `apps/web/docs` | 公开工作台文档，包含 `en/` 翻译 |
-| `apps/web/content`、`apps/web/scripts` | 组织站内容与静态页面生成 |
+| `apps/web/content/site-routing.json`、`apps/web/scripts` | 工作台域名路由契约、Vercel `_app/` 布局与重定向生成（组织站 `zenstory.ai` 在独立仓库构建） |
 | `apps/server` | FastAPI、服务、写作 Agent、素材处理与数据模型 |
 | `apps/cli` | 独立 ZenStory CLI，发布流程与网站分开 |
 | `scripts/ci` | 本地门禁与 CI 共用入口 |
@@ -55,9 +55,9 @@ ruff check agent/ api/ services/
 
 ## 更新文档
 
-公开操作说明只改 `apps/web/docs`，同一路径下中英文同步更新。导航在 `apps/web/src/data/docsNavigation.ts`，页面由 `build-docs-pages.mjs` 静态生成。保留既有公开 URL；新增页面需同步导航和生成检查。
+公开操作说明只改 `apps/web/docs`，同一路径下中英文同步更新。工作台内文档由 `apps/web/src/pages/DocsPage.tsx` 按 `apps/web/src/data/docsNavigation.ts` 加载渲染，内容源与导航同步镜像到独立组织站仓库构建公开静态文档。保留既有公开 URL；新增页面需同步更新 `docsNavigation.ts` 与对应测试。
 
-仓库 `docs/` 不再复制用户指南全文。当前开发说明放在相应目录，旧方案保留在历史目录；历史验证记录不能改写为当前验收结论。
+仓库 `docs/` 不再复制用户指南全文，只维护当前开发、部署与运维说明；架构与行为决策记录在 `.agents/notes/`。
 
 ## 提交与发布
 

@@ -1,6 +1,6 @@
 # Docker Compose 启动与自托管
 
-仓库提供两套 Compose：`docker-compose.yml` 用于本机快速体验，`docker-compose.full.yml` 用于 PostgreSQL 和 Redis 的完整自托管部署。托管站点的 Railway/Vercel 发布另见[发布流程](ops/release-ci-cd.md)。
+仓库提供两套 Compose：`docker-compose.yml` 内置单实例 PostgreSQL，用于本机快速体验；`docker-compose.full.yml` 提供带独立角色权限的 PostgreSQL 和 Redis，用于完整自托管部署。托管站点的 Railway/Vercel 发布另见[发布流程](ops/release-ci-cd.md)。
 
 ## 本机快速启动
 
@@ -97,7 +97,7 @@ docker compose -f docker-compose.full.yml up -d --build
 
 ## 数据与排查
 
-快速部署的 SQLite、完整部署的 PostgreSQL/Redis 和上传文件使用命名卷。停止或重建容器通常保留卷；删除卷会删除数据，清理前先核对用途和备份。
+快速部署的内置 PostgreSQL（`zenstory_pgdata`）、完整部署的 PostgreSQL/Redis 和上传文件均使用 Docker 命名卷。停止或重建容器通常保留卷；删除卷会删除数据，清理前先核对用途和备份。
 
 ```sh
 docker compose logs --tail=100 server

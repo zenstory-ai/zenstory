@@ -36,7 +36,7 @@
 
 ## 添加与管理资源文件
 
-保存自定义技能后，可在编辑弹窗底部维护附属**资源文件**，把较长的检查清单、格式范例或设定模板放在 `references/` 或 `assets/` 目录下，并在**指令内容**中说明何时读取哪份资源。
+保存自定义技能后，可在编辑弹窗底部维护附属**资源文件**，把较长的检查清单、格式范例或设定模板放在 `references/`、`assets/`、`examples/` 或 `templates/` 目录下，并在**指令内容**中说明何时读取哪份资源。
 
 | 字段或项目 | 规格限制 |
 | --- | --- |
@@ -44,9 +44,9 @@
 | **描述** | 选填，最多 1,024 字符（供 AI 判断适用场景） |
 | **标签** | 选填，最多 50 个，每个最多 100 字符（仅用于分类整理） |
 | **指令内容** | 必填，最多 50,000 字符 |
-| **附属资源文件** | 最多 20 个文本文件，单个不超过 64 KiB，总计不超过 256 KiB |
+| **附属资源文件** | 最多 32 个文本文件，单个不超过 64 KiB，总计不超过 512 KiB |
 
-资源文件支持 `references/` 或 `assets/` 目录下的 `.md`、`.txt`、`.json`、`.yaml`、`.yml` 和 `.csv` 文本格式。技能仅提供写作方法与参考文本，不会在工作台内执行任何脚本文件。
+资源文件支持 `references/`、`assets/`、`examples/` 或 `templates/` 目录下的 `.md`、`.txt`、`.json`、`.yaml`、`.yml` 和 `.csv` 文本格式。技能仅提供写作方法与参考文本，不会在工作台内执行任何脚本文件。
 
 ## 导入标准技能包
 
@@ -62,7 +62,7 @@ Read the specified scene and character notes.
 List inconsistent sentences, evidence, and suggested replacements.
 ```
 
-`.zip` 包内可包含 `references/` 或 `assets/` 文本资源目录。导入完成后请留意页面提示：脚本文件与不支持的二进制文件会被自动跳过，YAML 中的 `allowed-tools` 字段也不会改变工作台权限。
+`.zip` 包内可包含 `references/`、`assets/`、`examples/` 或 `templates/` 文本资源目录。导入完成后请留意页面提示：脚本文件与不支持的二进制文件会被自动跳过，YAML 中的 `allowed-tools` 字段也不会改变工作台权限。
 
 ## 验证和迭代
 

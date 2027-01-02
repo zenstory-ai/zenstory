@@ -45,5 +45,5 @@ On the [login page](https://app.zenstory.ai/login), enter your **Email or userna
 Click the gear icon in the top right to open **Settings**:
 
 - **Profile**: View your username and registered email, or click **Log out**.
-- **General**: Switch the interface between **简体中文** and **English**, choose **Dark Theme** or **Light Theme**, pick from 6 accent colors, or toggle usage analytics for the current browser.
+- **General**: Switch among 9 interface languages (简体中文, 繁體中文, English, Español, Bahasa Indonesia, 日本語, 한국어, Português, Tiếng Việt), choose **Dark Theme** or **Light Theme**, pick from 6 accent colors, or toggle usage analytics for the current browser.
 - **Log out**: You can also click your avatar in the top right to open the user menu and choose **Log out**.

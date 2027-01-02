@@ -24,7 +24,7 @@
 
 ## 构建来源
 
-路由定义在 `apps/web/content/site-routing.json`，域名布局由 `apps/web/scripts/build-site-layout.mjs` 生成。`vercel.json` 必须与生成结果一致：
+组织站 `zenstory.ai` 在独立站点仓库构建与部署；本仓库的 `apps/web/content/site-routing.json` 与 `apps/web/scripts/build-site-layout.mjs` 负责工作台域名 `app.zenstory.ai` 的 `_app/` 布局、API 代理与组织站前缀重定向。`apps/web/vercel.json` 必须与生成结果一致：
 
 ```sh
 pnpm --dir apps/web build:vercel
@@ -36,18 +36,17 @@ pnpm --dir apps/web build:vercel
 pnpm --dir apps/web exec node scripts/build-site-layout.mjs --write-config
 ```
 
-普通 Vite build 与 Docker 保留 app 根入口；Vercel finalizer 移动组织、工作台布局并处理 robots 和 sitemap。私有应用路由不进入 sitemap。组织站的公开文档和法律页不加载工作台 bundle，保留单 URL 双语阅读。Vercel 将静态文档放到 `_site/docs` 并按组织域名重写，App 的 `/docs` 使用应用壳；公开文档 canonical 仍指向组织站。
+普通 Vite build 与 Docker 保留 app 根入口；Vercel finalizer 将根入口及爬虫文件迁入 `_app/`（`_app/index.html`、`_app/home.html`、`_app/pricing.html`、`_app/robots.txt`、`_app/sitemap.xml`），消除根文件遮蔽并生成组织站路径的 308 重定向。私有应用路由不进入 sitemap，工作台内嵌的 `/docs` 与法律路由统一带 `X-Robots-Tag: noindex, nofollow`，公开文档 canonical 仍指向组织站。
 
 ## 验证
 
-本地生成器测试验证静态链接、metadata 和路由；实际 provider 配置仍需单独读取。域名浏览器检查不默认访问线上：
+本地站点布局测试验证 `vercel.json` 一致性、`_app/` 产物、组织站重定向、API 代理豁免与 `X-Robots-Tag` 规则；实际 provider 配置仍需单独读取：
 
 ```sh
-# 从 apps/web 运行；目标由模式和测试配置限定
-GEO_DOMAIN_MODE=preview pnpm test:geo
+pnpm --dir apps/web test:site
 ```
 
-生产模式只在已授权发布后使用。检查包括匿名页面、重定向、无 JS 阅读、noindex 和无凭证的错误回调，不创建账号或调用模型。
+线上与预发布环境的路由核验只在对应检查或已授权发布后按需执行，检查包括匿名页面、重定向、noindex 和无凭证的错误回调，不创建账号或调用模型。
 
 ## 发布与回退
 

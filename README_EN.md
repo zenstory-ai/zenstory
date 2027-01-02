@@ -1,4 +1,4 @@
-<!-- Last synced with README.md: 2026-11-19 -->
+<!-- Last synced with README.md: 2027-01-02 -->
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/zenstory-ai/zenstory/main/apps/web/public/brand/zenstory-ai-mark.svg" alt="" width="76" height="76">
@@ -22,7 +22,7 @@
 
 <p align="center">
   <a href="https://github.com/zenstory-ai/zenstory/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/zenstory-ai/zenstory?style=flat-square&color=22D3EE&logo=github&logoColor=white&label=Stars"></a>
-  <img alt="Skills 14" src="https://img.shields.io/badge/Skills-14-081431?style=flat-square">
+  <img alt="Skills 22" src="https://img.shields.io/badge/Skills-22-081431?style=flat-square">
   <a href="https://app.zenstory.ai/"><img alt="app.zenstory.ai" src="https://img.shields.io/website?style=flat-square&url=https%3A%2F%2Fapp.zenstory.ai&label=app.zenstory.ai"></a>
   <a href="./LICENSE"><img alt="License AGPL-3.0" src="https://img.shields.io/badge/License-AGPL--3.0-1F6FEB?style=flat-square"></a>
 </p>
@@ -45,8 +45,8 @@ ZenStory Workbench is a browser workspace for writing **long-form novels, short 
 - **Direct file edits that respect your own revisions**: ask for a new character sheet, outline or chapter in chat and the agent streams it straight into the editor, with one-click undo on the chat card. Anything you edit by hand is synced back to the AI so continuations build on your changes, and saved manuscripts cannot be deleted or overwritten wholesale from chat.
 - **One agent, start to finish**: a single writing agent reads your project, plans, writes and checks continuity, doing only what this turn asks for — ask for an outline and it stops at the outline; ask for prose and it writes the chapter. Chapters are written by number, so writing chapter 3 changes only chapter 3, and word counts in replies come from what was actually saved.
 - **Paced for web fiction and short dramas**: openings start inside the conflict, payoffs land on screen, dialogue drives the stakes, and chapters end on a hook. Select any passage in the editor and click **Humanize** to inspect the revised passage alongside the original, then choose **Use changes** or **Discard**.
-- **Long-form continuity without digging through chat history**: each turn automatically brings in AI Memory, the full text of chapters you just read or edited, the previous chapter, and relevant character and lore sheets.
-- **14 built-in skills, plus external agent support**: ships with 14 skills for continuation, hooks, short stories, short-drama episodes and prose polishing, and imports or exports standard `SKILL.md` packages. With the `npx zenstory` CLI, external agents like Claude Code, Codex and OpenClaw can also read and write your project files.
+- **Long-form continuity across chapters**: retains full conversation history with automatic handoff compaction on long sessions, injects AI Memory, the project file index, open or referenced files, and author-edit notices each turn, and reads character sheets, lore, and prior chapters on demand.
+- **22 built-in skills, plus external agent support**: ships with 22 official skills covering continuation, hooks, continuity review, short stories, short-drama episodes/storyboards/video prompts and prose polishing, and supports importing `.md` or `.zip` custom skill packages and exporting `.zip` backups. With the `npx zenstory` CLI, external agents like Claude Code, Codex and OpenClaw can also read and write your project files.
 
 ## Get started
 
@@ -77,24 +77,24 @@ docker compose exec -e ZENSTORY_ADMIN_EMAIL=you@example.com \
   -e ZENSTORY_ADMIN_PASSWORD='CHANGE-ME-12CHARS' server python scripts/create_admin.py
 ```
 
-Sign in at <http://localhost:5173>; the API reference is at <http://localhost:8000/docs>. By default the app uses SQLite stored in a Docker volume alongside uploaded files, so `docker compose down` and image rebuilds preserve your data.
+Sign in at <http://localhost:5173>; the API reference is at <http://localhost:8000/docs>. By default the stack runs a built-in PostgreSQL service stored in a Docker named volume alongside uploaded files, so `docker compose down` and image rebuilds preserve your data.
 
 - **Writing configuration**: project system prompts (`novel`, `short`, `screenplay`) and official skills live in the database. Configure and reload them in the admin console after first launch; see [docs/agent-writing-guidance.md](docs/agent-writing-guidance.md).
 - **Plan seeding**: run `docker compose exec server python scripts/seed_subscription_plans.py` to initialize plans, then assign Pro under **Subscriptions** in the admin console.
 - **Model selection**: configure DeepSeek or MiniMax via environment variables (`LLM_PRIMARY_PROVIDER` / `LLM_PRIMARY_MODEL`, with `DEEPSEEK_API_KEY` or `MINIMAX_API_KEY`); see [`apps/server/agent/core/llm_providers.py`](apps/server/agent/core/llm_providers.py).
-- **Optional features**: for PostgreSQL + Redis deployment, email verification and password reset (Resend), Google sign-in, Tencent Cloud voice input, material-library Prefect workers, and Zpay Alipay checkout, see [docs/docker-compose.md](docs/docker-compose.md) (in Chinese).
+- **Optional features**: for hardened role-separated PostgreSQL + Redis deployment (`docker-compose.full.yml`), email verification and password reset (Resend), Google sign-in, Tencent Cloud voice input, material-library Prefect workers, and Zpay Alipay checkout, see [docs/docker-compose.md](docs/docker-compose.md) (in Chinese).
 
 <details>
 <summary>Local development without Docker</summary>
 
-Requires Node.js 20.19+, Python 3.12 and pnpm:
+Requires Node.js 20.19+, Python 3.12+, PostgreSQL 15+ and pnpm:
 
 ```bash
 # Terminal 1: backend (port 8000)
 cd apps/server
 python3 -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env          # set DEEPSEEK_API_KEY
+cp .env.example .env          # set DEEPSEEK_API_KEY and DATABASE_URL for your local PostgreSQL
 python3 main.py
 
 # Terminal 2: frontend (port 5173)
@@ -150,22 +150,22 @@ flowchart LR
 
 ### AI Memory and project context
 
-- **Relevant files assembled every turn**: alongside the most recent ~32,000 tokens of chat history and the full text of chapters you just read or edited, a separate ~32,000-token budget brings in the open chapter, quoted passages, character sheets, core lore, the previous chapter, and keyword search matches. Stable project material stays at the front of the prompt so continuing across chapters is fast and cache-friendly.
+- **Structured turn context & on-demand file reading**: retains full conversation history (automatically compacting long sessions into a handoff summary) with a cache-stable prompt prefix; each turn injects AI Memory, the project file index, open/attached/quoted files and materials, and author-edit notices, while the agent reads character sheets, lore, outlines, and prior chapters on demand.
 - **AI Memory & Writing Conventions**: organized into four fields (Project Summary, Writing Style, Current Phase, Writing Conventions). Ask the AI in chat to remember a rule (e.g. "Remember: the heroine doesn't appear until Chapter 5") and it appends the rule to Writing Conventions without altering your existing notes, listing what was saved on the chat card.
 
-### 14 built-in skills and custom skill packages
+### 22 built-in skills and custom skill packages
 
-The app shows these English names in the English interface; the Chinese names are what the Chinese interface shows.
+Official skills are localized across all 9 supported UI languages; the table below shows the English and Simplified Chinese names.
 
 | Category | Built-in skills |
 | --- | --- |
-| Writing | Continue the Draft 续写正文 · Write an Opening 开头生成 · Write a Short Story 短篇写作 · Write Short-Drama Episodes 短剧剧本正文生成 |
-| Plot | Create an Outline 创建大纲 · Design Hooks 钩子设计 · Short-Drama Adaptation Analysis 短剧改编分析 · Short-Drama Synopsis 短剧故事概要生成 · Short-Drama Episode Outlines 短剧分集集纲生成 |
-| Style | Polish Prose 润色修改 · Control Pacing 节奏控制 · Remove AI Tone 去AI味 |
+| Writing | Continue the Draft 续写正文 · Write an Opening 开头生成 · Scene Description 场景描写 · Write Dialogue 对话生成 · Write a Short Story 短篇写作 · Write Short-Drama Episodes 短剧剧本正文生成 · Short-Drama Visuals & Storyboard 短剧视觉与分镜 · Short-Drama Video Prompts 短剧视频提示词 |
+| Plot | Create an Outline 创建大纲 · Design Conflict 冲突设计 · Design Hooks 钩子设计 · Design Twists 反转设计 · Short-Drama Adaptation Analysis 短剧改编分析 · Short-Drama Synopsis 短剧故事概要生成 · Short-Drama Episode Outlines 短剧分集集纲生成 |
+| Style | Polish Prose 润色修改 · Control Pacing 节奏控制 · Deepen Immersion 代入感强化 · Remove AI Tone 去AI味 · Chapter Continuity Review 章节审稿 |
 | Character | Create a Character 创建角色 |
 | Worldbuilding | Build the World 世界观设定 |
 
-Enable skills under **Skills → Discover**. Each turn, the AI sees the names and purposes of enabled skills and loads the full method on demand; you can also type `/` in chat or pick skills from the sidebar to attach up to 3 directly to a message. Custom skills use the open Agent Skills `SKILL.md` format (with optional `references/` files) and can be imported or exported as `.zip` or `.md` packages.
+Official skills are enabled by default (and can be toggled or supplemented with community skills under **Skills**): each turn, the AI sees the names and purposes of enabled skills and loads the full method on demand; you can also type `/` in chat or pick skills from the sidebar to attach up to 3 directly to a message. Custom skills use the open Agent Skills `SKILL.md` format (with optional `references/`, `assets/`, `examples/`, and `templates/` text resources), supporting `.md` or `.zip` package imports and `.zip` backup exports.
 
 ### Reference novel deconstruction (Material Library)
 
