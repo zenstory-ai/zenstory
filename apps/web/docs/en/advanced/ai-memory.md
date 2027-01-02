@@ -9,8 +9,8 @@ Click **AI Memory** in the top header of the project chat pane, edit the fields,
 | Field | What to record | Limit |
 | --- | --- | --- |
 | **Project Summary** | Genre, central situation, viewpoint, and story direction | 4,000 characters |
-| **Writing Style** | Pacing, prose preferences, and habits to avoid | 1,000 characters |
-| **Current Phase** | What is saved so far and the immediate next task | 1,000 characters |
+| **Writing Style** | Pacing, prose preferences, and habits to avoid | 2,000 characters |
+| **Current Phase** | What is saved so far and the immediate next task | 2,000 characters |
 | **Writing Conventions** | Character knowledge boundaries, plot rules, prohibitions, and lasting constraints | 4,000 characters |
 
 You do not need to fill the character limits—put your highest-priority constraints first and keep detailed lore in project files:

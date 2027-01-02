@@ -61,6 +61,6 @@ Click the gear icon in the top right of the dashboard or project workspace to op
 | Tab | What you can do |
 | --- | --- |
 | **Profile** | View your username and registered email, or click **Log out** |
-| **General** | Switch interface language (**简体中文 / English**), toggle product-improvement analytics for the current browser, choose **Dark Theme** or **Light Theme**, and pick from 6 accent colors |
+| **General** | Switch interface language (9 supported languages: 简体中文, 繁體中文, English, Español, Bahasa Indonesia, 日本語, 한국어, Português, Tiếng Việt), toggle product-improvement analytics for the current browser, choose **Dark Theme** or **Light Theme**, and pick from 6 accent colors |
 | **Subscription** | View your current plan and expiration date, click **Redeem Code**, click **Get Pro** or **Renew Pro**, and check **Today's Usage** |
 | **API Keys** | Create, copy, or revoke personal API keys (with read/write or read-only permissions and optional expiration days) to connect Claude Code, Codex, or OpenClaw via the ZenStory CLI and writing skill |

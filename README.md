@@ -20,7 +20,7 @@
 
 <p align="center">
   <a href="https://github.com/zenstory-ai/zenstory/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/zenstory-ai/zenstory?style=flat-square&color=22D3EE&logo=github&logoColor=white&label=Stars"></a>
-  <img alt="Skills 14" src="https://img.shields.io/badge/Skills-14-081431?style=flat-square">
+  <img alt="Skills 22" src="https://img.shields.io/badge/Skills-22-081431?style=flat-square">
   <a href="https://app.zenstory.ai/"><img alt="app.zenstory.ai" src="https://img.shields.io/website?style=flat-square&url=https%3A%2F%2Fapp.zenstory.ai&label=app.zenstory.ai"></a>
   <a href="./LICENSE"><img alt="License AGPL-3.0" src="https://img.shields.io/badge/License-AGPL--3.0-1F6FEB?style=flat-square"></a>
 </p>
@@ -43,8 +43,8 @@ ZenStory 工作台是在浏览器里写**长篇小说、短篇小说和短剧剧
 - **对话直接改稿，也认得你的手改**：在右侧提要求，Agent 直接新建角色卡、大纲或续写章节，边写边流式写入编辑器，对话卡片可一键撤销。你在编辑器里的手改内容会同步给 AI，续写时顺着改稿往下接，不会从对话里误删或整篇覆盖已保存的稿件。
 - **一个 Agent 从头接到尾**：同一个写作 Agent 读项目、做规划、写正文、查连贯，只做当前这一轮要求的事——只要细纲就停在大纲，要求写正文才动笔；章节按章号保存到文件，写第几章就只改第几章，回复里的字数取自实际保存结果。
 - **懂网文与短剧节奏**：开篇直接进冲突，爽点当场兑现，对白推着剧情走，章末留钩子；选中正文点「去AI味」，可切换查看改写结果与原文，确认采用或放弃。
-- **长篇连载不断片**：每轮自动带上「AI 记忆」、刚读写过的章节全文、上一章以及相关的角色卡和世界观设定，不靠翻长聊天记录记设定。
-- **自带 14 个技能，也能接外部 Agent**：内置续写、钩子设计、短篇写作、短剧分集和去AI味等 14 个技能，支持导入导出 `SKILL.md` 技能包；通过 `npx zenstory` 命令行，Claude Code、Codex、OpenClaw 等外部工具也能直接读写你的项目。
+- **长篇连载不断片**：完整保留对话历史并在超长会话时自动压缩交接摘要；每轮自动注入「AI 记忆」、项目文件索引、当前打开或引用的稿件以及作者手改提醒，并按需读取角色卡、世界观设定与前文章节。
+- **自带 22 个技能，也能接外部 Agent**：内置续写、钩子设计、章节审稿、短篇写作、短剧分集与分镜提示词、去AI味等 22 个官方技能，自定义技能支持导入 `.md` 或 `.zip` 技能包并导出 `.zip` 备份；通过 `npx zenstory` 命令行，Claude Code、Codex、OpenClaw 等外部工具也能直接读写你的项目。
 
 ## 开始使用
 
@@ -75,24 +75,24 @@ docker compose exec -e ZENSTORY_ADMIN_EMAIL=you@example.com \
   -e ZENSTORY_ADMIN_PASSWORD='CHANGE-ME-12CHARS' server python scripts/create_admin.py
 ```
 
-打开 <http://localhost:5173> 登录，API 文档在 <http://localhost:8000/docs>。默认使用 SQLite，数据库与上传文件保存在 Docker 卷中，`docker compose down` 和重新构建不会丢失数据。
+打开 <http://localhost:5173> 登录，API 文档在 <http://localhost:8000/docs>。默认内置 PostgreSQL，数据库与上传文件保存在 Docker 命名卷中，`docker compose down` 和重新构建不会丢失数据。
 
 - **写作配置**：项目系统提示词（`novel`、`short`、`screenplay`）和官方技能保存在数据库中，首次启动后请在管理后台配置并重新加载，维护方式见 [docs/agent-writing-guidance.md](docs/agent-writing-guidance.md)。
 - **套餐初始化**：运行 `docker compose exec server python scripts/seed_subscription_plans.py` 初始化套餐，即可在管理后台「订阅管理」给账号开通 Pro。
 - **更换模型**：可通过环境变量配置 DeepSeek 或 MiniMax 模型（`LLM_PRIMARY_PROVIDER` / `LLM_PRIMARY_MODEL`，对应 `DEEPSEEK_API_KEY` 或 `MINIMAX_API_KEY`），详见 [`apps/server/agent/core/llm_providers.py`](apps/server/agent/core/llm_providers.py)。
-- **进阶与可选功能**：PostgreSQL + Redis 完整部署、邮箱验证与密码重置（Resend）、Google 登录、腾讯云语音输入、素材拆解（Prefect Worker）以及支付宝 Zpay 收款等配置，详见 [docs/docker-compose.md](docs/docker-compose.md)。
+- **进阶与可选功能**：多角色 PostgreSQL + Redis 完整部署（`docker-compose.full.yml`）、邮箱验证与密码重置（Resend）、Google 登录、腾讯云语音输入、素材拆解（Prefect Worker）以及支付宝 Zpay 收款等配置，详见 [docs/docker-compose.md](docs/docker-compose.md)。
 
 <details>
 <summary>不用 Docker，本地开发</summary>
 
-需要 Node.js 20.19+、Python 3.12 和 pnpm：
+需要 Node.js 20.19+、Python 3.12+、PostgreSQL 15+ 和 pnpm：
 
 ```bash
 # 终端 1：后端（端口 8000）
 cd apps/server
 python3 -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env          # 填上 DEEPSEEK_API_KEY
+cp .env.example .env          # 填上 DEEPSEEK_API_KEY 并确认本机 PostgreSQL 的 DATABASE_URL
 python3 main.py
 
 # 终端 2：前端（端口 5173）
@@ -148,20 +148,20 @@ flowchart LR
 
 ### AI 记忆与项目上下文
 
-- **自动组装相关稿件**：每轮对话除了保留最近约 32,000 token 的聊天记录和刚读写过的章节全文，还会用独立的 32,000 token 预算按重要度带上当前章节、选区引用、角色卡、核心设定、上一章和关键词命中片段。稳定的项目资料固定在提示词前缀，翻章续写更快也更省 token。
+- **结构化轮次上下文与按需调阅**：完整保留对话历史（超长会话自动压缩为交接摘要），静态系统提示与前序历史保持前缀缓存稳定；每轮动态注入「AI 记忆」、项目文件索引、当前打开或附带/引用的文件与素材以及作者手改提醒，并由 Agent 按需读取角色卡、世界观设定、大纲和前文章节。
 - **AI 记忆与写作约定**：面板分为「项目简介、写作风格、当前阶段、写作约定」四栏。需要长期遵守的设定（如「记住：女主第五章才出场」），直接在对话里告诉 AI，就会追加到「写作约定」并在对话卡片中列出，不会擅自删改已有备注。
 
-### 14 个内置技能与自定义技能包
+### 22 个内置技能与自定义技能包
 
 | 分类 | 技能 |
 | --- | --- |
-| 写作 | 续写正文 · 开头生成 · 短篇写作 · 短剧剧本正文生成 |
-| 情节 | 创建大纲 · 钩子设计 · 短剧改编分析 · 短剧故事概要生成 · 短剧分集集纲生成 |
-| 文风 | 润色修改 · 节奏控制 · 去AI味 |
+| 写作 | 续写正文 · 开头生成 · 场景描写 · 对话生成 · 短篇写作 · 短剧剧本正文生成 · 短剧视觉与分镜 · 短剧视频提示词 |
+| 情节 | 创建大纲 · 冲突设计 · 钩子设计 · 反转设计 · 短剧改编分析 · 短剧故事概要生成 · 短剧分集集纲生成 |
+| 文风 | 润色修改 · 节奏控制 · 代入感强化 · 去AI味 · 章节审稿 |
 | 角色 | 创建角色 |
 | 世界观 | 世界观设定 |
 
-在「技能 → 发现技能」启用后，AI 每轮先看到已启用技能的名称与用途，匹配需求时再按需读取完整方法；也可以在输入框打 `/` 或从侧栏点选技能，直接附在当前消息上（最多 3 个）。自定义技能采用开放 Agent Skills 的 `SKILL.md` 格式，可附带 `references/` 参考资料，支持以 `.zip` 或 `.md` 导入导出。
+官方技能默认启用（也可在「技能管理」中按需开关或从发现页添加社区技能）：AI 每轮先看到已启用技能的名称与用途，匹配需求时再按需读取完整方法；也可以在输入框打 `/` 或从侧栏点选技能，直接附在当前消息上（最多 3 个）。自定义技能采用开放 Agent Skills 的 `SKILL.md` 格式（可附带 `references/`、`assets/`、`examples/`、`templates/` 文本资源），支持导入 `.md` 或 `.zip` 技能包，并可导出 `.zip` 备份。
 
 ### 参考小说拆解（素材库）
 

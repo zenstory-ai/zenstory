@@ -19,9 +19,9 @@ python scripts/update_official_skill_content.py /private/reviewed-patch.json \
   --apply --backup /private/new-before-snapshot.json
 ```
 
-The default is a rollback-only validation. Apply requires an exclusive, mode-0600 backup, validates every item, and compares ID/name/source/status/old text atomically before changing `description`/`instructions`, plus `resources`, `tags` or `skill_metadata` only when the item supplies them with a matching `expected_*` snapshot. `expected_resources` (use `{}` for none) must equal the skill's current resource files exactly; `resources`, which requires it, is the complete new set: paths follow skill-package rules (`references/`, `assets/`, `examples/` or `templates/`, text extensions, at most 20 files, 64 KiB each, 256 KiB total), missing paths are deleted and the change commits in the same transaction. Every backup row carries the previous `resources`. The skill row is locked `FOR UPDATE`, but resource rows are not; do not run the script while an admin edits the same skill.
+The default is a rollback-only validation. Apply requires an exclusive, mode-0600 backup, validates every item, and compares ID/name/source/status/old text atomically before changing `description`/`instructions`, plus `resources`, `tags` or `skill_metadata` only when the item supplies them with a matching `expected_*` snapshot. `expected_resources` (use `{}` for none) must equal the skill's current resource files exactly; `resources`, which requires it, is the complete new set: paths follow skill-package rules (`references/`, `assets/`, `examples/` or `templates/`, text extensions, at most 32 files, 64 KiB each, 512 KiB total), missing paths are deleted and the change commits in the same transaction. Every backup row carries the previous `resources`. The skill row is locked `FOR UPDATE`, but resource rows are not; do not run the script while an admin edits the same skill.
 
-`--create <spec.json>` inserts new approved official skills from items with `name`, `description`, `instructions`, optional `category` (`writing`, `character`, `worldbuilding`, `plot` or `style`), `tags`, `skill_metadata` and `resources`; a name already used by an official row aborts the batch. It is also dry-run by default, and its output lists names still missing from the English table:
+`--create <spec.json>` inserts new approved official skills from items with `name`, `description`, `instructions`, optional `category` (`writing`, `character`, `worldbuilding`, `plot` or `style`), `tags`, `skill_metadata` and `resources`; a name already used by an official row aborts the batch. It is also dry-run by default, and its output lists names still missing from `OFFICIAL_SKILL_EN` (all 9 UI locales in `official_skill_translations.py` must be updated together):
 
 ```sh
 python scripts/update_official_skill_content.py --create /private/new-skill.json
@@ -31,7 +31,7 @@ python scripts/update_official_skill_content.py --create /private/new-skill.json
 
 The complete patch commits in one transaction; stale or non-official rows abort. Restrict database access to operators. Review/read back the changed rows and verify already-added skill loading; never use this tool to reseed identities or community content. Patch artifacts are one-time change records, not another runtime catalog.
 
-English readers see official skills through `apps/server/config/official_skill_translations.py` (keyed by the stored Chinese name). A patch or admin change that adds, renames, unpublishes or rewrites the description of an official skill ships with the matching table update in the same batch.
+Non-Simplified-Chinese readers across all 9 supported UI locales (`zh`, `zh-TW`, `en`, `id`, `pt`, `es`, `ja`, `ko`, `vi`) see the 22 official skills through `apps/server/config/official_skill_translations.py` (keyed by the stored Simplified Chinese name). A patch or admin change that adds, renames, unpublishes or rewrites the description of an official skill ships with the matching locale-table updates in the same batch.
 
 ## Knowhow provenance and deliberate omissions
 
@@ -53,7 +53,7 @@ Do not transplant host paths, adapters, production/video scaffolding, whole anal
 
 Regression checks cover missing/inactive/other-type configurations, primary DB reload, actual MessageManager assembly, unchanged tool names/folder IDs/file streaming, reviewer read-only scope and runtime review threshold, skill-package parser fences and user resources, content-only CAS and existing activation/catalog/selection propagation. The SSE regression verifies that missing configuration never invokes the model workflow.
 
-The three candidate DB configurations and thirteen actual official skill identities are also rendered/read back in an isolated database before rollout. Shared-role guidance removes fixed craft quotas and prioritizes intent/canon/causality. Policy assertions and mocked routing tests protect contracts; they do **not** prove generated prose quality or guarantee a literary score. Review cases include planning-only, one-chapter scope, quiet endings, fair reveals/local payoff, POV/state continuity, one-format screenplay, preserve-set polishing and original source transformation.
+The three candidate DB configurations and twenty-two actual official skill identities are also rendered/read back in an isolated database before rollout. Shared-role guidance removes fixed craft quotas and prioritizes intent/canon/causality. Policy assertions and mocked routing tests protect contracts; they do **not** prove generated prose quality or guarantee a literary score. Review cases include planning-only, one-chapter scope, quiet endings, fair reveals/local payoff, POV/state continuity, one-format screenplay, preserve-set polishing and original source transformation.
 
 ## Billing integration
 

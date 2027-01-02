@@ -8,9 +8,25 @@
 #    (use your own email, and a password of at least 12 characters)
 # 4. Visit http://localhost:5173
 #
-# For production with PostgreSQL + Redis, use docker-compose.full.yml
+# For hardened production with role-separated PostgreSQL + Redis, use docker-compose.full.yml
 
 services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: zenstory-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: zenstory
+      POSTGRES_PASSWORD: zenstory
+      POSTGRES_DB: zenstory
+    volumes:
+      - zenstory_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   server:
     build:
       context: ./apps/server
@@ -22,15 +38,17 @@ services:
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
       # Optional: a fixed secret (32+ characters) keeps people signed in across restarts
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-}
-      # SQLite on the zenstory_db volume, so accounts and projects survive
-      # `docker compose down` and image rebuilds
-      DATABASE_URL: sqlite:////app/db/zenstory.db
+      # Built-in PostgreSQL on the zenstory_pgdata volume, so accounts and projects
+      # survive `docker compose down` and image rebuilds
+      DATABASE_URL: ${DATABASE_URL:-postgresql://zenstory:zenstory@postgres:5432/zenstory}
       # CORS for local dev
       CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173
+    depends_on:
+      postgres:
+        condition: service_healthy
     ports:
       - "${SERVER_PORT:-8000}:8080"
     volumes:
-      - zenstory_db:/app/db
       - zenstory_uploads:/app/uploads
 
   web:
@@ -48,5 +66,5 @@ services:
       - "${WEB_PORT:-5173}:5173"
 
 volumes:
-  zenstory_db:
+  zenstory_pgdata:
   zenstory_uploads:

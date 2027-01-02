@@ -32,7 +32,7 @@ From your first outline to final revision and export, write in the [workbench](h
 ## Advanced
 
 - [AI Memory](advanced/ai-memory.md): Inspect project setting summaries, maintain cross-chat Writing Conventions, and handle concurrent updates
-- [Skill Creation](advanced/skill-creation.md): Write custom skill instructions, manage `references/` and `assets/` files, and import, export, or share skills
+- [Skill Creation](advanced/skill-creation.md): Write custom skill instructions, manage `references/`, `assets/`, `examples/`, and `templates/` files, and import, export, or share skills
 - [Material Analysis](advanced/material-analysis.md): Upload reference novels (including the one-time 3-chapter free trial) and explore extracted characters, plotlines, worldbuilding, and special powers
 - [Workflow Tips](advanced/workflow-tips.md): Practical routines for starting a book, continuing an existing manuscript, writing short-drama scripts, and protecting drafts
 

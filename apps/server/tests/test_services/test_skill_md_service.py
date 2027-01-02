@@ -97,6 +97,10 @@ def test_agent_skills_spec_and_document_contract(lang):
     assert "Paste API key:" in body
     assert "npx zenstory skill install" in body
     assert ("重新生成" if lang == "zh" else "regenerate it") in body
+    assert ("设置 → API 密钥" if lang == "zh" else "Settings → API Keys") in body
+    assert ("设置 → Agent" if lang == "zh" else "Settings → Agent") not in body
+    assert ("### 5. 关键词搜索" if lang == "zh" else "### 5. Keyword Search") in body
+    assert ("语义搜索" if lang == "zh" else "Semantic Search") not in body
     auth_heading = "## 认证说明" if lang == "zh" else "## Authentication"
     assert body.index("npx zenstory login") < body.index(auth_heading)
 

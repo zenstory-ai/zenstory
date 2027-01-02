@@ -32,7 +32,7 @@
 ## 进阶技巧
 
 - [AI 记忆与上下文](advanced/ai-memory.md)：查看项目设定摘要，维护跨对话生效的写作约定并处理多处更新冲突
-- [自定义技能进阶](advanced/skill-creation.md)：编写专属技能、管理 `references/` 与 `assets/` 资源文件、导入导出与分享技能
+- [自定义技能进阶](advanced/skill-creation.md)：编写专属技能、管理 `references/`、`assets/`、`examples/`、`templates/` 资源文件、导入导出与分享技能
 - [素材深度分析](advanced/material-analysis.md)：上传参考小说（含免费试拆前 3 章），查看角色、剧情线、情节点、世界观与金手指拆解结果
 - [高效写作工作流](advanced/workflow-tips.md)：从零开书、旧稿导入续写、短剧剧本创作与日常防丢稿习惯
 

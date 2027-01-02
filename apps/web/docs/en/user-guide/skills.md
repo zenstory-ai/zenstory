@@ -54,4 +54,4 @@ Save the skill, attach it in a project chat, and provide the passage to check. F
 - **Export a skill**: Open a custom skill you created in **My Skills** and click **Export as zip** to download its `SKILL.md` and resource files as a local archive.
 - **Share to Discover**: Click **Share to Discover** on an owned skill to submit it for review; once approved, it appears in the public **Discover** catalog. Before sharing, remove private manuscripts, personal details, and any text you do not have the right to publish.
 
-See [Advanced custom skills](../advanced/skill-creation.md) for instruction structure, `references/` and `assets/` resource files, and package limits.
+See [Advanced custom skills](../advanced/skill-creation.md) for instruction structure, `references/`, `assets/`, `examples/`, and `templates/` resource files, and package limits.

@@ -143,7 +143,7 @@ metadata:
 
 # ZenStory 小说写作平台
 
-AI 辅助的小说写作工作台，提供智能对话、文件管理、语义搜索等功能。
+AI 辅助的小说写作工作台，提供智能对话、文件管理、关键词搜索等功能。
 
 ## 推荐：使用 ZenStory 命令行工具（`zenstory`）
 
@@ -157,7 +157,7 @@ npx zenstory whoami          # 检查登录状态与读写权限
 ```
 
 请由用户本人在终端里运行登录命令并在提示时粘贴密钥，不要把密钥写在命令行参数里，也不要贴进 AI 对话。
-如果密钥已经被贴进对话，请到「设置 → Agent」重新生成密钥后再登录。
+如果密钥已经被贴进对话，请到「设置 → API 密钥」重新生成密钥后再登录。
 
 ## 认证说明
 
@@ -229,7 +229,7 @@ curl -H "X-Agent-API-Key: eg_your_key" \\
   "{self.api_base}/agent/projects/{{project_id}}/writing-context?file_id={{file_id}}"
 ```
 
-### 5. 语义搜索
+### 5. 关键词搜索
 
 ```bash
 curl -X POST "{self.api_base}/agent/projects/{{project_id}}/search" \\
@@ -358,7 +358,7 @@ npx zenstory whoami          # check login state and read/write scopes
 
 The user should run the login command in their own terminal and paste the key when prompted. Never put the key
 on the command line or paste it into an AI chat; if it was already pasted into a chat, regenerate it in
-Settings → Agent and log in again.
+Settings → API Keys and log in again.
 
 ## Authentication
 
@@ -430,7 +430,7 @@ curl -H "X-Agent-API-Key: eg_your_key" \\
   "{self.api_base}/agent/projects/{{project_id}}/writing-context?file_id={{file_id}}"
 ```
 
-### 5. Semantic Search
+### 5. Keyword Search
 
 ```bash
 curl -X POST "{self.api_base}/agent/projects/{{project_id}}/search" \\

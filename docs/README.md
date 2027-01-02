@@ -18,7 +18,7 @@
 | [E2E 与 CI](development/e2e.md) | 本地测试入口、线上门禁与失败定位 |
 | [异步页面状态](ui-async-state-standard.md) | 加载、空态、错误和后台刷新 |
 | [写作配置维护](agent-writing-guidance.md) | 数据库提示词、官方技能与内容更新 |
-| [网站内容维护](content/README.md) | 指南内容源、编辑流程和批次记录 |
+| [工作台文档内容源](../apps/web/docs/README.md) | 公开工作台双语文档源（组织营销站内容在独立站点仓库维护） |
 | [截图说明](screenshots/README.md) | 现有图片用途与更新方法 |
 
 ## 部署与运维

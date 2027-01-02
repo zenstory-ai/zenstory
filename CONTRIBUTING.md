@@ -8,6 +8,7 @@ ZenStory is an AI-assisted writing workbench with a React frontend and FastAPI b
 
 - Node.js 20.19+ (or 22.12+)
 - Python 3.12 or 3.13 (CI and Docker use 3.13)
+- PostgreSQL 15+ (SQLite is not supported)
 - pnpm 10 (CI uses 10.29.3); use the root workspace lockfile
 
 ### Backend
@@ -18,7 +19,7 @@ python3 -m venv venv
 source venv/bin/activate  # Windows: venv\Scripts\activate
 pip install -r requirements.txt
 cp .env.example .env
-# Edit .env and set DEEPSEEK_API_KEY — the only key required to run the writing agent
+# Edit .env: set DEEPSEEK_API_KEY and point DATABASE_URL at your local PostgreSQL instance
 ```
 
 ### Frontend

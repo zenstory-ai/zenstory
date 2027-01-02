@@ -36,7 +36,7 @@ A skill supplies the method; supply the current turn's material by opening the t
 
 ## Add and manage resource files
 
-After saving a custom skill, you can manage attached **Resource files** at the bottom of the edit dialog. Store longer checklists, templates, or reference examples under `references/` or `assets/`, and explain in **Instructions** when each resource file should be read.
+After saving a custom skill, you can manage attached **Resource files** at the bottom of the edit dialog. Store longer checklists, templates, or reference examples under `references/`, `assets/`, `examples/`, or `templates/`, and explain in **Instructions** when each resource file should be read.
 
 | Field or item | Limit |
 | --- | --- |
@@ -44,9 +44,9 @@ After saving a custom skill, you can manage attached **Resource files** at the b
 | **Description** | Optional, up to 1,024 characters (used by the AI to decide when to load the skill) |
 | **Tags** | Optional, up to 50 tags, 100 characters each (for organizing skills only) |
 | **Instructions** | Required, up to 50,000 characters |
-| **Resource files** | Up to 20 text files, 64 KiB per file, 256 KiB total |
+| **Resource files** | Up to 32 text files, 64 KiB per file, 512 KiB total |
 
-Resource files support `.md`, `.txt`, `.json`, `.yaml`, `.yml`, and `.csv` text formats under `references/` or `assets/`. Skills provide methods and reference text only; scripts inside packages are never executed.
+Resource files support `.md`, `.txt`, `.json`, `.yaml`, `.yml`, and `.csv` text formats under `references/`, `assets/`, `examples/`, or `templates/`. Skills provide methods and reference text only; scripts inside packages are never executed.
 
 ## Import a standard skill package
 
@@ -62,7 +62,7 @@ Read the specified scene and character notes.
 List inconsistent sentences, evidence, and suggested replacements.
 ```
 
-A `.zip` package may also include `references/` or `assets/` text resource folders. Check any import warnings after upload: scripts and unsupported binary files are skipped automatically, and `allowed-tools` frontmatter does not alter workbench permissions.
+A `.zip` package may also include `references/`, `assets/`, `examples/`, or `templates/` text resource folders. Check any import warnings after upload: scripts and unsupported binary files are skipped automatically, and `allowed-tools` frontmatter does not alter workbench permissions.
 
 ## Test and iterate
 
