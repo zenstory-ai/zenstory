@@ -52,7 +52,7 @@
     "source-map-js@<1.2.2": "1.2.2",
     "flatted": "3.4.2",
     "form-data": "4.0.6",
-    "js-yaml@>=4 <5": "4.3.2",
+    "js-yaml@>=4 <5": "4.4.1",
     "linkify-it": "5.0.2",
     "markdown-it": "14.3.2",
     "minimatch@<4": "3.1.4",
@@ -61,7 +61,7 @@
     "protobufjs": "7.6.5",
     "react-window": "^2.2.5",
     "rollup": "4.59.0",
-    "ws": "8.23.0",
+    "ws": "8.23.4",
     "zod@>=4 <4.6.7": "4.6.7"
   },
   "dependencies": {
